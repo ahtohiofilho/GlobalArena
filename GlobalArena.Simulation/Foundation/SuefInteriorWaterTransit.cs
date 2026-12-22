@@ -40,6 +40,65 @@ internal sealed class SuefInteriorWaterTransit
                 _seams.Add(SeamKey.Of(tile.Cell,s.First,s.Second),s.Cut.WidthMicro);
     }
 
+    // Lazy, bounded by actual adjacent pairs visited by known route
+    // searches. Do not build a planet-wide table of max-flow paths.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<
+        (StrategicCellId From,StrategicCellId Through,StrategicCellId To),bool> _connectivity=new();
+
+    internal bool CanPass(StrategicCellId from,StrategicCellId through,StrategicCellId to)
+    {
+        if(from==to||from==through||to==through||!_world.Tiles.TryGetValue(through,out var tile)||
+            !tile.Open||!_borders.TryGetValue((from,through),out var entry)||
+            !_borders.TryGetValue((through,to),out var exit))return false;
+        var key=from.Value<to.Value?(from,through,to):(to,through,from);
+        return _connectivity.GetOrAdd(key,_=>
+        {
+            // Connectivity only: positive-width paths are sufficient.
+            // Full max-flow decomposition is reserved for actual receipts.
+            var reached=new bool[tile.Faces.Count];
+            foreach(var face in tile.Faces)
+                if(face.Edge==entry.Edge&&face.Outer.WidthMicro>0&&entry.Quarters[face.Quarter].WidthMicro>0)
+                    reached[face.Index]=true;
+            bool changed;
+            do
+            {
+                changed=false;
+                foreach(var seam in tile.Seams)
+                {
+                    if(seam.Cut.WidthMicro<=0||reached[seam.First]==reached[seam.Second])continue;
+                    reached[seam.First]=reached[seam.Second]=true;changed=true;
+                }
+            }while(changed);
+            return tile.Faces.Any(face=>reached[face.Index]&&face.Edge==exit.Edge&&
+                face.Outer.WidthMicro>0&&exit.Quarters[face.Quarter].WidthMicro>0);
+        });
+    }
+
+    internal bool Allows(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
+        =>previous is not {Kind:FoundationMixedLocationKind.SeaTile} p||
+            at.Kind!=FoundationMixedLocationKind.SeaTile||next.Kind!=FoundationMixedLocationKind.SeaTile||
+            CanPass(new StrategicCellId(p.Ordinal),new StrategicCellId(at.Ordinal),new StrategicCellId(next.Ordinal));
+
+    // Reconstruct from ordered, already price-audited delivery steps,
+    // not the commodity-aggregated directed border load map.
+    internal IReadOnlyList<Receipt> ReadReceipts(IEnumerable<FoundationMixedDeliveryReceipt> deliveries)
+    {
+        var receipts=new List<Receipt>();
+        foreach(var delivery in deliveries)
+            for(int i=1;i<delivery.Steps.Count;i++)
+            {
+                var a=delivery.Steps[i-1];var b=delivery.Steps[i];
+                if(a.To!=b.From)throw new InvalidOperationException("Discontinuous interior receipt.");
+                if(a.Kind!=FoundationMixedFreightLinkKind.Aquatic||b.Kind!=FoundationMixedFreightLinkKind.Aquatic||
+                    a.From.Kind!=FoundationMixedLocationKind.SeaTile||a.To.Kind!=FoundationMixedLocationKind.SeaTile||
+                    b.To.Kind!=FoundationMixedLocationKind.SeaTile)continue;
+                var passage=Quote(new(a.From.Ordinal),new(a.To.Ordinal),new(b.To.Ordinal))
+                    ??throw new InvalidOperationException("Audited route crosses an unavailable interior water passage.");
+                receipts.Add(Allocate(passage,delivery.CargoMicro));
+            }
+        return receipts.AsReadOnly();
+    }
+
     // Only actual positive adjacent water contacts; no inland teleport,
     // point contact, same-border U-turn or hidden terrain permission.
     internal Passage? Quote(StrategicCellId from,StrategicCellId through,StrategicCellId to)

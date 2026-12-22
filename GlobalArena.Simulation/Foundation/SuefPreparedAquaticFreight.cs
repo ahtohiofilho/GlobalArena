@@ -49,6 +49,8 @@ public sealed class SuefPreparedAquaticFreight
     private readonly Dictionary<StrategicEdgeId, FoundationBoundaryHydrologyEdge>? _flows;
     private readonly Dictionary<StrategicEdgeId, FoundationSpillEdgeReading>? _original;
     private readonly SuefPreparedFaultWorld? _faultWorld;
+    private readonly Lazy<SuefInteriorWaterTransit>? _interior;
+    internal SuefInteriorWaterTransit? Interior=>_interior?.Value;
     private readonly SuefTierAquaticQuoteLab? _faultQuotes;
     private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
     private readonly ulong _seaRate;
@@ -81,6 +83,7 @@ public sealed class SuefPreparedAquaticFreight
     private SuefPreparedAquaticFreight(SuefPreparedFaultConsumers consumers)
     {
         _faultWorld=consumers.World;_faultQuotes=consumers.Aquatic;
+        _interior=new(()=>new SuefInteriorWaterTransit(consumers.World.WaterGeometry));
         _seaRate=_faultQuotes.SeaRate;RecomposedBinding=consumers.Binding;
     }
 

@@ -51,6 +51,8 @@ public sealed record FoundationMixedRouteAuditResult(CivilizationId Seller, stri
     public IReadOnlyList<FoundationCoastalScaleCargoLoad> CoastalScaleLoads { get; init; } =
         Array.Empty<FoundationCoastalScaleCargoLoad>();
     public ulong CoastalScaleCargoMicro { get; init; }
+    internal IReadOnlyList<SuefInteriorWaterTransit.Receipt> InteriorTransits {get;init;}=
+        Array.Empty<SuefInteriorWaterTransit.Receipt>();
 }
 
 public sealed record FoundationAutonomyDeliveryEvidence(ulong DeliveryOrdinal,
@@ -112,9 +114,11 @@ public static class FoundationMixedRouteAuditor
     {
         ArgumentNullException.ThrowIfNull(opening);
         var graph=opening.Graph;
-        return AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
+        var book=opening.Scope.Interior;
+        var result=AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
             AutonomyInputs(deliveries,opening.Terminal,opening.OriginCapability,opening.SeaReference,
-                opening.SeaQuote,true),graph.HasRiverBankTitle);
+                opening.SeaQuote,true,arrivalAware:book is not null),graph.HasRiverBankTitle);
+        return WithInterior(result,book);
     }
 
     internal static FoundationMixedRouteAuditResult AuditSuefCoastalScales(SuefCoastalScaleOpening opening,
@@ -123,16 +127,21 @@ public static class FoundationMixedRouteAuditor
         ArgumentNullException.ThrowIfNull(opening);
         var autonomy=opening.Autonomy;
         var graph=autonomy.Graph;
-        return AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
+        var book=autonomy.Scope.Interior;
+        var result=AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
             AutonomyInputs(deliveries,autonomy.Terminal,autonomy.OriginCapability,autonomy.SeaReference,
-                autonomy.SeaQuote,true,opening.Read),graph.HasRiverBankTitle);
+                autonomy.SeaQuote,true,opening.Read,book is not null),graph.HasRiverBankTitle);
+        return WithInterior(result,book);
     }
+
+    private static FoundationMixedRouteAuditResult WithInterior(FoundationMixedRouteAuditResult result,SuefInteriorWaterTransit? book)
+        =>book is null?result:result with {InteriorTransits=book.ReadReceipts(result.Deliveries)};
 
     private static IEnumerable<Input> AutonomyInputs(IEnumerable<FoundationAutonomyDeliveryEvidence> deliveries,
         Func<FoundationAquaticBankAccess,FoundationSpillMixedLink> terminal,
         Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
         Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation,
-        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale=null)
+        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale=null,bool arrivalAware=false)
     {
         ArgumentNullException.ThrowIfNull(deliveries);
         return deliveries.Select(d =>
@@ -141,7 +150,7 @@ public static class FoundationMixedRouteAuditor
                 throw new ArgumentException("Invalid autonomy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
                 d.Origin, d.Destination, d.Route.CostHalfMicro,
-                (known,scales) => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation,scales,readScale));
+                (known,scales) => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation,scales,readScale,arrivalAware));
         });
     }
 
@@ -179,7 +188,7 @@ public static class FoundationMixedRouteAuditor
         Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
         Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation,
         List<FoundationCoastalScaleReceipt> scales,
-        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale)
+        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale,bool arrivalAware)
     {
         if(delivery.Route.Steps.Count==0) return Array.Empty<FoundationMixedDirectedStep>();
         var at = delivery.Origin;
@@ -216,7 +225,8 @@ public static class FoundationMixedRouteAuditor
                 ulong capability = originCapability(leg.Origin);
                 ulong distance = 0, segmentDistance=0, sea = 0, settledSea=0, river = 0, seaConsolidation = 0;
                 int traversedLinks=0, scaleIndex=0;
-                var visitedWater = new HashSet<FoundationMixedLocation> { at };
+                FoundationMixedLocation? previousSea=null;
+                var visitedWater = new HashSet<(FoundationMixedLocation At,FoundationMixedLocation? Arrival)> { (at,null) };
                 foreach (var link in leg.AquaticWitness)
                 {
                     // Ordered stop witnesses apply before the next real
@@ -236,12 +246,14 @@ public static class FoundationMixedRouteAuditor
                         sea=0UL; segmentDistance=0UL;
                         // Positive-cost detour to a stop may revisit a node
                         // in a new segment, but not within a single segment.
-                        visitedWater.Clear(); visitedWater.Add(at);
+                        visitedWater.Clear(); visitedWater.Add((at,previousSea));
                     }
                     var step = Directed(link, at, known);
+                    FoundationMixedLocation? nextArrival=arrivalAware&&at.Kind==FoundationMixedLocationKind.SeaTile&&
+                        step.To.Kind==FoundationMixedLocationKind.SeaTile?at:null;
                     if (step.Kind != FoundationMixedFreightLinkKind.Aquatic ||
                         step.To.Kind == FoundationMixedLocationKind.GroundTile ||
-                        step.TariffHalfMicro != 0 || !visitedWater.Add(step.To) ||
+                        step.TariffHalfMicro != 0 || !visitedWater.Add((step.To,nextArrival)) ||
                         (!includesRiverNavigation &&
                          (at.Kind != FoundationMixedLocationKind.SeaTile ||
                           step.To.Kind != FoundationMixedLocationKind.SeaTile)))
@@ -259,7 +271,7 @@ public static class FoundationMixedRouteAuditor
                         throw new InvalidOperationException("Mouth memory requires one sea half.");
                     seaConsolidation = checked(seaConsolidation + seaCharge);
                     river = checked(river + riverStep - seaCharge);
-                    at = step.To;
+                    at = step.To;previousSea=nextArrival;
                     traversedLinks++;
                 }
                 if (scaleIndex!=leg.CoastalScales.Count)
