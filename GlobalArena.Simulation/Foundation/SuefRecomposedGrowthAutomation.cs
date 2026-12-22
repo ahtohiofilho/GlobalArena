@@ -75,9 +75,9 @@ internal sealed partial class SuefRecomposedFirstPublication
             if(purchase)
             {
                 estimate!.RequireMatches(this);
-                var price=_provider.PurchasedGrowth!;
+                var purchasePrice=_provider.PurchasedGrowth!;
                 var cash=State.Treasury.Get(request.Owner).CashScaled-request.MinimumCashScaled;
-                var quote=price.QuoteBatchWithinBudget(State.PurchasedDemography.Get(request.Owner),1UL,
+                var quote=purchasePrice.QuoteBatchWithinBudget(State.PurchasedDemography.Get(request.Owner),1UL,
                     BigInteger.Max(BigInteger.Zero,cash)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
                 if(quote is null||quote.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro!=estimate.PurchaseCostScaled)
                     throw new InvalidOperationException("Growth admission no longer matches estimate.");
