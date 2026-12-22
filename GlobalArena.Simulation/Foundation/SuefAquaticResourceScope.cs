@@ -219,13 +219,19 @@ internal sealed class SuefAquaticResourceScope
     private static ulong Rate(SuefAquaticRatePart part,bool ab,SuefAquaticHistory? prior,uint penalty,
         IReadOnlyDictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote>? quotes)
     {
+        return ExactRate(part,ab,prior,penalty,quotes).ToUInt64();
+    }
+
+    private static FoundationWideMoney ExactRate(SuefAquaticRatePart part,bool ab,SuefAquaticHistory? prior,uint penalty,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote>? quotes)
+    {
         ulong free=ab?part.FreeAB:part.FreeBA;
         uint residual=prior?.Memory.GetValueOrDefault(part.MemoryKey,FoundationGroundUseConsolidationPreview.ShareScale)
             ?? FoundationGroundUseConsolidationPreview.ShareScale;
-        ulong surcharge=0;
+        FoundationWideMoney surcharge=default;
         if (part.Profile is { } p && quotes is not null && quotes.TryGetValue(p.Resource,out var q))
-            surcharge=ab==part.ForwardAB?q.ForwardNextSurchargeHalfMicro:q.ReverseNextSurchargeHalfMicro;
-        return checked(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual)+surcharge);
+            surcharge=ab==part.ForwardAB?q.ForwardExact:q.ReverseExact;
+        return new FoundationWideMoney(FoundationUniversalUseConsolidationPreview.Quote(part.MemoryKey.Kind,free,penalty,residual))+surcharge;
     }
 
     internal bool OwnActivatedSupplyPort(FoundationAquaticBankAccess access)
@@ -270,6 +276,40 @@ internal sealed class SuefAquaticResourceScope
     {
         if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
         return new(land,_identity,Reprice(prior,penalty),_riverBanks,_scales.Values.Select(p=>p.At),_recomposedBinding);
+    }
+
+    // Exact civilian search adapter. Baseline graph links carry identity
+    // and admission only, never a substitute wide physical rate. Until
+    // independent exact audit and settlement are migrated, expose only
+    // exact chronological search evidence, not a market opening.
+    internal FoundationDirectAutonomyRoutePreview FreezeExactSearch(SuefFrozenLandFreight land,
+        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
+        SuefAquaticHistory? prior=null,uint penalty=0U)
+    {
+        RequireHistory(prior);
+        if(!Matches(land))throw new ArgumentException("Foreign exact search geography.");
+        var graph=Freeze(land,null,0U);
+        var quotes=prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
+        FoundationWideMoney Directed(FoundationMixedLocation from,FoundationMixedLocation to)
+        {
+            if(!_serviceIndex.TryGetValue((from,to),out var service))
+            {
+                var link=graph.LinkBetween(from,to)??throw new InvalidOperationException("Unknown exact physical adjacency.");
+                if(link.Kind!=FoundationMixedFreightLinkKind.Ground)
+                    throw new InvalidOperationException("Unknown exact aquatic service.");
+                return new(from==link.A?link.AtoBHalfMicro:link.BtoAHalfMicro);
+            }
+            bool ab=from==service.Link.A;
+            FoundationWideMoney sum=default;
+            foreach(var part in service.Parts)sum+=ExactRate(part,ab,prior,penalty,quotes);
+            return sum;
+        }
+        var book=Interior;
+        var interior=book?.ExactPrice(prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>());
+        return new(graph.Locations,graph.Links,_capabilities.Keys.ToHashSet(),true,_seaReference,
+            a=>_capabilities[a],(d,f)=>FoundationMaritimeAutonomyPreview.Quote(_seaReference,d,
+                referenceAutonomyHalfEdges,f,law),RepriceScales(prior,penalty),
+            book is null?null:book.Allows,exactRate:Directed,exactInteriorPrice:interior);
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,

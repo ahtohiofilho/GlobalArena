@@ -151,4 +151,38 @@ public sealed class SuefInteriorWaterTransitTests
         Assert.Throws<InvalidOperationException>(()=>blocked.ReadReceipts(new[]{Delivery(4,first,last)}));
     }
 
+
+    [Fact]
+    public void ExactFrontierRetainsExpensivePhysicalPassagesAndSelectsCheaperDetour()
+    {
+        var origin=new StrategicCellId(1UL);var destination=new StrategicCellId(2UL);
+        FoundationAquaticLocation W(ulong id)=>FoundationAquaticLocation.Sea(new StrategicCellId(id));
+        FoundationMixedLocation Water(ulong id)=>FoundationMixedLocation.Water(W(id));
+        var start=new FoundationAquaticBankAccess(origin,W(10));
+        var finish=new FoundationAquaticBankAccess(destination,W(14));
+        FoundationSpillMixedLink Port(FoundationAquaticBankAccess p)=>new(
+            FoundationMixedLocation.Ground(p.Land),FoundationMixedLocation.Water(p.Water),
+            FoundationMixedFreightLinkKind.PortAccess,100UL,100UL,1000UL,PortAccess:p);
+        FoundationSpillMixedLink Sea(ulong a,ulong b)=>new(Water(a),Water(b),
+            FoundationMixedFreightLinkKind.Aquatic,200UL,200UL,1000UL);
+        var links=new[]{Port(start),Port(finish),Sea(10,11),Sea(11,14),Sea(10,12),Sea(12,13),Sea(13,14)};
+        var huge=FoundationWideMoney.From(System.Numerics.BigInteger.One<<140);
+        bool Gate(FoundationMixedLocation? prior,FoundationMixedLocation at,FoundationMixedLocation next)
+            =>prior!=next;
+        FoundationWideMoney Charge(FoundationMixedLocation? prior,FoundationMixedLocation at,FoundationMixedLocation next)
+            =>at==Water(11)?huge:default;
+        FoundationDirectAutonomyRoutePreview Search(FoundationSpillMixedLink[] admitted)
+            =>new(admitted.SelectMany(l=>new[]{l.A,l.B}).Distinct().ToArray(),admitted,
+                new[]{start,finish}.ToHashSet(),true,100UL,_=>FoundationMaritimeAutonomyPreview.CapabilityScale,
+                (d,_)=>100UL*d,interior:Gate,exactInteriorPrice:Charge);
+        var cheaper=Search(links).FindExactRoutes(origin,new[]{destination})[destination]!;
+        Assert.Equal(800UL,cheaper.Cost.ToUInt64());
+        Assert.DoesNotContain(cheaper.Steps,s=>s.To==Water(11));
+        var only=Search(links.Take(4).ToArray()).FindExactRoutes(origin,new[]{destination})[destination]!;
+        Assert.Equal(huge+new FoundationWideMoney(600),only.Cost);
+        Assert.Equal((byte)2,only.Cost.Tier);
+        Assert.Contains(only.Steps,s=>s.Interior==huge);
+        Assert.Equal(only.Cost,only.Steps[^1].TotalAfter);
+    }
+
 }

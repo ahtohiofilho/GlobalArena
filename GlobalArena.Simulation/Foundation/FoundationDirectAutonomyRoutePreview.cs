@@ -5,6 +5,15 @@ namespace GlobalArena.Simulation.Foundation;
 public sealed record FoundationDirectAutonomySearchResult(FoundationCoastalRouteResult Route,
     long ExpandedWaterLabels, long ExaminedPhysicalArcs, long AcceptedLabels, int CachedSeaQuotes);
 
+// Chronological exact search evidence. Link and stop identify admitted
+// resources; their narrow witnesses do not represent adaptive prices.
+// This contract is not yet settlement evidence.
+internal sealed record FoundationExactAutonomyStep(FoundationMixedLocation From,FoundationMixedLocation To,
+    FoundationSpillMixedLink? Link,SuefCoastalScaleQuote? Stop,FoundationWideMoney Additive,
+    FoundationWideMoney Interior,ulong SeaDistance,ulong Capability,FoundationWideMoney TotalAfter);
+internal sealed record FoundationExactAutonomySearchResult(FoundationWideMoney Cost,
+    IReadOnlyList<FoundationExactAutonomyStep> Steps,long ExpandedWaterLabels,long ExaminedPhysicalArcs,long AcceptedLabels);
+
 /// <summary>Exact search directly on the signed physical graph, avoiding
 /// enumeration of terminal pairs. Water states carry the current service
 /// capability, sea distance and additive cost excluding that service's
@@ -12,15 +21,17 @@ public sealed record FoundationDirectAutonomySearchResult(FoundationCoastalRoute
 public sealed class FoundationDirectAutonomyRoutePreview
 {
     private sealed record Arc(FoundationMixedLocation To, FoundationSpillMixedLink Link,
-        ulong Additive, ulong SeaDistance, ulong Capability,
+        FoundationWideMoney Additive, ulong SeaDistance, ulong Capability,
         FoundationCoastalRouteStep? GroundWitness);
-    private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
-        ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale,
-        FoundationMixedLocation? Arrival,ulong InteriorHalfMicro);
+    private sealed record Label(FoundationMixedLocation At, FoundationWideMoney Base, ulong Distance,
+        ulong Capability, FoundationWideMoney Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale,
+        FoundationMixedLocation? Arrival,FoundationWideMoney InteriorHalfMicro);
+    private sealed record Outcome(FoundationDirectAutonomySearchResult? Legacy,FoundationExactAutonomySearchResult? Exact);
 
     private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
-    private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? _interiorPrice;
+    private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
+    private readonly bool _exactInputs;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
@@ -51,10 +62,13 @@ public sealed class FoundationDirectAutonomyRoutePreview
         ulong seaReference,Func<FoundationAquaticBankAccess,ulong> originCapability,
         Func<ulong,ulong,ulong> seaQuote,IEnumerable<SuefCoastalScaleQuote>? coastalScales=null,
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? interior=null,
-        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null)
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null,
+        Func<FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactRate=null,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactInteriorPrice=null)
     {
-        _seaQuote=seaQuote;_interior=interior;_interiorPrice=interiorPrice;
-        if(interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
+        _seaQuote=seaQuote;_interior=interior;_exactInputs=exactRate is not null||exactInteriorPrice is not null;
+        _interiorPrice=exactInteriorPrice??(interiorPrice is null?null:(p,a,b)=>new FoundationWideMoney(interiorPrice(p,a,b)));
+        if(_interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
         _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
         var stops=coastalScales?.ToArray() ?? Array.Empty<SuefCoastalScaleQuote>();
         if (stops.Any(p=>p is null || p.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
@@ -70,22 +84,23 @@ public sealed class FoundationDirectAutonomyRoutePreview
         void Add(FoundationMixedLocation from, FoundationMixedLocation to, FoundationSpillMixedLink l, ulong rate)
         {
             ulong d = 0, capability = 0;
-            ulong additive = checked(rate + l.SellerTariffHalfMicro);
+            var physical=exactRate?.Invoke(from,to)??new FoundationWideMoney(rate);
+            var additive=physical+new FoundationWideMoney(l.SellerTariffHalfMicro);
             if (l.Kind == FoundationMixedFreightLinkKind.Aquatic)
             {
                 d = (from.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL) +
                     (to.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
                 if (l.SellerTariffHalfMicro != 0UL)
                     throw new InvalidOperationException("Unexpected aquatic toll.");
-                additive = checked(rate - d * seaReference);
+                additive = physical-new FoundationWideMoney(checked(d*seaReference));
             }
             else if (l.Kind == FoundationMixedFreightLinkKind.PortAccess &&
                 from.Kind == FoundationMixedLocationKind.GroundTile)
                 capability = originCapability(l.PortAccess!.Value);
             // A directed ground witness is immutable and depends only on
             // this frozen seller graph, never on a searched destination.
-            var groundWitness=l.Kind==FoundationMixedFreightLinkKind.Ground
-                ? new FoundationCoastalRouteStep(from.Ordinal,to.Ordinal,additive,l,null)
+            var groundWitness=l.Kind==FoundationMixedFreightLinkKind.Ground&&additive.Tier==0
+                ? new FoundationCoastalRouteStep(from.Ordinal,to.Ordinal,additive.ToUInt64(),l,null)
                 : null;
             _adj[from].Add(new(to, l, additive, d, capability,groundWitness));
         }
@@ -115,23 +130,28 @@ public sealed class FoundationDirectAutonomyRoutePreview
     // witness as stopping the existing single-destination search there.
     public IReadOnlyDictionary<StrategicCellId, FoundationDirectAutonomySearchResult?> FindRoutes(
         StrategicCellId origin, IEnumerable<StrategicCellId> destinations)
-        => FindRoutesCore(origin,destinations,true);
+        => FindRoutesCore(origin,destinations,true,false).ToDictionary(p=>p.Key,p=>p.Value?.Legacy);
 
     // Only the witness materialization differs; the frontier and
     // settlement order are identical on both paths.
     internal IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutesReference(
         StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
-        => FindRoutesCore(origin,destinations,false);
+        => FindRoutesCore(origin,destinations,false,false).ToDictionary(p=>p.Key,p=>p.Value?.Legacy);
 
-    private IReadOnlyDictionary<StrategicCellId,FoundationDirectAutonomySearchResult?> FindRoutesCore(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness)
+    internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindExactRoutes(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+        =>FindRoutesCore(origin,destinations,false,true).ToDictionary(p=>p.Key,p=>p.Value?.Exact);
+
+    private IReadOnlyDictionary<StrategicCellId,Outcome?> FindRoutesCore(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly)
     {
+        if(_exactInputs&&!exactOnly)throw new InvalidOperationException("Exact quotation requires exact route evidence.");
         ArgumentNullException.ThrowIfNull(destinations);
         var start = FoundationMixedLocation.Ground(origin);
         var targets = destinations.Distinct().ToDictionary(d => FoundationMixedLocation.Ground(d), d => d);
         if (!_adj.ContainsKey(start) || targets.Keys.Any(d => !_adj.ContainsKey(d)))
             throw new ArgumentException("Unknown ground endpoint.");
-        var results = targets.Values.ToDictionary(d => d, _ => (FoundationDirectAutonomySearchResult?)null);
+        var results = targets.Values.ToDictionary(d => d, _ => (Outcome?)null);
         if (targets.Count == 0) return results;
         var ground = new Dictionary<FoundationMixedLocation, Label>();
         var water = new Dictionary<(FoundationMixedLocation At,FoundationMixedLocation? Arrival), List<Label>>();
@@ -144,7 +164,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 prices.Add(key, p = _seaQuote(d,f));
             return p;
         }
-        var queue = new PriorityQueue<Label, (ulong Cost, byte Kind, ulong Node, long Order)>();
+        var queue = new PriorityQueue<Label, (FoundationWideMoney Cost, byte Kind, ulong Node, long Order)>();
         long accepted = 0, expandedWater = 0, arcs = 0;
         int expandedGround = 0;
 
@@ -152,8 +172,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
         // monetary cost alone would not be safe for future continuation.
         // A lower base, shorter sea distance and at least equal capability
         // dominate for every common remaining aquatic path and arrival.
-        void Insert(FoundationMixedLocation at, ulong b, ulong d, ulong f, Label? parent, Arc? via,
-            SuefCoastalScaleQuote? scale=null,ulong interiorHalfMicro=0UL)
+        void Insert(FoundationMixedLocation at, FoundationWideMoney b, ulong d, ulong f, Label? parent, Arc? via,
+            SuefCoastalScaleQuote? scale=null,FoundationWideMoney interiorHalfMicro=default)
         {
             // Only sea-to-sea arrival context is active in this increment.
             // Keep it across a stationary stop: a stop is not teleportation.
@@ -163,26 +183,26 @@ public sealed class FoundationDirectAutonomyRoutePreview
             List<Label>? set = null;
             if (at.Kind == FoundationMixedLocationKind.GroundTile)
             {
-                if (ground.TryGetValue(at, out var old) && old.Total <= b) return;
+                if (ground.TryGetValue(at, out var old) && old.Total.CompareTo(b)<=0) return;
             }
             else
             {
                 var key=(at,arrival);
                 if (!water.TryGetValue(key, out set)) water.Add(key, set = new());
                 foreach (var x in set)
-                    if (x.Base <= b && x.Distance <= d && x.Capability >= f) return;
+                    if (x.Base.CompareTo(b)<=0 && x.Distance <= d && x.Capability >= f) return;
                 for (int i = set.Count - 1; i >= 0; i--)
                 {
                     var x = set[i];
-                    if (b <= x.Base && d <= x.Distance && f >= x.Capability) set.RemoveAt(i);
+                    if (b.CompareTo(x.Base)<=0 && d <= x.Distance && f >= x.Capability) set.RemoveAt(i);
                 }
             }
-            ulong total = checked(b + Sea(d,f));
+            var total=b+new FoundationWideMoney(Sea(d,f));
             var label = new Label(at,b,d,f,total,parent,via,scale,arrival,interiorHalfMicro);
             if (set is null) ground[at] = label; else set.Add(label);
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
         }
-        Insert(start,0,0,0,null,null);
+        Insert(start,default,0,0,null,null);
         while (queue.TryDequeue(out var label, out _))
         {
             bool land = label.At.Kind == FoundationMixedLocationKind.GroundTile;
@@ -192,7 +212,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 expandedGround = checked(expandedGround + 1);
                 if (targets.Remove(label.At, out var destination))
                 {
-                    results[destination] = BuildResult(label);
+                    results[destination]=exactOnly?new(null,BuildExact(label)):new(BuildResult(label),null);
                     if (targets.Count == 0) break;
                 }
             }
@@ -208,25 +228,36 @@ public sealed class FoundationDirectAutonomyRoutePreview
             if (!land && label.Distance>0UL && _scales.TryGetValue(label.At,out var stopsHere))
             {
                 var stop=stopsHere[0];
-                Insert(label.At,checked(label.Total+stop.TotalHalfMicro),0UL,label.Capability,label,null,stop);
+                Insert(label.At,label.Total+new FoundationWideMoney(stop.TotalHalfMicro),0UL,label.Capability,label,null,stop);
             }
             foreach (var arc in _adj[label.At])
             {
                 arcs = checked(arcs + 1);
                 if(_interior is not null&&!_interior(label.Arrival,label.At,arc.To))continue;
                 if (arc.To.Kind == FoundationMixedLocationKind.GroundTile)
-                    Insert(arc.To, checked(label.Total + arc.Additive), 0, 0, label, arc);
+                    Insert(arc.To, label.Total+arc.Additive, 0, 0, label, arc);
                 else if (land)
-                    Insert(arc.To, checked(label.Total + arc.Additive), 0, arc.Capability, label, arc);
+                    Insert(arc.To, label.Total+arc.Additive, 0, arc.Capability, label, arc);
                 else
                 {
-                    ulong charge=_interiorPrice?.Invoke(label.Arrival,label.At,arc.To)??0UL;
-                    Insert(arc.To, checked(label.Base + arc.Additive+charge),
+                    var charge=_interiorPrice?.Invoke(label.Arrival,label.At,arc.To)??default;
+                    Insert(arc.To, label.Base+arc.Additive+charge,
                         checked(label.Distance + arc.SeaDistance), label.Capability, label, arc,interiorHalfMicro:charge);
                 }
             }
         }
         return results;
+
+        FoundationExactAutonomySearchResult BuildExact(Label winner)
+        {
+            var steps=new List<FoundationExactAutonomyStep>();
+            for(var at=winner;at.Parent is not null;at=at.Parent!)
+                steps.Add(new(at.Parent.At,at.At,at.Via?.Link,at.Scale,
+                    at.Via?.Additive??new FoundationWideMoney(at.Scale!.TotalHalfMicro),
+                    at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total));
+            steps.Reverse();
+            return new(winner.Total,steps.AsReadOnly(),expandedWater,arcs,accepted);
+        }
 
         // Reconstruct only requested settled walks, keeping the original
         // deterministic witness and independent nonlinear audit contract.
@@ -257,9 +288,9 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     ulong total=0UL;
                     foreach(var step in directSteps)
                         total=checked(total+step.CostHalfMicro);
-                    if(total!=winner.Total)
+                    if(total!=winner.Total.ToUInt64())
                         throw new InvalidOperationException("Direct search did not reconcile.");
-                    return new(new(winner.Total,Array.AsReadOnly(directSteps),expandedGround,0,0),
+                    return new(new(winner.Total.ToUInt64(),Array.AsReadOnly(directSteps),expandedGround,0,0),
                         expandedWater,arcs,accepted,prices.Count);
                 }
             }
@@ -274,7 +305,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 var from = first.Parent!.At.Ordinal;
                 if (departure.Link.Kind == FoundationMixedFreightLinkKind.Ground)
                 {
-                    steps.Add(new(from, first.At.Ordinal, departure.Additive, departure.Link, null));
+                    steps.Add(new(from, first.At.Ordinal, departure.Additive.ToUInt64(), departure.Link, null));
                     continue;
                 }
                 if (departure.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
@@ -300,9 +331,9 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     witness.Add(last.Via!.Link);
                     totalDistance=checked(totalDistance+last.Via.SeaDistance);
                     ulong seaCharge = last.Via.SeaDistance == 2UL
-                        ? last.Via.Additive : last.Via.Link.MouthSeaConsolidationHalfMicro;
-                    seaConsolidation = checked(seaConsolidation + seaCharge + last.InteriorHalfMicro);
-                    river = checked(river + last.Via.Additive - seaCharge);
+                        ? last.Via.Additive.ToUInt64() : last.Via.Link.MouthSeaConsolidationHalfMicro;
+                    seaConsolidation = checked(seaConsolidation + seaCharge + last.InteriorHalfMicro.ToUInt64());
+                    river = checked(river + last.Via.Additive.ToUInt64() - seaCharge);
                 }
                 seaPhysical=checked(seaPhysical+Sea(last.Distance,last.Capability));
                 if (i >= chain.Count || chain[i].Via!.Link.Kind != FoundationMixedFreightLinkKind.PortAccess)
@@ -311,17 +342,17 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 var arrival = arrived.Via!;
                 var leg = new FoundationMaritimeLegQuote(departure.Link.PortAccess!.Value,
                     arrival.Link.PortAccess!.Value, totalDistance, last.Capability,
-                    checked(departure.Additive - departure.Link.SellerTariffHalfMicro),
-                    checked(arrival.Additive - arrival.Link.SellerTariffHalfMicro),
+                    checked(departure.Additive.ToUInt64() - departure.Link.SellerTariffHalfMicro),
+                    checked(arrival.Additive.ToUInt64() - arrival.Link.SellerTariffHalfMicro),
                     departure.Link.SellerTariffHalfMicro, arrival.Link.SellerTariffHalfMicro,
                     seaPhysical, Array.AsReadOnly(witness.ToArray()), river) {
                         SeaConsolidationHalfMicro = seaConsolidation,
                         CoastalScales=Array.AsReadOnly(coastalStops.ToArray()) };
                 steps.Add(new(from, arrived.At.Ordinal, leg.TotalHalfMicro, null, leg));
             }
-            if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total)
+            if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total.ToUInt64())
                 throw new InvalidOperationException("Direct search did not reconcile.");
-            return new(new(winner.Total, Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
+            return new(new(winner.Total.ToUInt64(), Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
                 expandedWater, arcs, accepted, prices.Count);
         }
     }
