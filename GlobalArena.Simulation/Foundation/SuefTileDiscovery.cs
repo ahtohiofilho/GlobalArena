@@ -50,3 +50,10 @@ internal sealed record SuefTileDiscoverySchedule(SuefTileDiscoveryRequest Reques
             Request.EnableGrowth==request.EnableGrowth;
     }
 }
+
+internal sealed record SuefCollectiveTileDiscoveryRequest(IReadOnlyList<SuefTileDiscoveryRequest> Owners,
+    SuefTileShortlistLimits Limits);
+internal sealed record SuefCollectiveTileDiscoveryOwnerReading(CivilizationId Owner,SuefTerritorialAutomationStatus Status);
+internal sealed record SuefCollectiveTileDiscoveryReceipt(SuefFirstEconomicPublication Publication,
+    SuefTerritorialAutomationStatus Status,CivilizationId? AssessedOwner,SuefTileDiscoveryReceipt? Review,
+    IReadOnlyList<SuefCollectiveTileDiscoveryOwnerReading> Owners);
