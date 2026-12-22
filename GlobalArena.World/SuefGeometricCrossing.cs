@@ -64,6 +64,21 @@ public static class SuefGeometricCrossing
         return run;
     }
 
+    // Shared fixed physical length primitives for water fan cuts.
+    internal static long RadialRunMicro(SphericalPoint3 center,SphericalPoint3 u,SphericalPoint3 v,int sample)
+    {
+        if(sample is <0 or >4)throw new ArgumentOutOfRangeException(nameof(sample));
+        return Run(V.From(center),V.From(u)*(4-sample)+V.From(v)*sample);
+    }
+
+    internal static long EdgeChordMicro(SphericalPoint3 u,SphericalPoint3 v)
+    {
+        var d=V.From(v)-V.From(u);
+        var n=(BigInteger)480*Scale;
+        var den=(BigInteger)11*SuefGeometricProductiveArea.CoordinateScale;
+        return Root(d.Dot(d)*n*n/(den*den));
+    }
+
     public static IReadOnlyList<Reading> Samples(SphericalPoint3 a,SphericalPoint3 b,SphericalPoint3 u,SphericalPoint3 v,
         long centerA,long centerB,SuefFaultBankRelief.Profile first,SuefFaultBankRelief.Profile second)
     {
