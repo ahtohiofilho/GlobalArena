@@ -509,6 +509,11 @@ internal sealed class SuefConsecutiveEconomicSession
         return Publish(status,buy,events,estimate,buy);
     }
 
+    internal SuefTileFinalistReview CompareTileFinalists(CivilizationId owner,int turns,int maxNativeCloses,
+        SuefTileNutritionHorizon? specialization=null,SuefTileMigrationEstimate? migration=null,
+        SuefTileProductiveInvestmentEstimate? investment=null,SuefTileGrowthEstimate? growth=null)
+        =>SuefTileFinalistReview.Prepare(this,owner,turns,maxNativeCloses,specialization,migration,investment,growth);
+
     internal SuefTileGrowthEstimate AssessTileGrowth(CivilizationId owner,ulong horizonMicro,
         BigInteger minimumCashScaled,int maxCohorts)
         =>SuefTileGrowthEstimate.Prepare(this,_settlement.Demand,owner,horizonMicro,minimumCashScaled,maxCohorts);
