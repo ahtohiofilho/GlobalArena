@@ -24,7 +24,7 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefKnownAquaticAdmission CreateAquaticAdmission()=>SuefKnownAquaticAdmission.FromPreparedFault(this);
     internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening(SuefRecomposedGroundCoastProvider? ground=null)
         =>new(this,LogisticsPolicy,ground);
-    private SuefNaturalOpeningPolicy LogisticsPolicy {get;}
+    internal SuefNaturalOpeningPolicy LogisticsPolicy {get;}
 
     internal SuefPrimaryProduction CreatePrimaryProduction()
         =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?

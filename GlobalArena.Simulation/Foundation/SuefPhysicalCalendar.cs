@@ -165,7 +165,9 @@ internal sealed class SuefPhysicalCalendar
     // accepted specialization ledger, not reconstruct it from residents.
     internal static SuefPhysicalCalendar EvaluateRecomposed(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
-        SuefRecomposedCalendarProvider provider,SuefRecomposedFirstPublication? previous=null)
+        SuefRecomposedCalendarProvider provider,SuefRecomposedFirstPublication? previous=null,
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -174,7 +176,8 @@ internal sealed class SuefPhysicalCalendar
         var specialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
             provider.Binding.SuefPhysicalParameters!.Value,session.Current.Workers.Workers);
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
-            tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous);
+            tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
+            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -212,7 +215,7 @@ internal sealed class SuefPhysicalCalendar
                 (beginning.Revision==0UL&&beginning.EdgeTravels.IsInitialized)||
                 !policy.PhysicalGroundEffort||!tileProductivity||tileSpecialization is null||
                 funding is {Count:>0}||construction is {Count:>0}||
-                productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}||
+                (beginning.Revision==0UL&&(productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}))||
                 activityOrders is {Count:>0}||occupationOrders is {Count:>0}||reassessActive||
                 electricalFunding is {Count:>0}||electricalWork is {Count:>0}||
                 industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
@@ -327,8 +330,20 @@ internal sealed class SuefPhysicalCalendar
         }
         if(productiveFunding is { Count: >0 })
         {
-            if(fundingProvider is null) throw new ArgumentException("Productive funding needs a bound provider.");
-            foreach(var order in productiveFunding) fundingProvider.ReserveProductive(fork,order);
+            if(recomposed is { } bound)
+            {
+                foreach(var order in productiveFunding)
+                {
+                    if(tileSpecialization!.Read(order.Target.Node) is not null&&!tileSpecialization.UsesCapital(order.Target))
+                        throw new InvalidOperationException("Funding conflicts with opening tile specialization.");
+                    bound.ReserveProductive(fork,order);
+                }
+            }
+            else
+            {
+                if(fundingProvider is null) throw new ArgumentException("Productive funding needs a bound provider.");
+                foreach(var order in productiveFunding) fundingProvider.ReserveProductive(fork,order);
+            }
         }
         // Match the native local-event whole-turn boundary: local activity
         // cannot share a worker's turn with travel or explicit construction.

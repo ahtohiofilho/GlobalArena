@@ -11,13 +11,18 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefPrimaryProduction Primary {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
+    private readonly ulong? _constructionRate;
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers)
     {
         _ground=consumers.CreateGroundCoast();
+        _constructionRate=consumers.LogisticsPolicy.ConstructionMoneyMicroPerWholeWork;
         Primary=consumers.CreatePrimaryProduction();
         Logistics=consumers.CreateLogisticsOpening(_ground);
         if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
     }
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
+
+    internal void ReserveProductive(WorldState.SuefGenesisExploration fork,SuefProductiveFundingOrder order)
+        =>SuefBoundNaturalLogistics.ReserveBoundProductive(fork,order,Binding,Primary,_constructionRate);
 }
