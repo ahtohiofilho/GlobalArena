@@ -82,16 +82,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" | grep -E '^GlobalArena.World/Suef(GeometricProductiveArea|GeometricTerrain|PreparedFaultWorld)\.cs
-        if: always() && steps.impact.outputs.run == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: state-hash-${{ matrix.os }}
-          path: |
-            platform.txt
-            artifacts/state-hash.trx
-          if-no-files-found: error
- >/dev/null; then
+          git diff --name-only "$BASE_SHA" "$HEAD_SHA" > changed-paths.txt
+          if grep -E '^GlobalArena.World/Suef(GeometricProductiveArea|GeometricTerrain|PreparedFaultWorld)\.cs$' changed-paths.txt >/dev/null; then
             dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName~SuefGeometricTerrainTests" --logger 'console;verbosity=normal' | tee geometric-rock.log
             grep -E 'GA_GEOMETRIC_ROCK_DIGEST [A-F0-9]{64}' geometric-rock.log
           fi
