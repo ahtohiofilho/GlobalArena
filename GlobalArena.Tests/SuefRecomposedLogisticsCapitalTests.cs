@@ -37,8 +37,11 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         Assert.False(project.IsActivated);Assert.Empty(pending.Close.Physical.InstalledDemand!.Contributions);
         Assert.Equal(funded,project.FundedMoneyMicro);
         var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,edge.FineStrategicEdgeId.Value);
+        // The checkpoint intentionally drops unused resources with no
+        // nonzero memory. Inspect the actual market's full closing quotes,
+        // not the sparse continuation checkpoint.
         FoundationLogisticsResourceProfile Profile(SuefRecomposedFirstPublication p)
-            =>Assert.Single(p.Close.Economic.History.Profiles,r=>r.Resource==resource);
+            =>Assert.Single(p.Close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource).Profile;
         Assert.Equal(0UL,Profile(pending).ActivatedCapitalMoneyMicro);
         var assignment=new FoundationConstructionWorkerAssignment(worker.Id,project.Id);
         var built=pending.Advance(empty,edgeConstruction:new[]{assignment});
