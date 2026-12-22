@@ -90,6 +90,7 @@ jobs:
             grep -E 'GA_GEOMETRIC_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_EFFECTIVE_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_RIVER_SECTION_DIGEST [A-F0-9]{64}' geometric-rock.log
+            grep -E 'GA_CALIBRATED_WORLD_DIGEST [A-F0-9]{64}' geometric-rock.log
           fi
 
       - name: Upload evidence
