@@ -45,6 +45,18 @@ public static class FoundationCapitalSensitiveCongestionPreview
             numerator, denominator);
     }
 
+    internal static FoundationWideMoney CalculateFiniteTargetRate(ulong free,ulong load,
+        FoundationFractionalCargo capacity,uint sensitivity)
+    {
+        var (n,d)=Sensitivity(sensitivity,0UL,null);
+        return FoundationPhysicalEndogenousCongestionFeedback.CalculateFiniteWideRate(free,load,capacity,n,d);
+    }
+
+    internal static FoundationWideMoney NextFiniteSurcharge(ulong free,FoundationWideMoney previous,
+        ulong load,FoundationFractionalCargo capacity,uint sensitivity,uint relaxation)
+        =>FoundationWideMoney.Relax(previous,
+            CalculateFiniteTargetRate(free,load,capacity,sensitivity)-new FoundationWideMoney(free),relaxation);
+
     /// <summary>Same historical relaxation on the surcharge alone. The
     /// output is only a candidate next-turn quote, not settled provenance.
     /// Unbounded capacity never inherits stale congestion.</summary>
