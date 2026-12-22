@@ -14,6 +14,11 @@ public partial class SuefLab
     private SuefFounderStep? _civilianMove;
     private SuefTileConversionNomination? _civilianConversion;
     private ulong _civilianPurchase;
+    private SuefRecomposedConstructionIntent? _civilianConstruction;
+    private OptionButton _civilianBuildSites=null!;
+    private LineEdit _civilianBuildAmount=null!;
+    private Button _civilianBuild=null!;
+    private IReadOnlyList<SuefRecomposedConstructionChoice> _civilianBuildChoices=Array.Empty<SuefRecomposedConstructionChoice>();
     private OptionButton _civilianProducts=null!;
     private Button _civilianConvert=null!,_civilianCancel=null!;
     private Control _civilianPanel=null!;
@@ -102,6 +107,10 @@ public partial class SuefLab
             int i=_civilianProducts.Selected;if(i>=0&&i<_civilianChoices.Count)QueueRecomposedConversion(_civilianChoices[i]);
         });
         var context=Card("CONTEXT / ORDERS");
+        _civilianBuildSites=new OptionButton();context.AddChild(_civilianBuildSites);
+        _civilianBuildAmount=new LineEdit{PlaceholderText="Investment (money)",Text="0.1"};context.AddChild(_civilianBuildAmount);
+        _civilianBuildSites.ItemSelected+=_=>RefreshRecomposedBuildAmount();
+        _civilianBuild=ActionButton(context,"Queue construction",QueueRecomposedConstruction);
         _terrainReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};context.AddChild(_terrainReadout);
         _civilianCancel=ActionButton(context,"Cancel draft (X)",ClearRecomposedDraft);
         var planet=Card("PLANET");
@@ -111,10 +120,10 @@ public partial class SuefLab
         _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
     }
 
-    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0;
+    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null;
     private void ClearRecomposedDraft()
     {
-        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_moveArmed=false;
+        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_moveArmed=false;
     }
     private void RequireEmptyRecomposedDraft()
     {
@@ -146,11 +155,39 @@ public partial class SuefLab
         if(!_civilian.ConversionChoices(_selected).Contains(choice))throw new ArgumentException("Require a viable own-site conversion.");
         _civilianConversion=choice;_moveArmed=false;
     }
+    private static string RecomputedBuildName(SuefRecomposedConstructionChoice site)
+    {
+        string label=site.Target is { } target?ProductiveName(target):
+            $"{(site.Bank.HasValue?"River port":site.Coastal?"Maritime port":"Ground connection")} → {site.Neighbor!.Value.FineStrategicCellId.Value}";
+        return site.ProjectId.HasValue?$"{label} | remaining work {site.RemainingWorkMicro/1_000_000.0:F3}":label;
+    }
+    private void RefreshRecomposedBuildAmount()
+    {
+        int i=_civilianBuildSites.Selected;
+        _civilianBuildAmount.Editable=i>=0&&i<_civilianBuildChoices.Count&&!_civilianBuildChoices[i].ProjectId.HasValue;
+        _civilianBuild.Disabled=HasRecomposedDraft||i<0||i>=_civilianBuildChoices.Count||
+            (!_civilianBuildChoices[i].ProjectId.HasValue&&_state.CashScaled<GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+    }
+    private void QueueRecomposedConstruction()
+    {
+        RequireEmptyRecomposedDraft();
+        int i=_civilianBuildSites.Selected;
+        if(i<0||i>=_civilianBuildChoices.Count)throw new InvalidOperationException("Select a local construction site.");
+        var site=_civilianBuildChoices[i];
+        ulong amount=0;
+        if(!site.ProjectId.HasValue&&(!TryReadFundingMoney(_civilianBuildAmount.Text,out amount)||amount==0UL))
+            throw new ArgumentException("Enter a positive amount with at most six decimal places.");
+        var intent=new SuefRecomposedConstructionIntent(site,amount);
+        _civilian.ValidateConstruction(_civilianView.OpeningHash,intent);
+        _civilianConstruction=intent;_moveArmed=false;
+    }
     private void AdvanceRecomposed()
     {
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
-        var next=_civilian.Submit(_civilianView.OpeningHash,moves,purchases:_civilianPurchase,conversion:_civilianConversion);
+        var next=_civilianConstruction is { } construction?
+            _civilian.SubmitConstruction(_civilianView.OpeningHash,construction):
+            _civilian.Submit(_civilianView.OpeningHash,moves,purchases:_civilianPurchase,conversion:_civilianConversion);
         ClearRecomposedDraft();
         GD.Print($"GA_SUEF_RECOMPOSED_TURN revision={next.Snapshot.Turn} submit_ms={watch.ElapsedMilliseconds}");
     }
@@ -194,10 +231,15 @@ public partial class SuefLab
         _civilianConvert.Disabled=_civilianChoices.Count==0;
         _move.Disabled=w is null||HasRecomposedDraft||_atlas||_civilian.MoveChoices(w.Worker).Count==0;
         _civilianCancel.Disabled=!HasRecomposedDraft&&!_moveArmed;
+        _civilianBuildChoices=w is null||HasRecomposedDraft?Array.Empty<SuefRecomposedConstructionChoice>():_civilian.ConstructionChoices(w.Worker);
+        _civilianBuildSites.Clear();
+        foreach(var site in _civilianBuildChoices)_civilianBuildSites.AddItem(RecomputedBuildName(site));
+        RefreshRecomposedBuildAmount();
         var tile=_selectedTile is { } selected?_map.Tiles.FirstOrDefault(t=>t.State.Tile==selected):null;
         string draft=_civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
-            _civilianPurchase>0?"Purchase one worker":"None";
+            _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
+                $"{RecomputedBuildName(b.Site)} | {(b.Site.ProjectId.HasValue?"Assign work":FormatMicro(b.MoneyMicro))}":"None";
         _terrainReadout.Text=(tile is null?"":$"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
             $"Pending: {draft}\nOwn active / funded projects: {_state.OwnGroundProjects.Count+_state.OwnProductiveProjects.Count}\nE publishes; X cancels.";
     }
