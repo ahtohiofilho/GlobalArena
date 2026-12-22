@@ -53,10 +53,10 @@ internal sealed class SuefPreparedFaultConsumers
         // not a calibrated navigability cutoff.
         if(world.CalibratedAquatic is { } calibration)
         {
-            if(world.WaterGeometry.Borders.Values.Any(b=>b.DirectPassage&&b.Wet.EffectiveWidthMicro is not >0L)||
+            if(world.WaterGeometry.Borders.Values.Any(b=>b.DirectPassage&&b.Wet.EffectiveWidthPico is not >0L)||
                 Aquatic.Reaches.Values.Any(r=>r.Geometry is not { } geometry||
                     !world.RiverSections!.Reaches.TryGetValue(geometry.Link,out var section)||
-                    !section.WithinApproachSpan||section.Limiting.Section.EffectiveWidthMicro is not >0L))
+                    !section.WithinApproachSpan||section.Limiting.Section.EffectiveWidthPico is not >0L))
                 throw new InvalidOperationException("Calibrated aquatic preparation has unresolved effective border or river sections.");
             _=SuefAquaticWidthCapacity.ForWidth(SuefGeometricCrossing.Scale,calibration.CargoPerGaWidth);
         }
