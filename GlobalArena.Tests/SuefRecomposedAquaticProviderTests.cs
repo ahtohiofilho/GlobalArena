@@ -38,6 +38,18 @@ public sealed class SuefRecomposedAquaticProviderTests
             {
                 Assert.Equal(q.Flow,reach!.FlowRaw);Assert.Equal(q.Capacity,reach.ReferenceCargoMicro);
                 Assert.Equal(q.Rate,reach.FreeRate);Assert.Equal(q.FromVertex,reach.From);Assert.Equal(q.ToVertex,reach.To);
+                Assert.True(q.Geometry.HasValue);
+                var geometry=q.Geometry!.Value;
+                Assert.Equal(id,geometry.Edge);Assert.Equal(q.Flow,geometry.FlowRaw);
+                Assert.Equal(q.Head,geometry.HeadSumRaw);
+                Assert.Equal(world.RiverGeometry[geometry.Link],geometry);
+                Assert.InRange(q.ThermalAvailabilityMicro,1,FoundationFineRiverThermalNavigation.Scale);
+                var directional=FoundationRiverDirectionalFreightPreview.Quote(policy.SeaRate,geometry.UnitLengthHeadSumRaw);
+                ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(q.Flow,geometry.UnitLengthHeadSumRaw,
+                    q.ThermalAvailabilityMicro,policy.SeaRate);
+                Assert.Equal(new FoundationRiverDirectionalRate(checked(directional.DownstreamUnitCostMicro+extra),
+                    checked(directional.UpstreamUnitCostMicro+extra)),q.Rate);
+
                 var a=FoundationAquaticLocation.River(id);
                 foreach(var v in e.IncidentVertexIds)
                 {
