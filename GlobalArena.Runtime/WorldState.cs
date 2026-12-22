@@ -1076,13 +1076,20 @@ public sealed partial class WorldState
         if ((worldBinding?.IsSuefWorld==true) != (suefExploration is not null))
             throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
         suefExploration?.RequireMatches(workerState);
-        // Revision-zero physical calendar proposals may carry pending
-        // travel in their private fork. Treasury, military authority and
-        // advancing the revision remain forbidden until settlement binds.
+        // Recomposition currently admits only the verified first
+        // civilian close. The ordinary revision API still lacks the
+        // required exploration and close evidence. All later turns,
+        // commissioned assets and military authority remain gated.
         if(worldBinding?.IsRecomposedSuefWorld==true &&
-            (revision!=0UL||treasuryState.IsInitialized||
-             warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0))
-            throw new InvalidOperationException("Recomposed runtime is restricted to opening exploration and calendar proposals.");
+            (revision>1UL||treasuryState.IsInitialized!=(revision==1UL)||
+             (revision==1UL&&(treasuryState.LastSettledEconomicCycleOrdinal!=1UL||
+                 suefEconomicCloseDigest is null))||
+             transportState.IsInitialized||warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0||
+             constructions?.IsInitialized==true||productiveInfrastructure?.IsInitialized==true||
+             purchasedDemography?.IsInitialized==true||suefCapitalTracking is not null||
+             treasuryState.SuefElectricalProjects.Count!=0||treasuryState.SuefIndustrialProjects.Count!=0||
+             treasuryState.LastSuefMaintenanceSettlementCycleOrdinal.HasValue))
+            throw new InvalidOperationException("Recomposed runtime currently admits only the first verified civilian close.");
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         // Verified economic publication owns loss authority. Every state
