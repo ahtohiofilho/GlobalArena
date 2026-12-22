@@ -34,9 +34,10 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null)
+        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
         =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction,
-            edgeFunding,edgeConstruction,growthOrders);
+            edgeFunding,edgeConstruction,growthOrders,occupationOrders:occupationOrders);
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
@@ -63,19 +64,32 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,PhysicalWorkerId? hypotheticalParent=null)
+        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,PhysicalWorkerId? hypotheticalParent=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
         var roads=edgeFunding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
         var roadWork=edgeConstruction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
         var purchases=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var steps=commands.ToArray();
+        if(occupations.Length!=0)
+        {
+            // This increment admits one collective stationary conversion,
+            // without mixing it with movement, purchases or construction.
+            if(previous is null||steps.Length!=0||funding.Length!=0||work.Length!=0||
+                roads.Length!=0||roadWork.Length!=0||purchases.Length!=0||hypotheticalParent.HasValue)
+                throw new ArgumentException("Conversion requires a separate accepted stationary close.");
+            previous.RequireCollectiveConversion(occupations);
+            occupations=occupations.OrderBy(o=>o.Worker.Value).ToArray();
+        }
         if(provider.PurchasedGrowth is null&&(purchases.Length!=0||session.Current.PurchasedDemography.IsInitialized))
             throw new InvalidOperationException("Purchased growth is not enabled.");
         if(hypotheticalParent.HasValue&&(previous is null||purchases.Length!=1||purchases[0].Quantity!=1UL||
             funding.Length!=0||work.Length!=0||roads.Length!=0||roadWork.Length!=0))
             throw new InvalidOperationException("Hypothetical growth requires a stationary single-purchase branch.");
-        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work,roads,roadWork);
+        var close=SuefRecomposedEconomicClose.Evaluate(session,steps,time,provider,settlement,policy,previous,funding,work,roads,roadWork,occupations);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
         var reservations=Array.Empty<SuefGrowthPurchaseReservation>();
@@ -119,7 +133,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         var tracking=SuefRecomposedMaintenance.Advance(close,provider,maintenance);
         var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance,growthDebits);
         var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
-            provider,tracking,sustainability,roads,roadWork,reservations);
+            provider,tracking,sustainability,roads,roadWork,reservations,occupations);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking);
         if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
@@ -164,7 +178,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<FoundationProductiveWorkerAssignment> work,SuefRecomposedCalendarProvider provider,
         SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability,
         IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork,
-        IReadOnlyList<SuefGrowthPurchaseReservation> growth)
+        IReadOnlyList<SuefGrowthPurchaseReservation> growth,IReadOnlyList<SuefLocalOccupationOrder> occupations)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -293,6 +307,16 @@ internal sealed partial class SuefRecomposedFirstPublication
             w.Write(nutrition.SourceCycle);w.Write(nutrition.Records.Count);
             foreach(var row in nutrition.Records.OrderBy(r=>r.Worker.Value))
             {w.Write(row.Worker.Value);w.Write(row.Owner.Value);Money(row.EfficiencyMicro);}
+        }
+        if(occupations.Count!=0)
+        {
+            w.Write("GA-SUEF-RECOMPOSED-COLLECTIVE-CONVERSION-V1");
+            w.Write(occupations.Count);
+            foreach(var order in occupations)
+            {
+                w.Write(order.Owner.Value);w.Write(order.Worker.Value);
+                w.Write(order.Node.FineStrategicCellId.Value);w.Write((uint)order.Occupation);w.Write(order.Commodity.Value);
+            }
         }
         w.Flush();return Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
     }
