@@ -1,0 +1,99 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefTileMultiOwnerPreviewTests
+{
+    [Fact]
+    public void CollectiveConversionUsesSellerSpecificPathsAndSeparateOwnerResults()
+    {
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,1);
+        var game=config.Start();var rules=config.Rules;var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var first=Assert.Single(game.Session.Current.Workers.Workers);
+        var owner=first.Owner;var node=first.TacticalTileId!.Value;
+        var multi=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,2);
+        var foreign=multi.Roster.Civilizations.Single(o=>o!=owner);
+        var surface=geography.Surface;var topology=surface.Source.World.PhysicalTopology;
+        var second=new PhysicalWorkerRuntimeRecord(new(first.Id.Value+1UL),owner,first.CellId,
+            first.Commodity,first.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,first.DemandMultiplierMicro,node,first.Occupation);
+        WorldState.SuefGenesisExploration? genesis=null;
+        PhysicalTacticalTileId source=default;
+        var candidates=topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].AdjacentCellIds
+            .Where(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land)
+            .Select(id=>new PhysicalTacticalTileId(topology.Parameters,id))
+            .SelectMany(tile=>primary.Crops.Values.Select(item=>(Tile:tile,Item:item,
+                Output:primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput)))
+            .Where(c=>c.Output>0UL).OrderByDescending(c=>c.Output)
+            .ThenBy(c=>c.Tile.FineStrategicCellId.Value).ThenBy(c=>c.Item.Value);
+        foreach(var c in candidates)
+        {
+            var region=geography.Boards.Where(p=>p.Value.Contains(c.Tile.FineStrategicCellId))
+                .OrderBy(p=>p.Key.Value).First().Key;
+            var supplier=new PhysicalWorkerRuntimeRecord(new(first.Id.Value+2UL),foreign,region,c.Item,c.Output,
+                PhysicalWorkerActivity.Producing,first.DemandMultiplierMicro,c.Tile,PhysicalWorkerOccupation.Agriculture);
+            var proposed=WorldState.SuefGenesisExploration.Create(geography,multi.Roster,
+                new PhysicalWorkerRuntimeState(new[]{first,second,supplier},true,true),rules.Nutrition);
+            if(!proposed.KnownLand(owner).Crossings.Any(e=>
+                (e.A==node&&e.B==c.Tile)||(e.B==node&&e.A==c.Tile)))continue;
+            genesis=proposed;source=c.Tile;break;
+        }
+        Assert.NotNull(genesis);
+        // Established low-freight diagnostic fixture, not a gameplay calibration.
+        var logistics=rules.Logistics with {Operating=rules.Logistics.Operating with {
+            LandBaseMicro=1_000UL,ReliefMicro=0UL,ClimateMicro=0UL,DrainageMicro=0UL}};
+        var provider=new SuefBoundNaturalLogistics(geography,logistics,primaryProduction:primary,
+            inventoryDemand:rules.InventoryDemand,settleExperimentalMaintenance:true);
+        var session=new SuefConsecutiveEconomicSession(genesis!,multi.Rules.Time,provider,multi.Rules.Settlement,multi.Rules.Cycle,
+            specializeTiles:true,tileProductivity:true);
+        var commands=Array.Empty<SuefFounderStep>();
+        session.Advance(commands);
+        var opening=session.Current;
+        var paths=session.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        Assert.Equal(2L,paths.PairCount);
+        Assert.Contains((foreign,source),paths.Origins);
+        Assert.Contains(source,paths.Nodes);
+        Assert.Throws<InvalidOperationException>(()=>session.PreviewTileMultiOwnerNetwork(paths,owner,node,first.Id,100,1L));
+        var read=session.PreviewTileMultiOwnerNetwork(paths,owner,node,first.Id,100,1000L);
+        Assert.InRange(read.BuyerChecks,1L,read.BuyerCheckBound);
+        Assert.True(read.QuoteCount<=100);
+        var change=read.Options.First(o=>o.Choice!.Item!=first.Commodity&&o.Choice.Occupation==PhysicalWorkerOccupation.Agriculture);
+        Assert.Equal(2,change.Choice!.Orders.Count);
+        Assert.All(change.Choice.Orders,o=>Assert.Equal(owner,o.Owner));
+        Assert.Contains(read.Baseline.Goods.SelectMany(g=>g.Shipments),l=>l.Seller!=l.Buyer);
+        foreach(var market in read.Baseline.Goods.Where(g=>g.Item!=first.Commodity&&g.Item!=change.Choice.Item))
+            Assert.Same(market,change.Goods.Single(g=>g.Item==market.Item));
+        foreach(var arm in new[]{read.Baseline,change})
+        {
+            var fork=session.ForkForDiagnostics();
+            var close=fork.Advance(commands,occupationOrders:arm.Choice?.Orders);
+            foreach(var good in arm.Goods)
+            {
+                foreach(var market in good.Receipts)
+                {
+                    ulong received=close.Witness.Lines.Where(l=>l.BuyerTile==market.Input.Node&&
+                        l.Buyer==market.Input.Owner&&l.Commodity==good.Item)
+                        .Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro));
+                    Assert.Equal(market.ReceivedMicro,received);
+                }
+                foreach(var lot in close.Witness.Supply.Where(l=>l.Commodity==good.Item))
+                    Assert.Equal(lot.CapacityMicroPerTurn,good.Shipments.Where(l=>l.Source==lot.Tile&&l.Seller==lot.Owner)
+                        .Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
+            }
+            foreach(var finance in close.Sustainability!.Finances)
+                Assert.Equal(arm.Result(finance.Owner),finance.OperatingResultScaled);
+            Assert.Equal(opening.Workers.Workers.Single(w=>w.Owner==foreign).Commodity,
+                close.State.Workers.Workers.Single(w=>w.Owner==foreign).Commodity);
+        }
+        Assert.Same(opening,session.Current);
+        Assert.True(read.IsCurrent);
+        session.Advance(commands);
+        Assert.False(read.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>read.RequireMatches(session));
+    }
+}
