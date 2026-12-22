@@ -91,6 +91,17 @@ public sealed class SuefMultiplanetAquaticCalibrationTests
             var sea=ocean.OrderBy(v=>v).ToArray();var lakes=inland.OrderBy(v=>v).ToArray();
             var seams=weighted.Tiles.Values.Where(t=>t.Open).SelectMany(t=>t.Seams)
                 .Where(s=>s.Cut.WidthMicro>0).Select(s=>s.Cut.EffectiveWidthMicro!.Value).OrderBy(v=>v).ToArray();
+            var physicalCuts=weighted.Tiles.Values.Where(t=>t.Open).SelectMany(t=>t.Seams)
+                .Where(s=>s.Cut.WidthMicro>0).Select(s=>s.Cut).ToArray();
+            Assert.All(physicalCuts,s=>Assert.True(s.EffectiveWidthPico!.Value>=
+                s.EffectiveWidthMicro!.Value*SuefGeometricWater.PicoPerMicro));
+            int recovered=physicalCuts.Count(s=>s.EffectiveWidthMicro==0&&s.EffectiveWidthPico>0);
+            int unresolved=physicalCuts.Count(s=>s.EffectiveWidthPico==0);
+            int zeroPreciseBorder=open.Count(b=>weighted.Borders[b.Edge].Wet.EffectiveWidthPico==0);
+            long minPico=physicalCuts.Where(s=>s.EffectiveWidthPico>0)
+                .Min(s=>s.EffectiveWidthPico!.Value);
+            Assert.Equal(seams.Count(v=>v==0),recovered+unresolved);
+            Console.WriteLine($"GA_PRECISE_PLANET seed={seed} model={model} d0={depthGroup.Key} recovered={recovered} unresolved={unresolved} zero_border={zeroPreciseBorder} min_pico={minPico}");
             Assert.Equal(open.Length,sea.Length+lakes.Length);
             Assert.NotEmpty(sea);
             Console.WriteLine($"GA_AQUATIC_PLANET_WATER seed={seed} model={model} target_land={land} d0={depthGroup.Key} sea_count={sea.Length} sea_width_q={Distribution(sea)} lake_count={lakes.Length} lake_width_q={Distribution(lakes)} seams={seams.Length} seam_width_q={Distribution(seams)} zero_border={sea.Count(v=>v==0)+lakes.Count(v=>v==0)} zero_seam={seams.Count(v=>v==0)} prepare_ms={prepareMs} weighted_ms={readMs}");
