@@ -8,7 +8,10 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefRecomposedLogisticsLab
 {
     internal sealed record Quote(StrategicEdgeId Edge,ulong Rate,ulong Capital,ulong? GroundEffort,
-        ulong Cargo,long RiverFlow,long ResistanceRaw,long WallRaw);
+        ulong Cargo,long RiverFlow,long ResistanceRaw,long WallRaw)
+    {
+        internal SuefGeometricCrossing.Reading? GroundGeometry {get;init;}
+    }
     internal sealed record Result(IReadOnlyList<Quote> Quotes,IReadOnlyList<StrategicEdgeId> UnresolvedCoasts,
         IReadOnlyList<StrategicEdgeId> ParallelRivers,int SplitRiverEdges)
     {
@@ -19,7 +22,7 @@ internal static class SuefRecomposedLogisticsLab
     internal static Result Read(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
         SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
-        SuefNaturalOpeningPolicy policy,long reference)
+        SuefNaturalOpeningPolicy policy,long reference,StrategicSphericalGeometry? geometric=null)
     {
         if(reference<=0||soil.Count!=topology.Cells.Count||geography.Tiles.Count!=soil.Count||
             !policy.Operating.SampledCrossingRelief||!policy.Construction.SampledLandRelief)
@@ -42,17 +45,24 @@ internal static class SuefRecomposedLogisticsLab
                 if(reaches.Length>1){parallel.Add(e.Id);continue;}
                 long flow=reaches.Length==0?0:reaches[0].Flow.Raw;
                 if(flow>0&&relief.IsSplit(e.Id))splitRiver++;
-                var r=SuefFaultQuadraticResistance.Ground(relief.Bank(e.Id,a),relief.Bank(e.Id,b),
-                    relief.Center(a),relief.Center(b),reference);
-                var q=SuefFaultLogisticsQuoteLab.Ground(policy.Operating,policy.Construction,r,
-                    ta.TemperatureRaw,ma.EffectiveMoistureRaw,tb.TemperatureRaw,mb.EffectiveMoistureRaw,flow);
+                SuefGeometricCrossing.Reading? measured=geometric is null?null:
+                    SuefGeometricCrossing.Ground(geometric,relief,a,b,e.Id,e.IncidentVertexIds[0],e.IncidentVertexIds[1],reference);
+                SuefFaultQuadraticResistance.Reading r=measured.HasValue?default:
+                    SuefFaultQuadraticResistance.Ground(relief.Bank(e.Id,a),relief.Bank(e.Id,b),
+                        relief.Center(a),relief.Center(b),reference);
+                var q=measured is { } crossing?
+                    SuefFaultLogisticsQuoteLab.Ground(policy.Operating,policy.Construction,crossing,reference,
+                        ta.TemperatureRaw,ma.EffectiveMoistureRaw,tb.TemperatureRaw,mb.EffectiveMoistureRaw,flow):
+                    SuefFaultLogisticsQuoteLab.Ground(policy.Operating,policy.Construction,r,
+                        ta.TemperatureRaw,ma.EffectiveMoistureRaw,tb.TemperatureRaw,mb.EffectiveMoistureRaw,flow);
                 ulong channel=policy.FlowDependentCrossingEffort?
                     SuefMilitaryEnvironmentPolicy.ChannelEffortMicro(policy.Operating.Transverse(flow),policy.Operating.LandBaseMicro):
                     flow>0?1_000_000UL:0UL;
                 ulong effort=SuefMilitaryEnvironmentPolicy.NaturalPhysicalEffortMicro(q.NonChannelRate,policy.Operating.LandBaseMicro,
                     FoundationLandClimateResponse.SnowCoverageMicro(ta.TemperatureRaw),
                     FoundationLandClimateResponse.SnowCoverageMicro(tb.TemperatureRaw),channel);
-                quotes.Add(new(e.Id,q.Rate,q.CapitalReference,effort,policy.GroundCargo,flow,r.ResistanceRaw,r.WallRaw));
+                quotes.Add(new Quote(e.Id,q.Rate,q.CapitalReference,effort,policy.GroundCargo,flow,
+                    measured?.ResistanceRaw(reference)??r.ResistanceRaw,measured?.WallRaw??r.WallRaw){GroundGeometry=measured});
             }
             else if((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||
                 (sb==FoundationFineSurfaceKind.Land&&sa==FoundationFineSurfaceKind.OpenWater))
