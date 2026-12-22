@@ -31,6 +31,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
+    private readonly bool _exactInputs;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
@@ -65,7 +66,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
         Func<FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactRate=null,
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactInteriorPrice=null)
     {
-        _seaQuote=seaQuote;_interior=interior;
+        _seaQuote=seaQuote;_interior=interior;_exactInputs=exactRate is not null||exactInteriorPrice is not null;
         _interiorPrice=exactInteriorPrice??(interiorPrice is null?null:(p,a,b)=>new FoundationWideMoney(interiorPrice(p,a,b)));
         if(_interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
         _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
@@ -144,6 +145,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private IReadOnlyDictionary<StrategicCellId,Outcome?> FindRoutesCore(
         StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly)
     {
+        if(_exactInputs&&!exactOnly)throw new InvalidOperationException("Exact quotation requires exact route evidence.");
         ArgumentNullException.ThrowIfNull(destinations);
         var start = FoundationMixedLocation.Ground(origin);
         var targets = destinations.Distinct().ToDictionary(d => FoundationMixedLocation.Ground(d), d => d);
@@ -249,8 +251,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
         FoundationExactAutonomySearchResult BuildExact(Label winner)
         {
             var steps=new List<FoundationExactAutonomyStep>();
-            for(var at=winner;at.Parent is { } parent;at=parent)
-                steps.Add(new(parent.At,at.At,at.Via?.Link,at.Scale,
+            for(var at=winner;at.Parent is not null;at=at.Parent!)
+                steps.Add(new(at.Parent.At,at.At,at.Via?.Link,at.Scale,
                     at.Via?.Additive??new FoundationWideMoney(at.Scale!.TotalHalfMicro),
                     at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total));
             steps.Reverse();
