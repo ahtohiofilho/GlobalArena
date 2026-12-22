@@ -1,0 +1,15 @@
+# ECON-TERR-01 — Deterministic single-tile productivity law
+
+Base WORLDGEN-16B #1632 / 8a37c3f: four successful workflow conclusions (focused tests executed; other workflows explicitly skipped per plan). This is an isolated math contract; no gameplay change, no replacement of the old territorial profile yet.
+
+P = G sqrt(2 N (1+K)/(1+K+N²)), Q = N P, N_opt = sqrt(1+K). N = aggregate productive occupation in worker-turns; K = surviving commissioned productive capital I divided by positive monetary reference R. G is the natural primitive baseline of one full worker at zero capital, including primitive efficiency once where applicable. No nutrition, industrial effects, prices, logistics or weights embedded.
+
+N=0 gives P=Q=0. P rises to its technical maximum then declines gently near the optimum; normalized P/Pmax = sqrt(2r/(1+r²)), r=N/N_opt. Q is strictly increasing for G>0 and N>0 in real arithmetic; quantized output can plateau. It is not globally concave: marginal Q initially rises then falls, with inflection at N=sqrt(2sqrt(7)-5) N_opt. Fixed N has finite capital asymptote. No population target, hard ceiling, extra pressure coefficient or minimum positive yield.
+
+For u=1e6, n=productive effort microturns, a=R+I, g=natural microgoods, P² = g² 2 n u a/(a u²+R n²). Q² = P² n²/u². Integer floor square roots on exact rational numerators, reusing existing deterministic root. Aggregate Q has its own floor; never derive it from a truncated average. Wide BigInteger results avoid artificial range limits; later accounting integration must explicitly check bounds and allocate any rounding residual. No floating point, no per-worker accumulation, no new default reference or primitive coefficient. A future opportunity query at an empty tile must quote proposed effort, not P(0).
+
+Later integration must aggregate physical productive time N separately from prior nutrition-weighted effective work W, apply H once, and decide deterministic attribution of aggregate goods to workers. Q here is neutral homogeneous output, not an unconditional guarantee of monotonic realized output with heterogeneous nutrition. Capital normalization and allocation are not new gameplay decisions in this increment; calibration and maintenance stay with existing infrastructure. Preserve the old law until the new tile specialization profile is admitted.
+
+Tests: reference, zero, input boundaries, fractional effort, moving optimum, gentle departure, relative symmetry, monotone total at practical sample sizes, initial rising then diminishing marginal, capital normalization, exact square inequalities including wide values, independent rounding. Select only FoundationTileProductivityLawTests: no runtime caller or changed dependency, compile existing test project and console. No viewer, depth or canonical hash changes. CI pending. No merge or checkpoint mutation.
+
+Next: ECON-TERR-02 persistent tile specialization and compatible orders, founders and capital; then ECON-TERR-03 economic integration.
