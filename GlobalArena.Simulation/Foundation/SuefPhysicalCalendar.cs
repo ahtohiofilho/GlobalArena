@@ -145,7 +145,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
         IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
-        SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false)
+        SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false,
+        FoundationTileSpecializationState? tileSpecialization=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -420,8 +421,48 @@ internal sealed class SuefPhysicalCalendar
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
         SuefIndustrialConstructionCalendar.Work(fork,factoryWork,cursor,timeline);
+        // Resolve productive intent only after all movement and temporary
+        // work. A completed journey is never refused because its former
+        // occupation is incompatible with the destination. A carried
+        // journey has no arrival admission yet. No winner by arrival order.
+        if(tileProductivity&&events.Any(e=>e.Kind==SuefCalendarMotionKind.Arrive))
+        {
+            if(tileSpecialization is null)
+                throw new InvalidOperationException("Specialized migration requires the session's opening selection.");
+            var arrived=events.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive)
+                .Select(e=>e.Step.Worker).ToHashSet();
+            var explicitSelections=occupations.GroupBy(o=>o.Node).ToDictionary(g=>g.Key,g=>
+            {
+                var first=g.First();
+                if(g.Any(o=>o.Commodity!=first.Commodity||o.Occupation!=first.Occupation))
+                    throw new InvalidOperationException("Incompatible explicit productive orders on one tile.");
+                return new FoundationTileSpecialization(g.Key,first.Occupation,first.Commodity);
+            });
+            // Snapshot groups before changing any activity. An old
+            // selection remains binding even on an unoccupied tile.
+            var groups=fork.Current.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)
+                .GroupBy(w=>w.TacticalTileId!.Value).ToArray();
+            foreach(var group in groups)
+            {
+                if(!group.Any(w=>arrived.Contains(w.Id)))continue;
+                var selected=explicitSelections.GetValueOrDefault(group.Key)??tileSpecialization.Read(group.Key);
+                if(selected is null)
+                {
+                    // A virgin tile with a stationary incumbent uses
+                    // that intent; otherwise all arriving intents must
+                    // agree. Conflicting arrivals all wait idle.
+                    var incumbent=group.Where(w=>!arrived.Contains(w.Id)).ToArray();
+                    var intents=(incumbent.Length==0?group.AsEnumerable():incumbent)
+                        .Select(w=>(Role:w.Occupation!.Value,Item:w.Commodity)).Distinct().ToArray();
+                    if(intents.Length==1)selected=new(group.Key,intents[0].Role,intents[0].Item);
+                }
+                foreach(var w in group.Where(w=>arrived.Contains(w.Id)))
+                    if(selected is null||w.Occupation!=selected.Occupation||w.Commodity!=selected.Item)
+                        fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
+            }
+        }
         // Independent clocks, no global serial worker time. A pending
-        // journey consumes all available time; only arrival resumes work.
+        // journey consumes all available time; compatible arrival resumes work.
         foreach(var worker in beginning.Workers.Workers)
         {
             uint spent=cursor[worker.Id];

@@ -1721,7 +1721,7 @@ internal sealed class SuefConsecutiveEconomicSession
         if(!expected.HasValue)return Advance(commands);
         var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,
             _settlement,_policy,_previous,funding:funding,construction:construction,
-            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,tileProductivity:TileProductivity);
+            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,tileProductivity:TileProductivity,tileSpecialization:_tileSpecialization);
         var reading=SuefFirstEconomicPublication.PublishVerified(proposal);
         if(reading.Hash!=expected.Value)
             throw new InvalidOperationException("Strategic first close diverged from selected native arm.");
@@ -4139,7 +4139,7 @@ internal sealed class SuefConsecutiveEconomicSession
     {
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements,militaryHostility,militaryInfrastructure,TileProductivity);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements,militaryHostility,militaryInfrastructure,TileProductivity,_tileSpecialization);
         return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 
@@ -4156,7 +4156,7 @@ internal sealed class SuefConsecutiveEconomicSession
             throw new ArgumentException("Economic session opening policy mismatch.");
         // Replay always uses the session's own prepared provider, never a
         // caller-substituted geography or mutable agreement snapshot.
-        var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected with { Provider=_provider },_previous);
+        var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected with { Provider=_provider },_previous,_tileSpecialization);
         var verification=MeasureTurnPhases?Sample(at,allocated):default;
         if(MeasureTurnPhases) { at=Stopwatch.GetTimestamp(); allocated=GC.GetAllocatedBytesForCurrentThread(); }
         // Candidate specialization is reconstructed only from the verified
