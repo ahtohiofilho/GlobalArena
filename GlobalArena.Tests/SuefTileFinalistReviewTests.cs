@@ -94,7 +94,23 @@ public sealed class SuefTileFinalistReviewTests
         Assert.Equal(3,actualGroups.Sum(g=>g.ParentCount));
         int required=2*(4+actualGroups.Length);
         Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,required-1,specialization,migration,investment,growth));
-        var review=session.CompareTileFinalists(owner,2,required,specialization,migration,investment,growth);
+        var limits=new SuefTileShortlistLimits(4,1000,10000L,2,2L,int.MaxValue,3,required);
+        var request=new SuefTileShortlistRequest(owner,2,0,
+            new[]{new SuefTileSpecializationNomination(node,first.Id)},new[]{step},permission,
+            new[]{new SuefTileInvestmentNomination(first.CellId,funding,second.Id)},true,limits);
+        Assert.Throws<InvalidOperationException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxCandidates=3}}));
+        Assert.Throws<InvalidOperationException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxQuotes=1}}));
+        var shortlist=session.ReviewTileShortlist(request);
+        Assert.Equal(4,shortlist.ExaminedCandidates);
+        Assert.Equal(1,shortlist.InvestmentChecks);
+        Assert.Equal(growth.Cohorts.Count,shortlist.GrowthCohorts);
+        Assert.Equal(shortlist.Specialization!.QuoteCount+shortlist.Migration!.QuoteCount,shortlist.QuoteCount);
+        Assert.Equal(shortlist.Specialization.BuyerChecks,shortlist.BuyerChecks);
+        Assert.Equal(step,shortlist.Migration.Step);
+        Assert.Equal(funding,Assert.Single(shortlist.Investment!.Draft.Productive));
+        Assert.Equal(growth.Score,shortlist.Growth!.Score);
+        Assert.Equal(specialization.Improvement?.Result(owner),shortlist.Specialization.Improvement?.Result(owner));
+        var review=shortlist.Review;
         Assert.True(review.IsCurrent);Assert.Same(opening,session.Current);Assert.Same(accepted,session.LatestAccepted);
         Assert.Equal(required,review.NativeCloseCount);
         Assert.Equal(3,review.Alternatives.Count);
