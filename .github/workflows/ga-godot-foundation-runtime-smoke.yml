@@ -920,6 +920,7 @@ jobs:
           grep -q 'GA_SUEF_COAST_AB_PASS .* geometry=true restored=true' "$log"
           grep -q 'GA_SUEF_FROZEN_SHORE_PASS .* snow=true geometry=true' "$log"
           grep -q 'GA_SUEF_FAULT_ROCK_PASS .* both_material_modes=true geometry=true' "$log"
+          grep -q 'GA_SUEF_LAND_SLOPE_PASS .* restored=true' "$log"
           grep -q 'GA_SUEF_SCOPED_RELIEF_PASS pair=true hidden_bank=false restored=true' "$log"
           for frame in fault-review-atlas fault-review-on fault-review-off fault-review-rotated fault-shore-donor fault-shore-beach fault-shore-frozen; do
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
