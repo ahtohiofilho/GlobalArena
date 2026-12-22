@@ -298,7 +298,7 @@ internal sealed class SuefAquaticResourceScope
             throw new ArgumentException("Coastal scale opening is not bound to this resource scope.",nameof(opening));
         RequireOpening(autonomy.Graph,autonomy.Prior,autonomy.Penalty);
         var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(opening,cargoUnitCode,deliveries);
-        return ProjectNext(audit.Loads,autonomy.Prior,congestionRelaxation,learningRelaxation,audit.CoastalScaleLoads);
+        return ProjectNext(audit.Loads,autonomy.Prior,congestionRelaxation,learningRelaxation,audit.CoastalScaleLoads,audit.InteriorTransits);
     }
 
     /// <summary>Project hypothetical cargo from selected, cost-audited graph
@@ -340,7 +340,7 @@ internal sealed class SuefAquaticResourceScope
             throw new ArgumentException("Foreign autonomy opening.",nameof(opening));
         RequireOpening(opening.Graph,opening.Prior,opening.Penalty);
         var audit=FoundationMixedRouteAuditor.AuditSuefAutonomy(opening,cargoUnitCode,deliveries);
-        return ProjectNext(audit.Loads,opening.Prior,congestionRelaxation,learningRelaxation);
+        return ProjectNext(audit.Loads,opening.Prior,congestionRelaxation,learningRelaxation,interior:audit.InteriorTransits);
     }
 
     private void RequireOpening(SuefFrozenMixedFreight graph,SuefAquaticHistory? prior,uint penalty)
@@ -359,16 +359,41 @@ internal sealed class SuefAquaticResourceScope
 
     private SuefAquaticHistory ProjectNext(IEnumerable<FoundationMixedDirectedCargoLoad> traffic,
         SuefAquaticHistory? prior,uint congestionRelaxation,uint learningRelaxation,
-        IEnumerable<FoundationCoastalScaleCargoLoad>? coastalLoads=null)
+        IEnumerable<FoundationCoastalScaleCargoLoad>? coastalLoads=null,
+        IEnumerable<SuefInteriorWaterTransit.Receipt>? interior=null)
     {
         var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
         var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
         Accumulate(traffic,coastalLoads,loads,observed);
-        var next=FoundationLogisticsResourceCongestionPreview.Next(_profiles.Values,
-            loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,prior?.Quotes);
+        var profiles=_profiles.ToDictionary(p=>p.Key,p=>p.Value);
+        foreach(var q in prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>())
+            if(q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam)profiles[q.Profile.Resource]=q.Profile;
+        AccumulateInterior(interior??Array.Empty<SuefInteriorWaterTransit.Receipt>(),profiles,loads);
+        var next=FoundationLogisticsResourceCongestionPreview.NextSparse(profiles.Values,
+            loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
+            prior?.Quotes.ToDictionary(q=>q.Profile.Resource,q=>(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro))??new());
         var memory=FoundationUniversalUseConsolidationPreview.Next(_references,observed,
             prior?.Memory ?? new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
         return new(this,next,memory);
+    }
+
+    private void AccumulateInterior(IEnumerable<SuefInteriorWaterTransit.Receipt> receipts,
+        Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> profiles,
+        Dictionary<FoundationLogisticsResourceKey,ulong> loads)
+    {
+        if(Interior is not { } book)
+        {
+            if(receipts.Any())throw new ArgumentException("Interior receipts require recomposed geometry.");
+            return;
+        }
+        foreach(var load in book.Project(receipts))
+        {
+            var profile=book.Profile(load,_referenceCargo,_sensitivity.RiverMicro,_seaReference);
+            if(profiles.TryGetValue(profile.Resource,out var old)&&old!=profile)
+                throw new InvalidOperationException("Conflicting physical seam profile.");
+            profiles[profile.Resource]=profile;
+            loads[profile.Resource]=checked(loads.GetValueOrDefault(profile.Resource)+load.CargoMicro);
+        }
     }
 
     private void Accumulate(IEnumerable<FoundationMixedDirectedCargoLoad> traffic,
@@ -545,7 +570,8 @@ internal sealed class SuefAquaticResourceScope
                         (byte)p.Key.Kind,p.Key.Primary,p.Key.Secondary,p.Value)).ToArray());
                 Profiles=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
                     q.ReverseNextSurchargeHalfMicro!=0UL ||
-                    history.Memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)))
+                    (q.Profile.Resource.Kind!=FoundationLogisticsResourceKind.InteriorWaterSeam&&
+                    history.Memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource))))
                     .Select(q=>q.Profile).OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary)
                     .ThenBy(p=>p.Resource.Secondary).ToArray());
                 References=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,ulong>(
@@ -572,7 +598,8 @@ internal sealed class SuefAquaticResourceScope
                 Quotes=Array.AsReadOnly(quotes.Where(q=>owner._profiles.ContainsKey(q.Profile.Resource) ||
                     q.ObservedCargoMicro!=0UL ||
                     q.ForwardNextSurchargeHalfMicro!=0UL || q.ReverseNextSurchargeHalfMicro!=0UL ||
-                    memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource)))
+                    (q.Profile.Resource.Kind!=FoundationLogisticsResourceKind.InteriorWaterSeam&&
+                    memory.ContainsKey(FoundationUniversalUseConsolidationPreview.Finite(q.Profile.Resource))))
                     .ToArray());
                 Memory=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationUseConsolidationKey,uint>(
                     memory.ToDictionary(p=>p.Key,p=>p.Value));
@@ -582,9 +609,10 @@ internal sealed class SuefAquaticResourceScope
                 var index=Quotes.ToDictionary(q=>q.Profile.Resource);
                 // Project using local keys rather than scanning the full
                 // shared union again for every civilization.
+                var interior=Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam).ToArray();
                 _views=owner._scopes.ToDictionary(p=>p.Key,p=>new SuefAquaticHistory(p.Value,
                     p.Value._profiles.Keys.OrderBy(k=>k.Kind).ThenBy(k=>k.Primary).ThenBy(k=>k.Secondary)
-                        .Select(k=>index[k]).ToArray(),
+                        .Select(k=>index[k]).Concat(interior).ToArray(),
                     p.Value._references.Keys.Where(Memory.ContainsKey).ToDictionary(k=>k,k=>Memory[k])));
             }
             internal SuefAquaticHistory View(CivilizationId seller)=>_views[seller];
@@ -788,6 +816,7 @@ internal sealed class SuefAquaticResourceScope
             }
             var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
             var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+            var interiorProfiles=new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile>();
             var ordinals=new HashSet<ulong>();
             foreach(var pair in _scopes.OrderBy(p=>p.Key.Value))
             {
@@ -804,6 +833,7 @@ internal sealed class SuefAquaticResourceScope
                 using(FoundationTurnProfiler.Measure("suef_history_route_audit"))
                     audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
                 scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
+                scope.AccumulateInterior(audit.InteriorTransits,interiorProfiles,loads);
                 if (_land is not null)
                 {
                     var index=_groundIndex[seller];
@@ -914,18 +944,26 @@ internal sealed class SuefAquaticResourceScope
             // rows were already rebased to zero before opening.
             var profiles=_profiles.Values.Concat(opening.Prior?.Quotes
                 .Where(q=>!_profiles.ContainsKey(q.Profile.Resource)).Select(q=>q.Profile) ??
-                Enumerable.Empty<FoundationLogisticsResourceProfile>());
+                Enumerable.Empty<FoundationLogisticsResourceProfile>()).ToDictionary(p=>p.Resource);
+            foreach(var p in interiorProfiles)
+            {
+                if(profiles.TryGetValue(p.Key,out var old)&&old!=p.Value)
+                    throw new InvalidOperationException("Interior profile changed across openings.");
+                profiles[p.Key]=p.Value;
+            }
             var references=opening.Prior?.References ?? _references;
             IReadOnlyList<FoundationLogisticsResourceQuote> next;
             if(ReferenceEquals(supplyOpening,opening))
-                next=FoundationLogisticsResourceCongestionPreview.Next(profiles,
-                    loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,opening.Prior?.Quotes);
+                next=FoundationLogisticsResourceCongestionPreview.NextSparse(profiles.Values,
+                    loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
+                    opening.Prior?.CaptureCheckpoint().ReadSurcharges()??
+                        new Dictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>());
             else
             {
                 // Current stock sets the next capacity where it exists.
                 // A used, now absent resource keeps its last verified
                 // opening stock solely as dormant physical history.
-                var merged=profiles.ToDictionary(p=>p.Resource);
+                var merged=profiles;
                 var refs=references.ToDictionary(p=>p.Key,p=>p.Value);
                 foreach(var key in loads.Keys)
                 {
@@ -979,6 +1017,7 @@ internal sealed class SuefAutonomyOpening
     internal SuefAquaticResourceScope.SuefAquaticHistory? Prior { get; }
     internal uint Penalty { get; }
     internal ulong SeaReference { get; }
+    internal Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? InteriorPrice {get;}
     internal SuefAutonomyOpening(SuefAquaticResourceScope scope,
         SuefAquaticResourceScope.SuefAquaticHistory? prior,uint penalty,SuefFrozenMixedFreight graph,
         IReadOnlyDictionary<FoundationAquaticBankAccess,ulong> capabilities,
@@ -996,8 +1035,10 @@ internal sealed class SuefAutonomyOpening
             throw new ArgumentException("Capability must match admitted terminals.");
         _ground=graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
             .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
+        var book=scope.Interior;
+        InteriorPrice=book?.Price(prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>());
         _search=new(graph.Locations,graph.Links,_ports.Keys.ToHashSet(),true,seaReference,OriginCapability,SeaQuote,
-            interior:scope.Interior is { } book?book.Allows:null);
+            interior:book is null?null:book.Allows,interiorPrice:InteriorPrice);
     }
 
     // Explicit research preview only. The ordinary market opening remains
@@ -1007,7 +1048,7 @@ internal sealed class SuefAutonomyOpening
 
     internal FoundationDirectAutonomyRoutePreview CreateScaleSearch(IEnumerable<SuefCoastalScaleQuote> scales)
         => new(Graph.Locations,Graph.Links,_ports.Keys.ToHashSet(),true,SeaReference,OriginCapability,SeaQuote,scales,
-            Scope.Interior is { } book?book.Allows:null);
+            Scope.Interior is { } book?book.Allows:null,InteriorPrice);
 
     internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
         _ports.TryGetValue(access,out var port)?port:throw new InvalidOperationException("Unknown detached terminal.");
