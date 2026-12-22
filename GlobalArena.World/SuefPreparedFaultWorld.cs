@@ -10,7 +10,7 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=10;
+    public const int FormatVersion=11;
     // Explicit opt-in experimental contract; no new default calibration.
     public sealed record AquaticCalibration(SuefRiverTransverseGeometry.Reference Dimensions,ulong CargoPerGaWidth);
     public AquaticCalibration? CalibratedAquatic {get;}

@@ -163,8 +163,13 @@ public sealed class SuefRecomposedAquaticProviderTests
         Assert.Equal(checked(2UL*load),congested.ObservedCargoMicro);
         Assert.True(congested.ForwardNextSurchargeHalfMicro>0);
         Assert.Equal(congested.ForwardNextSurchargeHalfMicro,congested.ReverseNextSurchargeHalfMicro);
-        var expectedRate=FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(profile.ForwardFreeHalfMicro,
-            2UL*load,profile.NaturalReferenceCargoMicro,profile.PrimitiveSensitivityMicro);
+        var expectedRate=profile.FractionalReference is { } exact?
+            FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(profile.ForwardFreeHalfMicro,
+                2UL*load,exact,profile.PrimitiveSensitivityMicro).ToUInt64():
+            FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(profile.ForwardFreeHalfMicro,
+                2UL*load,profile.NaturalReferenceCargoMicro,profile.PrimitiveSensitivityMicro);
+        Assert.Equal(calibrated,profile.FractionalReference.HasValue);
+        if(calibrated)Assert.Equal(SuefAquaticWidthCapacity.ExactForSection(narrow.Wet,density),profile.FractionalReference!.Value);
         Assert.Equal(expectedRate,congested.ForwardNextRateHalfMicro);
         Assert.True(expectedRate>FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(profile.ForwardFreeHalfMicro,
             2UL*load,full,profile.PrimitiveSensitivityMicro));
@@ -232,6 +237,9 @@ public sealed class SuefRecomposedAquaticProviderTests
                 var physicalReach=lab.Reaches[id];
                 var section=world.RiverSections!.Reaches[physicalReach.Geometry!.Value.Link].Limiting.Section;
                 Assert.Equal(SuefAquaticWidthCapacity.ForPreciseSection(section,density),q.Profile.NaturalReferenceCargoMicro);
+                Assert.Equal(SuefAquaticWidthCapacity.ExactForSection(section,density),q.Profile.FractionalReference!.Value);
+                Assert.Equal(FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(q.Profile.ForwardFreeHalfMicro,
+                    q.ObservedCargoMicro,q.Profile.FractionalReference.Value,q.Profile.PrimitiveSensitivityMicro).ToUInt64(),q.ForwardNextRateHalfMicro);
                 Assert.Equal(1_000_000UL,q.ObservedCargoMicro);
             }
             Console.WriteLine($"GA_EFFECTIVE_RIVER_CLOSE halves={observed.Length} cargo=1000000 capacities={string.Join(",",observed.Select(q=>q.Profile.NaturalReferenceCargoMicro))} surcharges={string.Join(",",observed.Select(q=>q.ForwardNextSurchargeHalfMicro))}");

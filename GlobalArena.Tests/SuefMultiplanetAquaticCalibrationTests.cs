@@ -101,6 +101,26 @@ public sealed class SuefMultiplanetAquaticCalibrationTests
             long minPico=physicalCuts.Where(s=>s.EffectiveWidthPico>0)
                 .Min(s=>s.EffectiveWidthPico!.Value);
             Assert.Equal(seams.Count(v=>v==0),recovered+unresolved);
+            // Stress the actual narrowest positive cut and border with
+            // the same pilot density and the approved exact law. These
+            // are arithmetic witnesses, not committed market loads.
+            if(depthGroup.Key==10_000)
+            {
+                foreach(var (kind,width) in new[]{("seam",minPico),
+                    ("border",open.Min(b=>weighted.Borders[b.Edge].Wet.EffectiveWidthPico!.Value))})
+                {
+                    Assert.True(width>0);
+                    var fraction=SuefAquaticWidthCapacity.ExactForQuanta(width,SuefGeometricWater.EffectiveScale,checked(cargo*100UL));
+                    ulong free=kind=="seam"?policy.SeaRate:checked(2UL*policy.SeaRate);
+                    ulong stress=checked(cargo*100UL);
+                    var exactRate=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(free,stress,fraction,sensitivity);
+                    var surcharge=FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,default,stress,fraction,sensitivity,1);
+                    Assert.Equal(exactRate.Exact-free,surcharge.Exact);
+                    Assert.Equal(default,FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(
+                        free,surcharge,0UL,fraction,sensitivity,1));
+                    Console.WriteLine($"GA_WIDE_PLANET seed={seed} model={model} kind={kind} width_pico={width} cap_num={fraction.Numerator} cap_den={fraction.Denominator} rate={exactRate.Exact} tier={exactRate.Tier}");
+                }
+            }
             Console.WriteLine($"GA_PRECISE_PLANET seed={seed} model={model} d0={depthGroup.Key} recovered={recovered} unresolved={unresolved} zero_border={zeroPreciseBorder} min_pico={minPico}");
             Assert.Equal(open.Length,sea.Length+lakes.Length);
             Assert.NotEmpty(sea);

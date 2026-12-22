@@ -113,23 +113,28 @@ public static class FoundationPhysicalEndogenousCongestionFeedback
         if (cargoLoadMicro == 0UL || sensitivityNumerator.IsZero)
             return freePhysicalCostMicro;
 
-        // BigInteger avoids unsigned intermediate overflow for large worlds,
-        // congestion remains unbounded (fail closed above representable rate).
-        BigInteger load4 = BigInteger.Pow(new BigInteger(cargoLoadMicro), 4);
-        BigInteger cap4 = BigInteger.Pow(new BigInteger(referenceLoadMicro), 4);
-        // Deterministic nearest-integer quantization. The old ceiling
-        // charged one micro-unit for EVERY positive load, even if the true
-        // quartic cost was less than one trillionth of a micro-unit.
-        // This is a numerical rule, not a minimum congestion toll.
-        BigInteger divisor = cap4 * sensitivityDenominator;
-        BigInteger surcharge = (new BigInteger(freePhysicalCostMicro) * load4 *
-            sensitivityNumerator + divisor / 2) / divisor;
-        BigInteger total = new BigInteger(freePhysicalCostMicro) + surcharge;
-        if (total > ulong.MaxValue)
-            throw new OverflowException(
-                "Physical congestion rate exceeds the micro-unit domain; " +
-                "do not clamp an overloaded infrastructure corridor.");
-        return checked((ulong)total);
+        var total=CalculateFiniteWideRate(freePhysicalCostMicro,cargoLoadMicro,
+            new FoundationFractionalCargo(referenceLoadMicro,1UL),sensitivityNumerator,sensitivityDenominator);
+        if(total.Tier!=0)throw new OverflowException("Physical congestion rate exceeds the micro-unit domain; do not clamp an overloaded infrastructure corridor.");
+        return total.ToUInt64();
+    }
+
+    // The exact same quartic law for K = numerator/denominator.
+    // Multiply the load by the denominator BEFORE taking the fourth
+    // power. Round only the final monetary surcharge, as in the legacy
+    // evaluator. Finite rational capacity never uses an unbounded sentinel.
+    internal static FoundationWideMoney CalculateFiniteWideRate(ulong free,ulong load,
+        FoundationFractionalCargo capacity,BigInteger sensitivityNumerator,BigInteger sensitivityDenominator)
+    {
+        if(free==0||capacity.Numerator==0||capacity.Denominator==0||
+            sensitivityDenominator<=0||sensitivityNumerator<0||sensitivityNumerator>sensitivityDenominator)
+            throw new ArgumentException("Require positive finite capacity, free rate and valid sensitivity.");
+        if(load==0||sensitivityNumerator.IsZero)return new(free);
+        BigInteger load4=BigInteger.Pow((BigInteger)load*capacity.Denominator,4);
+        BigInteger cap4=BigInteger.Pow((BigInteger)capacity.Numerator,4);
+        BigInteger divisor=cap4*sensitivityDenominator;
+        BigInteger surcharge=((BigInteger)free*load4*sensitivityNumerator+divisor/2)/divisor;
+        return new FoundationWideMoney(free)+FoundationWideMoney.From(surcharge);
     }
 
     /// <summary>

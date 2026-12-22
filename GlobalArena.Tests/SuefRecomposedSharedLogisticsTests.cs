@@ -165,6 +165,13 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Assert.True(load.WidthQuanta>0);
             Assert.Equal(SuefAquaticWidthCapacity.ForQuanta(load.WidthQuanta,load.WidthScale,
                 calibration?.CargoPerGaWidth??policy.RiverReferenceCargoMicro),q.Profile.NaturalReferenceCargoMicro);
+            Assert.Equal(calibrated,q.Profile.FractionalReference.HasValue);
+            if(calibrated)
+            {
+                Assert.Equal(SuefAquaticWidthCapacity.ExactForQuanta(load.WidthQuanta,load.WidthScale,calibration!.CargoPerGaWidth),q.Profile.FractionalReference!.Value);
+                Assert.Equal(FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(q.Profile.ForwardFreeHalfMicro,
+                    q.ObservedCargoMicro,q.Profile.FractionalReference.Value,q.Profile.PrimitiveSensitivityMicro).ToUInt64(),q.ForwardNextRateHalfMicro);
+            }
             Assert.Equal(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro);
         }
         Assert.Contains(actual,q=>q.ForwardNextSurchargeHalfMicro>0);
@@ -178,6 +185,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Assert.True(passage.Geometry.WidthMicro<t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters));
         }
         var restored=shared.Restore(history.CaptureCheckpoint());
+        Assert.Equal(history.CaptureCheckpoint().Profiles.ToArray(),restored.CaptureCheckpoint().Profiles.ToArray());
         var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
         var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
         var evidence=deliveries[owners[0]][0] with {Route=resultNext.Route};

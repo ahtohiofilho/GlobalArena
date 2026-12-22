@@ -200,7 +200,7 @@ internal sealed class SuefInteriorWaterTransit
             throw new ArgumentException("Foreign interior seam.",nameof(load));
         return new(Resource(load.Resource),seaHalfRate,seaHalfRate,
             SuefAquaticWidthCapacity.ForQuanta(width,WidthScale,_cargoDensity??referenceCargo),
-            sensitivity);
+            sensitivity){FractionalReference=_effective?SuefAquaticWidthCapacity.ExactForQuanta(width,WidthScale,_cargoDensity!.Value):null};
     }
 
     // Quote a transit using the same width shares as the cargo receipt.
@@ -258,8 +258,18 @@ internal sealed class SuefInteriorWaterTransit
             long width=_seams[key];
             ulong capacity=SuefAquaticWidthCapacity.ForQuanta(width,WidthScale,_cargoDensity??referenceCargo);
             ulong load=observed.GetValueOrDefault(key);
-            ulong next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
-                prior?.GetValueOrDefault(key)??0UL,load,capacity,sensitivity,relaxation);
+            ulong previous=prior?.GetValueOrDefault(key)??0UL;
+            ulong next;
+            if(_effective)
+            {
+                var fraction=SuefAquaticWidthCapacity.ExactForQuanta(width,WidthScale,_cargoDensity!.Value);
+                var wide=FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(seaHalfRate,
+                    new FoundationWideMoney(previous),load,fraction,sensitivity,relaxation);
+                _=(new FoundationWideMoney(seaHalfRate)+wide).ToUInt64();
+                next=wide.ToUInt64();
+            }
+            else next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
+                previous,load,capacity,sensitivity,relaxation);
             result.Add(new(key,width,capacity,load,next){WidthScale=WidthScale});
         }
         return result.AsReadOnly();

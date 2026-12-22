@@ -682,6 +682,7 @@ internal sealed class SuefAquaticResourceScope
                 if (!old.TryGetValue(p.Key,out var quote)) continue;
                 var prior=quote.Profile; var current=p.Value;
                 if (prior.NaturalReferenceCargoMicro!=current.NaturalReferenceCargoMicro ||
+                    prior.FractionalReference!=current.FractionalReference ||
                     prior.ReferenceConstructionMoneyMicro!=current.ReferenceConstructionMoneyMicro ||
                     prior.PrimitiveSensitivityMicro!=current.PrimitiveSensitivityMicro ||
                     (prior.ActivatedCapitalMoneyMicro==current.ActivatedCapitalMoneyMicro &&
@@ -975,6 +976,7 @@ internal sealed class SuefAquaticResourceScope
                         continue;
                     if(merged.TryGetValue(key,out var current)&&
                         (used.NaturalReferenceCargoMicro!=current.NaturalReferenceCargoMicro||
+                         used.FractionalReference!=current.FractionalReference||
                         used.ReferenceConstructionMoneyMicro!=current.ReferenceConstructionMoneyMicro||
                         used.PrimitiveSensitivityMicro!=current.PrimitiveSensitivityMicro||
                         (used.ActivatedCapitalMoneyMicro==current.ActivatedCapitalMoneyMicro&&

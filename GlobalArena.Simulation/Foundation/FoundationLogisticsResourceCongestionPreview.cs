@@ -16,7 +16,12 @@ public sealed record FoundationLogisticsResourceProfile(
     FoundationLogisticsResourceKey Resource, ulong ForwardFreeHalfMicro,
     ulong ReverseFreeHalfMicro, ulong NaturalReferenceCargoMicro,
     uint PrimitiveSensitivityMicro, ulong ActivatedCapitalMoneyMicro = 0UL,
-    ulong? ReferenceConstructionMoneyMicro = null);
+    ulong? ReferenceConstructionMoneyMicro = null)
+{
+    // Only natural calibrated aquatic resources carry this exact finite
+    // scale. Integral cargo remains a compatibility projection.
+    internal FoundationFractionalCargo? FractionalReference {get;init;}
+}
 
 public sealed record FoundationLogisticsResourceQuote(
     FoundationLogisticsResourceProfile Profile, ulong EffectiveReferenceCargoMicro,
@@ -222,10 +227,22 @@ public static class FoundationLogisticsResourceCongestionPreview
             (p.Resource.Kind == FoundationLogisticsResourceKind.OpenWaterBorder &&
                 (p.Resource.Primary >= p.Resource.Secondary || p.ActivatedCapitalMoneyMicro != 0UL || p.ReferenceConstructionMoneyMicro.HasValue)))
             throw new ArgumentException("Invalid finite resource profile.", nameof(p));
+        if(p.FractionalReference is { } exact &&
+            (p.Resource.Kind is not (FoundationLogisticsResourceKind.RiverHalfReach or FoundationLogisticsResourceKind.OpenWaterBorder or FoundationLogisticsResourceKind.InteriorWaterSeam)||
+             p.ActivatedCapitalMoneyMicro!=0UL||p.ReferenceConstructionMoneyMicro.HasValue||
+             exact.Ceiling()!=p.NaturalReferenceCargoMicro))
+            throw new ArgumentException("Invalid fractional natural capacity.",nameof(p));
         return p.ActivatedCapitalMoneyMicro == 0UL ? p.NaturalReferenceCargoMicro :
             FoundationLogisticsCapitalComparisonPreview.ProjectUniversalFiniteReferenceCargo(
                 p.NaturalReferenceCargoMicro, p.ActivatedCapitalMoneyMicro,
                 p.ReferenceConstructionMoneyMicro ?? throw new ArgumentException("Missing capital reference."));
+    }
+
+    private static ulong NarrowFinite(ulong free,ulong previous,ulong load,FoundationFractionalCargo capacity,uint sensitivity,uint relaxation)
+    {
+        var next=FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,new FoundationWideMoney(previous),load,capacity,sensitivity,relaxation);
+        _=(new FoundationWideMoney(free)+next).ToUInt64();
+        return next.ToUInt64();
     }
 
     private static IReadOnlyList<FoundationLogisticsResourceQuote> NextCore(
@@ -240,7 +257,8 @@ public static class FoundationLogisticsResourceCongestionPreview
             ulong capacity = EffectiveReference(p);
             var prior = previous?.GetValueOrDefault(p.Resource) ?? (0UL, 0UL);
             ulong load = cargo.GetValueOrDefault(p.Resource);
-            ulong Update(ulong free, ulong priorSurcharge) =>
+            ulong Update(ulong free, ulong priorSurcharge) => p.FractionalReference is { } exact?
+                NarrowFinite(free,priorSurcharge,load,exact,p.PrimitiveSensitivityMicro,smoothingDenominator):
                 FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
                     free, priorSurcharge, load, capacity, p.PrimitiveSensitivityMicro,
                     smoothingDenominator, p.ActivatedCapitalMoneyMicro, p.ReferenceConstructionMoneyMicro);
