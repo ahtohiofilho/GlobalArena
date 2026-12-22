@@ -25,6 +25,21 @@ void fragment() {
     ALBEDO = terrain_tint.rgb * (0.88 + 0.20 * grain);
     ROUGHNESS = 0.94;
     SPECULAR = 0.12;
+    // Negative water selector means exposed aquatic BED only.
+    // Alpha is a continuous material weight, never transparency.
+    if (open_water < -0.5) {
+        float cover = clamp(terrain_tint.a, 0.0, 1.0);
+        vec3 q = terrain_pos * 5.0;
+        float stone = texture(grain_atlas, q.yz).r * w.x
+                    + texture(grain_atlas, q.xz).r * w.y
+                    + texture(grain_atlas, q.xy).r * w.z;
+        float seams = sin(dot(terrain_pos, vec3(9.0, 13.0, 11.0)) + 5.0 * grain);
+        float strata = smoothstep(0.78, 0.98, seams);
+        float blend = smoothstep(0.08, 0.92, clamp(cover + (grain - 0.5) * cover * (1.0 - cover), 0.0, 1.0));
+        vec3 bedrock = vec3(0.43, 0.40, 0.36) * (0.75 + 0.55 * stone - 0.15 * strata);
+        ALBEDO = mix(ALBEDO, bedrock, blend);
+        ROUGHNESS = mix(0.94, 0.98, blend);
+    }
     if (open_water > 0.5) {
         float ripple = sin(dot(terrain_pos, vec3(19.0,7.0,11.0)) + TIME * 1.1 + grain * 2.0);
         float cross_wave = sin(dot(terrain_pos, vec3(-5.0,17.0,9.0)) - TIME * 0.7);
