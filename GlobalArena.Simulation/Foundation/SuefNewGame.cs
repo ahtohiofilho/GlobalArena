@@ -204,7 +204,7 @@ internal static class SuefNewGame
     // Explicit opt-in opening placement using the final candidate surface
     // and its natural yields. This creates worker records, not a bound
     // session. Do not call native Genesis with this candidate's workers.
-    internal static PhysicalWorkerRuntimeState PlaceFaultFounders(SuefPreparedFaultConsumers consumers,
+    internal static SuefRecomposedFounderPlacement PlaceFaultFounders(SuefPreparedFaultConsumers consumers,
         CivilizationRuntimeState roster,bool requireAgriculturalStart=false,ulong minimumCropOutputMicro=0UL)
     {
         ArgumentNullException.ThrowIfNull(consumers);
@@ -225,8 +225,9 @@ internal static class SuefNewGame
                 _=>throw new ArgumentException("Unsupported founder occupation or item.")
             };
         }
-        return PlaceFoundersCore(world.Topology,world.Donor.Surface.Source.World.Seed,world.Donor.Boards,
+        var records=PlaceFoundersCore(world.Topology,world.Donor.Surface.Source.World.Seed,world.Donor.Boards,
             world.SurfaceAt,cropItems,wood,stone,Quote,roster,requireAgriculturalStart,minimumCropOutputMicro);
+        return new SuefRecomposedFounderPlacement(consumers,records);
     }
 
     private static PhysicalWorkerRuntimeState PlaceFoundersCore(StrategicTopology topology,ulong seed,

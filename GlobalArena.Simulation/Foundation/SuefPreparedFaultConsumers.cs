@@ -1,13 +1,15 @@
 using GlobalArena.World;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
 /// <summary>Single composition of the tested natural consumer projections
-/// from one physical candidate. No settlement, founder placement, save,
-/// mineral/energy provider or canonical runtime authority is implied.</summary>
+/// from one physical candidate and its versioned session geography.
+/// No settlement, save, mineral/energy provider or runtime authority is implied.</summary>
 internal sealed class SuefPreparedFaultConsumers
 {
     internal SuefPreparedFaultWorld World {get;}
+    internal SuefRecomposedGeographyBinding Binding {get;}
     internal IReadOnlyList<SuefTierPrimaryProductionLab.Tile> Production {get;}
     internal SuefRecomposedLogisticsLab.Result Logistics {get;}
     internal SuefTierAquaticQuoteLab Aquatic {get;}
@@ -15,7 +17,9 @@ internal sealed class SuefPreparedFaultConsumers
 
     internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference)
     {
-        World=world;ResistanceReferenceRaw=reference;
+        ArgumentNullException.ThrowIfNull(world);
+        World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
+        ResistanceReferenceRaw=reference;
         Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,rules.Production);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference);
@@ -24,4 +28,20 @@ internal sealed class SuefPreparedFaultConsumers
             world.Rivers.VerticalWitnesses.Count!=0)
             throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities.");
     }
+}
+
+// Keep candidate founders bound to their originating geography. Expose
+// immutable records for inspection, not a census accepted by native genesis.
+internal sealed class SuefRecomposedFounderPlacement
+{
+    internal SuefRecomposedGeographyBinding Binding {get;}
+    internal IReadOnlyList<PhysicalWorkerRuntimeRecord> Workers {get;}
+
+    internal SuefRecomposedFounderPlacement(SuefPreparedFaultConsumers consumers,PhysicalWorkerRuntimeState state)
+    {
+        Binding=consumers.Binding;
+        Workers=state.Workers;
+    }
+
+    internal void Require(SuefPreparedFaultConsumers consumers)=>Binding.RequireExact(consumers.Binding);
 }
