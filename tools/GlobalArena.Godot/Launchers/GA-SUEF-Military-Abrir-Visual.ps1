@@ -89,7 +89,7 @@ try {
         Write-Host "Select your worker tile, advance until you have cash, then Military: Infantry / 0.5 / Queue factory funding + work."
         Write-Host "End Turn; continue unfinished factory if needed. Queue unit purchase, End Turn, arm movement and right-click known land."
     } else {
-        if ($FaultReview) { Write-Host "F6 compares faults on/off; Q/R rotate; N resets north; click a tile then F10 reads its actual fault-aware water and banks. F11 donor expansion disabled." }
+        if ($FaultReview) { Write-Host "F6 compares faults on/off; Q/R rotate; N resets north; click a tile then F10 reads its actual fault-aware water and banks. F11 donor expansion disabled. C compares original neighbor tint with experimental sand / rock in tactical relief." }
         Write-Host "Full strategic review opens automatically. M: tactical / strategic. F8 cannot exit read-only review. Close the window before testing the next model."
     }
     Write-Host "Close the window before removing this worktree. In-memory session only; no automatic turns or saves."

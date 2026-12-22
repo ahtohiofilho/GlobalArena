@@ -36,6 +36,15 @@ public partial class SuefLab
         _status.Text=_playerRelief.Perspective?"Experimental aerial perspective (F7 compares).":"Orthographic relief restored (F7 compares).";
     }
 
+    private void ToggleCoastalMaterial()
+    {
+        if(!ReliefActive||DisplayMap.FaultReview is null)return;
+        EnsurePlayerRelief();
+        _playerRelief!.ToggleCoastalMaterial();
+        _status.Text=_playerRelief.CoastalBeach?"C: experimental sand / rock on exposed aquatic tiles.":"C: original adjacent-land material.";
+        RequestMapRedraw();
+    }
+
     private void EnsurePlayerRelief()
     {
         if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas);
@@ -62,6 +71,29 @@ public partial class SuefLab
         private bool _vegetation=true;
         internal bool Vegetation=>_vegetation;
         internal bool Perspective{get;private set;}
+        internal bool CoastalBeach{get;private set;}
+        internal int ExposedSandFaces{get;private set;}
+        internal int ExposedRockFaces{get;private set;}
+        internal void ToggleCoastalMaterial()
+        {
+            CoastalBeach=!CoastalBeach;
+            _frame=null;
+        }
+        // A/B witness: all submitted geometry, normals, water/wall
+        // flags, UVs and tile identities must remain identical.
+        internal string CoastalGeometryWitness()
+        {
+            using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            void Add(float x)=>hash.AppendData(BitConverter.GetBytes(x));
+            void V3(Vector3 p){Add(p.X);Add(p.Y);Add(p.Z);}
+            foreach(var f in _faces)
+            {
+                hash.AppendData(BitConverter.GetBytes(f.Tile.FineStrategicCellId.Value));
+                V3(f.A);V3(f.B);V3(f.C);V3(f.Normal);V3(f.TA);V3(f.TB);V3(f.TC);
+                Add(f.Water?1f:0f);Add(f.Wall?1f:0f);
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -341,6 +373,7 @@ public partial class SuefLab
             }
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
+            ExposedSandFaces=ExposedRockFaces=0;
             var fault=source.FaultReview;
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
@@ -385,7 +418,7 @@ public partial class SuefLab
                     var bedTop=Position(row.Center,(fault.Relief.Center(cid)-fault.Geography.SeaLevelRaw)/1_000_000f);
                     var groundTint=tint;
                     StrategicCellId? predominant=null;
-                    if(water)
+                    if(water&&!CoastalBeach)
                     {
                         // Same one-hop neighbors regardless of camera/zoom.
                         // Only the bed material is inherited, not land cover
@@ -414,7 +447,7 @@ public partial class SuefLab
                         var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
                         var p=fault.Relief.Bank(eid,cid);
                         var sectorTint=groundTint;
-                        if(water)
+                        if(water&&!CoastalBeach)
                         {
                             // The existing fan sector spans precisely this
                             // edge. Copy its actual land neighbor, or use
@@ -443,7 +476,24 @@ public partial class SuefLab
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
                             var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
-                            Triangle(bedTop,a,b,sectorTint,sectorTint,sectorTint,textureTop,ta,tb,false);
+                            var bedTint=sectorTint;
+                            if(water&&CoastalBeach)
+                            {
+                                // Use canonical globe-fixed horizontal
+                                // coordinates and UNamplified raw heights,
+                                // not the camera-space or screen slope.
+                                bool rock=SuefExposedShoreMaterial.IsRock(
+                                    textureTop.X,textureTop.Y,textureTop.Z,Level(fault.Relief.Center(cid)),
+                                    ta.X,ta.Y,ta.Z,Level(H(fs[j])),
+                                    tb.X,tb.Y,tb.Z,Level(H(fs[j+1])));
+                                bedTint=new Color(rock?"#91877b":"#dbc68f");
+                                float stage=(float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d)*ReliefAmplitude;
+                                if(Mathf.Max(bedTop.Y,Mathf.Max(a.Y,b.Y))>stage)
+                                {
+                                    if(rock)ExposedRockFaces++;else ExposedSandFaces++;
+                                }
+                            }
+                            Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false);
                             if(water)
                             {
                                 // Clip the actual displayed fan at the solved water

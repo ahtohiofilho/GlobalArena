@@ -2531,6 +2531,7 @@ public partial class SuefLab : Control
         else if(key.Keycode==Key.B && ReliefActive) ToggleReliefVegetation();
         else if(key.Keycode==Key.H && ReliefActive) CycleReliefAmplitude();
         else if(key.Keycode==Key.P && ReliefActive) ToggleReliefPalette();
+        else if(key.Keycode==Key.C && ReliefActive && DisplayMap.FaultReview is not null) ToggleCoastalMaterial();
         else if(key.Keycode==Key.G) Execute(ArmMove);
         else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _militaryMoveArmed=false; _militarySelected=null; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);

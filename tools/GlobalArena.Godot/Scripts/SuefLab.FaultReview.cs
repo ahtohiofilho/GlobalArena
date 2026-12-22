@@ -107,6 +107,35 @@ public partial class SuefLab
                 throw new InvalidOperationException("Fault water inspection unavailable.");
             _inspector.Hide();
             GD.Print("GA_SUEF_FAULT_CAMERA_PASS rotation=true north=true focus=true inspection=true");
+            // Compare the actual reported coastal geometry on the same
+            // planet; choose a nearby ocean/land boundary to make the
+            // color-only experiment visible in a real screenshot.
+            var prepared=on.FaultReview!;
+            var shore=prepared.Topology.Edges.First(e=>e.IncidentCellIds.Count(c=>prepared.Geography.Ocean.Contains(c))==1&&
+                Enumerable.Range(0,5).Any(i=>prepared.Relief.Bank(e.Id,e.IncidentCellIds.Single(prepared.Geography.Ocean.Contains)).At(i)>prepared.Geography.SeaLevelRaw));
+            _navigation.SetCenter(V(prepared.Geometry.GetCell(shore.IncidentCellIds.Single(prepared.Geography.Ocean.Contains)).Center),NorthAxis);
+            ReliefPresentation();
+            var shoreFocus=_navigation.Center(NorthAxis);
+            string geometry=renderer.CoastalGeometryWitness();
+            int shoreFaces=renderer.SubmittedFaces,trees=renderer.SubmittedTreeInstances;
+            var lines=renderer.FaultRiverLines.ToArray();
+            await Capture("fault-shore-donor");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(!renderer.CoastalBeach||renderer.ExposedSandFaces+renderer.ExposedRockFaces==0||
+                renderer.SubmittedFaces!=shoreFaces||renderer.SubmittedTreeInstances!=trees||
+                renderer.CoastalGeometryWitness()!=geometry||!renderer.FaultRiverLines.SequenceEqual(lines)||
+                _navigation.Center(NorthAxis)!=shoreFocus||!ReferenceEquals(DisplayMap,on))
+                throw new InvalidOperationException("Coastal experiment changed geometry or has no exposed material.");
+            await Capture("fault-shore-beach");
+            int sand=renderer.ExposedSandFaces,rock=renderer.ExposedRockFaces;
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(renderer.CoastalBeach||renderer.CoastalGeometryWitness()!=geometry||
+                renderer.ExposedSandFaces!=0||renderer.ExposedRockFaces!=0)
+                throw new InvalidOperationException("Original coastal material not restored.");
+            _navigation.SetCenter(focus,NorthAxis);ReliefPresentation();
+            GD.Print($"GA_SUEF_COAST_AB_PASS sand={sand} rock={rock} geometry=true restored=true");
             ToggleFaultReview();var off=ReliefPresentation();
             if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
                 throw new InvalidOperationException("Disabled comparison changed footprint or retained walls.");
