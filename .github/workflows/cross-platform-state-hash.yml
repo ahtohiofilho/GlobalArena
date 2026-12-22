@@ -88,6 +88,7 @@ jobs:
             grep -E 'GA_GEOMETRIC_ROCK_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_GEOMETRIC_CROSSING_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_GEOMETRIC_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
+            grep -E 'GA_EFFECTIVE_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
           fi
 
       - name: Upload evidence
