@@ -273,7 +273,8 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Console.WriteLine(FormattableString.Invariant(
             $"GA_SHORE_ACCESS seed={seed} model={model} recovered_coasts={newQuotes.RecoveredCoasts} recessed_shore_quotes={newQuotes.RecessedShoreQuotes} unresolved_coasts={newQuotes.UnresolvedCoasts.Count} open_water_edges_control={oldWater.Count} open_water_edges_fault={newWater.Count} control_dry_crest={oldWater.Count(w=>!w.SharedWetContact)} fault_dry_crest={newWater.Count(w=>!w.SharedWetContact)} control_distinct_levels={oldWater.Count(w=>!w.EqualDatum)} fault_distinct_levels={newWater.Count(w=>!w.EqualDatum)} split_water_edges={newWater.Count(w=>w.Split)} split_dry_crest={newWater.Count(w=>w.Split&&!w.SharedWetContact)} split_distinct_levels={newWater.Count(w=>w.Split&&!w.EqualDatum)}"));
         var nativeWater=new SuefPreparedAquaticFreight(surface,policy.SeaRate);
-        var oldAquatic=offConsumers.Aquatic;var newAquatic=onConsumers.Aquatic;
+        var oldAquatic=new SuefTierAquaticQuoteLab(topology,plain,control,oldRetention,off.Rivers,oldSoil,policy);
+        var newAquatic=onConsumers.Aquatic;
         Assert.Empty(oldAquatic.Unsupported);Assert.Empty(newAquatic.Unsupported);
         Assert.Empty(oldAquatic.DiscontinuousBorders);
         Assert.Equal(oldWater.Count,oldAquatic.WaterBorders.Count);
