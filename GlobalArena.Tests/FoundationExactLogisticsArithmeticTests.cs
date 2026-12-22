@@ -89,4 +89,40 @@ public sealed class FoundationExactLogisticsArithmeticTests
         Assert.Equal(default,FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,idle,0,capacity,500_000,1));
         Console.WriteLine($"GA_WIDE_CONGESTION numerator={capacity.Numerator} denominator={capacity.Denominator} rate={rate.Exact} tier={rate.Tier} recovered=true");
     }
+
+    [Fact]
+    public void ExactSharedUpdateKeepsWideHistoryAcrossRebaseAndDormantDecay()
+    {
+        var fraction=new FoundationFractionalCargo(1UL,10_000UL);
+        var profile=new FoundationLogisticsResourceProfile(
+            new(FoundationLogisticsResourceKind.OpenWaterBorder,1,2),50_000,50_000,1,500_000)
+            {FractionalReference=fraction};
+        var empty=new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>();
+        var loaded=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparseExact(new[]{profile},
+            new[]{new FoundationLogisticsResourceLoad(profile.Resource,100_000_000UL)},1,empty));
+        Assert.True(loaded.RequiresWideRate);
+        Assert.Equal((byte)2,loaded.ForwardExact.Tier);
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(
+            50_000,100_000_000UL,fraction,500_000),loaded.ForwardExactRate);
+        Assert.Throws<OverflowException>(()=>loaded.ForwardNextSurchargeHalfMicro);
+        Assert.Equal(loaded,FoundationLogisticsResourceCongestionPreview.RebaseOpening(profile,loaded));
+        var changed=loaded with {ForwardExact=loaded.ForwardExact+new FoundationWideMoney(1)};
+        Assert.NotEqual(loaded,changed);
+        // No wrap, clamp, or change to the existing relaxation law.
+        var prior=new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>
+            {{profile.Resource,(loaded.ForwardExact,loaded.ReverseExact)}};
+        var dormant=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparseExact(new[]{profile},
+            Array.Empty<FoundationLogisticsResourceLoad>(),4,prior));
+        Assert.Equal(loaded.ForwardExact.Exact-(loaded.ForwardExact.Exact+3)/4,dormant.ForwardExact.Exact);
+        Assert.Equal(0UL,dormant.ObservedCargoMicro);
+        var cleared=Assert.Single(FoundationLogisticsResourceCongestionPreview.NextSparseExact(new[]{profile},
+            Array.Empty<FoundationLogisticsResourceLoad>(),1,prior));
+        Assert.False(cleared.HasSurcharge);
+        Assert.Equal(50_000UL,cleared.ForwardNextRateHalfMicro);
+        // Retain source-compatible legacy init semantics.
+        var legacy=cleared with {ForwardNextSurchargeHalfMicro=7UL};
+        Assert.Equal(new FoundationWideMoney(7),legacy.ForwardExact);
+        Assert.Equal(50_007UL,legacy.ForwardNextRateHalfMicro);
+    }
+
 }
