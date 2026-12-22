@@ -187,6 +187,8 @@ jobs:
                               shared_elevation.add(line.strip())
                           if line.strip().startswith('GA_WG09A '):
                               continuous_geography.add(line.strip())
+                          if line.strip().startswith('GA_ECON_TERR06C '):
+                              print(line.strip())
                           if line.strip().startswith('CONS03 '):
                               print(line.strip())
                           if line.strip().startswith(('R246D1 ', 'R246D2 ', 'R246D3 ', 'R247A ', 'R247B ', 'R247C ', 'R247D ', 'R247E ', 'R247F ', 'R247G ', 'R247H ', 'R247I ', 'R247J ', 'R247K ', 'R247L ', 'R247M ', 'R247N ', 'R247O ', 'R247P ', 'R247Q ', 'R247R ', 'R247S ', 'R247T ', 'R247U ', 'R247W ', 'R247X ', 'R247Y ')):
