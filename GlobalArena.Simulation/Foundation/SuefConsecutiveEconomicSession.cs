@@ -63,6 +63,14 @@ internal sealed class SuefConsecutiveEconomicSession
         return SuefTileOccupationPreview.Prepare(this,_settlement.Demand,owner,node,worker,maxQuotes);
     }
 
+    internal SuefTileNetworkPreview PreviewTileNetwork(SuefTerritorialPathMatrix paths,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require specialized tile productivity.");
+        return SuefTileNetworkPreview.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
+    }
+
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
 
@@ -3012,7 +3020,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var state=Current;
         var prior=_previous;
         if(prior is null || !ReferenceEquals(prior.State,state) ||
-            _provider.TerritorialProduction is null ||
+            (_provider.TerritorialProduction is null && !TileProductivity) ||
             state.Civilizations.Civilizations.Count!=1 || !state.Civilizations.Civilizations.Contains(owner) ||
             state.EdgeTravels.Pending.Count!=0)
             throw new InvalidOperationException("Require exact accepted one-owner territorial opening without carried travel.");
