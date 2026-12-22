@@ -1,0 +1,9 @@
+# WORLDGEN-17G6 — Autonomous logistics opportunity discovery
+
+Base #1696 `59e0556`: all four workflows successful, eight focused tests passed. Three native logistics asset witnesses and the four-family comparison were verified; no action won the short tested horizons.
+
+Discover known financeable incident ground crossings, coastal ports and navigable river banks from own resident labor. Require known endpoints, native surface/access eligibility, existing title, available opening cash, and one-turn construction capacity. Ground/coast edge and each river bank remain distinct asset identities. Select the least human-efficiency resident builder with stable ID tie break; when multiple sites nominate the same asset, retain one builder. No hidden geography or economic valuation during discovery.
+
+The logistics family joins migration, productive capital and purchased growth in the bounded rotating sweep. Retain unreviewed assets by edge/bank identity; reauthorize against current knowledge, cash and title. Reuse actual native finalist horizon, no new market proxy. Reevaluate on relevant economic events including logistics affordability. Existing caller requests default to zero logistics investment (disabled). The configured investment amount is a policy input, not a balance coefficient. The budget bounds expensive native closes, not all cheap resident/adjacency inspection. Only one nominee per family per turn; no automatic conversion, multi-owner coordination or persisted schedule yet.
+
+Extend actual ground/coastal/river fixtures to prove discovery of each authorized asset, deduplication, reserve and disabled admission. Extend the actual autonomous comparison to four families, direct native parity and logistics budget refusal rotation. No merge, recovery checkpoint, renderer or canonical state encoding change. Acceptance pending CI.
