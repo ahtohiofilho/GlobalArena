@@ -83,12 +83,13 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only "$BASE_SHA" "$HEAD_SHA" > changed-paths.txt
-          if grep -E '^GlobalArena.World/Suef(GeometricProductiveArea|GeometricTerrain|GeometricCrossing|GeometricWater|PreparedFaultWorld)\.cs$' changed-paths.txt >/dev/null; then
+          if grep -E '^GlobalArena.World/Suef(GeometricProductiveArea|GeometricTerrain|GeometricCrossing|GeometricWater|RiverTransverseGeometry|PreparedFaultWorld)\.cs$' changed-paths.txt >/dev/null; then
             dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName~SuefGeometricTerrainTests" --logger 'console;verbosity=normal' | tee geometric-rock.log
             grep -E 'GA_GEOMETRIC_ROCK_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_GEOMETRIC_CROSSING_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_GEOMETRIC_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
             grep -E 'GA_EFFECTIVE_WATER_DIGEST [A-F0-9]{64}' geometric-rock.log
+            grep -E 'GA_RIVER_SECTION_DIGEST [A-F0-9]{64}' geometric-rock.log
           fi
 
       - name: Upload evidence

@@ -207,6 +207,41 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void RiverTransverseSectionConservesAreaAndRespondsToValleyShape()
+    {
+        var reference=new SuefRiverTransverseGeometry.Reference(100_000,10_000,10_000);
+        var flat=new SuefRiverTransverseGeometry.Bank(500_000,0);
+        var steep=new SuefRiverTransverseGeometry.Bank(500_000,200_000);
+        var normal=SuefRiverTransverseGeometry.Measure(1,1_000_000,flat,flat,reference);
+        var larger=SuefRiverTransverseGeometry.Measure(1,4_000_000,flat,flat,reference);
+        var valley=SuefRiverTransverseGeometry.Measure(1,1_000_000,steep,steep,reference);
+        var asymmetric=SuefRiverTransverseGeometry.Measure(1,1_000_000,steep,flat,reference);
+        var reversed=SuefRiverTransverseGeometry.Measure(1,1_000_000,flat,steep,reference);
+        Assert.InRange(normal.Section.WidthMicro,99_998L,100_000L);
+        Assert.InRange(normal.DepthMicro,9_999L,10_000L);
+        Assert.InRange(normal.Section.AreaMicro,498L,500L);
+        Assert.InRange(larger.Section.WidthMicro,199_998L,200_000L);
+        Assert.InRange(larger.DepthMicro,19_999L,20_000L);
+        Assert.InRange(larger.Section.AreaMicro,1998L,2000L);
+        Assert.True(valley.DepthMicro>normal.DepthMicro);
+        Assert.True(valley.Section.WidthMicro<normal.Section.WidthMicro);
+        Assert.InRange(valley.Section.AreaMicro,498L,500L);
+        Assert.True(valley.Section.EffectiveWidthMicro!.Value<normal.Section.EffectiveWidthMicro!.Value);
+        Assert.True(asymmetric.FirstWidthMicro<asymmetric.SecondWidthMicro);
+        Assert.Equal(asymmetric.FirstWidthMicro,reversed.SecondWidthMicro);
+        Assert.Equal(asymmetric.Section,reversed.Section);
+        Assert.Equal(asymmetric.DepthMicro,reversed.DepthMicro);
+        Assert.True(normal.WithinApproachSpan);
+        var confined=SuefRiverTransverseGeometry.Measure(1,1_000_000,new(1_000,0),new(1_000,0),reference);
+        Assert.False(confined.WithinApproachSpan);
+        Assert.Equal(normal.Section,confined.Section); // diagnostic, no artificial clamp
+        var reach=new SuefRiverTransverseGeometry.Reach(0,new StrategicEdgeId(1UL),1_000_000,
+            new[]{normal,valley with {Index=2},asymmetric with {Index=3}});
+        Assert.Equal(2,reach.Limiting.Index);
+        Assert.Throws<ArgumentException>(()=>SuefRiverTransverseGeometry.Measure(1,1_000_000,flat,flat,new(0,10_000,10_000)));
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -299,6 +334,49 @@ public sealed class SuefGeometricTerrainTests
             foreach(var seam in tile.Seams)Sign(seam.Cut.EffectiveWidthMicro!.Value);
         }
         Assert.True(reduced>0&&maxEffective>0);
+        // Explicit physical candidate, not an active default. Reuse
+        // the same reference depth as the actual ocean cut diagnostic.
+        var riverSections=SuefRiverTransverseGeometry.Read(world,new(10_000,1_000,diagnosticDepth));
+        Assert.NotEmpty(riverSections.Reaches);
+        Assert.Equal(world.Rivers.Rivers.Count,riverSections.Reaches.Count+riverSections.UnsupportedLinks.Count);
+        int outside=0,asymmetric=0;
+        using var riverDigest=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void RiverSign(long value)
+        {
+            var bytes=new byte[8];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes,value);
+            riverDigest.AppendData(bytes);
+        }
+        RiverSign(riverSections.Calibration.WidthMicro);RiverSign(riverSections.Calibration.DepthMicro);
+        RiverSign(riverSections.Calibration.NavigationDepthMicro);
+        foreach(var reach in riverSections.Reaches.Values.OrderBy(r=>r.Link))
+        {
+            Assert.Equal(world.RiverGeometry[reach.Link].FlowRaw,reach.FlowRaw);
+            Assert.Equal(3,reach.Samples.Count);
+            if(!reach.WithinApproachSpan)outside++;
+            RiverSign(reach.Link);RiverSign((long)reach.Edge.Value);RiverSign(reach.FlowRaw);
+            foreach(var s in reach.Samples)
+            {
+                Assert.Equal(s.FirstWidthMicro+s.SecondWidthMicro,s.Section.WidthMicro);
+                Assert.Equal(2L*s.DepthMicro,s.Section.MaximumDepthSumRaw);
+                Assert.InRange(s.Section.EffectiveWidthMicro!.Value,1L,s.Section.WidthMicro);
+                decimal target=(decimal)riverSections.Calibration.WidthMicro*riverSections.Calibration.DepthMicro*reach.FlowRaw/
+                    (2m*SuefRiverTransverseGeometry.Scale*FoundationSpillNavigation.NavigationReferenceFlowRaw);
+                decimal quantization=2m+(s.Section.WidthMicro+2m*s.DepthMicro+2m)/(2m*SuefRiverTransverseGeometry.Scale);
+                Assert.InRange(target-s.Section.AreaMicro,0m,quantization);
+                Assert.Equal((ulong)s.Section.EffectiveWidthMicro.Value,
+                    SuefAquaticWidthCapacity.ForSection(s.Section,1_000_000UL));
+
+                if(s.FirstWidthMicro!=s.SecondWidthMicro)asymmetric++;
+                foreach(long value in new[]{(long)s.Index,s.First.RunMicro,s.First.RiseRaw,s.Second.RunMicro,s.Second.RiseRaw,
+                    s.FirstWidthMicro,s.SecondWidthMicro,s.DepthMicro,s.Section.AreaMicro,s.Section.EffectiveWidthMicro!.Value})
+                    RiverSign(value);
+            }
+            Assert.Equal(reach.Samples.Min(s=>s.Section.EffectiveWidthMicro!.Value),reach.Limiting.Section.EffectiveWidthMicro!.Value);
+        }
+        foreach(int id in riverSections.UnsupportedLinks)RiverSign(id);
+        Console.WriteLine($"GA_RIVER_SECTION_DIGEST {Convert.ToHexString(riverDigest.GetHashAndReset())} reaches={riverSections.Reaches.Count} unsupported={riverSections.UnsupportedLinks.Count} outside_span={outside} asymmetric_samples={asymmetric} min_width={riverSections.Reaches.Values.Min(r=>r.MinimumWidthMicro)} max_depth={riverSections.Reaches.Values.Max(r=>r.Samples.Max(s=>s.DepthMicro))} min_effective={riverSections.Reaches.Values.Min(r=>r.Limiting.Section.EffectiveWidthMicro!.Value)} max_effective={riverSections.Reaches.Values.Max(r=>r.Limiting.Section.EffectiveWidthMicro!.Value)}");
+
         Console.WriteLine($"GA_EFFECTIVE_WATER_DIGEST {Convert.ToHexString(weightedDigest.GetHashAndReset())} d0={diagnosticDepth} min={minEffective} max={maxEffective} reduced={reduced}");
 
         Assert.Same(water,world.WaterGeometry);
