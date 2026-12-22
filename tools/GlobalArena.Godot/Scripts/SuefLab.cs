@@ -118,6 +118,7 @@ public partial class SuefLab : Control
                 TerritorialPreview && (ApplicationCandidate || _smoke || _nutritionSmoke))
                 throw new InvalidOperationException("Select one compatible SUEF preview or smoke mode.");
             Theme=GaVisualFoundation.BuildTheme();
+            if(RecomposedCivilianPreview){BeginRecomposedPreview();return;}
             if(MilitaryPreview)
             {
                 if(SceneFilePath!="res://Scenes/SuefMilitaryPreview.tscn"||_smoke||_nutritionSmoke||_territorialSmoke||_electricalSmoke||_reliefPlayerSmoke)
@@ -1779,6 +1780,7 @@ public partial class SuefLab : Control
 
     private void RefreshSelection()
     {
+        if(RecomposedCivilianPreview){RefreshRecomposedSelection();return;}
         var worker=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         _column.Unit.Present(worker is null?null:_unitCard);
         _unitDetails.Disabled=worker is null;
@@ -1929,6 +1931,7 @@ public partial class SuefLab : Control
 
     private void Refresh()
     {
+        if(RecomposedCivilianPreview){RefreshRecomposed();return;}
         // Follow a worker only while the camera was centered on that worker.
         // Manual navigation persists across accepted turns and mode changes.
         bool follow=!_navigationReady;
@@ -2208,7 +2211,7 @@ public partial class SuefLab : Control
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
         DrawTradeRoutes(view,byTile);
         if(!_atlas) DrawInfrastructure(view,byTile);
-        if(!_atlas && _groundDialog.Visible && SelectedGroundChoice() is { } choice &&
+        if(!_atlas && _groundDialog?.Visible==true && SelectedGroundChoice() is { } choice &&
             TryGroundBoundary(view,choice,out var groundFrom,out var groundTo))
         {
             _canvas.DrawLine(groundFrom,groundTo,new Color("#26323a"),8f,true);
@@ -2222,7 +2225,7 @@ public partial class SuefLab : Control
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
-        if(!ReliefActive)DrawMilitaryTokens(view,byTile);
+        if(!ReliefActive&&!RecomposedCivilianPreview)DrawMilitaryTokens(view,byTile);
         if(MilitaryPreview)DrawMilitarySelection(view,byTile);
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
@@ -2505,7 +2508,7 @@ public partial class SuefLab : Control
             else if(!_atlas && _moveArmed)
             {
                 var hit=Hit(click.Position);
-                if(hit is not null) Execute(()=>{ _player.QueueMove(_selected,hit.Tile.State.Tile); _moveArmed=false; });
+                if(hit is not null) Execute(()=>{ if(RecomposedCivilianPreview)QueueRecomposedMove(hit.Tile.State.Tile);else _player.QueueMove(_selected,hit.Tile.State.Tile); _moveArmed=false; });
             }
             else { RecenterAt(click.Position); RequestMapRedraw(); }
         }
@@ -2516,6 +2519,7 @@ public partial class SuefLab : Control
 
     public override void _UnhandledKeyInput(InputEvent @event)
     {
+        if(RecomposedCivilianPreview){RecomposedKey(@event);return;}
         if(_player is null || (MilitaryPreview&&_militaryDialog?.Visible==true) || _inspector.Visible || _ordersDialog.Visible || _economyDialog.Visible || _returningToMenu || _sessionMenu.Visible || _exitConfirm.Visible || (HasSaveControls && _loadConfirm.Visible) || _investmentDialog.Visible || _groundDialog.Visible || (ElectricalPreview && _electricalDialog.Visible) || @event is not InputEventKey {Pressed:true,Echo:false} key) return;
         if(key.Keycode==Key.F6 && _faultReviewOn is not null) ToggleFaultReview();
         else if(key.Keycode==Key.F10 && MilitaryPreview && _geographyReview) OpenHydrologyAudit();
@@ -3482,6 +3486,6 @@ public partial class SuefLab : Control
     {
         GD.PushError("GA_SUEF_LAB_FAIL "+e);
         if(_status is not null) _status.Text=e.Message;
-        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke || _militaryVisualSmoke || _morphologyVisualSmoke) GetTree().Quit(1);
+        if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _reliefPlayerSmoke || _militaryVisualSmoke || _morphologyVisualSmoke || _recomposedSmoke) GetTree().Quit(1);
     }
 }
