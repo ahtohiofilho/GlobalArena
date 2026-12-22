@@ -57,7 +57,7 @@ public sealed class SuefInteriorWaterTransitTests
         Assert.DoesNotContain(loads,s=>s.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,0,11));
         Assert.Null(book.Quote(neighbors[0],cell,neighbors[0]));
         Assert.Null(book.Quote(neighbors[0],cell,new StrategicCellId(99UL)));
-        Assert.Throws<ArgumentException>(()=>book.Allocate(a with {Geometry=a.Geometry with {WidthMicro=999}},17UL));
+        Assert.Throws<ArgumentException>(()=>book.Allocate(a with {Geometry=a.Geometry with {WidthQuanta=999}},17UL));
         Assert.Throws<ArgumentException>(()=>book.Project(new[]{ra with {CargoMicro=18UL}}));
     }
 
