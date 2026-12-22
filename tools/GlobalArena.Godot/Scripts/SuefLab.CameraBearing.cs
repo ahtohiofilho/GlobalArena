@@ -33,21 +33,39 @@ public partial class SuefLab
         _navigation.Move(NorthAxis,horizontal*c-vertical*s,horizontal*s+vertical*c);
     }
 
+    private Vector2 CompassAnchor=>new(44f,_canvas.Size.Y-44f);
+
+    private Func<Vector2,Vector2> ViewCompassProjection()
+    {
+        var anchor=CompassAnchor;
+        return ReliefActive&&_playerRelief is { } relief?
+            relief.GroundOverlayProjection(anchor):offset=>anchor+offset;
+    }
+
     private void DrawViewCompass()
     {
         if(_canvas.Size.X<90f||_canvas.Size.Y<90f)return;
-        var center=new Vector2(44f,_canvas.Size.Y-44f);
-        _canvas.DrawCircle(center,32f,new Color(0.07f,0.10f,0.13f,0.82f));
-        _canvas.DrawArc(center,31f,0f,Mathf.Tau,48,new Color("#aab6c1"),1.4f,true);
+        var project=ViewCompassProjection();
+        var disk=Enumerable.Range(0,48).Select(i=>{
+            float a=i*Mathf.Tau/48f;
+            return project(new Vector2(Mathf.Cos(a),Mathf.Sin(a))*32f);
+        }).ToArray();
+        _canvas.DrawColoredPolygon(disk,new Color(0.07f,0.10f,0.13f,0.82f));
+        _canvas.DrawPolyline(disk.Append(disk[0]).ToArray(),new Color("#aab6c1"),1.4f,true);
         var up=ViewNorth(_navigation);
         var right=up.Cross(_navigation.Center(NorthAxis)).Normalized();
         var north=_navigation.North(NorthAxis);
+        // Rotate in the map plane BEFORE projecting, so the needle and
+        // rim stay coplanar at every bearing and in perspective.
         var n=new Vector2(north.Dot(right),-north.Dot(up)).Normalized();
         var side=new Vector2(-n.Y,n.X);
-        _canvas.DrawColoredPolygon(new[]{center+n*18f,center+side*5f,center-side*5f},new Color("#ef6767"));
-        _canvas.DrawColoredPolygon(new[]{center-n*13f,center+side*5f,center-side*5f},new Color("#d2d8de"));
-        var label=center+n*24f;
-        _canvas.DrawString(_canvas.GetThemeDefaultFont(),label+new Vector2(-9f,5f),"N",
-            HorizontalAlignment.Center,18f,13,Colors.White);
+        _canvas.DrawColoredPolygon(new[]{project(n*18f),project(side*5f),project(-side*5f)},new Color("#ef6767"));
+        _canvas.DrawColoredPolygon(new[]{project(-n*13f),project(side*5f),project(-side*5f)},new Color("#d2d8de"));
+        // Small vector N, laid on the same plane rather than billboarded.
+        var label=n*24f;
+        _canvas.DrawPolyline(new[]{
+            project(label-side*3f-n*4f),project(label-side*3f+n*4f),
+            project(label+side*3f-n*4f),project(label+side*3f+n*4f)
+        },Colors.White,1.5f,true);
     }
 }

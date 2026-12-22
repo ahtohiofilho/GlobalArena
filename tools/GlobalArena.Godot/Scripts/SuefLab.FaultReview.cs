@@ -69,6 +69,23 @@ public partial class SuefLab
             var focus=_navigation.Center(NorthAxis);
             var on=DisplayMap;
             await Capture("fault-review-on");
+            // The compass must have the map's foreshortening, not a
+            // screen-plane circle. Exercise real camera projections.
+            var plane=ViewCompassProjection();
+            var anchor=CompassAnchor;
+            float width=plane(new Vector2(20f,0f)).DistanceTo(plane(new Vector2(-20f,0f)));
+            float height=plane(new Vector2(0f,20f)).DistanceTo(plane(new Vector2(0f,-20f)));
+            if(plane(Vector2.Zero).DistanceTo(anchor)>0.05f||Mathf.Abs(width-40f)>0.1f||
+                Mathf.Abs(height/width-0.70710678f)>0.005f)
+                throw new InvalidOperationException("Compass is not parallel to the orthographic map plane.");
+            renderer.TogglePerspective();ReliefPresentation();
+            var aerial=ViewCompassProjection();
+            var nearWidth=aerial(new Vector2(20f,20f)).DistanceTo(aerial(new Vector2(-20f,20f)));
+            var farWidth=aerial(new Vector2(20f,-20f)).DistanceTo(aerial(new Vector2(-20f,-20f)));
+            if(!aerial(Vector2.Zero).IsFinite()||aerial(Vector2.Zero).DistanceTo(anchor)>0.1f||
+                !float.IsFinite(nearWidth)||!float.IsFinite(farWidth)||nearWidth<=farWidth)
+                throw new InvalidOperationException("Compass lost the aerial ground-plane projection.");
+            renderer.TogglePerspective();ReliefPresentation();
             var north=ViewNorth(_navigation);
             _UnhandledKeyInput(new InputEventKey{Keycode=Key.Q,Pressed=true});
             if(_viewBearing==0f||ViewNorth(_navigation).DistanceSquaredTo(north)<1e-4f||

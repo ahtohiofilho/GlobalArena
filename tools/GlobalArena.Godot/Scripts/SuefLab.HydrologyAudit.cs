@@ -66,11 +66,11 @@ public partial class SuefLab
                 return;
             }
             var reading=SuefFaultTileInspection.Read(fault,selected.FineStrategicCellId);
-            var message=SuefFaultTileInspection.Format(reading);
+            var faultMessage=SuefFaultTileInspection.Format(reading);
             _inspector.Title="Water / relief — prepared fault review";
-            _inspector.DialogText=message;
+            _inspector.DialogText=faultMessage;
             _inspector.PopupCentered(new Vector2I(1050,620));
-            GD.Print("GA_FAULT_TILE_INSPECT "+message.Replace("\n"," | "));
+            GD.Print("GA_FAULT_TILE_INSPECT "+faultMessage.Replace("\n"," | "));
             return;
         }
         if(!_geographyReview||_reviewHydroTile is not { } tile)
