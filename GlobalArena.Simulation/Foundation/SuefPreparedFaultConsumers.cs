@@ -20,7 +20,10 @@ internal sealed class SuefPreparedFaultConsumers
     // Explicit preparation once; not part of the detached visual/lab
     // constructor, so existing geography audits need not project minerals.
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
-    internal SuefRecomposedCalendarProvider CreateCalendarProvider()=>new(this);
+    internal SuefRecomposedCalendarProvider CreateCalendarProvider(bool enableMaintenance=false)=>new(this,enableMaintenance);
+    internal FoundationInventoryDemandPolicy? InventoryDemand {get;}
+    internal SuefCapitalLossPreviewPolicy? LossPolicy {get;}
+    internal bool SettleMaintenance {get;}
     internal SuefKnownAquaticAdmission CreateAquaticAdmission()=>SuefKnownAquaticAdmission.FromPreparedFault(this);
     internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening(SuefRecomposedGroundCoastProvider? ground=null)
         =>new(this,LogisticsPolicy,ground);
@@ -35,6 +38,8 @@ internal sealed class SuefPreparedFaultConsumers
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
         ResistanceReferenceRaw=reference;LogisticsPolicy=rules.Logistics;
+        InventoryDemand=rules.InventoryDemand;LossPolicy=rules.CapitalLossPolicy;
+        SettleMaintenance=rules.SettleExperimentalMaintenance;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
         Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,ProductionReferences);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
