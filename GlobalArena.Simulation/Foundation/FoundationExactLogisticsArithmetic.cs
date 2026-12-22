@@ -37,11 +37,11 @@ internal readonly struct FoundationWideMoney : IComparable<FoundationWideMoney>,
     private readonly UInt128 _medium;
     private readonly BigInteger _large;
     internal byte Tier {get;}
-    internal FoundationWideMoney(ulong value){_small=value;_medium=0;_large=default;Tier=0;}
+    internal FoundationWideMoney(ulong value){_small=value;_medium=UInt128.Zero;_large=default;Tier=0;}
     private FoundationWideMoney(UInt128 value)
     {
         _small=value<=ulong.MaxValue?(ulong)value:0UL;
-        _medium=value>ulong.MaxValue?value:0;
+        _medium=value>ulong.MaxValue?value:UInt128.Zero;
         _large=default;Tier=value>ulong.MaxValue?(byte)1:(byte)0;
     }
     private FoundationWideMoney(BigInteger value)
