@@ -81,15 +81,16 @@ public sealed class SuefRecomposedSharedLogisticsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ActualSeaTransitClosesAcrossSellersAndRestoresInteriorPrices(bool calibrated)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void ActualSeaTransitClosesAcrossSellersAndRestoresInteriorPrices(bool calibrated,bool extreme)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
             SuefPlanetMorphologyLab.Model.CurrentParent);
-        var calibration=calibrated?new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
+        var calibration=calibrated?new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),extreme?1UL:100_000_000UL):null;
         var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration);
         var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
         var policy=config.Rules.Cycle;
@@ -170,11 +171,11 @@ public sealed class SuefRecomposedSharedLogisticsTests
             {
                 Assert.Equal(SuefAquaticWidthCapacity.ExactForQuanta(load.WidthQuanta,load.WidthScale,calibration!.CargoPerGaWidth),q.Profile.FractionalReference!.Value);
                 Assert.Equal(FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(q.Profile.ForwardFreeHalfMicro,
-                    q.ObservedCargoMicro,q.Profile.FractionalReference.Value,q.Profile.PrimitiveSensitivityMicro).ToUInt64(),q.ForwardNextRateHalfMicro);
+                    q.ObservedCargoMicro,q.Profile.FractionalReference.Value,q.Profile.PrimitiveSensitivityMicro),q.ForwardExactRate);
             }
-            Assert.Equal(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro);
+            Assert.Equal(q.ForwardExact,q.ReverseExact);
         }
-        Assert.Contains(actual,q=>q.ForwardNextSurchargeHalfMicro>0);
+        Assert.Contains(actual,q=>q.HasSurcharge);
         if(calibrated)
         {
             var t=water.Tiles[candidate.Middle];
@@ -186,6 +187,31 @@ public sealed class SuefRecomposedSharedLogisticsTests
         }
         var restored=shared.Restore(history.CaptureCheckpoint());
         Assert.Equal(history.CaptureCheckpoint().Profiles.ToArray(),restored.CaptureCheckpoint().Profiles.ToArray());
+        if(extreme)
+        {
+            // Same actual audited voyages as the ordinary calibrated
+            // case. Deliberately small density is an extreme arithmetic
+            // fixture, not a proposed global calibration.
+            Assert.Contains(actual,q=>q.RequiresWideRate);
+            var snapshot=history.CaptureCheckpoint();
+            var exact=snapshot.ReadExactSurcharges();
+            var after=restored.CaptureCheckpoint().ReadExactSurcharges();
+            Assert.Equal(exact.Count,after.Count);
+            Assert.All(exact,p=>Assert.Equal(p.Value,after[p.Key]));
+            Assert.Throws<OverflowException>(()=>snapshot.ReadSurcharges());
+            var row=actual.OrderByDescending(q=>q.ForwardExact).First();
+            Assert.True(row.ForwardExact.Tier>0);
+            // Directly verify the production history update kernel's
+            // idle relaxation on all restored physical rows. Opening
+            // route quotation is still a checked legacy boundary.
+            var idleExact=FoundationLogisticsResourceCongestionPreview.NextSparseExact(
+                restored.Quotes.Select(q=>q.Profile),Array.Empty<FoundationLogisticsResourceLoad>(),1U,after);
+            Assert.All(idleExact,q=>Assert.False(q.HasSurcharge));
+            Assert.Throws<OverflowException>(()=>shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,
+                policy.AutonomyLaw,restored,0U));
+            Console.WriteLine($"GA_WIDE_SHARED_HISTORY tile={candidate.Middle.Value} sellers={owners.Length} wide_rows={history.Quotes.Count(q=>q.RequiresWideRate)} seam_rate={row.ForwardExactRate.Exact} tier={row.ForwardExactRate.Tier} restored=true idle=true");
+            return;
+        }
         var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
         var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
         var evidence=deliveries[owners[0]][0] with {Route=resultNext.Route};

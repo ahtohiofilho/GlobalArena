@@ -183,7 +183,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write(provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V5":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V6");
+        w.Write(provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V7":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V8");
         if(provider.PurchasedGrowth is { } price)
         {
             w.Write(price.InitialMoneyMicro);w.Write(growth.Count);
@@ -286,9 +286,14 @@ internal sealed partial class SuefRecomposedFirstPublication
         w.Write(close.Credits.Count);
         foreach(var row in close.Credits.OrderBy(p=>p.Key.Value)){w.Write(row.Key.Value);Money(row.Value);}
         var history=close.Economic.History;w.Write(history.SeaReference);
-        var surcharges=history.ReadSurcharges();w.Write(surcharges.Count);
+        var surcharges=history.ReadExactSurcharges();w.Write(surcharges.Count);
         foreach(var row in surcharges.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary))
-        {w.Write((byte)row.Key.Kind);w.Write(row.Key.Primary);w.Write(row.Key.Secondary);w.Write(row.Value.Forward);w.Write(row.Value.Reverse);}
+        {
+            w.Write((byte)row.Key.Kind);w.Write(row.Key.Primary);w.Write(row.Key.Secondary);
+            // Use the canonical length-prefixed integer encoding already
+            // used by financial evidence. No tier-dependent digest.
+            Money(row.Value.Forward.Exact);Money(row.Value.Reverse.Exact);
+        }
         var residuals=history.ReadResiduals();w.Write(residuals.Count);
         foreach(var row in residuals.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary))
         {w.Write((byte)row.Key.Kind);w.Write(row.Key.Primary);w.Write(row.Key.Secondary);w.Write(row.Value);w.Write(history.References[row.Key]);}
