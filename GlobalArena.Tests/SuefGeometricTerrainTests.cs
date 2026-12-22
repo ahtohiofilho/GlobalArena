@@ -189,6 +189,10 @@ public sealed class SuefGeometricTerrainTests
                     long limit=Math.Min(a.Wet.WidthMicro,b.Wet.WidthMicro);
                     long capacity=t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters);
                     Assert.InRange(capacity,0L,limit);
+                    var previous=a.First==t.Cell?a.Second:a.First;
+                    var following=b.First==t.Cell?b.Second:b.First;
+                    Assert.Equal(capacity>0,book.CanPass(previous,t.Cell,following));
+                    Assert.Equal(capacity>0,book.CanPass(following,t.Cell,previous));
                     Assert.Equal(capacity,t.CorridorWidthMicro(b.Edge,b.Quarters,a.Edge,a.Quarters));
                     if(capacity<limit)
                     {
