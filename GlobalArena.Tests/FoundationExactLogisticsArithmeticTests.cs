@@ -1,0 +1,92 @@
+using System.Numerics;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Tests;
+
+public sealed class FoundationExactLogisticsArithmeticTests
+{
+    [Fact]
+    public void FractionalCapacityDoesNotBecomeOneCargoQuantumInCongestion()
+    {
+        var capacity=new FoundationFractionalCargo(1,4);
+        Assert.Equal(capacity,new FoundationFractionalCargo(25,100));
+        Assert.Equal(1UL,capacity.Ceiling());
+        var rate=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(100,1,capacity,500_000);
+        // 100 * (1 + (1/2)*4^4) = 12900, not 150.
+        Assert.Equal(12_900UL,rate.ToUInt64());
+        Assert.Equal(150UL,FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(100,1,1,500_000));
+        var profile=new FoundationLogisticsResourceProfile(
+            new(FoundationLogisticsResourceKind.OpenWaterBorder,1,2),100,100,1,500_000)
+            {FractionalReference=capacity};
+        var load=new FoundationLogisticsResourceLoad(profile.Resource,1);
+        var next=Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(new[]{profile},new[]{load},1));
+        Assert.Equal(12_900UL,next.ForwardNextRateHalfMicro);
+        Assert.Equal(capacity,next.Profile.FractionalReference!.Value);
+        Assert.Equal(100UL,Assert.Single(FoundationLogisticsResourceCongestionPreview.Next(
+            new[]{profile},Array.Empty<FoundationLogisticsResourceLoad>(),1,new[]{next})).ForwardNextRateHalfMicro);
+        Assert.Throws<ArgumentException>(()=>FoundationLogisticsResourceCongestionPreview.Next(
+            new[]{profile with {NaturalReferenceCargoMicro=2}},new[]{load},1));
+    }
+
+    [Fact]
+    public void WideMoneyPromotesAndDemotesExactlyWithoutOverflowOrSaturation()
+    {
+        var one=new FoundationWideMoney(1);
+        var max64=new FoundationWideMoney(ulong.MaxValue);
+        var over64=max64+one;
+        Assert.Equal((byte)1,over64.Tier);
+        Assert.Equal(BigInteger.One<<64,over64.Exact);
+        Assert.Equal(max64,over64-one);
+        var max128=FoundationWideMoney.From((BigInteger)UInt128.MaxValue);
+        var over128=max128+one;
+        Assert.Equal((byte)2,over128.Tier);
+        Assert.Equal(BigInteger.One<<128,over128.Exact);
+        Assert.Equal(max128,over128-one);
+        Assert.Equal((byte)1,(over128-one).Tier);
+        Assert.Equal((byte)0,(over64-max64).Tier);
+        Assert.True(max64<over64&&over64<over128);
+        Assert.Throws<OverflowException>(()=>over64.ToUInt64());
+        Assert.Throws<ArgumentOutOfRangeException>(()=>one-over64);
+        Assert.Equal(default,one-one);
+        Assert.Equal(over128,FoundationWideMoney.From(over128.Exact));
+        Assert.Equal((BigInteger.One<<127),over128.CeilingDivide(2).Exact);
+        Assert.Equal(new BigInteger(4),new FoundationWideMoney(10).CeilingDivide(3).Exact);
+        Assert.Equal((byte)1,FoundationWideMoney.Relax(over128,default,2).Tier);
+        Assert.Equal(BigInteger.One<<127,FoundationWideMoney.Relax(default,over128,2).Exact);
+    }
+
+    [Theory]
+    [InlineData(1UL,1UL)]
+    [InlineData(1_000_000UL,2_000_000UL)]
+    [InlineData(100_000_000UL,1_000_000UL)]
+    public void OrdinaryIntegerRatesAndRelaxationAreIdentical(ulong cargo,ulong capacity)
+    {
+        const ulong free=25_000;
+        const uint sensitivity=500_000;
+        var rational=new FoundationFractionalCargo(capacity,1);
+        ulong old=FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(free,cargo,capacity,sensitivity);
+        var wide=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(free,cargo,rational,sensitivity);
+        Assert.Equal(old,wide.ToUInt64());
+        ulong prior=12345;
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(free,prior,cargo,capacity,sensitivity,4),
+            FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,new(prior),cargo,rational,sensitivity,4).ToUInt64());
+    }
+
+    [Fact]
+    public void ExtremePositiveCutHasFiniteExactRateAndRecoversWhenIdle()
+    {
+        var capacity=SuefAquaticWidthCapacity.ExactForQuanta(1,1_000_000_000_000L,100_000_000UL);
+        Assert.Equal(new FoundationFractionalCargo(1,10_000),capacity);
+        const ulong free=50_000,load=100_000_000;
+        var rate=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(free,load,capacity,500_000);
+        var expected=new BigInteger(free)+25_000*BigInteger.Pow(new BigInteger(load)*10_000,4);
+        Assert.Equal(expected,rate.Exact);
+        Assert.Equal((byte)2,rate.Tier);
+        var surcharge=FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,default,load,capacity,500_000,1);
+        Assert.Equal(expected-free,surcharge.Exact);
+        var idle=FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,surcharge,0,capacity,500_000,4);
+        Assert.Equal(surcharge.Exact-(surcharge.Exact+3)/4,idle.Exact);
+        Assert.Equal(default,FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,idle,0,capacity,500_000,1));
+        Console.WriteLine($"GA_WIDE_CONGESTION numerator={capacity.Numerator} denominator={capacity.Denominator} rate={rate.Exact} tier={rate.Tier} recovered=true");
+    }
+}
