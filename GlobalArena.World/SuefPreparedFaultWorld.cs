@@ -10,12 +10,13 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=4;
+    public const int FormatVersion=5;
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
     public IReadOnlyList<int> RockFractionMicro {get;}
+    public SuefGeometricWater.Reading WaterGeometry {get;}
     public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
     public SuefTierRetentionFootprintLab.Result Retention {get;}
     public SuefTierRiverMaterializationLab.Result Rivers {get;}
@@ -41,6 +42,7 @@ public sealed class SuefPreparedFaultWorld
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
         RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
+        WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil);
         Sha256Hex=ComputeDigest();
     }
 
@@ -82,6 +84,23 @@ public sealed class SuefPreparedFaultWorld
             U(e.Id.Value);
             foreach(var c in e.IncidentCellIds)
             {U(c.Value);var p=Relief.Bank(e.Id,c);for(int i=0;i<5;i++)S(p.At(i));}
+        }
+        // Bind the actual fixed-point aquatic cuts, including frozen
+        // geometry. No route permission or cargo policy is implied.
+        void Section(SuefGeometricWater.Section s)
+        {S(s.WidthMicro);S(s.MaximumDepthSumRaw);S(s.AreaMicro);}
+        S(WaterGeometry.Tiles.Count);
+        foreach(var t in WaterGeometry.Tiles.Values.OrderBy(t=>t.Cell.Value))
+        {
+            U(t.Cell.Value);S(t.LevelSumRaw);U(t.Open?1UL:0UL);S(t.Faces.Count);
+            foreach(var f in t.Faces){S(f.Index);U(f.Edge.Value);S(f.Quarter);Section(f.Outer);}
+            S(t.Seams.Count);foreach(var s in t.Seams){S(s.First);S(s.Second);Section(s.Cut);}
+        }
+        S(WaterGeometry.Borders.Count);
+        foreach(var b in WaterGeometry.Borders.Values.OrderBy(b=>b.Edge.Value))
+        {
+            U(b.Edge.Value);U(b.First.Value);U(b.Second.Value);U(b.EqualDatum?1UL:0UL);
+            U(b.BothOpen?1UL:0UL);S(b.FullWidthMicro);foreach(var s in b.Quarters)Section(s);
         }
         var g=Geography.Graph;S(g.Nodes.Count);
         foreach(var n in g.Nodes){S(n.Index);U(n.Vertex.Value);S(n.FloorSumRaw);U(n.Coast?1UL:0UL);
