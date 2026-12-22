@@ -170,7 +170,11 @@ public sealed class SuefGeometricTerrainTests
             if(border.DirectPassage&&border.Wet.WidthMicro<border.FullWidthMicro)narrow++;
             if(!border.DirectPassage)closed++;
         }
-        foreach(var t in water.Tiles.Values)
+        // Prioritize genuinely coastal/constricted water fans in the
+        // bounded sample instead of the first tiles in ordinal order.
+        var nearNarrow=water.Borders.Values.Where(b=>b.DirectPassage&&b.Wet.WidthMicro<b.FullWidthMicro)
+            .SelectMany(b=>new[]{b.First,b.Second}).ToHashSet();
+        foreach(var t in water.Tiles.Values.OrderByDescending(t=>nearNarrow.Contains(t.Cell)).ThenBy(t=>t.Cell.Value))
         {
             Assert.Equal(t.Faces.Count,t.Seams.Count);
             Assert.All(t.Seams,s=>Assert.True(s.Cut.WidthMicro>=0L&&s.Cut.AreaMicro>=0L));

@@ -4,12 +4,12 @@ namespace GlobalArena.Simulation.Foundation;
 
 public enum FoundationLogisticsResourceKind : byte
 {
-    GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3, RiverHalfReach = 4
+    GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3, RiverHalfReach = 4, OpenWaterBorder = 5
 }
 
 /// <summary>World-scoped, direction-independent physical resource identity.
 /// Ground: edge; port: land, water; half-reach: edge, endpoint.
-/// Open ocean has no finite congestion resource.</summary>
+/// Recombined open water: ordered incident tile pair. Legacy ocean stays unbounded.</summary>
 public readonly record struct FoundationLogisticsResourceKey(
     FoundationLogisticsResourceKind Kind, ulong Primary, ulong Secondary = 0UL);
 

@@ -155,7 +155,20 @@ internal sealed class SuefAquaticResourceScope
                 ulong ab = checked(link.AtoBHalfMicro - parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeAB)));
                 ulong ba = checked(link.BtoAHalfMicro - parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeBA)));
                 if (ab == 0UL || ab != ba) throw new InvalidOperationException("Invalid open-water component.");
-                parts.Add(new(key,null,ab,ba,true));
+                var geometric=join.OpenWaterBorder is { } border?
+                    provider.OpenWaterProfile(border,referenceCargo,sensitivity.RiverMicro):null;
+                if(geometric is { } profile)
+                {
+                    // Same ocean learning key and reference as before.
+                    // Register exactly one shared finite border for both
+                    // directions and all sellers; no duplicate sea charge.
+                    var part=Finite(profile,true);
+                    if(part.MemoryKey!=key||part.FreeAB!=ab||part.FreeBA!=ba)
+                        throw new InvalidOperationException("Geometric border split disagrees with open-water quote.");
+                    _references[key]=seaLearningCargo;
+                    parts.Add(part);
+                }
+                else parts.Add(new(key,null,ab,ba,true));
             }
             Add(link,parts.ToArray());
         }
