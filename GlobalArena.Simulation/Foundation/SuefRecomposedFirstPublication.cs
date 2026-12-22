@@ -134,8 +134,8 @@ internal sealed class SuefRecomposedFirstPublication
         foreach(var step in close.Physical.Commands)
         {w.Write(step.Owner.Value);w.Write(step.Worker.Value);w.Write(step.Origin.FineStrategicCellId.Value);w.Write(step.Target.FineStrategicCellId.Value);}
         w.Write(close.ClosedWork.Count);
-        foreach(var work in close.ClosedWork)
-        {w.Write(work.Owner.Value);w.Write(work.Node.FineStrategicCellId.Value);w.Write(work.StartMicro);w.Write(work.DurationMicro);}
+        foreach(var interval in close.ClosedWork)
+        {w.Write(interval.Owner.Value);w.Write(interval.Node.FineStrategicCellId.Value);w.Write(interval.StartMicro);w.Write(interval.DurationMicro);}
         var demand=close.Physical.Market.DemandByCivilization;w.Write(demand.Count);
         foreach(var row in demand)
         {w.Write(row.Owner.Value);w.Write(row.Tile.FineStrategicCellId.Value);w.Write(row.Commodity.Value);w.Write(row.WorkerCount);w.Write(row.DemandMicro);}
