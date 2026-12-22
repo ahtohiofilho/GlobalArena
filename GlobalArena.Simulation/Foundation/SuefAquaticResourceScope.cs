@@ -43,19 +43,15 @@ internal sealed class SuefAquaticResourceScope
         _waterFreight=provider;
         _recomposedBinding=provider.RecomposedBinding;
         _identity=_recomposedBinding is null?provider.Identity:null;
-        // Existing paid titles and scale rosters still require their
-        // native inventory attestation. Do not silently accept them.
-        if(_recomposedBinding is not null&&(riverBanks is not null||paidPorts is not null||
-            coastalScales?.Any()==true))
-            throw new ArgumentException("Recomposed title and scale inventories require separate integration.");
-        _seaReference=provider.SeaReference;
+         _seaReference=provider.SeaReference;
         _sensitivity=sensitivity;
         _referenceFlow=referenceFlow;
         _referenceCargo=referenceCargo;
         _seaLearningCargo=seaLearningCargo;
         _seller=seller;
         _riverBanks=riverBanks;
-        if (riverBanks is not null && riverBanks.Identity!=_identity)
+        if (riverBanks is not null && (riverBanks.RecomposedBinding!=_recomposedBinding||
+            (_recomposedBinding is null&&riverBanks.Identity!=_identity)))
             throw new ArgumentException("Foreign river-bank geography.",nameof(riverBanks));
         if (paidPorts is not null && seller is not { IsValid: true })
             throw new ArgumentException("Paid terminals require explicit seller scope.");
@@ -118,6 +114,7 @@ internal sealed class SuefAquaticResourceScope
         foreach(var stop in coastalScales ?? Enumerable.Empty<SuefCoastalScaleQuote>())
         {
             if (stop is null || seller is not { IsValid:true } || stop.Seller!=seller.Value || stop.Geography!=_identity ||
+                stop.RecomposedBinding!=_recomposedBinding ||
                 stop.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
                 stop.Resource!=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.MaritimeAccess,
                     stop.Access.Land.Value,stop.Access.Water.Ordinal) || !stop.InventoryEdge.IsValid ||
@@ -1146,7 +1143,9 @@ internal sealed class SuefCoastalScaleOpening
         var rows=scales.ToArray();
         if ((!historyBound && (autonomy.Prior is not null || autonomy.Penalty!=0U)) ||
             rows.Any(p=>p is null || p.Seller!=autonomy.Graph.Seller ||
-                autonomy.Graph.RecomposedBinding is not null || p.Geography!=autonomy.Graph.Identity || p.InfrastructureOwner==autonomy.Graph.Seller))
+                p.RecomposedBinding!=autonomy.Graph.RecomposedBinding ||
+                (autonomy.Graph.RecomposedBinding is null?p.Geography!=autonomy.Graph.Identity:p.Geography is not null) ||
+                p.InfrastructureOwner==autonomy.Graph.Seller))
             throw new ArgumentException("Coastal quote must belong to this seller and physical preparation.",nameof(scales));
         if (historyBound && !rows.SequenceEqual(autonomy.Scope.RepriceScales(autonomy.Prior,autonomy.Penalty)))
             throw new ArgumentException("Coastal prices must match registered resource history.",nameof(scales));

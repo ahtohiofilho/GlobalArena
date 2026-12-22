@@ -13,6 +13,7 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     private readonly SuefRecomposedGroundCoastProvider _ground;
     private readonly SuefKnownAquaticAdmission _aquatic;
     private readonly ILookup<StrategicCellId,SuefTierAquaticQuoteLab.Bank> _banks;
+    private readonly HashSet<FoundationAquaticBankAccess> _bankKeys;
     internal RuntimeWorldBinding Binding=>_ground.Binding;
 
     internal sealed record Capture(SuefAquaticResourceScope.Shared Shared,
@@ -22,6 +23,60 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     {
         _world=consumers.World;_policy=policy;_ground=consumers.CreateGroundCoast();
         _aquatic=consumers.CreateAquaticAdmission();_banks=consumers.Aquatic.Banks.ToLookup(b=>b.Cell);
+        _bankKeys=consumers.Aquatic.Banks.Select(b=>new FoundationAquaticBankAccess(b.Cell,
+            FoundationAquaticLocation.River(b.Edge))).ToHashSet();
+    }
+
+    // Detached scenario only. The surviving capital and closed work
+    // supplied here are hypothetical evidence, not a canonical debit or
+    // title transfer. Derive every natural quote from this prepared world.
+    internal (SuefFrozenLandFreight Land,SuefAquaticResourceScope Scope) CaptureKnownRights(
+        SuefRevealedTerritorySnapshot revealed,CivilizationId seller,ulong openingTurn,ulong? priorTurn,
+        IEnumerable<FoundationPriorNodeWork>? work,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active,
+        IReadOnlyDictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Money)> activeBanks,
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong> terminalRates,
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong> groundRates)
+    {
+        ArgumentNullException.ThrowIfNull(revealed);
+        if(!revealed.BelongsToFault(_world))throw new ArgumentException("Foreign prepared territory.");
+        if(active.Any(p=>!p.Value.Owner.IsValid||p.Value.Money==0UL)||
+            activeBanks.Any(p=>!p.Value.Owner.IsValid||p.Value.Money==0UL||!_bankKeys.Contains(p.Key))||
+            terminalRates.Concat(groundRates).Any(p=>!p.Key.Owner.IsValid||!p.Key.Seller.IsValid||
+                p.Key.Owner==p.Key.Seller||p.Value==0UL))
+            throw new ArgumentException("Invalid detached capital or directional service grant.");
+        foreach(var edge in active.Keys)
+            _=_ground.NaturalStock(edge); // reject foreign/nonasset edge
+        var local=_ground.CaptureKnown(revealed,seller,active,groundRates);
+        var territory=new SuefCivilizationTerritorySnapshot(seller,revealed);
+        var builtOwners=terminalRates.Keys.Where(k=>k.Seller==seller).Select(k=>k.Owner).Append(seller);
+        var prior=new SuefPriorAquaticWork(_aquatic,seller,openingTurn,priorTurn,work,new[]{seller},builtOwners);
+        var banks=new SuefRiverBankInventory(_aquatic,local.Land.KnownLand
+            .SelectMany(t=>_banks[t.FineStrategicCellId]).Select(b=>
+            {
+                var access=new FoundationAquaticBankAccess(b.Cell,FoundationAquaticLocation.River(b.Edge));
+                var quote=new FoundationAquaticPortQuote(access,b.Rate,_policy.Construction.CoastBaseCostMoneyMicro,_policy.CoastCargo);
+                return activeBanks.TryGetValue(access,out var capital)?
+                    new SuefRiverBankStock(new(quote,PhysicalTransportOwnershipKind.Owned,capital.Owner,capital.Money),
+                        terminalRates.GetValueOrDefault((capital.Owner,seller))):
+                    new SuefRiverBankStock(new(quote,PhysicalTransportOwnershipKind.NoInfrastructure));
+            }));
+        var assets=new Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord>();
+        var stock=new List<SuefAquaticTerminalStock>();
+        foreach(var coast in local.Coasts)
+        {
+            var row=_ground.NaturalStock(coast.Edge);
+            if(active.TryGetValue(coast.Edge,out var capital))
+                row=row with { OwnershipKind=PhysicalTransportOwnershipKind.Owned,
+                    InfrastructureOwner=capital.Owner,CommittedInvestmentMoneyMicro=capital.Money,
+                    ExternalTariffMicroPerWholeCargoUnit=terminalRates.GetValueOrDefault((capital.Owner,seller)) };
+            assets.Add(coast.Edge,row);
+            stock.Add(new(coast.Quote,row.OwnershipKind,row.InfrastructureOwner,row.CommittedInvestmentMoneyMicro.GetValueOrDefault()));
+        }
+        var scope=prior.CapturePaidAquaticScope(territory,stock,null,banks,_policy.Sensitivity,
+            _policy.RiverReferenceFlow,_policy.RiverReferenceCargo,_policy.SeaLearningCargo,
+            includeCoastalScales:true,boundCoastalAssets:assets);
+        return (local.Land,scope);
     }
 
     internal Capture CaptureOpening(WorldState state,
