@@ -17,8 +17,10 @@ internal sealed record SuefPrimaryProductionReferences(ulong CropYieldMicro,
 // signature, a second terrain classification or per-worker geography build.
 internal sealed class SuefPrimaryProduction
 {
-    private readonly SuefPreparedWorldGeography _geography;
-    private readonly AgriculturalGeographyProjection _projection;
+    private readonly SuefPreparedWorldGeography? _geography;
+    private readonly AgriculturalGeographyProjection? _projection;
+    private readonly IReadOnlyList<SuefTierPrimaryProductionLab.Tile>? _recomposed;
+    private readonly Dictionary<CommodityId,int> _cropRowByItem;
     private readonly long _maxElevation;
     private readonly Dictionary<CommodityId,CropId> _cropByItem;
     internal SuefPrimaryProductionReferences References { get; }
@@ -31,24 +33,9 @@ internal sealed class SuefPrimaryProduction
     internal SuefPrimaryProduction(SuefPreparedWorldGeography geography,
         SuefPrimaryProductionReferences references,IReadOnlyDictionary<CropId,CommodityId> crops,
         CommodityId wood,CommodityId stone,SuefMineralProduction? minerals=null)
+        :this(RuntimeWorldBinding.FromSuef(geography),references,crops,wood,stone,minerals)
     {
-        ArgumentNullException.ThrowIfNull(geography);
-        ArgumentNullException.ThrowIfNull(references);
-        ArgumentNullException.ThrowIfNull(crops);
-        if(references.CropYieldMicro==0UL || references.WoodYieldMicro==0UL ||
-            references.StoneYieldMicro==0UL || !wood.IsValid || !stone.IsValid || wood==stone ||
-            crops.Count!=CropCatalog.Count || CropCatalog.All.Any(c=>!crops.TryGetValue(c.Id,out var id)||!id.IsValid) ||
-            crops.Values.Distinct().Count()!=CropCatalog.Count || crops.Values.Contains(wood)||crops.Values.Contains(stone))
-            throw new ArgumentException("Explicit distinct primary resource mapping and positive yields required.");
-        _geography=geography; Binding=RuntimeWorldBinding.FromSuef(geography);
-        if(minerals is not null && (minerals.Binding!=Binding || crops.Values.Append(wood).Append(stone)
-            .Any(item=>FoundationMineralCommodityCatalog.TryGetMineral(item,out _))))
-            throw new ArgumentException("Mineral production requires the same geography and distinct canonical items.");
-        Minerals=minerals;
-        References=references; Wood=wood; Stone=stone;
-        Crops=new System.Collections.ObjectModel.ReadOnlyDictionary<CropId,CommodityId>(
-            new Dictionary<CropId,CommodityId>(crops));
-        _cropByItem=Crops.ToDictionary(p=>p.Value,p=>p.Key);
+        _geography=geography;
         var surface=geography.Surface;
         var world=surface.Source.World;
         _maxElevation=world.Tiles.Max(t=>t.ElevationRaw);
@@ -80,6 +67,49 @@ internal sealed class SuefPrimaryProduction
             }).ToArray();
         }
         _projection=AgriculturalGeographyProjection.Build(logical,localRelief);
+    }
+
+    // The reviewed prepared projection is the sole source of natural
+    // crops, wood and stone. Do not reconstruct the donor field or rerun
+    // agriculture for each worker or turn.
+    internal static SuefPrimaryProduction FromPreparedFault(SuefPreparedFaultConsumers consumers,
+        SuefMineralProduction? minerals=null)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        return new(consumers,minerals);
+    }
+
+    private SuefPrimaryProduction(SuefPreparedFaultConsumers consumers,SuefMineralProduction? minerals)
+        :this(RuntimeWorldBinding.FromRecomposedSuef(consumers.World),consumers.ProductionReferences,
+            CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
+            new CommodityId(1U),new CommodityId(2U),minerals)
+    {
+        _recomposed=consumers.Production;
+        if(_recomposed.Count!=consumers.World.Topology.Cells.Count)
+            throw new InvalidOperationException("Incomplete recomposed primary projection.");
+    }
+
+    private SuefPrimaryProduction(RuntimeWorldBinding binding,SuefPrimaryProductionReferences references,
+        IReadOnlyDictionary<CropId,CommodityId> crops,CommodityId wood,CommodityId stone,SuefMineralProduction? minerals)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(crops);
+        if(references.CropYieldMicro==0UL || references.WoodYieldMicro==0UL ||
+            references.StoneYieldMicro==0UL || !wood.IsValid || !stone.IsValid || wood==stone ||
+            crops.Count!=CropCatalog.Count || CropCatalog.All.Any(c=>!crops.TryGetValue(c.Id,out var id)||!id.IsValid) ||
+            crops.Values.Distinct().Count()!=CropCatalog.Count || crops.Values.Contains(wood)||crops.Values.Contains(stone))
+            throw new ArgumentException("Explicit distinct primary resource mapping and positive yields required.");
+        Binding=binding;
+        if(minerals is not null && (minerals.Binding!=Binding || crops.Values.Append(wood).Append(stone)
+            .Any(item=>FoundationMineralCommodityCatalog.TryGetMineral(item,out _))))
+            throw new ArgumentException("Mineral production requires the same geography and distinct canonical items.");
+        Minerals=minerals;
+        References=references; Wood=wood; Stone=stone;
+        Crops=new System.Collections.ObjectModel.ReadOnlyDictionary<CropId,CommodityId>(
+            new Dictionary<CropId,CommodityId>(crops));
+        _cropByItem=Crops.ToDictionary(p=>p.Value,p=>p.Key);
+        _cropRowByItem=CropCatalog.All.Select((c,i)=>(Item:Crops[c.Id],Index:i))
+            .ToDictionary(p=>p.Item,p=>p.Index);
     }
 
     internal void Require(WorldState state,FoundationActivityCommodityDemandPolicy demand)
@@ -215,9 +245,9 @@ internal sealed class SuefPrimaryProduction
     internal (CommodityId Commodity,ulong WholeTurnOutput) Quote(PhysicalTacticalTileId node,
         PhysicalWorkerOccupation occupation,CommodityId commodity)
     {
-        var world=_geography.Surface.Source.World;
-        if(!node.IsValid || node.FineGoldbergParameters!=world.PhysicalTopology.Parameters ||
-            node.FineStrategicCellId.Value>(ulong)world.Tiles.Count)
+        var parameters=Binding.SuefPhysicalParameters!.Value;
+        if(!node.IsValid || node.FineGoldbergParameters!=parameters ||
+            node.FineStrategicCellId.Value>parameters.StrategicCellCount)
             throw new ArgumentException("Foreign primary production node.");
         if(occupation==PhysicalWorkerOccupation.Mining && Minerals is not null &&
             FoundationMineralCommodityCatalog.TryGetMineral(commodity,out var mineral))
@@ -227,22 +257,35 @@ internal sealed class SuefPrimaryProduction
             occupation==PhysicalWorkerOccupation.Mining && commodity!=Stone ||
             occupation is not (PhysicalWorkerOccupation.Agriculture or PhysicalWorkerOccupation.Forestry or PhysicalWorkerOccupation.Mining))
             throw new ArgumentException("Occupation and primary commodity must match the explicit mapping.");
-        if(_geography.Surface.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
-            return (commodity,0UL);
         int i=checked((int)node.FineStrategicCellId.Value-1);
+        if(_recomposed is { } rows)
+        {
+            var row=rows[i];
+            return (commodity,occupation switch
+            {
+                PhysicalWorkerOccupation.Agriculture=>row.Crops[_cropRowByItem[commodity]],
+                PhysicalWorkerOccupation.Forestry=>row.Wood,
+                PhysicalWorkerOccupation.Mining=>row.Stone,
+                _=>throw new InvalidOperationException("Unsupported primary occupation.")
+            });
+        }
+        var geography=_geography??throw new InvalidOperationException("Missing native primary geography.");
+        var world=geography.Surface.Source.World;
+        if(geography.Surface.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+            return (commodity,0UL);
         var tile=world.Tiles[i];
         if(occupation==PhysicalWorkerOccupation.Agriculture)
         {
-            var score=_projection.GetSuitability(i,_cropByItem[commodity]);
+            var score=_projection!.GetSuitability(i,_cropByItem[commodity]);
             ulong natural=checked((ulong)((UInt128)References.CropYieldMicro*(uint)score/AgriculturalSuitability.Scale));
             return (commodity,FoundationLandClimateResponse.LimitAgriculturalOutput(natural,tile.TemperatureRaw));
         }
         if(occupation==PhysicalWorkerOccupation.Forestry)
             return (commodity,FoundationLandClimateResponse.LimitForestryOutput(
-                References.WoodYieldMicro,tile.TemperatureRaw,_geography.Surface.EffectiveMoistureAt(node.FineStrategicCellId)));
+                References.WoodYieldMicro,tile.TemperatureRaw,geography.Surface.EffectiveMoistureAt(node.FineStrategicCellId)));
         long span=_maxElevation-world.SeaLevelRaw;
         int altitude=span<=0L?0:checked((int)(Math.Max(0L,tile.ElevationRaw-world.SeaLevelRaw)*FoundationLandClimateResponse.Scale/span));
         return (commodity,FoundationLandClimateResponse.LimitStoneOutput(
-            References.StoneYieldMicro,altitude,_projection.GetSlope(i),tile.TemperatureRaw));
+            References.StoneYieldMicro,altitude,_projection!.GetSlope(i),tile.TemperatureRaw));
     }
 }
