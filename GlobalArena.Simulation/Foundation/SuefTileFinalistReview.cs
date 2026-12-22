@@ -5,7 +5,7 @@ using GlobalArena.World;
 namespace GlobalArena.Simulation.Foundation;
 
 internal enum SuefTileFinalistKind { Specialization,Migration,ProductiveCapital,DemographicGrowth }
-internal enum SuefTileFinalistDeferralReason { NoConversion,ReserveNotSatisfied,TravelBeyondHorizon,LotteryNeutralForecastRequired }
+internal enum SuefTileFinalistDeferralReason { NoConversion,ReserveNotSatisfied,TravelBeyondHorizon,GrowthEvidenceIncomplete }
 internal sealed record SuefTileFinalistDeferral(SuefTileFinalistKind Kind,SuefTileFinalistDeferralReason Reason);
 
 internal sealed record SuefTileFinalistTurn(ulong Cycle,WorldStateHash Hash,BigInteger CashScaled,
@@ -14,8 +14,13 @@ internal sealed record SuefTileFinalistTurn(ulong Cycle,WorldStateHash Hash,BigI
 internal sealed record SuefTileFinalistArm(SuefTileFinalistKind Kind,
     IReadOnlyList<SuefTileFinalistTurn> Turns,BigInteger IncrementalClosingCashScaled);
 
+internal sealed record SuefTileGrowthFinalistOutcome(PhysicalTacticalTileId Node,IReadOnlyList<BigInteger> CashByTurnScaled);
+// Exact expectation = numerator / parent count; no rounding before comparison.
+internal sealed record SuefTileGrowthFinalist(IReadOnlyList<SuefTileGrowthFinalistOutcome> Outcomes,
+    BigInteger IncrementalCashNumerator,int ParentCount);
+
 /// <summary>Detached native counterfactuals for a small set of prepared
-/// deterministic finalists. Exactly the same opening, owner and whole
+/// finalists, including complete uniform parent lottery. Same opening, owner and whole
 /// number of closes for every arm. No future discretionary orders, no
 /// hidden lottery, no automatic command or canonical mutation.</summary>
 internal sealed class SuefTileFinalistReview
@@ -29,14 +34,15 @@ internal sealed class SuefTileFinalistReview
     internal IReadOnlyList<SuefTileFinalistTurn> Baseline {get;}
     internal IReadOnlyList<SuefTileFinalistArm> Alternatives {get;}
     internal IReadOnlyList<SuefTileFinalistDeferral> Deferred {get;}
+    internal SuefTileGrowthFinalist? Growth {get;}
     internal bool IsCurrent=>ReferenceEquals(_session.Current,_opening)&&ReferenceEquals(_session.LatestAccepted,_accepted);
 
     private SuefTileFinalistReview(SuefConsecutiveEconomicSession session,WorldState opening,
         SuefFirstEconomicPublication accepted,CivilizationId owner,int turns,int count,
-        SuefTileFinalistTurn[] baseline,SuefTileFinalistArm[] arms,SuefTileFinalistDeferral[] deferred)
+        SuefTileFinalistTurn[] baseline,SuefTileFinalistArm[] arms,SuefTileFinalistDeferral[] deferred,SuefTileGrowthFinalist? growth)
     {
         _session=session;_opening=opening;_accepted=accepted;Owner=owner;HorizonTurns=turns;NativeCloseCount=count;
-        Baseline=Array.AsReadOnly(baseline);Alternatives=Array.AsReadOnly(arms);Deferred=Array.AsReadOnly(deferred);
+        Baseline=Array.AsReadOnly(baseline);Alternatives=Array.AsReadOnly(arms);Deferred=Array.AsReadOnly(deferred);Growth=growth;
     }
 
     internal void RequireMatches(SuefConsecutiveEconomicSession session)
@@ -103,18 +109,23 @@ internal sealed class SuefTileFinalistReview
                 productiveFunding:new[]{funding},
                 productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(investment.Builder,projectId)})));
         }
+        var parents=Array.Empty<SuefGrowthParent>();
         if(growth is not null)
         {
             growth.RequireMatches(session);
             if(growth.Owner!=owner)throw new ArgumentException("Foreign growth owner.");
-            // Never run even a detached purchased-growth command as an
-            // oracle for the actual native lottery. The next increment
-            // must compare all outcomes without reading the sampled parent.
-            deferred.Add(new(SuefTileFinalistKind.DemographicGrowth,SuefTileFinalistDeferralReason.LotteryNeutralForecastRequired));
+            if(growth.Evidence!=SuefAiGrowthEvidence.CompleteConditional||!growth.PurchaseCostScaled.HasValue)
+                deferred.Add(new(SuefTileFinalistKind.DemographicGrowth,SuefTileFinalistDeferralReason.GrowthEvidenceIncomplete));
+            else
+            {
+                parents=SuefPurchasedGrowthAdmission.EligibleParents(opening,provider.Geography,owner);
+                if(parents.Length!=growth.ParentCount||parents.Length==0)
+                    throw new InvalidOperationException("Finalist lottery must retain every eligible parent.");
+            }
         }
-        // Reserve the entire review before forking or closing any arm.
-        // No partial comparison under unequal horizons.
-        int required=candidates.Count==0?0:checked(turns*(1+candidates.Count));
+        // Conservative logical close budget; all parents or none.
+        int armsCount=checked(candidates.Count+parents.Length);
+        int required=armsCount==0?0:checked(turns*(1+armsCount));
         if(required>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded.");
         SuefTileFinalistTurn[] Run(Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication>? first)
         {
@@ -145,8 +156,20 @@ internal sealed class SuefTileFinalistReview
             // Do not deduct the upfront cost or prior proxy a second time.
             arms.Add(new(candidate.Kind,Array.AsReadOnly(rows),rows[^1].CashScaled-baseline[^1].CashScaled));
         }
+        SuefTileGrowthFinalist? lottery=null;
+        if(parents.Length!=0)
+        {
+            var cost=growth!.PurchaseCostScaled!.Value;
+            var outcomes=session.ReviewHypotheticalGrowth(owner,parents,cost,turns);
+            if(outcomes.Length!=parents.Length||outcomes.Any(o=>o.CashByTurnScaled.Count!=turns||
+                o.CashByTurnScaled[0]!=baseline[0].CashScaled-cost))
+                throw new InvalidOperationException("Growth first-close cash or complete outcome count does not reconcile.");
+            var numerator=outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
+                o.CashByTurnScaled[^1]-baseline[^1].CashScaled);
+            lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length);
+        }
         if(!ReferenceEquals(opening,session.Current)||!ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Detached finalist review changed accepted opening.");
-        return new(session,opening,accepted,owner,turns,required,baseline,arms.ToArray(),deferred.ToArray());
+        return new(session,opening,accepted,owner,turns,required,baseline,arms.ToArray(),deferred.ToArray(),lottery);
     }
 }

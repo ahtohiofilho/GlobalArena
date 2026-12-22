@@ -509,6 +509,49 @@ internal sealed class SuefConsecutiveEconomicSession
         return Publish(status,buy,events,estimate,buy);
     }
 
+    // Only cash readings escape the private branches. No hypothetical
+    // publication or journal can be submitted to the source session.
+    internal SuefTileGrowthFinalistOutcome[] ReviewHypotheticalGrowth(CivilizationId owner,
+        IReadOnlyList<SuefGrowthParent> parents,BigInteger cost,int turns)
+    {
+        var opening=Current;var accepted=_previous;
+        if(!TileProductivity||_tileSpecialization is null||accepted is null||turns<2||
+            !parents.SequenceEqual(SuefPurchasedGrowthAdmission.EligibleParents(opening,_provider.Geography,owner))||
+            parents.Count==0||cost.Sign<=0)
+            throw new InvalidOperationException("Require complete authorized hypothetical growth pool.");
+        var none=Array.Empty<SuefFounderStep>();
+        var ordinary=SuefTimedEconomicClose.Evaluate(_physical,none,_time,_provider,_settlement,_policy,accepted,
+            tileProductivity:true,tileSpecialization:_tileSpecialization);
+        var results=new List<SuefTileGrowthFinalistOutcome>();
+        foreach(var parent in parents)
+        {
+            var hypothetical=ordinary.WithHypotheticalSingleBirth(owner,parent.Worker);
+            if(hypothetical.Witness.GrowthReservations.Single().MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro!=cost)
+                throw new InvalidOperationException("Hypothetical purchase differs from prepared price.");
+            var specialization=SuefTileSpecializationAdmission.Advance(_tileSpecialization,hypothetical);
+            var close=SuefFirstEconomicPublication.PublishVerified(hypothetical);
+            var fork=new SuefConsecutiveEconomicSession(this);
+            fork._physical=hypothetical.Physical.ForkPublished(close.State);
+            fork._previous=close;fork._provider=hypothetical.EffectiveProvider;
+            fork._accepted.Add(close);fork._tileSpecialization=specialization;
+            fork._specializationDigests.Add(SuefTileSpecializationEvidence.Compute(
+                specialization,fork._provider.Geography,close.Hash));
+            fork._visibility=null;
+            var cash=new BigInteger[turns];cash[0]=close.State.Treasury.Get(owner).CashScaled;
+            for(int i=1;i<turns;i++)
+            {
+                var next=fork.Advance(none);
+                if(next.Witness.GrowthReservations.Count!=0)
+                    throw new InvalidOperationException("No later discretionary growth in hypothetical branch.");
+                cash[i]=next.State.Treasury.Get(owner).CashScaled;
+            }
+            results.Add(new(parent.Node,Array.AsReadOnly(cash)));
+        }
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Hypothetical growth changed source.");
+        return results.ToArray();
+    }
+
     internal SuefTileFinalistReview CompareTileFinalists(CivilizationId owner,int turns,int maxNativeCloses,
         SuefTileNutritionHorizon? specialization=null,SuefTileMigrationEstimate? migration=null,
         SuefTileProductiveInvestmentEstimate? investment=null,SuefTileGrowthEstimate? growth=null)
