@@ -512,19 +512,28 @@ internal sealed class SuefConsecutiveEconomicSession
     // Only cash readings escape the private branches. No hypothetical
     // publication or journal can be submitted to the source session.
     internal SuefTileGrowthFinalistOutcome[] ReviewHypotheticalGrowth(CivilizationId owner,
-        IReadOnlyList<SuefGrowthParent> parents,BigInteger cost,int turns)
+        IReadOnlyList<SuefGrowthParent> parents,BigInteger cost,int turns,
+        SuefFirstEconomicPublication baselineFirst,int maxNativeCloses,bool groupEquivalent=true)
     {
         var opening=Current;var accepted=_previous;
         if(!TileProductivity||_tileSpecialization is null||accepted is null||turns<2||
             !parents.SequenceEqual(SuefPurchasedGrowthAdmission.EligibleParents(opening,_provider.Geography,owner))||
-            parents.Count==0||cost.Sign<=0)
-            throw new InvalidOperationException("Require complete authorized hypothetical growth pool.");
+            !parents.SequenceEqual(SuefPurchasedGrowthAdmission.EligibleParents(baselineFirst.State,_provider.Geography,owner))||
+            baselineFirst.Witness.Beginning!=accepted.Hash||baselineFirst.State.Revision!=checked(opening.Revision+1UL)||
+            baselineFirst.Witness.Commands.Count!=0||baselineFirst.Witness.OccupationOrders.Count!=0||
+            baselineFirst.Witness.ProductiveFunding.Count!=0||baselineFirst.Witness.GrowthReservations.Count!=0||
+            baselineFirst.Witness.HypotheticalGrowth||parents.Count==0||cost.Sign<=0)
+            throw new InvalidOperationException("Require complete authorized hypothetical growth pool and ordinary closing diet.");
+        var groups=SuefTileBirthEquivalence.Capture(baselineFirst.State,parents,groupEquivalent);
+        if(checked(groups.Length*turns)>maxNativeCloses)
+            throw new InvalidOperationException("Hypothetical grouped growth budget exceeded.");
         var none=Array.Empty<SuefFounderStep>();
         var ordinary=SuefTimedEconomicClose.Evaluate(_physical,none,_time,_provider,_settlement,_policy,accepted,
             tileProductivity:true,tileSpecialization:_tileSpecialization);
         var results=new List<SuefTileGrowthFinalistOutcome>();
-        foreach(var parent in parents)
+        foreach(var group in groups)
         {
+            var parent=group.Representative;
             var hypothetical=ordinary.WithHypotheticalSingleBirth(owner,parent.Worker);
             if(hypothetical.Witness.GrowthReservations.Single().MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro!=cost)
                 throw new InvalidOperationException("Hypothetical purchase differs from prepared price.");
@@ -545,7 +554,7 @@ internal sealed class SuefConsecutiveEconomicSession
                     throw new InvalidOperationException("No later discretionary growth in hypothetical branch.");
                 cash[i]=next.State.Treasury.Get(owner).CashScaled;
             }
-            results.Add(new(parent.Node,Array.AsReadOnly(cash)));
+            results.Add(new(parent.Node,group.ParentCount,Array.AsReadOnly(cash)));
         }
         if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Hypothetical growth changed source.");

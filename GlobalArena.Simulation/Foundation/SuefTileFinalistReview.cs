@@ -14,7 +14,36 @@ internal sealed record SuefTileFinalistTurn(ulong Cycle,WorldStateHash Hash,BigI
 internal sealed record SuefTileFinalistArm(SuefTileFinalistKind Kind,
     IReadOnlyList<SuefTileFinalistTurn> Turns,BigInteger IncrementalClosingCashScaled);
 
-internal sealed record SuefTileGrowthFinalistOutcome(PhysicalTacticalTileId Node,IReadOnlyList<BigInteger> CashByTurnScaled);
+internal sealed record SuefTileGrowthFinalistOutcome(PhysicalTacticalTileId Node,int ParentCount,
+    IReadOnlyList<BigInteger> CashByTurnScaled);
+internal sealed record SuefTileBirthGroup(SuefGrowthParent Representative,int ParentCount);
+
+internal static class SuefTileBirthEquivalence
+{
+    // The native newborn copies node, administrative cell, commodity
+    // and legacy output, but has its own next ID, unit demand and ordinary
+    // entry activity. Only inherited efficiency can differ economically
+    // for otherwise identical children. Use the actual purchase-close
+    // diet, never the earlier estimate's H or a rounded H bucket.
+    // The origin ID is provenance, not a productive input; the first
+    // own diet replaces inheritance. No further purchases or orders
+    // are simulated, so differing provenance/hash cannot affect a draw.
+    internal static SuefTileBirthGroup[] Capture(WorldState closing,IReadOnlyList<SuefGrowthParent> parents,
+        bool groupEquivalent=true)
+    {
+        if(!groupEquivalent)return parents.Select(p=>new SuefTileBirthGroup(p,1)).ToArray();
+        var people=closing.Workers.Workers.ToDictionary(w=>w.Id);
+        return parents.GroupBy(p=>
+        {
+            var w=people[p.Worker];
+            var h=closing.HumanEfficiency is {InheritsNewbornEfficiency:true} ledger?
+                ledger.ReadProductionEfficiency(w,closing.Treasury.LastSettledEconomicCycleOrdinal):FoundationTileProductivityLaw.Whole;
+            if(w.TacticalTileId!=p.Node)throw new InvalidOperationException("Parent moved during stationary close.");
+            return (p.Node,w.Owner,w.CellId,w.Commodity,w.OutputMicroPerTurn,H:h);
+        }).Select(g=>new SuefTileBirthGroup(g.OrderBy(p=>p.Worker.Value).First(),g.Count()))
+            .OrderBy(g=>g.Representative.Worker.Value).ToArray();
+    }
+}
 // Exact expectation = numerator / parent count; no rounding before comparison.
 internal sealed record SuefTileGrowthFinalist(IReadOnlyList<SuefTileGrowthFinalistOutcome> Outcomes,
     BigInteger IncrementalCashNumerator,int ParentCount);
@@ -123,17 +152,27 @@ internal sealed class SuefTileFinalistReview
                     throw new InvalidOperationException("Finalist lottery must retain every eligible parent.");
             }
         }
-        // Conservative logical close budget; all parents or none.
-        int armsCount=checked(candidates.Count+parents.Length);
-        int required=armsCount==0?0:checked(turns*(1+armsCount));
-        if(required>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded.");
-        SuefTileFinalistTurn[] Run(Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication>? first)
+        // Determine the exact birth groups only after the shared native
+        // purchase-close diet. Reserve the minimum complete review before
+        // that close and the complete grouped budget before any alternative
+        // or baseline continuation. No partial comparison escapes.
+        int minimumArms=checked(candidates.Count+(parents.Length==0?0:1));
+        int minimum=minimumArms==0?0:checked(turns*(1+minimumArms));
+        if(minimum>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded.");
+        var baselineFork=minimum==0?null:session.ForkForDiagnostics();
+        var baselineFirst=baselineFork?.Advance(none);
+        var groups=parents.Length==0?Array.Empty<SuefTileBirthGroup>():
+            SuefTileBirthEquivalence.Capture(baselineFirst!.State,parents);
+        int required=minimum==0?0:checked(turns*(1+candidates.Count+groups.Length));
+        if(required>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded after closing-diet grouping.");
+        SuefTileFinalistTurn[] Run(Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication>? first,
+            SuefConsecutiveEconomicSession? prepared=null,SuefFirstEconomicPublication? preparedFirst=null)
         {
-            var fork=session.ForkForDiagnostics();
+            var fork=prepared??session.ForkForDiagnostics();
             var rows=new SuefTileFinalistTurn[turns];
             for(int i=0;i<turns;i++)
             {
-                var close=i==0&&first is not null?first(fork):fork.Advance(none);
+                var close=i==0?(preparedFirst??(first is not null?first(fork):fork.Advance(none))):fork.Advance(none);
                 if(close.Witness.GrowthReservations.Count!=0)
                     throw new InvalidOperationException("Native deterministic review cannot sample growth.");
                 var finance=close.Sustainability!.Finances.Single(f=>f.Owner==owner);
@@ -146,7 +185,7 @@ internal sealed class SuefTileFinalistReview
             }
             return rows;
         }
-        var baseline=required==0?Array.Empty<SuefTileFinalistTurn>():Run(null);
+        var baseline=required==0?Array.Empty<SuefTileFinalistTurn>():Run(null,baselineFork,baselineFirst);
         var arms=new List<SuefTileFinalistArm>();
         foreach(var candidate in candidates)
         {
@@ -160,12 +199,14 @@ internal sealed class SuefTileFinalistReview
         if(parents.Length!=0)
         {
             var cost=growth!.PurchaseCostScaled!.Value;
-            var outcomes=session.ReviewHypotheticalGrowth(owner,parents,cost,turns);
-            if(outcomes.Length!=parents.Length||outcomes.Any(o=>o.CashByTurnScaled.Count!=turns||
+            var outcomes=session.ReviewHypotheticalGrowth(owner,parents,cost,turns,baselineFirst!,
+                checked(groups.Length*turns));
+            if(outcomes.Length!=groups.Length||outcomes.Sum(o=>o.ParentCount)!=parents.Length||
+                outcomes.Any(o=>o.ParentCount<=0||o.CashByTurnScaled.Count!=turns||
                 o.CashByTurnScaled[0]!=baseline[0].CashScaled-cost))
-                throw new InvalidOperationException("Growth first-close cash or complete outcome count does not reconcile.");
+                throw new InvalidOperationException("Growth first-close cash or complete probability mass does not reconcile.");
             var numerator=outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
-                o.CashByTurnScaled[^1]-baseline[^1].CashScaled);
+                o.ParentCount*(o.CashByTurnScaled[^1]-baseline[^1].CashScaled));
             lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length);
         }
         if(!ReferenceEquals(opening,session.Current)||!ReferenceEquals(accepted,session.LatestAccepted))

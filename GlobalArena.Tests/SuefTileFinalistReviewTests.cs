@@ -70,19 +70,39 @@ public sealed class SuefTileFinalistReviewTests
         var growth=session.AssessTileGrowth(owner,2*U,0,3);
         Assert.Equal(SuefAiGrowthEvidence.CompleteConditional,growth.Evidence);
         Assert.Equal(3,growth.ParentCount);
-        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,13,specialization,migration,investment,growth));
-        var review=session.CompareTileFinalists(owner,2,14,specialization,migration,investment,growth);
+        var baselineFirst=session.ForkForDiagnostics().Advance(none);
+        var parents=SuefPurchasedGrowthAdmission.EligibleParents(opening,geography,owner);
+        var actualGroups=SuefTileBirthEquivalence.Capture(baselineFirst.State,parents);
+        Assert.Equal(3,actualGroups.Sum(g=>g.ParentCount));
+        int required=2*(4+actualGroups.Length);
+        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,required-1,specialization,migration,investment,growth));
+        var review=session.CompareTileFinalists(owner,2,required,specialization,migration,investment,growth);
         Assert.True(review.IsCurrent);Assert.Same(opening,session.Current);Assert.Same(accepted,session.LatestAccepted);
-        Assert.Equal(14,review.NativeCloseCount);
+        Assert.Equal(required,review.NativeCloseCount);
         Assert.Equal(3,review.Alternatives.Count);
         Assert.Empty(review.Deferred);
         var lottery=Assert.IsType<SuefTileGrowthFinalist>(review.Growth);
         Assert.Equal(3,lottery.ParentCount);
-        Assert.Equal(2,lottery.Outcomes.Count(o=>o.Node==node));
-        Assert.Single(lottery.Outcomes,o=>o.Node==step.Origin);
+        Assert.Equal(actualGroups.Length,lottery.Outcomes.Count);
+        Assert.Equal(2,lottery.Outcomes.Where(o=>o.Node==node).Sum(o=>o.ParentCount));
+        Assert.Equal(1,Assert.Single(lottery.Outcomes,o=>o.Node==step.Origin).ParentCount);
+        // Full per-parent enumeration is retained only as a diagnostic
+        // oracle. Compare the complete multiset of native cash paths,
+        // not just one sampled parent or rounded expected money.
+        var ungrouped=session.ReviewHypotheticalGrowth(owner,parents,growth.PurchaseCostScaled!.Value,
+            2,baselineFirst,6,groupEquivalent:false);
+        Assert.Equal(3,ungrouped.Length);
+        foreach(var nodeGroup in ungrouped.GroupBy(o=>o.Node))
+        {
+            var expected=nodeGroup.Select(o=>string.Join("|",o.CashByTurnScaled)).OrderBy(x=>x).ToArray();
+            var compressed=lottery.Outcomes.Where(o=>o.Node==nodeGroup.Key)
+                .SelectMany(o=>Enumerable.Repeat(string.Join("|",o.CashByTurnScaled),o.ParentCount))
+                .OrderBy(x=>x).ToArray();
+            Assert.Equal(expected,compressed);
+        }
         Assert.All(lottery.Outcomes,o=>Assert.Equal(review.Baseline[0].CashScaled-growth.PurchaseCostScaled!.Value,o.CashByTurnScaled[0]));
         Assert.Equal(lottery.Outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
-            o.CashByTurnScaled[^1]-review.Baseline[^1].CashScaled),lottery.IncrementalCashNumerator);
+            o.ParentCount*(o.CashByTurnScaled[^1]-review.Baseline[^1].CashScaled)),lottery.IncrementalCashNumerator);
         // Actual purchase only in the regression oracle, after forecast.
         var actual=session.ForkForDiagnostics();
         var birth=actual.AdvanceWithGrowthDrafts(new[]{actual.PrepareGrowthDraft(owner).WithQuantity(1UL)},none);
@@ -90,7 +110,7 @@ public sealed class SuefTileFinalistReviewTests
         var bornAt=Assert.Single(Assert.Single(birth.Witness.GrowthReservations).Parents).Node;
         Assert.Contains(lottery.Outcomes,o=>o.Node==bornAt&&o.CashByTurnScaled.SequenceEqual(
             new[]{birth.State.Treasury.Get(owner).CashScaled,afterBirth.State.Treasury.Get(owner).CashScaled}));
-        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,7,growth:growth));
+        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,2*(1+actualGroups.Length)-1,growth:growth));
         var denied=session.AssessTileGrowth(owner,2*U,opening.Treasury.Get(owner).CashScaled,3);
         var deferred=session.CompareTileFinalists(owner,2,1,growth:denied);
         Assert.Equal(0,deferred.NativeCloseCount);Assert.Null(deferred.Growth);
