@@ -42,6 +42,10 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly HashSet<CivilizationId> _knownInvestmentOwners=new();
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();
     private SuefVisibilitySnapshot? _visibility;
+    // Explicit manual laboratory opt-in; never present in existing recipes.
+    // Save export is blocked until the versioned replay contract is ready.
+    private FoundationTileSpecializationState? _tileSpecialization;
+    internal FoundationTileSpecializationState? TileSpecialization=>_tileSpecialization;
     internal WorldState Current=>_physical.Current;
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
@@ -645,7 +649,7 @@ internal sealed class SuefConsecutiveEconomicSession
 
     internal SuefConsecutiveEconomicSession(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefBoundNaturalLogistics provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
-        SuefEconomicCyclePolicy policy)
+        SuefEconomicCyclePolicy policy,bool specializeTiles=false)
     {
         ArgumentNullException.ThrowIfNull(genesis);
         ArgumentNullException.ThrowIfNull(time);
@@ -658,6 +662,7 @@ internal sealed class SuefConsecutiveEconomicSession
         policy.RequireValid();
         _opening=genesis.Fork(); _physical=_opening.Fork();
         _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
+        if(specializeTiles)_tileSpecialization=SuefTileSpecializationAdmission.Open(genesis.Current,provider);
     }
 
     // Private forecast view of a verified, not-yet-exposed publication.
@@ -798,6 +803,7 @@ internal sealed class SuefConsecutiveEconomicSession
         _settlement=source._settlement;
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
+        _tileSpecialization=source._tileSpecialization;
         foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
@@ -2943,8 +2949,12 @@ internal sealed class SuefConsecutiveEconomicSession
         return estimate;
     }
 
-    internal void WriteOpening(Stream destination) =>
+    internal void WriteOpening(Stream destination)
+    {
+        if(_tileSpecialization is not null)
+            throw new InvalidOperationException("Specialized sessions require versioned specialization replay; legacy export is disabled.");
         SuefExplorationReplayArchive.Write(destination,_opening);
+    }
 
     internal byte[] PolicyDigest() =>
         SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy);
@@ -3879,6 +3889,10 @@ internal sealed class SuefConsecutiveEconomicSession
         var verified=SuefTimedEconomicClose.ReplayAndVerify(_physical,expected with { Provider=_provider },_previous);
         var verification=MeasureTurnPhases?Sample(at,allocated):default;
         if(MeasureTurnPhases) { at=Stopwatch.GetTimestamp(); allocated=GC.GetAllocatedBytesForCurrentThread(); }
+        // Candidate specialization is reconstructed only from the verified
+        // native calendar. Reject before publication, cash or journal adoption.
+        var specialization=_tileSpecialization is null?null:
+            SuefTileSpecializationAdmission.Advance(_tileSpecialization,verified);
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
         var next=verified.Physical.ForkPublished(publication.State,
             allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true},
@@ -3886,6 +3900,7 @@ internal sealed class SuefConsecutiveEconomicSession
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;
+        _tileSpecialization=specialization;
         _visibility=null;
         LastTurnPhaseMetrics=MeasureTurnPhases?new(proposal,verification,Sample(at,allocated)):null;
         return publication;
