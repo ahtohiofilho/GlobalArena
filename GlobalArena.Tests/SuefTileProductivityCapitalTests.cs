@@ -82,7 +82,37 @@ public sealed class SuefTileProductivityCapitalTests
         const ulong funded=500_000UL;
         Assert.True(session.Current.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(funded));
         opening=session.Current;
-        var pending=session.Advance(commands,productiveFunding:new[]{new SuefProductiveFundingOrder(owner,target,funded)});
+        var funding=new SuefProductiveFundingOrder(owner,target,funded);
+        var permission=new SuefProvincialInvestmentPolicy(owner,
+            new[]{new SuefProvincialInvestmentPermission(founder.CellId,true,false,funded)},funded,0UL);
+        var estimate=session.AssessTileProductiveInvestment(permission,founder.CellId,funding,second.Id,8*U);
+        Assert.True(estimate.IsCurrent);
+        Assert.Same(opening,session.Current);
+        Assert.Equal(U/2,estimate.RequiredWorkMicro);
+        Assert.Equal(0UL,estimate.SurvivingCapitalMicro);
+        Assert.Equal(Reference(opening),estimate.ReferenceCapitalMicro);
+        Assert.True(estimate.CommissionedOutputMicro>=estimate.BaselineOutputMicro);
+        Assert.NotEmpty(estimate.AdditionalMaintenance);
+        Assert.Equal(estimate.AdditionalMaintenance.All(r=>r.ObservedPriceMicro.HasValue),estimate.MaintenanceCostScaled.HasValue);
+        if(estimate.Score is { } score)
+        {
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(funded),score.Quote.UpfrontMoneyScaled);
+            Assert.Equal(U,score.Quote.DelayMicro);
+            Assert.Equal(estimate.CommissionedReceiptScaled-estimate.BaselineReceiptScaled-estimate.MaintenanceCostScaled!.Value,
+                score.Quote.IncrementalNetIncomePerTurnScaled);
+        }
+        var control=session.ForkForDiagnostics();
+        var baselineClose=control.Advance(commands);
+        Assert.Equal(estimate.BaselineOutputMicro,baselineClose.Witness.Supply.Where(s=>s.Tile==node&&s.Commodity==founder.Commodity)
+            .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn)));
+        var build=session.ForkForDiagnostics();
+        var buildClose=build.Advance(commands,productiveFunding:new[]{funding},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(second.Id,1UL)});
+        Assert.Equal(estimate.ConstructionOutputMicro,buildClose.Witness.Supply.Where(s=>s.Tile==node&&s.Commodity==founder.Commodity)
+            .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn)));
+        Assert.Equal(funded,Stock(buildClose.State));
+        var pending=session.Advance(commands,productiveFunding:new[]{funding});
+        Assert.False(estimate.IsCurrent);
         Verify(opening,pending);
         Assert.False(Assert.Single(pending.State.ProductiveInfrastructure.Projects).IsActivated);
         Assert.Equal(0UL,Stock(pending.State));

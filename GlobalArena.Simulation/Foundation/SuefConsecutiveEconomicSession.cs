@@ -1000,6 +1000,15 @@ internal sealed class SuefConsecutiveEconomicSession
             SuefTerritorialAutomationStatus.Planned,nextSweep,selection.Triggers,examined,estimates,quotes,best);
     }
 
+    internal SuefTileProductiveInvestmentEstimate AssessTileProductiveInvestment(
+        SuefProvincialInvestmentPolicy policy,StrategicCellId province,SuefProductiveFundingOrder funding,
+        PhysicalWorkerId builder,ulong horizonMicro)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require specialized tile productivity.");
+        return SuefTileProductiveInvestmentEstimate.Prepare(this,_settlement.Demand,policy,province,funding,builder,horizonMicro);
+    }
+
     internal SuefTileMigrationEstimate AssessTileMigration(SuefFounderStep step,ulong horizonMicro,
         BigInteger minimumCashScaled,int maxQuotes)
     {
