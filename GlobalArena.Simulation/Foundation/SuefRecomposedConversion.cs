@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
@@ -35,6 +36,39 @@ internal sealed partial class SuefRecomposedFirstPublication
             w.Occupation!=nomination.Occupation||w.Commodity!=nomination.Commodity)
             .OrderBy(w=>w.Id.Value).Select(w=>new SuefLocalOccupationOrder(owner,w.Id,nomination.Node,
                 nomination.Occupation,nomination.Commodity)).ToArray();
+    }
+
+    // Enumerate technically viable alternatives, not simulated returns.
+    // Preserve all viable choices in the finite sweep; stable order is
+    // scheduling only, never a surrogate for the native economic score.
+    internal SuefTileConversionNomination[] DiscoverConversionFinalists(
+        CivilizationId owner,BigInteger minimumCashScaled)
+    {
+        if(!State.Civilizations.Civilizations.Contains(owner)||minimumCashScaled.Sign<0)
+            throw new ArgumentException("Require actual owner and nonnegative reserve.");
+        if(State.Treasury.Get(owner).CashScaled<minimumCashScaled||
+            State.EdgeTravels.Pending.Count!=0||State.Constructions.Projects.Any(p=>!p.IsActivated)||
+            State.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+            return Array.Empty<SuefTileConversionNomination>();
+        var primary=_provider.Primary;
+        var options=SuefTileOrdinaryAllocation.PrimaryOptions(primary)
+            .Where(o=>_settlement.Demand.Commodities.Contains(o.Item))
+            .OrderBy(o=>o.Role).ThenBy(o=>o.Item.Value).ToArray();
+        var result=new List<SuefTileConversionNomination>();
+        foreach(var group in State.Workers.Workers.Where(w=>w.TacticalTileId.HasValue)
+            .GroupBy(w=>w.TacticalTileId!.Value).OrderBy(g=>g.Key.FineStrategicCellId.Value))
+        {
+            if(group.Any(w=>w.Owner!=owner||w.Activity is not
+                (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))||
+                !group.Any(w=>w.Activity==PhysicalWorkerActivity.Producing))continue;
+            var prior=Specialization.Read(group.Key);
+            if(prior is null)continue;
+            foreach(var option in options)
+                if((prior.Item!=option.Item||prior.Occupation!=option.Role)&&
+                    primary.Quote(group.Key,option.Role,option.Item).WholeTurnOutput>0UL)
+                    result.Add(new(group.Key,option.Role,option.Item));
+        }
+        return result.ToArray();
     }
 
     private void RequireCollectiveConversion(IReadOnlyList<SuefLocalOccupationOrder> orders)
