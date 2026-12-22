@@ -157,7 +157,7 @@ internal static class SuefEconomicReplayArchive
             w.Write("GA-SUEF-MILITARY-GROUND-CARRY-01");
         if(c.SampledLandRelief)w.Write("GA-SUEF-SAMPLED-LAND-CAPITAL-01");
         if(specializeTiles)w.Write("GA-SUEF-TILE-SPECIALIZATION-01");
-        if(tileProductivity)w.Write("GA-SUEF-TILE-PRODUCTIVITY-01");
+        if(tileProductivity)w.Write("GA-SUEF-TILE-PRODUCTIVITY-02");
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 

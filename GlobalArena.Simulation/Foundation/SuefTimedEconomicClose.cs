@@ -99,7 +99,7 @@ internal sealed class SuefTimedEconomicClose
         IEnumerable<SuefElectricalFundingOrder>? electricalFunding=null,
         IEnumerable<SuefElectricalWorkOrder>? electricalWork=null,
         IEnumerable<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null,IEnumerable<SuefMilitaryHostilityOrder>? militaryHostility=null,IEnumerable<SuefMilitaryInfrastructureOrder>? militaryInfrastructure=null,bool tileProductivity=false)
+        IEnumerable<SuefIndustrialWorkOrder>? industrialWork=null,IEnumerable<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IEnumerable<SuefMilitaryMoveOrder>? militaryMoves=null,IEnumerable<SuefMilitaryEngagementOrder>? militaryEngagements=null,IEnumerable<SuefMilitaryHostilityOrder>? militaryHostility=null,IEnumerable<SuefMilitaryInfrastructureOrder>? militaryInfrastructure=null,bool tileProductivity=false,FoundationTileSpecializationState? tileSpecialization=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -270,7 +270,7 @@ internal sealed class SuefTimedEconomicClose
             manualCommands.Length==0 && automaticCommands.Length==0 && orders.Length==0 &&
             assignments.Length==0 && changes.Length==0 && productive.Length==0 &&
             productiveWork.Length==0 && beginning.EdgeTravels.Pending.Count==0 ? previous:null;
-        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,diplomacy,previous?.Economic.History,policy,previous,tileProductivity);
+        var physical=SuefPhysicalCalendar.Evaluate(session,manualCommands.Concat(automaticCommands),time,settlement.Demand,orders,effectiveProvider,assignments,canonicalLocal,productive,productiveWork,canonicalOccupation,reassessActive,affected.ToHashSet(),marketSignals,nutritionPrior,previous?.Witness.Electrical?.Installation,energyFunding,energyWork,factoryFunding,factoryWork,purchases,unitMoves,diplomacy,previous?.Economic.History,policy,previous,tileProductivity,tileSpecialization);
         var growthReservations=Array.Empty<SuefGrowthPurchaseReservation>();
         if(effectiveProvider.PurchasedGrowth is { } growthPrice)
         {
@@ -327,14 +327,14 @@ internal sealed class SuefTimedEconomicClose
     /// expected witness. Exact comparison of ordered commands/time, market
     /// inputs, monetary lines/accounts, and sparse next-cycle history.</summary>
     internal static SuefTimedEconomicClose ReplayAndVerify(Session session,SuefTimedCloseWitness expected,
-        SuefFirstEconomicPublication? previous=null)
+        SuefFirstEconomicPublication? previous=null,FoundationTileSpecializationState? tileSpecialization=null)
     {
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(session);
         if (new CanonicalWorldStateHasher().Compute(session.Current)!=expected.Beginning)
             throw new InvalidOperationException("Close witness has a different beginning state.");
         var replay=Evaluate(session,expected.Commands,expected.TimePolicy,expected.Provider,
-            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive,expected.GrowthOrders,expected.ElectricalFunding,expected.ElectricalWork,expected.IndustrialFunding,expected.IndustrialWork,expected.MilitaryPurchases,expected.MilitaryMoves,expected.MilitaryEngagements,expected.MilitaryHostility,expected.MilitaryInfrastructure,expected.TileProductivity);
+            expected.Settlement,expected.CyclePolicy,previous,expected.Funding,expected.Construction,expected.ServiceOrders,expected.ActivityOrders,expected.ProductiveFunding,expected.ProductiveConstruction,expected.OccupationOrders,expected.ReassessActive,expected.GrowthOrders,expected.ElectricalFunding,expected.ElectricalWork,expected.IndustrialFunding,expected.IndustrialWork,expected.MilitaryPurchases,expected.MilitaryMoves,expected.MilitaryEngagements,expected.MilitaryHostility,expected.MilitaryInfrastructure,expected.TileProductivity,tileSpecialization);
         var actual=replay.Witness;
         if (actual.Ending!=expected.Ending || actual.ScheduleDigest!=expected.ScheduleDigest ||
             !actual.AutomaticMigrationCommands.SequenceEqual(expected.AutomaticMigrationCommands) ||
