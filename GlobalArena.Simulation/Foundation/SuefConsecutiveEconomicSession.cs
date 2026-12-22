@@ -87,6 +87,45 @@ internal sealed class SuefConsecutiveEconomicSession
         return SuefTileNutritionHorizon.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
     }
 
+    // Explicit one-tile automation boundary for the specialized profile.
+    // A prepared horizon is the only source of automatic orders. The
+    // ordinary verified calendar, specialization admission and replay
+    // remain the sole authority. No legacy mixed-commodity planner.
+    internal SuefTerritorialOccupationTurnReceipt AdvanceWithTileNutritionHorizon(
+        SuefTileNutritionHorizon horizon,BigInteger marginScaled,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(horizon);
+        ArgumentNullException.ThrowIfNull(commands);
+        if(!TileProductivity||_tileSpecialization is null||marginScaled.Sign<0)
+            throw new ArgumentException("Require specialized productivity and nonnegative decision margin.");
+        horizon.RequireMatches(this);
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        bool defer=HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive);
+        var automatic=defer?Array.Empty<SuefLocalOccupationOrder>():horizon.SelectOrders(marginScaled).ToArray();
+        if(automatic.Any(o=>o.Owner!=horizon.Owner)||automatic.Select(o=>o.Node).Distinct().Count()>1)
+            throw new InvalidOperationException("Automatic specialization must be one own collective tile.");
+        horizon.RequireMatches(this);
+        var publication=Advance(steps,ground,work,services,local,productive,productiveWork,
+            occupations.Concat(automatic),reassessActive,growth);
+        return new(publication,defer,Array.AsReadOnly(automatic));
+    }
+
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
 
