@@ -36,6 +36,7 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,(SuefTileAutomationSweep Sweep,ulong Cycle)> _tileSweeps=new();
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _tileScopes=new();
     private readonly Dictionary<CivilizationId,SuefTileMigrationSchedule> _migrationSchedules=new();
+    private readonly Dictionary<CivilizationId,SuefTileInvestmentSchedule> _tileInvestmentSchedules=new();
     private CivilizationId? _previousTileOwner;
     private CivilizationId? _previousCollectiveFirst;
     private CivilizationId? _previousInvestmentFirst;
@@ -1000,6 +1001,139 @@ internal sealed class SuefConsecutiveEconomicSession
             SuefTerritorialAutomationStatus.Planned,nextSweep,selection.Triggers,examined,estimates,quotes,best);
     }
 
+    // Explicit investment-only host. Review one site and a bounded
+    // list of funding sizes against the same accepted opening.
+    internal SuefTileInvestmentAutomationReceipt AdvanceWithTileInvestmentAutomation(
+        SuefTileInvestmentAutomationRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(request);ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(request.Policy);ArgumentNullException.ThrowIfNull(request.Policy.Provinces);
+        ArgumentNullException.ThrowIfNull(request.Sizes);
+        var opening=Current;var accepted=_previous;
+        var policy=request.Policy;
+        var permissions=policy.Provinces.OrderBy(p=>p.Province.Value).ToArray();
+        var sizes=request.Sizes.OrderBy(s=>s).ToArray();
+        if(!opening.Civilizations.Civilizations.Contains(policy.Owner)||request.HorizonMicro==0UL||
+            request.MaxCandidateChecks<=0||request.MarginScaled.Sign<0||
+            sizes.Length==0||sizes.Any(s=>s==0UL)||sizes.Distinct().Count()!=sizes.Length||
+            permissions.Any(p=>!p.Province.IsValid||!_provider.Geography.Boards.ContainsKey(p.Province))||
+            permissions.Select(p=>p.Province).Distinct().Count()!=permissions.Length)
+            throw new ArgumentException("Require actual owner, valid permissions, unique positive sizes and explicit review limits.");
+        policy=policy with {Provinces=Array.AsReadOnly(permissions)};
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during investment order collection.");
+        var previous=_tileInvestmentSchedules.GetValueOrDefault(policy.Owner);
+        var sweep=previous?.Sweep??SuefTileAutomationSweep.Empty;
+        var limits=permissions.Where(p=>p.AllowProductive&&p.MaxMoneyMicro>0UL).ToDictionary(p=>p.Province);
+        ulong affordable=0UL;
+        if(opening.Treasury.HasClosedEconomicCycle)
+        {
+            var cash=opening.Treasury.Get(policy.Owner).CashScaled-GlobalArenaMoneyScale.FromMoneyMicro(policy.MinimumCashReserveMoneyMicro);
+            affordable=sizes.Where(s=>s<=policy.MaxMoneyMicro&&GlobalArenaMoneyScale.FromMoneyMicro(s)<=cash)
+                .DefaultIfEmpty(0UL).Max();
+        }
+        SuefTileInvestmentAutomationReceipt Publish(SuefTerritorialAutomationStatus status,SuefTileAutomationSweep next,
+            SuefTerritorialAutomationTrigger triggers=SuefTerritorialAutomationTrigger.None,
+            PhysicalTacticalTileId? assessed=null,int evaluated=0,SuefTileProductiveInvestmentEstimate? selected=null)
+        {
+            if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Opening changed during investment scheduling.");
+            SuefFirstEconomicPublication close;
+            SuefProductiveFundingOrder? submitted=null;
+            if(selected is null)
+                close=Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth);
+            else
+            {
+                selected.Draft.RequireMatches(this);
+                submitted=selected.Draft.Productive.Single();
+                // Draft already passed native funding validation under this
+                // exact immutable permission snapshot and opening.
+                ulong projectId=opening.ProductiveInfrastructure.Projects.Count==0?1UL:
+                    checked(opening.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+                close=AdvanceWithProvincialInvestmentDraft(selected.Draft,
+                    productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(selected.Builder,projectId)});
+            }
+            _tileInvestmentSchedules[policy.Owner]=new(next,policy,Array.AsReadOnly(sizes),request.HorizonMicro,
+                request.MarginScaled,affordable,close.State.Revision);
+            return new(close,status,triggers,assessed,evaluated,submitted,selected?.Builder,next.RemainingCount);
+        }
+        bool disabled=limits.Count==0||policy.MaxMoneyMicro==0UL;
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+            return Publish(SuefTerritorialAutomationStatus.ExplicitOrders,disabled?SuefTileAutomationSweep.Empty:sweep.RequestRefresh());
+        if(disabled)return Publish(SuefTerritorialAutomationStatus.DisabledScope,SuefTileAutomationSweep.Empty);
+        if(accepted is null)return Publish(SuefTerritorialAutomationStatus.NoAcceptedOpening,sweep.RequestRefresh());
+        if(!TileProductivity||_tileSpecialization is null||_provider.PrimaryProduction is not { } primary||
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is not { } rate||
+            _provider.MilitaryUnits is not null||_provider.Electrical is not null||_provider.IndustrialWorkMoneyMicro.HasValue||
+            opening.EdgeTravels.Pending.Count!=0||opening.Constructions.Projects.Any(p=>!p.IsActivated)||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
+            (_provider.InventoryDemand is not null&&(!_provider.SettleExperimentalMaintenance||accepted.Maintenance is null)))
+            return Publish(SuefTerritorialAutomationStatus.UnsupportedProfile,sweep.RequestRefresh());
+        if(affordable==0UL)return Publish(SuefTerritorialAutomationStatus.QuietOpening,sweep.RequestRefresh());
+        bool changed=request.PlanningInputsChanged||previous is null||previous.Cycle!=opening.Revision||
+            previous.HorizonMicro!=request.HorizonMicro||previous.MarginScaled!=request.MarginScaled||
+            previous.AffordableSize!=affordable||previous.Policy.MaxMoneyMicro!=policy.MaxMoneyMicro||
+            previous.Policy.MinimumCashReserveMoneyMicro!=policy.MinimumCashReserveMoneyMicro||
+            !previous.Policy.Provinces.SequenceEqual(permissions)||!previous.Sizes.SequenceEqual(sizes);
+        var events=SuefTerritorialAutomationEvents.Detect(opening,_accepted.Count>1?_accepted[^2].State:null,
+            accepted,policy.Owner,changed,_provider.MarketEventThresholdBasisPoints);
+        var ledger=opening.ProductiveInfrastructure.IsInitialized?opening.ProductiveInfrastructure:
+            FoundationProductiveInfrastructureRuntimeState.CreateEmpty(primary.CapitalReferences());
+        var sites=new Dictionary<PhysicalTacticalTileId,SuefTileInvestmentSite>();
+        BigInteger H(PhysicalWorkerRuntimeRecord w)=>opening.HumanEfficiency is {AppliesToProduction:true} nutrition?
+            nutrition.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal):FoundationTileProductivityLaw.Whole;
+        foreach(var group in opening.Workers.Workers.Where(w=>w.TacticalTileId.HasValue).GroupBy(w=>w.TacticalTileId!.Value))
+        {
+            if(group.Any(w=>w.Owner!=policy.Owner||!limits.ContainsKey(w.CellId)||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))continue;
+            var selection=_tileSpecialization.Read(group.Key);
+            if(selection is null||!group.Any(w=>w.Activity==PhysicalWorkerActivity.Producing))continue;
+            var target=FoundationTerritorialProductionPolicy.Target(group.Key,selection.Occupation,selection.Item);
+            if(!primary.SupportsTarget(target))continue;
+            var stock=ledger.Read(target);
+            if(stock.PendingCapitalMoneyMicro!=0UL||(stock.ReservedOwner.HasValue&&stock.ReservedOwner!=policy.Owner))continue;
+            ulong cap=Math.Min(Math.Min(affordable,rate),group.Min(w=>limits[w.CellId].MaxMoneyMicro));
+            cap=Math.Min(cap,ulong.MaxValue-stock.ActivatedCapitalMoneyMicro);
+            var amounts=sizes.Where(s=>s<=cap).ToArray();
+            if(amounts.Length==0)continue;
+            // For fixed construction time and N, sacrificing the lowest
+            // effective worker effort maximizes construction-period output.
+            var builder=group.OrderBy(H).ThenBy(w=>w.Id.Value).First();
+            sites.Add(group.Key,new(target,builder.Id,builder.CellId,amounts));
+        }
+        if(sites.Count==0)return Publish(SuefTerritorialAutomationStatus.NoCandidates,SuefTileAutomationSweep.Empty,events);
+        var pick=sweep.Select(sites.Select(p=>new SuefTileAutomationCandidate(p.Key,p.Value.Builder,false)).ToArray(),events);
+        if(pick.Candidate is not { } candidate)
+            return Publish(SuefTerritorialAutomationStatus.QuietOpening,pick.Sweep,pick.Triggers);
+        var site=sites[candidate.Node];
+        // Never rank an incomplete size list: defer this site intact.
+        if(site.Sizes.Length>request.MaxCandidateChecks)
+            return Publish(SuefTerritorialAutomationStatus.BudgetDeferred,pick.Sweep,pick.Triggers);
+        var estimates=site.Sizes.Select(amount=>AssessTileProductiveInvestment(policy,site.Province,
+            new SuefProductiveFundingOrder(policy.Owner,site.Target,amount),site.Builder,request.HorizonMicro)).ToArray();
+        var best=SuefTileInvestmentAutomation.Select(estimates,request.MarginScaled,request.HorizonMicro);
+        var remaining=pick.Sweep.Complete(candidate.Node);
+        if(best is not null)remaining=remaining.RequestRefresh();
+        return Publish(SuefTerritorialAutomationStatus.Planned,remaining,pick.Triggers,candidate.Node,estimates.Length,best);
+    }
+
     internal SuefTileProductiveInvestmentEstimate AssessTileProductiveInvestment(
         SuefProvincialInvestmentPolicy policy,StrategicCellId province,SuefProductiveFundingOrder funding,
         PhysicalWorkerId builder,ulong horizonMicro)
@@ -1210,6 +1344,7 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var entry in source._tileSweeps)_tileSweeps.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileScopes)_tileScopes.Add(entry.Key,entry.Value);
         foreach(var entry in source._migrationSchedules)_migrationSchedules.Add(entry.Key,entry.Value);
+        foreach(var entry in source._tileInvestmentSchedules)_tileInvestmentSchedules.Add(entry.Key,entry.Value);
         _previousTileOwner=source._previousTileOwner;
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
