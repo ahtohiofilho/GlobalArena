@@ -87,4 +87,137 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         Assert.False(provider.Logistics.HasNavigableRiverBank(coastalEdge,bank.Cell));
         Console.WriteLine($"GA_FAULT_LOGISTICS_CAPITAL funded={funded} surviving={stock.SurvivingMoneyMicro} lost={stock.CumulativeLossMoneyMicro} revision={next.State.Revision}");
     }
+
+    // Select explicit viable founding sites on the actual final geography.
+    // This is a deterministic test fixture, not a change to game placement.
+    // Neither cash, capital, worker time nor discovery is injected.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerifiedPortConstructionFeedsMarketAndLocalSurvivingCapital(bool river)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);var rules=config.Rules;
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var original=founders.Workers.First();
+        var occupied=founders.Workers.Where(w=>w.Id!=original.Id)
+            .Select(w=>w.TacticalTileId!.Value.FineStrategicCellId).ToHashSet();
+        var sites=new List<(PhysicalTacticalEdgeId Edge,StrategicCellId Land,StrategicCellId Water)>();
+        if(river)
+        {
+            foreach(var bank in consumers.Aquatic.Banks)
+            {
+                var edge=new PhysicalTacticalEdgeId(world.Topology.Parameters,bank.Edge);
+                if(provider.Logistics.HasNavigableRiverBank(edge,bank.Cell))
+                    sites.Add((edge,bank.Cell,default));
+            }
+        }
+        else
+        {
+            foreach(var row in consumers.Logistics.Quotes.Where(q=>!q.GroundEffort.HasValue))
+            {
+                var edge=new PhysicalTacticalEdgeId(world.Topology.Parameters,row.Edge);
+                if(!provider.Logistics.HasFinanceableEdge(edge))continue;
+                var ends=world.Topology.Edges[checked((int)row.Edge.Value-1)].IncidentCellIds;
+                var land=ends.Where(id=>world.SurfaceAt(id)==FoundationFineSurfaceKind.Land).ToArray();
+                var water=ends.Where(id=>world.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater).ToArray();
+                if(land.Length==1&&water.Length==1)sites.Add((edge,land[0],water[0]));
+            }
+        }
+        var chosen=sites.Where(s=>!occupied.Contains(s.Land))
+            .Select(s=>(Site:s,Node:new PhysicalTacticalTileId(world.Topology.Parameters,s.Land)))
+            .Select(s=>(s.Site,s.Node,Crop:provider.Primary.Crops.Values.Select(item=>
+                provider.Primary.Quote(s.Node,PhysicalWorkerOccupation.Agriculture,item))
+                .OrderByDescending(q=>q.WholeTurnOutput).ThenBy(q=>q.Commodity.Value).First()))
+            .Where(s=>s.Crop.WholeTurnOutput>0UL&&s.Crop.WholeTurnOutput>=rules.FounderMinimumCropOutputMicro)
+            .OrderByDescending(s=>s.Crop.WholeTurnOutput).ThenBy(s=>s.Site.Edge.FineStrategicEdgeId.Value)
+            .ThenBy(s=>s.Site.Land.Value).First();
+        var region=world.Donor.Boards.Where(p=>p.Value.Contains(chosen.Site.Land))
+            .OrderBy(p=>p.Key.Value).First().Key;
+        var worker=new PhysicalWorkerRuntimeRecord(original.Id,original.Owner,region,
+            chosen.Crop.Commodity,chosen.Crop.WholeTurnOutput,PhysicalWorkerActivity.Producing,
+            1_000_000U,chosen.Node,PhysicalWorkerOccupation.Agriculture);
+        var census=new PhysicalWorkerRuntimeState(founders.Workers.Select(w=>w.Id==worker.Id?worker:w),true,true);
+        var source=WorldState.SuefGenesisExploration.CreateRecomposed(world,config.Roster,census,rules.Nutrition);
+        var owner=worker.Owner;
+        var edgeId=chosen.Site.Edge;
+        StrategicCellId? bankId=river?chosen.Site.Land:null;
+        Assert.True(source.IsKnownConstructionSite(owner,edgeId,chosen.Node,bankId));
+        var resource=new FoundationLogisticsResourceKey(river?FoundationLogisticsResourceKind.RiverBankAccess:
+            FoundationLogisticsResourceKind.MaritimeAccess,chosen.Site.Land.Value,
+            river?edgeId.FineStrategicEdgeId.Value:chosen.Site.Water.Value);
+        var asset=new SuefCapitalAssetKey(owner,null,edgeId,bankId);
+        var empty=Array.Empty<SuefFounderStep>();
+        var first=SuefRecomposedFirstPublication.Publish(source,empty,rules.Time with {PhysicalGroundEffort=true},
+            provider,rules.Settlement,rules.Cycle);
+        var rate=rules.Logistics.ConstructionMoneyMicroPerWholeWork!.Value;
+        ulong funded=checked((ulong)BigInteger.Min(rate/2UL,first.State.Treasury.Get(owner).CashScaled/
+            GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
+        Assert.True(funded>0UL);
+        var order=new SuefEdgeFundingOrder(owner,edgeId,funded){RiverBank=bankId};
+        var pending=first.Advance(empty,edgeFunding:new[]{order});
+        var project=Assert.Single(pending.State.Constructions.Projects);
+        Assert.Equal(bankId,project.SuefRiverBank);
+        Assert.False(project.IsActivated);
+        Assert.Empty(pending.Close.Physical.InstalledDemand!.Contributions);
+        // A natural terminal can be absent before it has earned admission.
+        Assert.All(pending.Close.Economic.Result.NextAquaticHistory.Quotes.Where(q=>q.Profile.Resource==resource),
+            q=>Assert.Equal(0UL,q.Profile.ActivatedCapitalMoneyMicro));
+        var assignment=new FoundationConstructionWorkerAssignment(worker.Id,project.Id);
+        var built=pending.Advance(empty,edgeConstruction:new[]{assignment});
+        Assert.Equal(built.Hash,pending.Advance(empty,edgeConstruction:new[]{assignment}).Hash);
+        Assert.True(Assert.Single(built.State.Constructions.Projects).IsActivated);
+        var slice=Assert.Single(built.Close.Physical.Timeline,s=>s.ProjectId==project.Id);
+        Assert.Equal(worker.Id,slice.Worker);
+        Assert.Equal(PhysicalWorkerActivity.Other,slice.Activity);
+        Assert.Equal((uint)project.RequiredWorkMicro,slice.DurationMicro);
+        FoundationLogisticsResourceProfile Profile(SuefRecomposedFirstPublication p)
+            =>Assert.Single(p.Close.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource).Profile;
+        Assert.Equal(funded,Profile(built).ActivatedCapitalMoneyMicro);
+        Assert.Equal(funded,built.State.SuefCapitalTracking!.Read(asset,funded).SurvivingMoneyMicro);
+        Assert.Empty(built.Close.Physical.InstalledDemand!.Contributions);
+        if(river)
+        {
+            var transverse=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                edgeId.FineStrategicEdgeId.Value);
+            Assert.Equal(0UL,Assert.Single(built.Close.Economic.Result.NextAquaticHistory.Quotes,
+                q=>q.Profile.Resource==transverse).Profile.ActivatedCapitalMoneyMicro);
+        }
+        var operated=built.Advance(empty);
+        var rows=operated.Close.Physical.InstalledDemand!.Contributions;
+        Assert.Contains(rows,row=>row.DemandMicro>0UL);
+        Assert.All(rows,row=>
+        {
+            Assert.Equal(edgeId,(PhysicalTacticalEdgeId?)row.Edge);
+            Assert.Equal(bankId,row.RiverBank);
+            Assert.Equal(chosen.Node,row.Node);
+            Assert.Equal(FoundationInventoryDemandSource.PortLogistics,row.Source);
+            Assert.Equal(funded,row.InstalledMoneyMicro);
+        });
+        var stock=operated.State.SuefCapitalTracking!.Read(asset,funded);
+        Assert.Equal(funded,stock.SurvivingMoneyMicro+stock.CumulativeLossMoneyMicro);
+        Assert.True(stock.SurvivingMoneyMicro>0UL);
+        var next=operated.Advance(empty);
+        Assert.Equal(stock.SurvivingMoneyMicro,Profile(next).ActivatedCapitalMoneyMicro);
+        Assert.All(next.Close.Physical.InstalledDemand!.Contributions,
+            row=>Assert.Equal(stock.SurvivingMoneyMicro,row.InstalledMoneyMicro));
+        foreach(var p in new[]{pending,built,operated,next})
+        {
+            Assert.Equal(p.State.Revision,p.State.SuefCapitalTracking!.SourceCycle);
+            Assert.Equal(p.State.Revision,p.State.Treasury.LastSuefMaintenanceSettlementCycleOrdinal);
+            Assert.Equal(p.Sustainability!.Finances.Single(row=>row.Owner==owner).NetBalanceScaled,
+                p.State.Treasury.Get(owner).CashScaled);
+        }
+        Assert.Equal(first.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled+
+            GlobalArenaMoneyScale.FromMoneyMicro(funded),next.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+        Assert.False(first.State.Constructions.IsInitialized);
+        Assert.False(project.IsActivated);
+        Assert.Same(source.Genesis,source.Current);
+        Console.WriteLine($"GA_FAULT_PORT_CAPITAL river={river} funded={funded} surviving={stock.SurvivingMoneyMicro} lost={stock.CumulativeLossMoneyMicro} revision={next.State.Revision}");
+    }
 }
