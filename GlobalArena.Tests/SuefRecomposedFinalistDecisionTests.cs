@@ -47,20 +47,25 @@ public sealed class SuefRecomposedFinalistDecisionTests
             FoundationTerritorialProductionPolicy.Target(node,selected.Occupation,selected.Item),amount);
         var investment=new SuefTileInvestmentNomination(worker.CellId,funding,worker.Id);
         var move=new SuefFounderStep(owner,worker.Id,node,nominee.Target);
+        var edge=opening.Fork().RequireKnownTimedEdge(move);
+        var roadFunding=new SuefEdgeFundingOrder(owner,edge,amount);
+        var logistics=new SuefTileLogisticsInvestmentNomination(roadFunding,worker.Id);
         var request=new SuefRecomposedFinalistRequest(owner,2,0,0,
-            SuefTileFinalistObjective.CashAndSurvivingCapital,9,move,investment);
+            SuefTileFinalistObjective.CashAndSurvivingCapital,11,move,investment,Logistics:logistics);
         var original=opening.Hash;
-        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>opening.AdvanceWithFinalists(request with {MaxNativeCloses=8}));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>opening.AdvanceWithFinalists(request with {MaxNativeCloses=10}));
         var result=opening.AdvanceWithFinalists(request);
         Assert.Empty(result.Deferred);
-        Assert.Equal(3,result.Choices.Count);
+        Assert.Equal(4,result.Choices.Count);
         Assert.Equal(1,result.GrowthParentCount);
         Assert.Equal(1,result.GrowthGroups);
-        Assert.InRange(result.NativeCloseCount,8,9);
+        Assert.InRange(result.NativeCloseCount,10,11);
         var baseline=opening.Advance(none);
         var migration=opening.Advance(new[]{move});
         var capital=opening.Advance(none,productiveFunding:new[]{funding},
             productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(worker.Id,1UL)});
+        var road=opening.Advance(none,edgeFunding:new[]{roadFunding},
+            edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(worker.Id,1UL)});
         var growth=opening.Advance(none,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
         BigInteger Terminal(SuefRecomposedFirstPublication p)
         {
@@ -72,6 +77,7 @@ public sealed class SuefRecomposedFinalistDecisionTests
         {
             [SuefTileFinalistKind.Migration]=migration,
             [SuefTileFinalistKind.ProductiveCapital]=capital,
+            [SuefTileFinalistKind.LogisticsCapital]=road,
             [SuefTileFinalistKind.DemographicGrowth]=growth
         };
         foreach(var choice in result.Choices)
