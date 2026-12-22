@@ -8,15 +8,23 @@ namespace GlobalArena.World;
 /// millionths of a square GA unit. Not a vessel or cargo capacity law.</summary>
 public static class SuefGeometricWater
 {
+    public const long EffectiveScale=1_000_000_000_000L;
+    public const long PicoPerMicro=1_000_000L;
+
     public readonly record struct Section(long WidthMicro,long MaximumDepthSumRaw,long AreaMicro)
     {
         // Only populated by an explicitly calibrated depth-weighted
         // reading. Physical width, depth and area remain independent.
         public long? EffectiveWidthMicro {get;init;}
+        // Preserve the integral before micro-width flooring. Legacy
+        // micro evidence stays available; never infer pico from it.
+        public long? EffectiveWidthPico {get;init;}
         public static Section operator +(Section a,Section b)=>new(checked(a.WidthMicro+b.WidthMicro),
             Math.Max(a.MaximumDepthSumRaw,b.MaximumDepthSumRaw),checked(a.AreaMicro+b.AreaMicro))
             {EffectiveWidthMicro=a.EffectiveWidthMicro.HasValue||b.EffectiveWidthMicro.HasValue?
-                checked((a.EffectiveWidthMicro??0L)+(b.EffectiveWidthMicro??0L)):null};
+                checked((a.EffectiveWidthMicro??0L)+(b.EffectiveWidthMicro??0L)):null,
+                EffectiveWidthPico=a.EffectiveWidthPico.HasValue||b.EffectiveWidthPico.HasValue?
+                    checked((a.EffectiveWidthPico??0L)+(b.EffectiveWidthPico??0L)):null};
     }
 
     // Deterministic decimal logarithm for the analytic integral of the
@@ -91,7 +99,9 @@ public static class SuefGeometricWater
             checked((long)decimal.Floor(maximum)),
             checked((long)decimal.Floor(lengthMicro*integral/(2m*SuefGeometricTerrain.HeightRawPerUnit))))
             {EffectiveWidthMicro=depthReferenceMicro.HasValue?
-                checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective))):null};
+                checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective))):null,
+                EffectiveWidthPico=depthReferenceMicro.HasValue?
+                    checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective)*PicoPerMicro)):null};
     }
 
     public static Section Measure(long lengthMicro,long depth0,long depth1)
@@ -121,18 +131,29 @@ public static class SuefGeometricWater
 
         public Transit Corridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
             StrategicEdgeId exit,IReadOnlyList<Section> departure)
-            =>CorridorCore(entry,entrance,exit,departure,false);
+            =>CorridorCore(entry,entrance,exit,departure,0);
 
         // Same physical graph; capacities now represent effective width,
         // and the returned WidthMicro is its max-flow/min-cut value.
         public Transit EffectiveCorridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
             StrategicEdgeId exit,IReadOnlyList<Section> departure)
-            =>CorridorCore(entry,entrance,exit,departure,true);
+            =>CorridorCore(entry,entrance,exit,departure,1);
+
+        public Transit PreciseEffectiveCorridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
+            StrategicEdgeId exit,IReadOnlyList<Section> departure)
+            =>CorridorCore(entry,entrance,exit,departure,2);
 
         private Transit CorridorCore(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
-            StrategicEdgeId exit,IReadOnlyList<Section> departure,bool effective)
+            StrategicEdgeId exit,IReadOnlyList<Section> departure,int precision)
         {
-            long Width(Section s)=>effective?(s.EffectiveWidthMicro??throw new ArgumentException("Require calibrated cut.")):s.WidthMicro;
+            long scale=precision==2?EffectiveScale:1_000_000L;
+            long Width(Section s)=>precision switch
+            {
+                0=>s.WidthMicro,
+                1=>s.EffectiveWidthMicro??throw new ArgumentException("Require calibrated cut."),
+                2=>s.EffectiveWidthPico??throw new ArgumentException("Require precise calibrated cut."),
+                _=>throw new ArgumentOutOfRangeException(nameof(precision))
+            };
             if(!entry.IsValid||!exit.IsValid||entry==exit||entrance.Count!=4||departure.Count!=4)
                 throw new ArgumentException("Require distinct four-quarter contacts.");
             if(!Faces.Any(f=>f.Edge==entry)||!Faces.Any(f=>f.Edge==exit))
@@ -140,8 +161,8 @@ public static class SuefGeometricWater
             // Solve once in canonical border order. Reverse exactly the
             // same paths for counterflow, not an independent tie break.
             if(entry.Value>exit.Value)
-                return CorridorCore(exit,departure,entry,entrance,effective).Reverse();
-            if(!Open)return new(Cell,entry,exit,0,Array.Empty<Channel>());
+                return CorridorCore(exit,departure,entry,entrance,precision).Reverse();
+            if(!Open)return new(Cell,entry,exit,0,Array.Empty<Channel>()){WidthScale=scale};
             int n=Faces.Count+2,source=n-2,sink=n-1;
             var initial=new long[n,n];
             foreach(var s in Seams)
@@ -197,21 +218,28 @@ public static class SuefGeometricWater
                 }
                 faces.Reverse();
                 if(faces.Count<2)throw new InvalidOperationException("Missing physical interior path.");
-                channels.Add(new(width,faces.AsReadOnly()));
+                channels.Add(new(width,faces.AsReadOnly()){WidthScale=scale});
                 accounted=checked(accounted+width);
             }
             if(accounted!=total)throw new InvalidOperationException("Incomplete interior flow decomposition.");
-            return new(Cell,entry,exit,total,channels.AsReadOnly());
+            return new(Cell,entry,exit,total,channels.AsReadOnly()){WidthScale=scale};
         }
     }
 
-    public sealed record Channel(long WidthMicro,IReadOnlyList<int> Faces);
+    public sealed record Channel(long WidthQuanta,IReadOnlyList<int> Faces)
+    {
+        public long WidthScale {get;init;}=1_000_000L;
+        public long WidthMicro=>WidthQuanta/(WidthScale/1_000_000L);
+    }
 
     public sealed record Transit(StrategicCellId Cell,StrategicEdgeId Entry,StrategicEdgeId Exit,
-        long WidthMicro,IReadOnlyList<Channel> Channels)
+        long WidthQuanta,IReadOnlyList<Channel> Channels)
     {
-        public Transit Reverse()=>new(Cell,Exit,Entry,WidthMicro,Array.AsReadOnly(Channels.Select(c=>
-            new Channel(c.WidthMicro,Array.AsReadOnly(c.Faces.Reverse().ToArray()))).ToArray()));
+        public long WidthScale {get;init;}=1_000_000L;
+        public long WidthMicro=>WidthQuanta/(WidthScale/1_000_000L);
+        public Transit Reverse()=>new(Cell,Exit,Entry,WidthQuanta,Array.AsReadOnly(Channels.Select(c=>
+            new Channel(c.WidthQuanta,Array.AsReadOnly(c.Faces.Reverse().ToArray())){WidthScale=c.WidthScale}).ToArray()))
+            {WidthScale=WidthScale};
     }
 
     public sealed record Reading(IReadOnlyDictionary<StrategicCellId,Tile> Tiles,
@@ -272,7 +300,9 @@ public static class SuefGeometricWater
                                 Math.Min(old.Cut.MaximumDepthSumRaw,cuts[i].MaximumDepthSumRaw),
                                 Math.Min(old.Cut.AreaMicro,cuts[i].AreaMicro))
                             {EffectiveWidthMicro=depthReferenceMicro.HasValue?
-                                Math.Min(old.Cut.EffectiveWidthMicro!.Value,cuts[i].EffectiveWidthMicro!.Value):null};
+                                Math.Min(old.Cut.EffectiveWidthMicro!.Value,cuts[i].EffectiveWidthMicro!.Value):null,
+                                EffectiveWidthPico=depthReferenceMicro.HasValue?
+                                    Math.Min(old.Cut.EffectiveWidthPico!.Value,cuts[i].EffectiveWidthPico!.Value):null};
                             seams.Add(new(old.Face,index,cut));
                         }
                         else endpoints.Add(Key(i),(index,cuts[i]));
