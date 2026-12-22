@@ -6,14 +6,17 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefRecomposedAquaticProviderTests
 {
-    [Fact]
-    public void SharedFreightAndAdmissionUseActualHydraulicContacts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedFreightAndAdmissionUseActualHydraulicContacts(bool calibrated)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
             SuefPlanetMorphologyLab.Model.CurrentParent);
-        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var calibration=calibrated?new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration);
         var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
         var policy=config.Rules.Logistics;var lab=consumers.Aquatic;
         var admission=consumers.CreateAquaticAdmission();var freight=admission.WaterFreight;
@@ -37,6 +40,10 @@ public sealed class SuefRecomposedAquaticProviderTests
             if(q is not null)
             {
                 Assert.Equal(q.Flow,reach!.FlowRaw);Assert.Equal(q.Capacity,reach.ReferenceCargoMicro);
+                var commercial=freight.QuoteCommercialReach(id,policy.RiverReferenceFlow,policy.RiverReferenceCargo)!;
+                Assert.Equal(q.Rate,commercial.FreeRate);
+                Assert.Equal(calibration is null?q.Capacity:SuefAquaticWidthCapacity.ForSection(
+                    world.RiverSections!.Reaches[q.Geometry!.Value.Link].Limiting.Section,calibration.CargoPerGaWidth),commercial.ReferenceCargoMicro);
                 Assert.Equal(q.Rate,reach.FreeRate);Assert.Equal(q.FromVertex,reach.From);Assert.Equal(q.ToVertex,reach.To);
                 Assert.True(q.Geometry.HasValue);
                 var geometry=q.Geometry!.Value;
@@ -132,10 +139,10 @@ public sealed class SuefRecomposedAquaticProviderTests
         var physical=new PhysicalTacticalEdgeId(world.Topology.Parameters,narrow.Edge);
         var profile=freight.OpenWaterProfile(physical,policy.RiverReferenceCargo,policy.Sensitivity.RiverMicro)!;
         Assert.Equal(FoundationLogisticsResourceKind.OpenWaterBorder,profile.Resource.Kind);
-        Assert.Equal(FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(narrow.Wet.WidthMicro,
-            SuefGeometricCrossing.Scale,policy.RiverReferenceCargo),profile.NaturalReferenceCargoMicro);
-        ulong full=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(narrow.FullWidthMicro,
-            SuefGeometricCrossing.Scale,policy.RiverReferenceCargo);
+        ulong density=calibration?.CargoPerGaWidth??policy.RiverReferenceCargo;
+        long width=calibration is null?narrow.Wet.WidthMicro:narrow.Wet.EffectiveWidthMicro!.Value;
+        Assert.Equal(SuefAquaticWidthCapacity.ForWidth(width,density),profile.NaturalReferenceCargoMicro);
+        ulong full=SuefAquaticWidthCapacity.ForWidth(narrow.FullWidthMicro,density);
         Assert.True(profile.NaturalReferenceCargoMicro<full);
         var two= SuefRevealedTerritorySnapshot.FromPreparedFault(world,new[]{Tile(narrow.First),Tile(narrow.Second)});
         var sellerForWater=config.Roster.Civilizations.First();
@@ -197,6 +204,38 @@ public sealed class SuefRecomposedAquaticProviderTests
         Assert.Empty(admission.CaptureTerritory(hidden,new[]{port}).Ports);
         var donorScout=new SuefMovementExplorationCandidate(donor.Surface,Tile(shore),donor.Surface.GameplayRiverCutoffRaw!.Value);
         Assert.Throws<ArgumentException>(()=>admission.Capture(donorScout,Array.Empty<FoundationAquaticPortQuote>()));
+        if(calibration is not null)
+        {
+            // Force one actual admitted river junction through the same
+            // commercial resource ledger, not a stand-alone capacity test.
+            var pair=candidates.First(p=>p.A.Kind==FoundationAquaticLocationKind.RiverEdge&&
+                p.B.Kind==p.A.Kind&&freight.QuoteWaterLink(p.A,p.B) is not null);
+            var riverKnown=new[]{pair.A,pair.B}.SelectMany(loc=>Edge(new(loc.Ordinal)).IncidentVertexIds)
+                .SelectMany(v=>Vertex(v).IncidentCellIds).Distinct().Select(Tile);
+            var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,riverKnown);
+            var localRiver=ground.CaptureKnown(known,seller);
+            var service=admission.CaptureTerritory(known,Array.Empty<FoundationAquaticPortQuote>()).Links
+                .Single(l=>(l.A==pair.A&&l.B==pair.B)||(l.A==pair.B&&l.B==pair.A));
+            var riverScope=new SuefAquaticResourceScope(freight,Array.Empty<FoundationAquaticPortQuote>(),
+                new[]{service},policy.Sensitivity,policy.RiverReferenceFlow,policy.RiverReferenceCargo,
+                policy.SeaLearningCargo,seller:seller);
+            var riverGraph=riverScope.Freeze(localRiver.Land,null,0U);
+            var from=FoundationMixedLocation.Water(pair.A);var to=FoundationMixedLocation.Water(pair.B);
+            var route=riverGraph.FindRoutes(from,new[]{to})[to]!;
+            Assert.Single(route.Links);
+            var closed=riverScope.Next(riverGraph,new[]{(from,route,1_000_000UL)},null,0U,1U,1U);
+            var observed=closed.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.RiverHalfReach).ToArray();
+            Assert.Equal(2,observed.Length);
+            foreach(var q in observed)
+            {
+                var id=new StrategicEdgeId(q.Profile.Resource.Primary);
+                var physicalReach=lab.Reaches[id];
+                var section=world.RiverSections!.Reaches[physicalReach.Geometry!.Value.Link].Limiting.Section;
+                Assert.Equal(SuefAquaticWidthCapacity.ForSection(section,density),q.Profile.NaturalReferenceCargoMicro);
+                Assert.Equal(1_000_000UL,q.ObservedCargoMicro);
+            }
+            Console.WriteLine($"GA_EFFECTIVE_RIVER_CLOSE halves={observed.Length} cargo=1000000 capacities={string.Join(",",observed.Select(q=>q.Profile.NaturalReferenceCargoMicro))} surcharges={string.Join(",",observed.Select(q=>q.ForwardNextSurchargeHalfMicro))}");
+        }
         Console.WriteLine($"GA_FAULT_AQUATIC water_links={water} river_links={river} blocked_candidates={blocked} discontinuous={lab.DiscontinuousBorders.Count} reaches={lab.Reaches.Count} banks={lab.Banks.Count}");
     }
 }
