@@ -150,8 +150,29 @@ public partial class SuefLab
             ReliefPresentation();
             if(renderer.CoastalGeometryWitness(includeTint:true)!=bedWitness)
                 throw new InvalidOperationException("Coastal bedrock field is not reproducible.");
-            _navigation.SetCenter(focus,NorthAxis);ReliefPresentation();
             GD.Print($"GA_SUEF_COAST_AB_PASS sand={sand} rock={rock} bed_faces={bedFaces} default=bedrock geometry=true restored=true");
+            // Same prepared planet, actual frozen ocean tile with an
+            // exposed own-bank sample. Neither C arm may leave a beach
+            // or a bedrock wedge on its emergent portion.
+            var frozen=prepared.Geography.Ocean.OrderBy(id=>id.Value).First(id=>
+                prepared.Soil[checked((int)id.Value-1)].Terrain==SuefTerrainKind.FrozenWater&&
+                prepared.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Any(e=>
+                    Enumerable.Range(0,5).Any(j=>prepared.Relief.Bank(e,id).At(j)>prepared.Geography.SeaLevelRaw)));
+            _navigation.SetCenter(V(prepared.Geometry.GetCell(frozen).Center),NorthAxis);
+            ReliefPresentation();
+            int snowFaces=renderer.VerifyFrozenExposedBed(frozen,0f);
+            string iceGeometry=renderer.CoastalGeometryWitness();
+            await Capture("fault-shore-frozen");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(renderer.VerifyFrozenExposedBed(frozen,0f)!=snowFaces||renderer.CoastalGeometryWitness()!=iceGeometry)
+                throw new InvalidOperationException("Frozen coast changed across material comparison.");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(renderer.VerifyFrozenExposedBed(frozen,0f)!=snowFaces||renderer.CoastalGeometryWitness()!=iceGeometry)
+                throw new InvalidOperationException("Frozen coast did not restore.");
+            GD.Print($"GA_SUEF_FROZEN_SHORE_PASS tile={frozen.Value} exposed_faces={snowFaces} snow=true geometry=true");
+            _navigation.SetCenter(focus,NorthAxis);ReliefPresentation();
             ToggleFaultReview();var off=ReliefPresentation();
             if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
                 throw new InvalidOperationException("Disabled comparison changed footprint or retained walls.");

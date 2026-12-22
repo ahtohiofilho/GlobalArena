@@ -903,7 +903,8 @@ jobs:
           grep -q 'GA_SUEF_FAULT_REVIEW_PASS .* restored=true locked=true authority=true' "$log"
           grep -q 'GA_SUEF_FAULT_CAMERA_PASS rotation=true north=true focus=true inspection=true' "$log"
           grep -q 'GA_SUEF_COAST_AB_PASS .* geometry=true restored=true' "$log"
-          for frame in fault-review-atlas fault-review-on fault-review-off fault-review-rotated fault-shore-donor fault-shore-beach; do
+          grep -q 'GA_SUEF_FROZEN_SHORE_PASS .* snow=true geometry=true' "$log"
+          for frame in fault-review-atlas fault-review-on fault-review-off fault-review-rotated fault-shore-donor fault-shore-beach fault-shore-frozen; do
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
