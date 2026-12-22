@@ -209,11 +209,35 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Assert.All(idleExact,q=>Assert.False(q.HasSurcharge));
             Assert.Throws<OverflowException>(()=>shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,
                 policy.AutonomyLaw,restored,0U));
+            var search=scopes[owners[0]].FreezeExactSearch(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
+                policy.AutonomyLaw,restored.View(owners[0]),0U);
+            var route=search.FindExactRoutes(candidate.Left,new[]{candidate.Right})[candidate.Right]!;
+            Assert.NotNull(route);
+            Assert.True(route.Cost.Tier>0);
+            Assert.Equal(4,route.Steps.Count);
+            Assert.Equal(route.Cost,route.Steps[^1].TotalAfter);
+            Assert.Contains(route.Steps,s=>s.Interior.Tier>0);
+            var charges=route.Steps.Aggregate(default(FoundationWideMoney),(sum,s)=>sum+s.Additive+s.Interior);
+            var distance=route.Steps.Aggregate(0UL,(sum,s)=>checked(sum+s.SeaDistance));
+            var sea=FoundationMaritimeAutonomyPreview.Quote(scopes[owners[0]].FreezeAutonomy(
+                land[owners[0]],policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw).SeaReference,
+                distance,route.Steps[0].Capability,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+            Assert.Equal(charges+new FoundationWideMoney(sea),route.Cost);
+            Assert.Throws<InvalidOperationException>(()=>search.FindRoute(candidate.Left,candidate.Right));
+            Console.WriteLine($"GA_WIDE_ROUTE tile={candidate.Middle.Value} cost={route.Cost.Exact} tier={route.Cost.Tier} steps={route.Steps.Count} restored=true");
+
             Console.WriteLine($"GA_WIDE_SHARED_HISTORY tile={candidate.Middle.Value} sellers={owners.Length} wide_rows={history.Quotes.Count(q=>q.RequiresWideRate)} seam_rate={row.ForwardExactRate.Exact} tier={row.ForwardExactRate.Tier} restored=true idle=true");
             return;
         }
         var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
         var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
+        var exactSearch=scopes[owners[0]].FreezeExactSearch(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
+            policy.AutonomyLaw,restored.View(owners[0]),0U);
+        var exactRoute=exactSearch.FindExactRoutes(candidate.Left,new[]{candidate.Right})[candidate.Right]!;
+        Assert.Equal(resultNext.Route.CostHalfMicro,exactRoute.Cost.ToUInt64());
+        Assert.Equal(resultNext.Route.Steps.Single().MaritimeLeg!.AquaticWitness.Count,
+            exactRoute.Steps.Count(s=>s.Link?.Kind==FoundationMixedFreightLinkKind.Aquatic));
+
         var evidence=deliveries[owners[0]][0] with {Route=resultNext.Route};
         var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(next.Sellers[owners[0]],unit,new[]{evidence});
         Assert.Single(audit.InteriorTransits);
