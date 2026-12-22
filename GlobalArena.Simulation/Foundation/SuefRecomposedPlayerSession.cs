@@ -49,6 +49,24 @@ internal sealed class SuefRecomposedPlayerSession
         return Array.AsReadOnly(current.DiscoverConversionFinalists(Owner,0).Where(c=>c.Node==node).ToArray());
     }
 
+    internal IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
+        =>_host.Current.PlayerConstructionChoices(Owner,worker);
+
+    internal void ValidateConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
+    {
+        var current=_host.Current;
+        if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
+        _=current.PreparePlayerConstruction(Owner,intent);
+    }
+
+    internal SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
+    {
+        var current=_host.Current;
+        if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
+        var batch=current.PreparePlayerConstruction(Owner,intent);
+        return Submit(expectedOpening,Array.Empty<SuefFounderStep>(),batch.Productive,batch.Work,batch.Edges,batch.EdgeWork);
+    }
+
     // Explicit one-turn batch rather than a second mutable draft ledger.
     // All authority remains at the host and verified native calendar.
     internal SuefRecomposedPlayerView Submit(WorldStateHash expectedOpening,

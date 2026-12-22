@@ -894,6 +894,7 @@ jobs:
           log="$RUNNER_TEMP/ga-godot/suef-recomposed.log"
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_RECOMPOSED_PASS revision=3 scoped=true draft=true cancel=true conversion=true close=true scale=true' "$log"
+          grep -q 'GA_SUEF_RECOMPOSED_BUILD_PASS draft=true cancel=true commissioned=true rendered=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Render unified fault candidate in locked tactical viewer
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-relief-player' || steps.impact.outputs.scope == 'suef-fault-review')

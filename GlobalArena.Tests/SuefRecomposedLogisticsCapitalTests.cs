@@ -48,6 +48,17 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         var built=pending.Advance(empty,edgeConstruction:new[]{assignment});
         var replay=pending.Advance(empty,edgeConstruction:new[]{assignment});
         Assert.Equal(built.Hash,replay.Hash);
+        // The same pending native project is resumable without charging
+        // another investment or guessing a project ID in the UI.
+        var resumePlayer=new SuefRecomposedPlayerSession(new SuefRecomposedCivilianHost(pending,owner,
+            new(Array.Empty<SuefRecomposedDiscoveryRequest>(),4)));
+        var resume=Assert.Single(resumePlayer.ConstructionChoices(worker.Id),x=>x.Edge==edge&&x.ProjectId==project.Id);
+        Assert.Equal(project.RequiredWorkMicro,resume.RemainingWorkMicro);
+        Assert.Throws<ArgumentException>(()=>resumePlayer.ValidateConstruction(pending.Hash,new(resume,1UL)));
+        var resumed=resumePlayer.SubmitConstruction(pending.Hash,new(resume,0UL));
+        Assert.Equal(built.Hash,resumed.OpeningHash);
+        Assert.True(Assert.Single(resumed.Snapshot.OwnGroundProjects).IsActivated);
+
         Assert.True(Assert.Single(built.State.Constructions.Projects).IsActivated);
         var slice=Assert.Single(built.Close.Physical.Timeline,s=>s.ProjectId==project.Id);
         Assert.Equal(worker.Id,slice.Worker);
@@ -127,6 +138,22 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         var project=Assert.Single(built.State.Constructions.Projects);
         Assert.True(project.IsActivated);
         Assert.Equal(order.RiverBank,project.SuefRiverBank);
+        var player=new SuefRecomposedPlayerSession(new SuefRecomposedCivilianHost(opening,owner,
+            new(Array.Empty<SuefRecomposedDiscoveryRequest>(),4)));
+        var site=Assert.Single(player.ConstructionChoices(builder),x=>x.Edge==order.Edge&&x.Bank==order.RiverBank&&!x.ProjectId.HasValue);
+        var intent=new SuefRecomposedConstructionIntent(site,order.MoneyMicro);
+        var read=player.Read();
+        player.ValidateConstruction(opening.Hash,intent);
+        Assert.Same(read,player.Read());
+        Assert.Throws<ArgumentException>(()=>player.ValidateConstruction(opening.Hash,intent with {MoneyMicro=0UL}));
+        var foreign=opening.State.Workers.Workers.First(w=>w.Owner!=owner);
+        Assert.Empty(player.ConstructionChoices(foreign.Id));
+        Assert.Throws<ArgumentException>(()=>player.ValidateConstruction(opening.Hash,intent with {Site=site with {Worker=foreign.Id}}));
+        var accepted=player.SubmitConstruction(opening.Hash,intent);
+        Assert.Equal(built.Hash,accepted.OpeningHash);
+        Assert.Throws<InvalidOperationException>(()=>player.SubmitConstruction(opening.Hash,intent));
+        Assert.Contains(player.Map(1).EdgeAssets,x=>x.Edge==order.Edge&&x.RiverBank==order.RiverBank&&x.Phase==SuefInfrastructurePhase.Active);
+
         BigInteger Value(SuefRecomposedFirstPublication p)
         {
             var terminal=p.Advance(none);

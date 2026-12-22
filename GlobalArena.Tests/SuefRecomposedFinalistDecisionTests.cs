@@ -70,6 +70,16 @@ public sealed class SuefRecomposedFinalistDecisionTests
         var migration=opening.Advance(new[]{move});
         var capital=opening.Advance(none,productiveFunding:new[]{funding},
             productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(worker.Id,1UL)});
+        var player=new SuefRecomposedPlayerSession(new SuefRecomposedCivilianHost(opening,owner,
+            new(Array.Empty<SuefRecomposedDiscoveryRequest>(),4)));
+        var site=Assert.Single(player.ConstructionChoices(worker.Id),s=>s.Target==funding.Target&&!s.ProjectId.HasValue);
+        var intent=new SuefRecomposedConstructionIntent(site,amount);
+        var draftOpening=player.Read();
+        player.ValidateConstruction(opening.Hash,intent);
+        Assert.Same(draftOpening,player.Read());
+        var built=player.SubmitConstruction(opening.Hash,intent);
+        Assert.Equal(capital.Hash,built.OpeningHash);
+        Assert.Contains(player.Map(1).ProductiveAssets,a=>a.Target==funding.Target&&a.Phase==SuefInfrastructurePhase.Active);
         var road=opening.Advance(none,edgeFunding:new[]{roadFunding},
             edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(worker.Id,1UL)});
         var converted=opening.Advance(none,occupationOrders:orders);
