@@ -547,14 +547,16 @@ internal sealed class SuefConsecutiveEconomicSession
                 specialization,fork._provider.Geography,close.Hash));
             fork._visibility=null;
             var cash=new BigInteger[turns];cash[0]=close.State.Treasury.Get(owner).CashScaled;
+            var capital=new BigInteger[turns];capital[0]=SuefTileFinalistCapital.Read(close.State,owner);
             for(int i=1;i<turns;i++)
             {
                 var next=fork.Advance(none);
                 if(next.Witness.GrowthReservations.Count!=0)
                     throw new InvalidOperationException("No later discretionary growth in hypothetical branch.");
                 cash[i]=next.State.Treasury.Get(owner).CashScaled;
+                capital[i]=SuefTileFinalistCapital.Read(next.State,owner);
             }
-            results.Add(new(parent.Node,group.ParentCount,Array.AsReadOnly(cash)));
+            results.Add(new(parent.Node,group.ParentCount,Array.AsReadOnly(cash),Array.AsReadOnly(capital)));
         }
         if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
             throw new InvalidOperationException("Hypothetical growth changed source.");
@@ -574,8 +576,23 @@ internal sealed class SuefConsecutiveEconomicSession
         IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
         IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+        =>AdvanceWithTileFinalistDecision(review,SuefTileFinalistObjective.CashOnly,marginScaled,
+            commands,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,
+            occupationOrders,reassessActive,growthOrders);
+
+    internal SuefTileFinalistExecutionReceipt AdvanceWithTileFinalistDecision(
+        SuefTileFinalistReview review,SuefTileFinalistObjective objective,BigInteger marginScaled,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
     {
         ArgumentNullException.ThrowIfNull(review);ArgumentNullException.ThrowIfNull(commands);
+        if(!Enum.IsDefined(objective))throw new ArgumentOutOfRangeException(nameof(objective));
         if(marginScaled.Sign<0)throw new ArgumentOutOfRangeException(nameof(marginScaled));
         review.RequireMatches(this);
         var steps=commands.ToArray();
@@ -589,8 +606,8 @@ internal sealed class SuefConsecutiveEconomicSession
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         review.RequireMatches(this);
         if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
-            return new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),true,null);
-        return review.ExecuteCashChoice(this,marginScaled);
+            return new(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),true,null,objective);
+        return review.ExecuteChoice(this,marginScaled,objective);
     }
 
     internal SuefTileFinalistReview CompareTileFinalists(CivilizationId owner,int turns,int maxNativeCloses,

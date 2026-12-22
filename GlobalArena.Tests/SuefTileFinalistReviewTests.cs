@@ -112,15 +112,19 @@ public sealed class SuefTileFinalistReviewTests
         Assert.Equal(3,ungrouped.Length);
         foreach(var nodeGroup in ungrouped.GroupBy(o=>o.Node))
         {
-            var expected=nodeGroup.Select(o=>string.Join("|",o.CashByTurnScaled)).OrderBy(x=>x).ToArray();
+            string Path(SuefTileGrowthFinalistOutcome o)=>string.Join("|",o.CashByTurnScaled)+":"+string.Join("|",o.CapitalByTurnScaled);
+            var expected=nodeGroup.Select(Path).OrderBy(x=>x).ToArray();
             var compressed=lottery.Outcomes.Where(o=>o.Node==nodeGroup.Key)
-                .SelectMany(o=>Enumerable.Repeat(string.Join("|",o.CashByTurnScaled),o.ParentCount))
+                .SelectMany(o=>Enumerable.Repeat(Path(o),o.ParentCount))
                 .OrderBy(x=>x).ToArray();
             Assert.Equal(expected,compressed);
         }
         Assert.All(lottery.Outcomes,o=>Assert.Equal(review.Baseline[0].CashScaled-growth.PurchaseCostScaled!.Value,o.CashByTurnScaled[0]));
         Assert.Equal(lottery.Outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
             o.ParentCount*(o.CashByTurnScaled[^1]-review.Baseline[^1].CashScaled)),lottery.IncrementalCashNumerator);
+        Assert.Equal(lottery.Outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
+            o.ParentCount*(o.CapitalByTurnScaled[^1]-review.Baseline[^1].SurvivingCapitalScaled)),lottery.IncrementalCapitalNumerator);
+        Assert.All(lottery.Outcomes,o=>Assert.Equal(review.Baseline[0].SurvivingCapitalScaled,o.CapitalByTurnScaled[0]));
         // Actual purchase only in the regression oracle, after forecast.
         var actual=session.ForkForDiagnostics();
         var birth=actual.AdvanceWithGrowthDrafts(new[]{actual.PrepareGrowthDraft(owner).WithQuantity(1UL)},none);
@@ -148,12 +152,21 @@ public sealed class SuefTileFinalistReviewTests
                 Assert.Equal(closes[i].State.Treasury.Get(owner).CashScaled,rows[i].CashScaled);
                 Assert.Equal(finance.OperatingResultScaled,rows[i].OperatingResultScaled);
                 Assert.Equal(finance.BurdenScaled,rows[i].MaintenanceScaled);
+                var state=closes[i].State;
+                var stocks=SuefSurvivingCapitalLedger.Commissioned(state.Constructions,state.ProductiveInfrastructure);
+                var expectedStock=stocks.Where(p=>p.Key.Owner==owner).Aggregate(BigInteger.Zero,(sum,p)=>sum+
+                    (p.Value-(state.SuefCapitalTracking?.Read(p.Key,p.Value).CumulativeLossMoneyMicro??0UL))*
+                    GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+                Assert.Equal(expectedStock,rows[i].SurvivingCapitalScaled);
+                Assert.Equal(rows[i].CashScaled+expectedStock,rows[i].CashAndCapitalScaled);
             }
         }
         Verify(review.Baseline,fork=>fork.Advance(none));
         foreach(var arm in review.Alternatives)
         {
             Assert.Equal(arm.Turns[^1].CashScaled-review.Baseline[^1].CashScaled,arm.IncrementalClosingCashScaled);
+            Assert.Equal(arm.Turns[^1].SurvivingCapitalScaled-review.Baseline[^1].SurvivingCapitalScaled,
+                arm.IncrementalClosingCapitalScaled);
             switch(arm.Kind)
             {
                 case SuefTileFinalistKind.Specialization:
@@ -166,6 +179,9 @@ public sealed class SuefTileFinalistReviewTests
                 default:throw new InvalidOperationException("Unexpected finalist.");
             }
         }
+        var capitalArm=review.Alternatives.Single(a=>a.Kind==SuefTileFinalistKind.ProductiveCapital);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(amount),capitalArm.Turns[0].SurvivingCapitalScaled);
+        Assert.InRange(capitalArm.Turns[^1].SurvivingCapitalScaled,BigInteger.Zero,capitalArm.Turns[0].SurvivingCapitalScaled);
         // Manual commands take precedence even if a current review exists.
         // An empty review needs no detached closes.
         var manual=session.ForkForDiagnostics();
@@ -191,12 +207,29 @@ public sealed class SuefTileFinalistReviewTests
             Assert.All(review.Alternatives,a=>Assert.True(a.IncrementalClosingCashScaled.Sign<=0));
             Assert.True(lottery.IncrementalCashNumerator.Sign<=0);
         }
-        var executed=session.AdvanceWithTileFinalistCashDecision(review,0,none);
-        Assert.False(executed.DeferredForExplicitOrders);Assert.Equal(winner,executed.Selected);
+        var objective=SuefTileFinalistObjective.CashAndSurvivingCapital;
+        var bookWinner=review.SelectChoice(0,objective);
+        Assert.Null(review.SelectChoice(BigInteger.Pow(10,100),objective));
+        if(bookWinner is not null)
+        {
+            Assert.True(bookWinner.Numerator.Sign>0);
+            foreach(var arm in review.Alternatives)
+                Assert.True(bookWinner.Numerator>=arm.IncrementalCashAndCapitalScaled*bookWinner.Denominator);
+            Assert.True(bookWinner.Numerator*lottery.ParentCount>=lottery.IncrementalCashAndCapitalNumerator*bookWinner.Denominator);
+        }
+        else
+        {
+            Assert.All(review.Alternatives,a=>Assert.True(a.IncrementalCashAndCapitalScaled.Sign<=0));
+            Assert.True(lottery.IncrementalCashAndCapitalNumerator.Sign<=0);
+        }
+        // Execute the explicitly selected book basis, not the old cash winner.
+        var executed=session.AdvanceWithTileFinalistDecision(review,objective,0,none);
+        Assert.Equal(objective,executed.Objective);
+        Assert.False(executed.DeferredForExplicitOrders);Assert.Equal(bookWinner,executed.Selected);
         Assert.Equal(opening.Revision+1UL,executed.Publication.State.Revision);
-        var expectedHash=winner is null?review.Baseline[0].Hash:
-            winner.Kind==SuefTileFinalistKind.DemographicGrowth?birth.Hash:
-                review.Alternatives.Single(a=>a.Kind==winner.Kind).Turns[0].Hash;
+        var expectedHash=bookWinner is null?review.Baseline[0].Hash:
+            bookWinner.Kind==SuefTileFinalistKind.DemographicGrowth?birth.Hash:
+                review.Alternatives.Single(a=>a.Kind==bookWinner.Kind).Turns[0].Hash;
         Assert.Equal(expectedHash,executed.Publication.Hash);
         Assert.False(review.IsCurrent);Assert.Throws<InvalidOperationException>(()=>review.RequireMatches(session));
         Assert.Throws<InvalidOperationException>(()=>session.AdvanceWithTileFinalistCashDecision(review,0,none));

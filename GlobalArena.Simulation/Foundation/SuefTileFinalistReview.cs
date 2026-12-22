@@ -9,13 +9,21 @@ internal enum SuefTileFinalistDeferralReason { NoConversion,ReserveNotSatisfied,
 internal sealed record SuefTileFinalistDeferral(SuefTileFinalistKind Kind,SuefTileFinalistDeferralReason Reason);
 
 internal sealed record SuefTileFinalistTurn(ulong Cycle,WorldStateHash Hash,BigInteger CashScaled,
-    BigInteger OperatingResultScaled,BigInteger MaintenanceScaled,int OwnZeroEfficiencyWorkers);
+    BigInteger OperatingResultScaled,BigInteger MaintenanceScaled,int OwnZeroEfficiencyWorkers,
+    BigInteger SurvivingCapitalScaled)
+{
+    internal BigInteger CashAndCapitalScaled=>CashScaled+SurvivingCapitalScaled;
+}
 
 internal sealed record SuefTileFinalistArm(SuefTileFinalistKind Kind,
-    IReadOnlyList<SuefTileFinalistTurn> Turns,BigInteger IncrementalClosingCashScaled);
+    IReadOnlyList<SuefTileFinalistTurn> Turns,BigInteger IncrementalClosingCashScaled,
+    BigInteger IncrementalClosingCapitalScaled)
+{
+    internal BigInteger IncrementalCashAndCapitalScaled=>IncrementalClosingCashScaled+IncrementalClosingCapitalScaled;
+}
 
 internal sealed record SuefTileGrowthFinalistOutcome(PhysicalTacticalTileId Node,int ParentCount,
-    IReadOnlyList<BigInteger> CashByTurnScaled);
+    IReadOnlyList<BigInteger> CashByTurnScaled,IReadOnlyList<BigInteger> CapitalByTurnScaled);
 internal sealed record SuefTileBirthGroup(SuefGrowthParent Representative,int ParentCount);
 
 internal static class SuefTileBirthEquivalence
@@ -46,7 +54,11 @@ internal static class SuefTileBirthEquivalence
 }
 // Exact expectation = numerator / parent count; no rounding before comparison.
 internal sealed record SuefTileGrowthFinalist(IReadOnlyList<SuefTileGrowthFinalistOutcome> Outcomes,
-    BigInteger IncrementalCashNumerator,int ParentCount,BigInteger PurchaseCostScaled);
+    BigInteger IncrementalCashNumerator,int ParentCount,BigInteger PurchaseCostScaled,
+    BigInteger IncrementalCapitalNumerator)
+{
+    internal BigInteger IncrementalCashAndCapitalNumerator=>IncrementalCashNumerator+IncrementalCapitalNumerator;
+}
 
 /// <summary>Detached native counterfactuals for a small set of prepared
 /// finalists, including complete uniform parent lottery. Same opening, owner and whole
@@ -86,21 +98,33 @@ internal sealed class SuefTileFinalistReview
             throw new InvalidOperationException("Foreign or stale native finalist review.");
     }
 
-    // Explicit cash-horizon decision. Do not confuse this with terminal
-    // wealth or a globally optimal search over unreviewed candidates.
     internal SuefTileFinalistCashChoice? SelectCashChoice(BigInteger marginScaled)
+        =>SelectChoice(marginScaled,SuefTileFinalistObjective.CashOnly);
+
+    // Both objectives use actual closing cash. The optional book basis
+    // recognizes surviving commissioned assets in the same money scale,
+    // not a market valuation or a monetary price for the workforce.
+    internal SuefTileFinalistCashChoice? SelectChoice(BigInteger marginScaled,SuefTileFinalistObjective objective)
     {
         if(!IsCurrent)throw new InvalidOperationException("Stale native finalist review.");
-        var choices=Alternatives.Select(a=>new SuefTileFinalistCashChoice(a.Kind,a.IncrementalClosingCashScaled,1)).ToList();
+        if(!Enum.IsDefined(objective))throw new ArgumentOutOfRangeException(nameof(objective));
+        bool capital=objective==SuefTileFinalistObjective.CashAndSurvivingCapital;
+        var choices=Alternatives.Select(a=>new SuefTileFinalistCashChoice(a.Kind,
+            capital?a.IncrementalCashAndCapitalScaled:a.IncrementalClosingCashScaled,1)).ToList();
         if(Growth is { } growth)
-            choices.Add(new(SuefTileFinalistKind.DemographicGrowth,growth.IncrementalCashNumerator,growth.ParentCount));
+            choices.Add(new(SuefTileFinalistKind.DemographicGrowth,
+                capital?growth.IncrementalCashAndCapitalNumerator:growth.IncrementalCashNumerator,growth.ParentCount));
         return SuefTileFinalistCashDecision.Select(choices,marginScaled);
     }
 
     internal SuefTileFinalistExecutionReceipt ExecuteCashChoice(SuefConsecutiveEconomicSession session,BigInteger marginScaled)
+        =>ExecuteChoice(session,marginScaled,SuefTileFinalistObjective.CashOnly);
+
+    internal SuefTileFinalistExecutionReceipt ExecuteChoice(SuefConsecutiveEconomicSession session,
+        BigInteger marginScaled,SuefTileFinalistObjective objective)
     {
         RequireMatches(session);
-        var choice=SelectCashChoice(marginScaled);
+        var choice=SelectChoice(marginScaled,objective);
         SuefFirstEconomicPublication publication;
         if(choice is null)
             publication=_baselineFirst is null?session.Advance(Array.Empty<SuefFounderStep>()):
@@ -116,7 +140,7 @@ internal sealed class SuefTileFinalistReview
         }
         else
             publication=session.AdvanceVerified(_firstActions[choice.Kind]);
-        return new(publication,false,choice);
+        return new(publication,false,choice,objective);
     }
 
     internal static SuefTileFinalistReview Prepare(SuefConsecutiveEconomicSession session,CivilizationId owner,
@@ -223,7 +247,8 @@ internal sealed class SuefTileFinalistReview
                     state.Workers.Workers.Count(w=>w.Owner==owner&&
                         h.ReadProductionEfficiency(w,state.Treasury.LastSettledEconomicCycleOrdinal).IsZero):0;
                 rows[i]=new(state.Revision,close.Hash,state.Treasury.Get(owner).CashScaled,
-                    finance.OperatingResultScaled,finance.BurdenScaled,zero);
+                    finance.OperatingResultScaled,finance.BurdenScaled,zero,
+                    SuefTileFinalistCapital.Read(state,owner));
             }
             return rows;
         }
@@ -235,7 +260,8 @@ internal sealed class SuefTileFinalistReview
             // Actual closing balances already include funding, forgone
             // work, taxes, tolls, maintenance and nutrition feedback.
             // Do not deduct the upfront cost or prior proxy a second time.
-            arms.Add(new(candidate.Kind,Array.AsReadOnly(rows),rows[^1].CashScaled-baseline[^1].CashScaled));
+            arms.Add(new(candidate.Kind,Array.AsReadOnly(rows),rows[^1].CashScaled-baseline[^1].CashScaled,
+                rows[^1].SurvivingCapitalScaled-baseline[^1].SurvivingCapitalScaled));
         }
         SuefTileGrowthFinalist? lottery=null;
         if(parents.Length!=0)
@@ -245,11 +271,14 @@ internal sealed class SuefTileFinalistReview
                 checked(groups.Length*turns));
             if(outcomes.Length!=groups.Length||outcomes.Sum(o=>o.ParentCount)!=parents.Length||
                 outcomes.Any(o=>o.ParentCount<=0||o.CashByTurnScaled.Count!=turns||
+                o.CapitalByTurnScaled.Count!=turns||o.CapitalByTurnScaled[0]!=baseline[0].SurvivingCapitalScaled||
                 o.CashByTurnScaled[0]!=baseline[0].CashScaled-cost))
                 throw new InvalidOperationException("Growth first-close cash or complete probability mass does not reconcile.");
             var numerator=outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
                 o.ParentCount*(o.CashByTurnScaled[^1]-baseline[^1].CashScaled));
-            lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length,cost);
+            var capitalNumerator=outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
+                o.ParentCount*(o.CapitalByTurnScaled[^1]-baseline[^1].SurvivingCapitalScaled));
+            lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length,cost,capitalNumerator);
         }
         if(!ReferenceEquals(opening,session.Current)||!ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Detached finalist review changed accepted opening.");
