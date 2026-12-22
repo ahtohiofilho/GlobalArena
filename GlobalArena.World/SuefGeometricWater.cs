@@ -57,43 +57,95 @@ public static class SuefGeometricWater
     public sealed record Tile(StrategicCellId Cell,long LevelSumRaw,bool Open,
         IReadOnlyList<Face> Faces,IReadOnlyList<Seam> Seams)
     {
-        // Pair-specific width proxy: max flow through positive-width
-        // radial cuts, not a route across the entire nominal tile.
-        // Disjoint paths can contribute in parallel; a dry seam or
-        // point contact cannot carry width. The caller supplies actual
-        // shared entrance/exit apertures, not unrelated tile edges.
+        // The existing pair-specific max-flow width now has a physical
+        // decomposition. A channel is an ordered path of actual faces,
+        // with a positive flow of width and no repeated face or seam.
         public long CorridorWidthMicro(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
             StrategicEdgeId exit,IReadOnlyList<Section> departure)
+            =>Corridor(entry,entrance,exit,departure).WidthMicro;
+
+        public Transit Corridor(StrategicEdgeId entry,IReadOnlyList<Section> entrance,
+            StrategicEdgeId exit,IReadOnlyList<Section> departure)
         {
-            if(entry==exit||entrance.Count!=4||departure.Count!=4)throw new ArgumentException("Require distinct four-quarter contacts.");
-            if(!Open)return 0;
+            if(!entry.IsValid||!exit.IsValid||entry==exit||entrance.Count!=4||departure.Count!=4)
+                throw new ArgumentException("Require distinct four-quarter contacts.");
+            if(!Faces.Any(f=>f.Edge==entry)||!Faces.Any(f=>f.Edge==exit))
+                throw new ArgumentException("Require incident contacts.");
+            // Solve once in canonical border order. Reverse exactly the
+            // same paths for counterflow, not an independent tie break.
+            if(entry.Value>exit.Value)
+                return Corridor(exit,departure,entry,entrance).Reverse();
+            if(!Open)return new(Cell,entry,exit,0,Array.Empty<Channel>());
             int n=Faces.Count+2,source=n-2,sink=n-1;
-            var residual=new long[n,n];
+            var initial=new long[n,n];
             foreach(var s in Seams)
-                residual[s.First,s.Second]=residual[s.Second,s.First]=s.Cut.WidthMicro;
+                initial[s.First,s.Second]=initial[s.Second,s.First]=s.Cut.WidthMicro;
             foreach(var f in Faces)
             {
-                if(f.Edge==entry)residual[source,f.Index]=Math.Min(f.Outer.WidthMicro,entrance[f.Quarter].WidthMicro);
-                if(f.Edge==exit)residual[f.Index,sink]=Math.Min(f.Outer.WidthMicro,departure[f.Quarter].WidthMicro);
+                if(f.Edge==entry)initial[source,f.Index]=Math.Min(f.Outer.WidthMicro,entrance[f.Quarter].WidthMicro);
+                if(f.Edge==exit)initial[f.Index,sink]=Math.Min(f.Outer.WidthMicro,departure[f.Quarter].WidthMicro);
             }
-            long total=0;
+            var residual=(long[,])initial.Clone();
             var parent=new int[n];
-            while(true)
+            bool Path(long[,] capacities)
             {
                 Array.Fill(parent,-1);parent[source]=source;
                 var queue=new Queue<int>();queue.Enqueue(source);
                 while(queue.TryDequeue(out int u)&&parent[sink]<0)
                     for(int v=0;v<n;v++)
-                        if(parent[v]<0&&residual[u,v]>0)
+                        if(parent[v]<0&&capacities[u,v]>0)
                         {parent[v]=u;queue.Enqueue(v);}
-                if(parent[sink]<0)return total;
+                return parent[sink]>=0;
+            }
+            long Bottleneck(long[,] capacities)
+            {
                 long flow=long.MaxValue;
-                for(int v=sink;v!=source;v=parent[v])flow=Math.Min(flow,residual[parent[v],v]);
+                for(int v=sink;v!=source;v=parent[v])flow=Math.Min(flow,capacities[parent[v],v]);
+                return flow;
+            }
+            long total=0;
+            while(Path(residual))
+            {
+                long flow=Bottleneck(residual);
                 for(int v=sink;v!=source;v=parent[v])
                 {int u=parent[v];residual[u,v]-=flow;residual[v,u]=checked(residual[v,u]+flow);}
                 total=checked(total+flow);
             }
+
+            // Cancel opposing flow on each undirected seam before
+            // decomposing the remaining directed source/sink flow.
+            // Any pure circulation is discarded, never billed as cargo.
+            var net=new long[n,n];
+            for(int i=0;i<n;i++)for(int j=0;j<n;j++)
+                net[i,j]=Math.Max(0L,initial[i,j]-residual[i,j]);
+            var channels=new List<Channel>();
+            long accounted=0;
+            while(Path(net))
+            {
+                long width=Bottleneck(net);
+                var faces=new List<int>();
+                for(int v=sink;v!=source;v=parent[v])
+                {
+                    net[parent[v],v]-=width;
+                    if(v!=sink)faces.Add(v);
+                }
+                faces.Reverse();
+                if(faces.Count<2)throw new InvalidOperationException("Missing physical interior path.");
+                channels.Add(new(width,faces.AsReadOnly()));
+                accounted=checked(accounted+width);
+            }
+            if(accounted!=total)throw new InvalidOperationException("Incomplete interior flow decomposition.");
+            return new(Cell,entry,exit,total,channels.AsReadOnly());
         }
+    }
+
+    public sealed record Channel(long WidthMicro,IReadOnlyList<int> Faces);
+
+    public sealed record Transit(StrategicCellId Cell,StrategicEdgeId Entry,StrategicEdgeId Exit,
+        long WidthMicro,IReadOnlyList<Channel> Channels)
+    {
+        public Transit Reverse()=>new(Cell,Exit,Entry,WidthMicro,Array.AsReadOnly(Channels.Select(c=>
+            new Channel(c.WidthMicro,Array.AsReadOnly(c.Faces.Reverse().ToArray()))).ToArray()));
     }
 
     public sealed record Reading(IReadOnlyDictionary<StrategicCellId,Tile> Tiles,
