@@ -89,11 +89,14 @@ internal sealed partial class SuefRecomposedFirstPublication
         var selected=roster.Single(r=>r.Owner==chosen) with {PlanningInputsChanged=pending.Contains(chosen)};
         var result=AdvanceWithDiscoveredFinalistsCore(selected,schedules.GetValueOrDefault(chosen));
         statuses[chosen]=result.Status;
-        schedules[chosen]=result.Publication._discoverySchedule!;
-        pending.Remove(chosen);
-        // Busy global openings preserve the owner's slot. A refusal or
-        // quiet result consumes it, as in the original native coordinator.
-        if(result.Status!=SuefTerritorialAutomationStatus.UnsupportedProfile)last=chosen;
+        // Busy global openings preserve both the owner's slot and its
+        // preexisting tail. Defer pending policy resets until a real review.
+        if(result.Status!=SuefTerritorialAutomationStatus.UnsupportedProfile)
+        {
+            schedules[chosen]=result.Publication._discoverySchedule!;
+            pending.Remove(chosen);
+            last=chosen;
+        }
         return Finish(result.Publication,result.Status,chosen,result);
     }
 }
