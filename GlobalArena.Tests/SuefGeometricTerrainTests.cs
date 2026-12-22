@@ -163,6 +163,7 @@ public sealed class SuefGeometricTerrainTests
         Assert.Same(water,world.WaterGeometry);
         Assert.NotEmpty(water.Tiles);Assert.NotEmpty(water.Borders);
         int narrow=0,closed=0,interior=0,checkedPairs=0;
+        var book=new SuefInteriorWaterTransit(water);
         foreach(var border in water.Borders.Values)
         {
             Assert.InRange(border.Wet.WidthMicro,0L,border.FullWidthMicro);
@@ -189,11 +190,34 @@ public sealed class SuefGeometricTerrainTests
                     long capacity=t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters);
                     Assert.InRange(capacity,0L,limit);
                     Assert.Equal(capacity,t.CorridorWidthMicro(b.Edge,b.Quarters,a.Edge,a.Quarters));
-                    if(capacity<limit)interior++;
+                    if(capacity<limit)
+                    {
+                        interior++;
+                        var from=a.First==t.Cell?a.Second:a.First;
+                        var to=b.First==t.Cell?b.Second:b.First;
+                        var passage=book.Quote(from,t.Cell,to);
+                        if(capacity==0)
+                        {
+                            Assert.Null(passage);
+                        }
+                        else
+                        {
+                            Assert.NotNull(passage);
+                            Assert.Equal(capacity,passage.Geometry.WidthMicro);
+                            Assert.Equal(capacity,passage.Geometry.Channels.Sum(p=>p.WidthMicro));
+                            var reverse=book.Quote(to,t.Cell,from)!;
+                            var forwardCargo=book.Allocate(passage,(ulong)capacity);
+                            var reverseCargo=book.Allocate(reverse,(ulong)capacity);
+                            var loads=book.Project(new[]{forwardCargo,reverseCargo});
+                            Assert.NotEmpty(loads);
+                            Assert.All(loads,p=>Assert.InRange(p.CargoMicro,1UL,checked(2UL*(ulong)p.WidthMicro)));
+                            Console.WriteLine($"GA_WATER_INTERIOR_WITNESS tile={t.Cell.Value} entry={a.Edge.Value} exit={b.Edge.Value} width={capacity} border_limit={limit} channels={passage.Geometry.Channels.Count} shared_seams={loads.Count}");
+                        }
+                    }
                     checkedPairs++;
                 }
         }
-        Assert.True(narrow>0&&checkedPairs>0);
+        Assert.True(narrow>0&&checkedPairs>0&&interior>0);
         Console.WriteLine($"GA_GEOMETRIC_WATER_DIGEST {world.Sha256Hex.ToUpperInvariant()} tiles={water.Tiles.Count} borders={water.Borders.Count} narrow={narrow} closed={closed} interior_limited={interior} pairs={checkedPairs}");
         Assert.Equal(world.Topology.Cells.Count,read.Count);
         Assert.All(read,t=>
