@@ -44,7 +44,7 @@ internal sealed class SuefPreparedFaultConsumers
         InventoryDemand=rules.InventoryDemand;LossPolicy=rules.CapitalLossPolicy;
         SettleMaintenance=rules.SettleExperimentalMaintenance;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
-        Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,ProductionReferences);
+        Production=SuefTierPrimaryProductionLab.Read(world,ProductionReferences);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference);
         Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics);
