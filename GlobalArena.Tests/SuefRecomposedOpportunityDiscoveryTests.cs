@@ -49,8 +49,8 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         Assert.True(opening.State.Treasury.Get(owner).CashScaled>=cost);
         var hash=opening.Hash;
         var request=new SuefRecomposedDiscoveryRequest(owner,3,0,BigInteger.Pow(10,100),
-            SuefTileFinalistObjective.CashAndSurvivingCapital,16,ProductiveInvestmentMoneyMicro:amount,
-            LogisticsInvestmentMoneyMicro:amount);
+            SuefTileFinalistObjective.CashAndSurvivingCapital,19,ProductiveInvestmentMoneyMicro:amount,
+            LogisticsInvestmentMoneyMicro:amount,EnableConversion:true);
         var actual=opening.AdvanceWithDiscoveredFinalists(request);
         Assert.Equal(SuefTerritorialAutomationStatus.Planned,actual.Status);
         Assert.True(actual.Migration.HasValue);Assert.NotNull(actual.Investment);Assert.True(actual.GrowthNominated);
@@ -67,17 +67,26 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         var authorized=opening.DiscoverLogisticsFinalists(owner,amount,0);
         Assert.Contains(logistics,authorized);
         Assert.Equal(authorized.Length-1,actual.RemainingLogistics);
-        Assert.Equal(4,actual.Decision!.Choices.Count);
+        var alternatives=opening.DiscoverConversionFinalists(owner,0);
+        Assert.NotEmpty(alternatives);
+        Assert.Equal(alternatives.Length,alternatives.Distinct().Count());
+        Assert.All(alternatives,c=>Assert.NotEmpty(opening.PrepareCollectiveConversion(owner,c)));
+        Assert.Empty(opening.DiscoverConversionFinalists(owner,opening.State.Treasury.Get(owner).CashScaled+1));
+        Assert.NotNull(actual.Conversion);
+        Assert.Equal(alternatives[0],actual.Conversion);
+        Assert.Equal(alternatives.Length-1,actual.RemainingConversions);
+        Assert.Equal(5,actual.Decision!.Choices.Count);
+        Assert.Contains(actual.Decision.Choices,c=>c.Kind==SuefTileFinalistKind.Specialization);
         Assert.Contains(actual.Decision.Choices,c=>c.Kind==SuefTileFinalistKind.LogisticsCapital);
         Assert.Null(actual.Decision.Selected);
-        Assert.InRange(actual.Decision.NativeCloseCount,15,16);
-        var direct=opening.AdvanceWithFinalists(new(owner,3,0,request.MarginScaled,request.Objective,16,
-            actual.Migration,actual.Investment,true,logistics));
+        Assert.InRange(actual.Decision.NativeCloseCount,18,19);
+        var direct=opening.AdvanceWithFinalists(new(owner,3,0,request.MarginScaled,request.Objective,19,
+            actual.Migration,actual.Investment,true,logistics,actual.Conversion));
         Assert.Equal(direct.Choices.ToArray(),actual.Decision.Choices.ToArray());
         Assert.Equal(direct.Publication.Hash,actual.Publication.Hash);
         Assert.Equal(actual.Publication.Hash,opening.AdvanceWithDiscoveredFinalists(request).Publication.Hash);
         var disabled=opening.AdvanceWithDiscoveredFinalists(request with
-            {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0,LogisticsInvestmentMoneyMicro=0});
+            {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0,LogisticsInvestmentMoneyMicro=0,EnableConversion=false});
         Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
         Assert.Equal(opening.Advance(none).Hash,disabled.Publication.Hash);
         var tiny=request with {MaxNativeCloses=1};
@@ -90,7 +99,7 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         Assert.True(next.RemainingInvestments<refused.RemainingInvestments);
         // Isolate logistics to verify that its finite queue also advances
         // after a refusal, without consuming an expensive finalist solve.
-        var roadsOnly=tiny with {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0};
+        var roadsOnly=tiny with {EnableMigration=false,EnableGrowth=false,ProductiveInvestmentMoneyMicro=0,EnableConversion=false};
         var roadRefused=opening.AdvanceWithDiscoveredFinalists(roadsOnly);
         Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,roadRefused.Status);
         Assert.Null(roadRefused.Decision);
@@ -101,6 +110,20 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
             var roadNext=roadRefused.Publication.AdvanceWithDiscoveredFinalists(roadsOnly);
             Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,roadNext.Status);
             Assert.Equal(roadRefused.RemainingLogistics-1,roadNext.RemainingLogistics);
+        }
+        // Isolate conversion to verify independent finite tail and no
+        // execution of a partial economic comparison on budget refusal.
+        var conversionOnly=roadsOnly with {LogisticsInvestmentMoneyMicro=0,EnableConversion=true};
+        var conversionRefused=opening.AdvanceWithDiscoveredFinalists(conversionOnly);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,conversionRefused.Status);
+        Assert.Null(conversionRefused.Decision);
+        Assert.Equal(alternatives.Length-1,conversionRefused.RemainingConversions);
+        Assert.Equal(opening.Advance(none).Hash,conversionRefused.Publication.Hash);
+        if(conversionRefused.RemainingConversions>0)
+        {
+            var conversionNext=conversionRefused.Publication.AdvanceWithDiscoveredFinalists(conversionOnly);
+            Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,conversionNext.Status);
+            Assert.Equal(conversionRefused.RemainingConversions-1,conversionNext.RemainingConversions);
         }
         Assert.Equal(hash,opening.Hash);
         Assert.Same(source.Genesis,source.Current);
