@@ -50,8 +50,8 @@ public sealed class SuefRecomposedPlayerSessionTests
             if(t.Tile!=human.TacticalTileId)Assert.Null(t.LocalMinerals);
         });
         Assert.True(read.Snapshot.Tiles.Count<world.Topology.Cells.Count);
-        var map=player.Map(0);
-        Assert.Same(map,player.Map(0));
+        var map=player.Map(1);
+        Assert.Same(map,player.Map(1));
         Assert.False(map.GeographyReview);Assert.Null(map.FaultReview);
         Assert.Equal(read.Snapshot.Tiles.Select(t=>t.Tile).ToArray(),map.Tiles.Select(t=>t.State.Tile).ToArray());
         var disclosed=map.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
@@ -80,7 +80,7 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.All(world.Topology.Edges[checked((int)river.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds,
                 id=>Assert.Contains(id,disclosed));
         }
-        Assert.Throws<InvalidOperationException>(()=>new SuefPlayerCartography(world).ReviewGeography(map,0));
+        Assert.Throws<InvalidOperationException>(()=>new SuefPlayerCartography(world).ReviewGeography(map,1));
 
         Assert.Equal(provider.PurchasedGrowth!.QuoteBatchWithinBudget(opening.State.PurchasedDemography.Get(owner),
             1UL,BigInteger.Max(BigInteger.Zero,read.Snapshot.CashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro),
@@ -98,8 +98,8 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Equal(opening.Advance(none,occupationOrders:orders).Hash,next.OpeningHash);
         Assert.Equal(conversion.Commodity,Assert.Single(next.Snapshot.Workers).Commodity);
         Assert.Equal(read.Snapshot.Turn+1UL,next.Snapshot.Turn);
-        Assert.NotSame(map,player.Map(0));
-        Assert.Equal(next.Snapshot.Turn,player.Map(0).Turn);
+        Assert.NotSame(map,player.Map(1));
+        Assert.Equal(next.Snapshot.Turn,player.Map(1).Turn);
         Assert.Throws<InvalidOperationException>(()=>player.Submit(read.OpeningHash,none));
         Assert.Same(next,player.Read());
         var prior=host.Current;
