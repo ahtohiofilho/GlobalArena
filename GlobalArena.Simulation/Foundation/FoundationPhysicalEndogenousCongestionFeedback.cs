@@ -113,8 +113,10 @@ public static class FoundationPhysicalEndogenousCongestionFeedback
         if (cargoLoadMicro == 0UL || sensitivityNumerator.IsZero)
             return freePhysicalCostMicro;
 
-        return CalculateFiniteWideRate(freePhysicalCostMicro,cargoLoadMicro,
-            new FoundationFractionalCargo(referenceLoadMicro,1UL),sensitivityNumerator,sensitivityDenominator).ToUInt64();
+        var total=CalculateFiniteWideRate(freePhysicalCostMicro,cargoLoadMicro,
+            new FoundationFractionalCargo(referenceLoadMicro,1UL),sensitivityNumerator,sensitivityDenominator);
+        if(total.Tier!=0)throw new OverflowException("Physical congestion rate exceeds the micro-unit domain; do not clamp an overloaded infrastructure corridor.");
+        return total.ToUInt64();
     }
 
     // The exact same quartic law for K = numerator/denominator.
