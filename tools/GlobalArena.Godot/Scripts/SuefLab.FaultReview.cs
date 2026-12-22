@@ -183,6 +183,29 @@ public partial class SuefLab
             if(renderer.VerifyFrozenExposedBed(frozen,0f)!=snowFaces||renderer.CoastalGeometryWitness()!=iceGeometry)
                 throw new InvalidOperationException("Frozen coast did not restore.");
             GD.Print($"GA_SUEF_FROZEN_SHORE_PASS tile={frozen.Value} exposed_faces={snowFaces} snow=true geometry=true");
+            // Exercise warm land at opposite ends of the real physical
+            // slope distribution, using the same actual mesh and trees.
+            var warmLand=on.Tiles.Where(t=>prepared.SurfaceAt(t.State.Tile.FineStrategicCellId)==FoundationFineSurfaceKind.Land&&
+                t.LandCover is {SnowMicro:0}).ToArray();
+            var steep=warmLand.OrderByDescending(t=>prepared.GeometricTile(t.State.Tile.FineStrategicCellId).RockFraction).First();
+            var gentle=warmLand.OrderBy(t=>prepared.GeometricTile(t.State.Tile.FineStrategicCellId).RockFraction).First();
+            _navigation.SetCenter(V(steep.Center),NorthAxis);ReliefPresentation();
+            var steepWeights=renderer.VerifyLandSlopeMaterial();
+            if(steepWeights.Rock+steepWeights.Mixed==0||
+                renderer.SlopeTreeCandidates-renderer.SlopeSuppressedTrees!=renderer.TreeCount)
+                throw new InvalidOperationException("Actual steep land material or vegetation accounting missing.");
+            var steepWitness=renderer.CoastalGeometryWitness(includeTint:true);
+            int suppressed=renderer.SlopeSuppressedTrees;
+            await Capture("fault-land-steep");
+            _navigation.SetCenter(V(gentle.Center),NorthAxis);ReliefPresentation();
+            var gentleWeights=renderer.VerifyLandSlopeMaterial();
+            if(gentleWeights.Soil==0||renderer.SlopeTreeCandidates-renderer.SlopeSuppressedTrees!=renderer.TreeCount)
+                throw new InvalidOperationException("Gentle land lost its biome or tree accounting.");
+            await Capture("fault-land-gentle");
+            _navigation.SetCenter(V(steep.Center),NorthAxis);ReliefPresentation();
+            if(renderer.CoastalGeometryWitness(includeTint:true)!=steepWitness||renderer.SlopeSuppressedTrees!=suppressed)
+                throw new InvalidOperationException("Land slope material depends on navigation history.");
+            GD.Print($"GA_SUEF_LAND_SLOPE_PASS rock={steepWeights.Rock} mixed={steepWeights.Mixed} soil={gentleWeights.Soil} suppressed={suppressed} restored=true");
             _navigation.SetCenter(focus,NorthAxis);ReliefPresentation();
             ToggleFaultReview();var off=ReliefPresentation();
             if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
