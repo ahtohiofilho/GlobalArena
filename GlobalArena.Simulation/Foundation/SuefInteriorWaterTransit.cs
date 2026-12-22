@@ -184,7 +184,7 @@ internal sealed class SuefInteriorWaterTransit
         if(!_seams.TryGetValue(load.Resource,out long width)||width!=load.WidthMicro)
             throw new ArgumentException("Foreign interior seam.",nameof(load));
         return new(Resource(load.Resource),seaHalfRate,seaHalfRate,
-            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,SuefGeometricCrossing.Scale,referenceCargo),
+            SuefAquaticWidthCapacity.ForWidth(width,referenceCargo),
             sensitivity);
     }
 
@@ -228,8 +228,7 @@ internal sealed class SuefInteriorWaterTransit
         uint sensitivity,ulong seaHalfRate,uint relaxation,
         IReadOnlyDictionary<SeamKey,ulong>? prior=null)
     {
-        _=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(SuefGeometricCrossing.Scale,
-            SuefGeometricCrossing.Scale,referenceCargo);
+        _=SuefAquaticWidthCapacity.ForWidth(SuefGeometricCrossing.Scale,referenceCargo);
         if(seaHalfRate==0UL||relaxation==0U||
             sensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale)
             throw new ArgumentException("Require existing positive aquatic rate and valid relaxation.");
@@ -242,8 +241,7 @@ internal sealed class SuefInteriorWaterTransit
         foreach(var key in keys)
         {
             long width=_seams[key];
-            ulong capacity=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,
-                SuefGeometricCrossing.Scale,referenceCargo);
+            ulong capacity=SuefAquaticWidthCapacity.ForWidth(width,referenceCargo);
             ulong load=observed.GetValueOrDefault(key);
             ulong next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
                 prior?.GetValueOrDefault(key)??0UL,load,capacity,sensitivity,relaxation);
