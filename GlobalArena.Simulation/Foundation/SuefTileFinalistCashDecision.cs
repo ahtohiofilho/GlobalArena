@@ -2,11 +2,14 @@ using System.Numerics;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Terminal incremental cash in exact treasury scale. A deterministic
-// arm has denominator one; growth retains the complete lottery count.
+internal enum SuefTileFinalistObjective { CashOnly,CashAndSurvivingCapital }
+
+// Terminal incremental value in exact treasury scale, according to the
+// explicit objective. Deterministic denominator one, growth full count.
 internal sealed record SuefTileFinalistCashChoice(SuefTileFinalistKind Kind,BigInteger Numerator,int Denominator);
 internal sealed record SuefTileFinalistExecutionReceipt(SuefFirstEconomicPublication Publication,
-    bool DeferredForExplicitOrders,SuefTileFinalistCashChoice? Selected);
+    bool DeferredForExplicitOrders,SuefTileFinalistCashChoice? Selected,
+    SuefTileFinalistObjective Objective=SuefTileFinalistObjective.CashOnly);
 
 internal static class SuefTileFinalistCashDecision
 {
