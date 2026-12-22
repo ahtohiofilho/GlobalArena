@@ -71,6 +71,14 @@ internal sealed class SuefConsecutiveEconomicSession
         return SuefTileNetworkPreview.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
     }
 
+    internal SuefTileMultiOwnerPreview PreviewTileMultiOwnerNetwork(SuefMultiOwnerTerritorialPaths paths,
+        CivilizationId owner,PhysicalTacticalTileId node,PhysicalWorkerId worker,int maxQuotes,long maxBuyerChecks)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require specialized tile productivity.");
+        return SuefTileMultiOwnerPreview.Prepare(this,paths,_settlement.Demand,owner,node,worker,maxQuotes,maxBuyerChecks);
+    }
+
     internal bool MeasureTurnPhases { get; set; }
     internal SuefTurnPhaseMetrics? LastTurnPhaseMetrics { get; private set; }
 
@@ -3117,7 +3125,9 @@ internal sealed class SuefConsecutiveEconomicSession
         var state=Current;
         var prior=_previous;
         if(prior is null || !ReferenceEquals(prior.State,state) ||
-            _provider.TerritorialProduction is null || state.EdgeTravels.Pending.Count!=0)
+            (_provider.TerritorialProduction is null &&
+                (!TileProductivity||groundAddition is not null||expansion is not null)) ||
+            state.EdgeTravels.Pending.Count!=0)
             throw new InvalidOperationException("Require exact accepted stationary territorial opening.");
         var residents=state.Workers.Workers.ToArray();
         if(residents.Any(w=>!w.TacticalTileId.HasValue ||
