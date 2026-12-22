@@ -32,8 +32,21 @@ public sealed partial class WorldState
     internal WorldState PublishVerifiedSuefGrowth(WorldState staged,SuefPreparedWorldGeography geography,
         ulong initialMoneyMicro,IReadOnlyDictionary<CivilizationId,BigInteger> moneyMicro,
         IReadOnlyDictionary<CivilizationId,IReadOnlyList<PhysicalWorkerId>> parents)
+        =>PublishVerifiedSuefGrowthCore(staged,RuntimeWorldBinding.FromSuef(geography),
+            geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,initialMoneyMicro,moneyMicro,parents);
+
+    internal WorldState PublishVerifiedSuefGrowthRecomposed(WorldState staged,SuefPreparedFaultWorld world,
+        ulong initialMoneyMicro,IReadOnlyDictionary<CivilizationId,BigInteger> moneyMicro,
+        IReadOnlyDictionary<CivilizationId,IReadOnlyList<PhysicalWorkerId>> parents)
+        =>PublishVerifiedSuefGrowthCore(staged,RuntimeWorldBinding.FromRecomposedSuef(world),
+            world.Topology,world.SurfaceAt,initialMoneyMicro,moneyMicro,parents);
+
+    private WorldState PublishVerifiedSuefGrowthCore(WorldState staged,RuntimeWorldBinding binding,
+        StrategicTopology topology,Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
+        ulong initialMoneyMicro,IReadOnlyDictionary<CivilizationId,BigInteger> moneyMicro,
+        IReadOnlyDictionary<CivilizationId,IReadOnlyList<PhysicalWorkerId>> parents)
     {
-        if(WorldBinding?.IsSuefWorld!=true || WorldBinding!=RuntimeWorldBinding.FromSuef(geography) ||
+        if(WorldBinding?.IsSuefWorld!=true || WorldBinding!=binding ||
             staged.WorldBinding!=WorldBinding || Revision!=checked(staged.Revision+1UL) ||
             !ReferenceEquals(staged.Workers,Workers) || !ReferenceEquals(staged.PurchasedDemography,PurchasedDemography) ||
             !parents.Keys.ToHashSet().SetEquals(moneyMicro.Keys) || initialMoneyMicro==0UL ||
@@ -69,7 +82,7 @@ public sealed partial class WorldState
             {
                 if(!byId.TryGetValue(id,out var parent) || parent.Owner!=group.Key || pending.Contains(id) ||
                     parent.Activity==PhysicalWorkerActivity.Traveling || parent.TacticalTileId is not { } node ||
-                    geography.Surface.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                    surfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
                     throw new InvalidOperationException("Growth parent is outside verified land eligibility.");
                 children.Add(new(new PhysicalWorkerId(checked(++next)),parent.Owner,parent.CellId,
                     parent.Commodity,parent.OutputMicroPerTurn,PhysicalWorkerActivity.Other,1_000_000U,
@@ -89,7 +102,7 @@ public sealed partial class WorldState
         }
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
             census,Transport,cash,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            ledger,efficiency,SuefExploration!.AppendNewborns(geography,children),SuefEconomicCloseDigest,SuefCapitalTracking);
+            ledger,efficiency,SuefExploration!.AppendNewborns(topology,children),SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
     // The final optional finance step is part of the same verified close.
