@@ -614,11 +614,11 @@ public partial class SuefLab
                         }
                         double H(double f){int k=Math.Min(3,(int)(f*4));return p.At(k)+(p.At(k+1)-(double)p.At(k))*(f*4-k);}
                         // Exact canonical positions, not the float UV anchors.
-                        var center=row.Tile.Center;
+                        var tileCenter=row.Tile.Center;
                         var gu=canonicalVertices[u];var gv=canonicalVertices[v];
                         var rockWeights=new double[4];
                         for(int k=0;k<4;k++)
-                            rockWeights[k]=SuefGeometricTerrain.Face(center,gu,gv,Center(row.Tile),p,k).RockCoverage;
+                            rockWeights[k]=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k).RockCoverage;
                         var fs=fractions.ToArray();
                         for(int j=0;j+1<fs.Length;j++)
                         {
