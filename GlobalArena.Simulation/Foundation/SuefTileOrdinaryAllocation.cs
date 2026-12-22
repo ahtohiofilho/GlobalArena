@@ -14,11 +14,69 @@ internal sealed record SuefTileOrdinaryChoice(FoundationTileSpecialization? Sele
 /// </summary>
 internal static class SuefTileOrdinaryAllocation
 {
+    internal static PhysicalWorkerRuntimeRecord Assign(PhysicalWorkerRuntimeRecord worker,FoundationTileSpecialization selected)
+        =>new(worker.Id,worker.Owner,worker.CellId,selected.Item,worker.OutputMicroPerTurn,
+            PhysicalWorkerActivity.Producing,worker.DemandMultiplierMicro,worker.TacticalTileId,selected.Occupation,
+            worker.NatalNode,worker.NatalCity,worker.BirthWaitTurns,worker.UniformCityDemography);
+
+    internal static IReadOnlyDictionary<CommodityId,ulong> Need(FoundationActivityCommodityDemandPolicy demand,
+        IEnumerable<PhysicalWorkerRuntimeRecord> residents,IEnumerable<FoundationPhysicalPresenceDemand> installed)
+    {
+        var people=residents.ToArray();
+        var result=new Dictionary<CommodityId,ulong>();
+        foreach(var item in demand.Commodities)
+        {
+            var rates=Enum.GetValues<FoundationPhysicalDemandProfile>()
+                .Select(p=>demand.IntensityMicroPerWorker(p,item)).Distinct().ToArray();
+            if(rates.Length!=1)throw new InvalidOperationException("Require occupation-independent ordinary allocation demand.");
+            result[item]=people.Aggregate(0UL,(sum,w)=>checked(sum+
+                (ulong)((UInt128)w.DemandMultiplierMicro*rates[0]/1_000_000UL)));
+        }
+        foreach(var row in installed)result[row.Commodity]=checked(result[row.Commodity]+row.DemandMicro);
+        return result;
+    }
+
+    internal static SuefMarketSignals? Signals(SuefConsecutiveEconomicSession session)=>
+        session.CurrentProvider.MarketEventThresholdBasisPoints.HasValue&&session.LatestAccepted is { } prior?
+            SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines):null;
+
+    // Stationary forecasts use the very same ordinary selection as the
+    // live calendar. Count catalogue probes before evaluating them.
+    internal static int StationaryQuoteBound(IEnumerable<PhysicalWorkerRuntimeRecord> residents,int items)=>
+        residents.GroupBy(w=>w.TacticalTileId!.Value)
+            .Sum(g=>checked(g.Select(w=>w.Owner).Distinct().Count()*(g.Any(w=>w.Activity==PhysicalWorkerActivity.Producing)?0:items)));
+
+    internal static PhysicalWorkerRuntimeRecord[] Stationary(WorldState opening,SuefPrimaryProduction primary,
+        FoundationActivityCommodityDemandPolicy demand,IEnumerable<PhysicalWorkerRuntimeRecord> residents,
+        IReadOnlyList<FoundationPhysicalPresenceDemand> installed,SuefMarketSignals? signals,out int quotes)
+    {
+        quotes=0;
+        var result=new List<PhysicalWorkerRuntimeRecord>();
+        var byNode=installed.ToLookup(r=>r.Node);
+        foreach(var group in residents.GroupBy(w=>w.TacticalTileId!.Value))
+        {
+            var people=group.ToArray();
+            if(people.All(w=>w.Activity==PhysicalWorkerActivity.Producing))
+            {
+                result.AddRange(people);continue;
+            }
+            var intents=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)
+                .Select(w=>new FoundationTileSpecialization(group.Key,w.Occupation!.Value,w.Commodity)).Distinct().ToArray();
+            if(intents.Length>1)throw new InvalidOperationException("Mixed running specialization.");
+            var active=intents.SingleOrDefault();
+            var selected=Choose(opening,primary,group.Key,people.Select(w=>new SuefTileAvailableLabor(w,1_000_000U)).ToArray(),
+                active is null?Need(demand,people,byNode[group.Key]):new Dictionary<CommodityId,ulong>(),incumbent:active,signals:signals);
+            quotes=checked(quotes+selected.Quotes);
+            result.AddRange(selected.Selection is { } choice?people.Select(w=>Assign(w,choice)):people);
+        }
+        return result.OrderBy(w=>w.Id.Value).ToArray();
+    }
+
     internal static SuefTileOrdinaryChoice Choose(WorldState opening,SuefPrimaryProduction primary,
         PhysicalTacticalTileId node,IReadOnlyList<SuefTileAvailableLabor> labor,
         IReadOnlyDictionary<CommodityId,ulong> localDemand,
         FoundationTileSpecialization? authorized=null,FoundationTileSpecialization? incumbent=null,
-        SuefMarketSignals? signals=null)
+        SuefMarketSignals? signals=null,IReadOnlySet<CommodityId>? allowed=null)
     {
         if(!node.IsValid||labor.Count==0||labor.Any(l=>l.EffortMicro==0U||
             l.EffortMicro>FoundationTileProductivityLaw.Whole||
@@ -49,7 +107,7 @@ internal static class SuefTileOrdinaryAllocation
         FoundationTileSpecialization? best=null;
         BigInteger bestScore=0;
         int quotes=0;
-        foreach(var option in options.OrderBy(o=>o.Role).ThenBy(o=>o.Item.Value))
+        foreach(var option in options.Where(o=>allowed is null||allowed.Contains(o.Item)).OrderBy(o=>o.Role).ThenBy(o=>o.Item.Value))
         {
             var supplies=new ulong[teams.Length];
             ulong total=0;

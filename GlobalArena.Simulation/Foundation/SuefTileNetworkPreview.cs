@@ -67,14 +67,17 @@ internal sealed class SuefTileNetworkPreview
         if(installed.Any(r=>r.Owner!=owner)||!paths.Nodes.ToHashSet().SetEquals(
             residents.Select(g=>g.Key).Concat(installed.Select(r=>r.Node))))
             throw new InvalidOperationException("Require complete resident and installed-demand markets.");
-        var remote=people.Where(w=>w.TacticalTileId!=node&&w.Activity==PhysicalWorkerActivity.Producing).ToArray();
-        int remoteQuotes=remote.Select(w=>w.TacticalTileId).Distinct().Count();
+        var remoteResidents=people.Where(w=>w.TacticalTileId!=node).ToArray();
+        int remoteQuotes=checked(remoteResidents.Select(w=>w.TacticalTileId).Distinct().Count()+
+            SuefTileOrdinaryAllocation.StationaryQuoteBound(remoteResidents,items.Length));
         if(maxQuotes<=remoteQuotes)throw new InvalidOperationException("Network quote budget exceeded.");
         // Reserve for baseline all goods and at most two changed goods
         // per option. Budget before starting the market comparisons.
         long bound=checked(((long)items.Length+2L*items.Length)*paths.Nodes.Count*paths.Nodes.Count);
         if(maxBuyerChecks<bound)throw new InvalidOperationException("Network buyer-check budget exceeded.");
         var local=session.PreviewTileOccupation(owner,node,worker,maxQuotes-remoteQuotes);
+        var remote=SuefTileOrdinaryAllocation.Stationary(opening,primary,demand,remoteResidents,installed,
+            SuefTileOrdinaryAllocation.Signals(session),out _).Where(w=>w.Activity==PhysicalWorkerActivity.Producing).ToArray();
         var stationary=remote.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
             0U,1_000_000U,PhysicalWorkerActivity.Producing,w.Occupation!.Value,null)).ToArray();
         var remoteProduction=SuefTileProductivityProjection.Project(opening,primary,remote.ToDictionary(w=>w.Id),stationary);

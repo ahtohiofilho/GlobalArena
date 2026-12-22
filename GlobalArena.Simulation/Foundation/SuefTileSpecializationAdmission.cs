@@ -27,7 +27,21 @@ internal static class SuefTileSpecializationAdmission
     {
         var orders=verified.Witness.OccupationOrders;
         var changes=new List<FoundationTileSpecializationChange>();
-        foreach(var group in orders.GroupBy(o=>o.Node))
+        if(verified.Witness.TileProductivity)
+        {
+            // Actual verified productive uses decide ordinary entry and
+            // conflicting starts. Historic inactive selection is retained
+            // until a real new productive use establishes another one.
+            var census=verified.Physical.ProductionWorkers.ToDictionary(w=>w.Id);
+            foreach(var group in verified.Physical.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing).GroupBy(s=>s.Node))
+            {
+                var selection=group.Select(s=>(Role:s.Occupation,Item:census[s.Worker].Commodity)).Distinct().Single();
+                var previous=prior.Read(group.Key);
+                if(previous?.Item!=selection.Item)
+                    changes.Add(new(group.Key,previous?.Item,selection.Role,selection.Item));
+            }
+        }
+        else foreach(var group in orders.GroupBy(o=>o.Node))
         {
             var first=group.First();
             if(group.Any(o=>o.Commodity!=first.Commodity||o.Occupation!=first.Occupation))

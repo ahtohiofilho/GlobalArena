@@ -145,7 +145,8 @@ public static class FoundationTemporalEconomicTurnProjector
         FoundationActivityCommodityDemandPolicy demandPolicy, FoundationAgriculturalProductionPolicy? agriculture = null,
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
-        SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,bool tileProductivity=false)
+        SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,bool tileProductivity=false,
+        IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord>? tileProductionPeople=null)
     {
         if(tileProductivity&&(suefProduction is null||territorial is not null))
             throw new ArgumentException("Tile productivity replaces the weighted territorial law.");
@@ -225,7 +226,7 @@ public static class FoundationTemporalEconomicTurnProjector
         var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy, retainWorkerDemand: retainWorkerDemand);
         if(tileProductivity)
             return new FoundationTemporalEconomicTurnInputs(presence,schedule,
-                SuefTileProductivityProjection.Project(start,suefProduction!,people,timeline));
+                SuefTileProductivityProjection.Project(start,suefProduction!,tileProductionPeople??people,timeline));
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
             .OrderBy(g => g.Key.Worker.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)

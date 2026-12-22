@@ -56,8 +56,7 @@ internal sealed class SuefTileOccupationPreview
         var active=residents.Where(w=>w.Activity==PhysicalWorkerActivity.Producing).ToArray();
         if(active.Any(w=>selected is null||w.Commodity!=selected.Item||w.Occupation!=selected.Occupation))
             throw new InvalidOperationException("Opening production does not match specialization.");
-        var team=active.Append(residents.Single(w=>w.Id==worker)).DistinctBy(w=>w.Id)
-            .OrderBy(w=>w.Id.Value).ToArray();
+        var team=residents;
         var choices=primary.Crops.Values.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
@@ -67,7 +66,7 @@ internal sealed class SuefTileOccupationPreview
         var catalogue=choices.Where(c=>demand.Commodities.Contains(c.Item)).OrderBy(c=>c.Item.Value).ToArray();
         // One natural viability quote and at most one aggregate native
         // projection per option; count both before evaluating any option.
-        int quotes=checked(catalogue.Length*2+(active.Length==0?0:1));
+        int quotes=checked(catalogue.Length*2+1+SuefTileOrdinaryAllocation.StationaryQuoteBound(residents,catalogue.Length));
         if(quotes>maxQuotes)throw new InvalidOperationException("Tile occupation quote budget exceeded.");
         var need=new Dictionary<CommodityId,ulong>();
         foreach(var item in demand.Commodities)
@@ -94,16 +93,21 @@ internal sealed class SuefTileOccupationPreview
             rows.GroupBy(r=>r.Commodity).Aggregate(BigInteger.Zero,(sum,g)=>sum+
                 FoundationLocalBaseCalendarPlanner.LocalMarginalGross(need[g.Key],0UL,0UL,
                     g.Aggregate(0UL,(total,r)=>checked(total+r.ProducedMicro))));
-        var baseline=Project(active);
+        var installedRows=provider.InventoryDemand is { } inv?
+            SuefInstalledDemand.Project(opening,provider,inv).Demand:Array.Empty<FoundationPhysicalPresenceDemand>();
+        var ordinary=SuefTileOrdinaryAllocation.Stationary(opening,primary,demand,residents,installedRows,
+            SuefTileOrdinaryAllocation.Signals(session),out _);
+        var baseline=Project(ordinary.Where(w=>w.Activity==PhysicalWorkerActivity.Producing).ToArray());
         BigInteger oldGross=Gross(baseline);
         var options=new List<SuefTileOccupationOption>();
         foreach(var choice in catalogue)
         {
             if(primary.Quote(node,choice.Role,choice.Item).WholeTurnOutput==0UL)continue;
-            // All incumbent producers move together on a conversion.
-            // Other idle residents are neither forced to join nor reassigned.
-            var orders=team.Where(w=>w.Activity!=PhysicalWorkerActivity.Producing||
-                w.Occupation!=choice.Role||w.Commodity!=choice.Item).Select(w=>
+            // Ordinary entry is already in the baseline. No explicit
+            // order is required merely to join its selected activity.
+            bool stay=ordinary.All(w=>w.Activity==PhysicalWorkerActivity.Producing&&w.Occupation==choice.Role&&w.Commodity==choice.Item);
+            var orders=team.Where(w=>!stay&&(w.Activity!=PhysicalWorkerActivity.Producing||
+                w.Occupation!=choice.Role||w.Commodity!=choice.Item)).Select(w=>
                 new SuefLocalOccupationOrder(owner,w.Id,node,choice.Role,choice.Item)).ToArray();
             var people=team.Select(w=>new PhysicalWorkerRuntimeRecord(w.Id,w.Owner,w.CellId,choice.Item,
                 w.OutputMicroPerTurn,PhysicalWorkerActivity.Producing,w.DemandMultiplierMicro,node,choice.Role,

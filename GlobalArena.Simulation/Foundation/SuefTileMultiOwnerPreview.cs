@@ -20,6 +20,7 @@ internal sealed class SuefTileMultiOwnerPreview
     private readonly WorldState _opening;
     internal CivilizationId Owner {get;}
     internal SuefTileMultiOwnerCase Baseline {get;}
+    internal IReadOnlyList<FoundationTemporalPhysicalProduction> BaselineProduction {get;}
     internal IReadOnlyList<SuefTileMultiOwnerCase> Options {get;}
     internal IReadOnlyList<CommodityId> UnpricedOptions {get;}
     internal SuefTileMultiOwnerCase? Improvement {get;}
@@ -29,9 +30,10 @@ internal sealed class SuefTileMultiOwnerPreview
     internal bool IsCurrent=>ReferenceEquals(_opening,_session.Current);
 
     private SuefTileMultiOwnerPreview(SuefConsecutiveEconomicSession session,WorldState opening,CivilizationId owner,
-        SuefTileMultiOwnerCase baseline,SuefTileMultiOwnerCase[] options,CommodityId[] unpriced,int quotes,long checks,long bound)
+        SuefTileMultiOwnerCase baseline,SuefTileMultiOwnerCase[] options,CommodityId[] unpriced,int quotes,long checks,long bound,
+        FoundationTemporalPhysicalProduction[] baselineProduction)
     {
-        _session=session;_opening=opening;Owner=owner;Baseline=baseline;
+        _session=session;_opening=opening;Owner=owner;Baseline=baseline;BaselineProduction=Array.AsReadOnly(baselineProduction);
         Options=Array.AsReadOnly(options);UnpricedOptions=Array.AsReadOnly(unpriced);
         QuoteCount=quotes;BuyerChecks=checks;BuyerCheckBound=bound;
         Improvement=options.Where(o=>o.Choice!.Orders.Count>0&&o.Result(owner)>baseline.Result(owner))
@@ -67,23 +69,31 @@ internal sealed class SuefTileMultiOwnerPreview
             !paths.Origins.ToHashSet().SetEquals(people.Select(w=>(Seller:w.Owner,Node:w.TacticalTileId!.Value))))
             throw new InvalidOperationException("Require complete physical market destinations and resident origins.");
         var items=demand.Commodities.OrderBy(i=>i.Value).ToArray();
-        var remote=people.Where(w=>w.TacticalTileId!=node&&w.Activity==PhysicalWorkerActivity.Producing).ToArray();
-        int remoteQuotes=remote.Select(w=>(w.Owner,w.TacticalTileId)).Distinct().Count();
+        var remoteResidents=people.Where(w=>w.TacticalTileId!=node).ToArray();
+        int remoteQuotes=checked(remoteResidents.Select(w=>(w.Owner,w.TacticalTileId)).Distinct().Count()+
+            SuefTileOrdinaryAllocation.StationaryQuoteBound(remoteResidents,items.Length));
         if(maxQuotes<=remoteQuotes)throw new InvalidOperationException("Network quote budget exceeded.");
         long bound=checked(3L*items.Length*paths.Origins.Count*paths.Nodes.Count);
         if(maxBuyerChecks<bound)throw new InvalidOperationException("Network buyer-check budget exceeded.");
         // The local screen authorizes only own single-owner tiles; the
         // remote projection still handles multiple owners and shared prices.
         var local=session.PreviewTileOccupation(owner,node,worker,maxQuotes-remoteQuotes);
+        var remote=SuefTileOrdinaryAllocation.Stationary(opening,primary,demand,remoteResidents,installed,
+            SuefTileOrdinaryAllocation.Signals(session),out _).Where(w=>w.Activity==PhysicalWorkerActivity.Producing).ToArray();
         var stationary=remote.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
             0U,1_000_000U,PhysicalWorkerActivity.Producing,w.Occupation!.Value,null)).ToArray();
         var remoteProduction=SuefTileProductivityProjection.Project(opening,primary,remote.ToDictionary(w=>w.Id),stationary);
-        var slices=people.Select(w=>new FoundationWorkerTemporalNodeSlice(w.Id,w.TacticalTileId!.Value,1_000_000U,
-            w.Activity==PhysicalWorkerActivity.Producing?1_000_000U:0U,w.Activity,w.Occupation!.Value)).ToArray();
+        var baselineProduction=remoteProduction.Concat(local.Baseline).ToArray();
+        var assigned=baselineProduction.ToDictionary(r=>r.Worker);
+        var slices=people.Select(w=>assigned.TryGetValue(w.Id,out var row)?
+            new FoundationWorkerTemporalNodeSlice(w.Id,w.TacticalTileId!.Value,1_000_000U,1_000_000U,
+                PhysicalWorkerActivity.Producing,row.SliceOccupation):
+            new FoundationWorkerTemporalNodeSlice(w.Id,w.TacticalTileId!.Value,1_000_000U,0U,
+                PhysicalWorkerActivity.Other,w.Occupation!.Value)).ToArray();
         var presence=FoundationPhysicalPresenceDemographicProjector.Project(opening,slices,demand,
             retainWorkerDemand:provider.InventoryDemand is not null);
         var temporal=new FoundationTemporalEconomicTurnInputs(presence,slices,
-            remoteProduction.Concat(local.Baseline).ToArray());
+            baselineProduction);
         var inputs=FoundationTemporalNativeMarketInputs.FromTemporal(opening,temporal,demand,installed);
         var taxes=prior.Witness.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
         var cargo=prior.Witness.CyclePolicy.Cargo;
@@ -148,7 +158,7 @@ internal sealed class SuefTileMultiOwnerPreview
         if(checks>bound||!ReferenceEquals(opening,session.Current)||!ReferenceEquals(prior,session.LatestAccepted))
             throw new InvalidOperationException("Specialization network budget or opening mismatch.");
         return new(session,opening,owner,new(null,Array.AsReadOnly(baseline)),options.ToArray(),
-            unpriced.ToArray(),checked(local.QuoteCount+remoteQuotes),checks,bound);
+            unpriced.ToArray(),checked(local.QuoteCount+remoteQuotes),checks,bound,baselineProduction);
     }
 
     private sealed record PreparedMarket(CommodityId Item,SuefOwnerMarketDemand[] Rows,SuefOwnerMarketLot[] Lots,
