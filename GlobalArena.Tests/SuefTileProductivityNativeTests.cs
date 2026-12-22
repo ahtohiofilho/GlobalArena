@@ -42,9 +42,9 @@ public sealed class SuefTileProductivityNativeTests
         var before=old.Advance(commands);var after=candidate.Advance(commands);
         ulong g=primary.Quote(node,first.Occupation!.Value,first.Commodity).WholeTurnOutput;
         Assert.True(g>0);
-        ulong actual=Assert.Single(after.Witness.Supply.Where(s=>s.Tile==node&&s.Owner==first.Owner)).CapacityMicroPerTurn;
+        ulong actual=Assert.Single(after.Witness.Supply,s=>s.Tile==node&&s.Owner==first.Owner).CapacityMicroPerTurn;
         Assert.Equal(checked((ulong)FoundationTileProductivityLaw.TotalOutputMicro(g,2*U,0,U)),actual);
-        Assert.Equal(2*g,Assert.Single(before.Witness.Supply.Where(s=>s.Tile==node&&s.Owner==first.Owner)).CapacityMicroPerTurn);
+        Assert.Equal(2*g,Assert.Single(before.Witness.Supply,s=>s.Tile==node&&s.Owner==first.Owner).CapacityMicroPerTurn);
         Assert.Equal(before.Witness.Demand.ToArray(),after.Witness.Demand.ToArray());
         Assert.NotEqual(before.Hash,after.Hash);
         Assert.Throws<ArgumentException>(()=>candidate.AdvanceVerified(before.Witness));
