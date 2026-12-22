@@ -81,6 +81,38 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void WaterSectionsClipBothBanksAndExcludePointContact()
+    {
+        Assert.Equal(new SuefGeometricWater.Section(1_000_000,2_000_000,1_000_000),
+            SuefGeometricWater.Measure(1_000_000,2_000_000,2_000_000));
+        Assert.Equal(new SuefGeometricWater.Section(500_000,2_000_000,250_000),
+            SuefGeometricWater.Measure(1_000_000,2_000_000,-2_000_000));
+        Assert.Equal(new SuefGeometricWater.Section(1_000_000,1_000_000,250_000),
+            SuefGeometricWater.Measure(1_000_000,2_000_000,0,0,2_000_000));
+        Assert.Equal(default(SuefGeometricWater.Section),
+            SuefGeometricWater.Measure(1_000_000,2_000_000,-2_000_000,-2_000_000,2_000_000));
+        Assert.Equal(default(SuefGeometricWater.Section),SuefGeometricWater.Measure(1_000_000,0,0));
+    }
+
+    [Fact]
+    public void InteriorCutsLimitWideEntrancesAndKeepParallelChannelsSeparate()
+    {
+        var entry=new StrategicEdgeId(1UL);var exit=new StrategicEdgeId(2UL);
+        SuefGeometricWater.Section Cut(long width)=>new(width,width,width);
+        var faces=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Face(i,i<4?entry:exit,i%4,Cut(100))).ToArray();
+        var seams=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Seam(i,(i+1)%8,Cut(i==3?10:i==7?20:100))).ToArray();
+        var tile=new SuefGeometricWater.Tile(new StrategicCellId(1UL),0,true,faces,seams);
+        var mouth=Enumerable.Repeat(Cut(100),4).ToArray();
+        Assert.Equal(30L,tile.CorridorWidthMicro(entry,mouth,exit,mouth));
+        Assert.Equal(30L,tile.CorridorWidthMicro(exit,mouth,entry,mouth));
+        seams[3]=seams[3] with {Cut=default};
+        Assert.Equal(20L,tile.CorridorWidthMicro(entry,mouth,exit,mouth));
+        seams[7]=seams[7] with {Cut=default};
+        Assert.Equal(0L,tile.CorridorWidthMicro(entry,mouth,exit,mouth));
+        Assert.Equal(0L,(tile with {Open=false}).CorridorWidthMicro(entry,mouth,exit,mouth));
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -127,6 +159,38 @@ public sealed class SuefGeometricTerrainTests
         Console.WriteLine($"GA_GEOMETRIC_CROSSING_DIGEST {Convert.ToHexString(paths.GetHashAndReset())} crossings={crossings}");
 
 
+        var water=world.WaterGeometry;
+        Assert.Same(water,world.WaterGeometry);
+        Assert.NotEmpty(water.Tiles);Assert.NotEmpty(water.Borders);
+        int narrow=0,closed=0,interior=0,checkedPairs=0;
+        foreach(var border in water.Borders.Values)
+        {
+            Assert.InRange(border.Wet.WidthMicro,0L,border.FullWidthMicro);
+            Assert.True(border.Wet.AreaMicro>=0L);
+            if(border.DirectPassage&&border.Wet.WidthMicro<border.FullWidthMicro)narrow++;
+            if(!border.DirectPassage)closed++;
+        }
+        foreach(var t in water.Tiles.Values)
+        {
+            Assert.Equal(t.Faces.Count,t.Seams.Count);
+            Assert.All(t.Seams,s=>Assert.True(s.Cut.WidthMicro>=0L&&s.Cut.AreaMicro>=0L));
+            if(!t.Open||checkedPairs>=200)continue;
+            var contacts=t.Faces.Select(f=>f.Edge).Distinct().Where(id=>water.Borders.TryGetValue(id,out var b)&&b.DirectPassage)
+                .Select(id=>water.Borders[id]).ToArray();
+            for(int i=0;i<contacts.Length;i++)
+                for(int j=i+1;j<contacts.Length;j++)
+                {
+                    var a=contacts[i];var b=contacts[j];
+                    long limit=Math.Min(a.Wet.WidthMicro,b.Wet.WidthMicro);
+                    long capacity=t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters);
+                    Assert.InRange(capacity,0L,limit);
+                    Assert.Equal(capacity,t.CorridorWidthMicro(b.Edge,b.Quarters,a.Edge,a.Quarters));
+                    if(capacity<limit)interior++;
+                    checkedPairs++;
+                }
+        }
+        Assert.True(narrow>0&&checkedPairs>0);
+        Console.WriteLine($"GA_GEOMETRIC_WATER_DIGEST {world.Sha256Hex.ToUpperInvariant()} tiles={water.Tiles.Count} borders={water.Borders.Count} narrow={narrow} closed={closed} interior_limited={interior} pairs={checkedPairs}");
         Assert.Equal(world.Topology.Cells.Count,read.Count);
         Assert.All(read,t=>
         {
