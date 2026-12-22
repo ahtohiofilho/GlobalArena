@@ -14,13 +14,22 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefRecomposedLogisticsLab.Result Logistics {get;}
     internal SuefTierAquaticQuoteLab Aquatic {get;}
     internal long ResistanceReferenceRaw {get;}
+    internal SuefPrimaryProductionReferences ProductionReferences {get;}
+    private readonly ulong? _mineralYield;
+
+    // Explicit preparation once; not part of the detached visual/lab
+    // constructor, so existing geography audits need not project minerals.
+    internal SuefPrimaryProduction CreatePrimaryProduction()
+        =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?
+            SuefMineralProduction.FromPreparedFault(World,yield):null);
 
     internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference)
     {
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
         ResistanceReferenceRaw=reference;
-        Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,rules.Production);
+        ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
+        Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,ProductionReferences);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference);
         Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics);

@@ -211,22 +211,13 @@ internal static class SuefNewGame
         var world=consumers.World;
         if(roster.Civilizations.Count==0||(minimumCropOutputMicro>0UL&&!requireAgriculturalStart))
             throw new ArgumentException("Require roster and agricultural minimum only for agricultural starts.");
-        var cropItems=CropCatalog.All.Select(c=>new CommodityId((uint)c.Id+2U)).ToArray();
-        var cropIndex=cropItems.Select((item,i)=>(item,i)).ToDictionary(p=>p.item,p=>p.i);
-        var wood=new CommodityId(1U);var stone=new CommodityId(2U);
-        ulong Quote(PhysicalTacticalTileId node,PhysicalWorkerOccupation role,CommodityId item)
-        {
-            var row=consumers.Production[checked((int)node.FineStrategicCellId.Value-1)];
-            return role switch
-            {
-                PhysicalWorkerOccupation.Agriculture=>row.Crops[cropIndex[item]],
-                PhysicalWorkerOccupation.Forestry when item==wood=>row.Wood,
-                PhysicalWorkerOccupation.Mining when item==stone=>row.Stone,
-                _=>throw new ArgumentException("Unsupported founder occupation or item.")
-            };
-        }
+        // Same bound quote path as the economic provider. Founder
+        // placement does not need to generate the optional mineral field.
+        var primary=SuefPrimaryProduction.FromPreparedFault(consumers);
         var records=PlaceFoundersCore(world.Topology,world.Donor.Surface.Source.World.Seed,world.Donor.Boards,
-            world.SurfaceAt,cropItems,wood,stone,Quote,roster,requireAgriculturalStart,minimumCropOutputMicro);
+            world.SurfaceAt,primary.Crops.Values,primary.Wood,primary.Stone,
+            (node,role,item)=>primary.Quote(node,role,item).WholeTurnOutput,
+            roster,requireAgriculturalStart,minimumCropOutputMicro);
         return new SuefRecomposedFounderPlacement(consumers,records);
     }
 

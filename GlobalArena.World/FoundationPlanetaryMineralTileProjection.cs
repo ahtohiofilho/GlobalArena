@@ -101,6 +101,20 @@ public sealed class FoundationPlanetaryMineralTileProjection
         return BuildCore(field,topology,geometry,land);
     }
 
+    // Same seed-stable horizontal geology, but terrestrial access is
+    // determined exclusively by the recomposed final surface. Reuse
+    // the already prepared spherical geometry, not another generation.
+    public static FoundationPlanetaryMineralTileProjection BuildForRecomposedSuef(
+        FoundationPlanetaryMineralField field,SuefPreparedFaultWorld world)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(world);
+        if(field.Seed!=world.Donor.PhysicalIdentity.Seed)
+            throw new ArgumentException("Foreign recomposed mineral seed.",nameof(field));
+        bool[] land=world.Topology.Cells.Select(c=>world.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land).ToArray();
+        return BuildCore(field,world.Topology,world.Geometry,land);
+    }
+
     public FoundationMineralTilePotential GetGeological(int nodeIndex, FoundationMineralId mineral) =>
         _potential[Offset(nodeIndex, mineral)];
 
