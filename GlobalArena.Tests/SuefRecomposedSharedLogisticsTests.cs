@@ -95,7 +95,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var ground=consumers.CreateGroundCoast();
         var owners=config.Roster.Civilizations.Take(2).ToArray();
         var water=world.WaterGeometry;
-        IReadOnlyList<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
+        IEnumerable<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
         IEnumerable<StrategicCellId> Shores(StrategicCellId id)=>Adjacent(id)
             .Where(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land);
         var contacts=water.Borders.Values.Where(b=>b.DirectPassage)
@@ -109,7 +109,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
             where a.Value<b.Value&&!contacts[a].Contains(b)
             from left in Shores(a)
             from right in Shores(b)
-            where left!=right&&!Adjacent(left).Contains(right)&&book.CanPass(a,middle.Cell,b)
+            where left!=right&&!Adjacent(left).Contains(right)&&book.CanPass(a,middle.Cell,b)&&book.Quote(a,middle.Cell,b)!.Geometry.WidthMicro>=100_000
             select (A:a,Middle:middle.Cell,B:b,Left:left,Right:right)).First();
         PhysicalTacticalTileId Tile(StrategicCellId id)=>new(world.Topology.Parameters,id);
         var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
