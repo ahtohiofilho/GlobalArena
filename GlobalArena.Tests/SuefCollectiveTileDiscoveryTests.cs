@@ -84,7 +84,12 @@ public sealed class SuefCollectiveTileDiscoveryTests
         // Manual activity between owner slots must not spend a review
         // or advance the owner cursor. Native explicit hash is the oracle.
         var manual=collective.ForkForDiagnostics();
-        var orders=new[]{new SuefLocalOccupationOrder(owner,first.Id,node,first.Occupation!.Value,first.Commodity)};
+        // A manual conversion must actually change productive intent
+        // and authorize the entire incumbent tile, not one of its workers.
+        // Obtain a viable alternative from the current opening.
+        var orders=manual.PreviewTileOccupation(owner,node,first.Id,limits.MaxQuotes).Options
+            .First(o=>o.Orders.Count>0).Orders.ToArray();
+        Assert.Equal(2,orders.Length);
         var manualControl=collective.ForkForDiagnostics().Advance(commands,occupationOrders:orders);
         var explicitClose=manual.AdvanceWithCollectiveTileDiscovery(request,commands,occupationOrders:orders);
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,explicitClose.Status);
