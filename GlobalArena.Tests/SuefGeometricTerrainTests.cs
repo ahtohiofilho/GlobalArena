@@ -157,6 +157,56 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void EffectiveWidthDistinguishesEqualAreaAndIntegratesVariableDepth()
+    {
+        const long d0=1_000_000;
+        var wide=SuefGeometricWater.MeasureEffective(1_000_000,200_000,200_000,d0);
+        var deep=SuefGeometricWater.MeasureEffective(100_000,2_000_000,2_000_000,d0);
+        Assert.Equal(wide.AreaMicro,deep.AreaMicro);
+        Assert.Equal(90_909L,wide.EffectiveWidthMicro!.Value);
+        Assert.Equal(50_000L,deep.EffectiveWidthMicro!.Value);
+        var uneven=SuefGeometricWater.MeasureEffective(1_000_000,0,4_000_000,d0);
+        var uniform=SuefGeometricWater.MeasureEffective(1_000_000,2_000_000,2_000_000,d0);
+        Assert.Equal(uneven.AreaMicro,uniform.AreaMicro);
+        Assert.Equal(450_693L,uneven.EffectiveWidthMicro!.Value);
+        Assert.Equal(500_000L,uniform.EffectiveWidthMicro!.Value);
+        Assert.Equal(uneven,SuefGeometricWater.MeasureEffective(1_000_000,4_000_000,0,d0));
+        var split=SuefGeometricWater.MeasureEffective(1_000_000,0,4_000_000,4_000_000,0,d0);
+        Assert.Equal(306_852L,split.EffectiveWidthMicro!.Value);
+        Assert.Equal(0L,SuefGeometricWater.MeasureEffective(1_000_000,2,-2,-2,2,d0).EffectiveWidthMicro!.Value);
+        Assert.Equal(0L,SuefGeometricWater.MeasureEffective(1_000_000,0,0,d0).EffectiveWidthMicro!.Value);
+        Assert.Equal(999_999L,SuefGeometricWater.MeasureEffective(1_000_000,2_000_000_000_000,2_000_000_000_000,d0).EffectiveWidthMicro!.Value);
+        Assert.Equal(450_693UL,SuefAquaticWidthCapacity.ForSection(uneven,1_000_000UL));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefGeometricWater.MeasureEffective(1,1,1,0));
+        // Small gradient exercises the stable midpoint branch.
+        var near=SuefGeometricWater.MeasureEffective(1_000_000,2_000_000,2_000_002,d0);
+        Assert.Equal(500_000L,near.EffectiveWidthMicro!.Value);
+        // Extremely shallow and clipped against a dry bank.
+        Assert.Equal(0L,SuefGeometricWater.MeasureEffective(1_000_000,1,1,d0).EffectiveWidthMicro!.Value);
+        var clipped=SuefGeometricWater.MeasureEffective(1_000_000,2_000_000,-2_000_000,d0);
+        Assert.Equal(153_426L,clipped.EffectiveWidthMicro!.Value);
+    }
+
+    [Fact]
+    public void EffectiveMinCutCanBeDifferentFromPhysicalWidthBottleneck()
+    {
+        var entry=new StrategicEdgeId(1UL);var exit=new StrategicEdgeId(2UL);
+        SuefGeometricWater.Section Cut(long width,long effective)=>new(width,100,100){EffectiveWidthMicro=effective};
+        var faces=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Face(i,i<4?entry:exit,i%4,Cut(100,80))).ToArray();
+        var seams=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Seam(i,(i+1)%8,
+            i==3?Cut(40,4):i==7?Cut(20,15):Cut(100,80))).ToArray();
+        var tile=new SuefGeometricWater.Tile(new StrategicCellId(1UL),0,true,faces,seams);
+        var mouth=Enumerable.Repeat(Cut(100,80),4).ToArray();
+        Assert.Equal(60L,tile.CorridorWidthMicro(entry,mouth,exit,mouth));
+        var transit=tile.EffectiveCorridor(entry,mouth,exit,mouth);
+        Assert.Equal(19L,transit.WidthMicro);
+        Assert.Equal(new long[]{4,15},transit.Channels.Select(c=>c.WidthMicro).OrderBy(w=>w).ToArray());
+        var reverse=tile.EffectiveCorridor(exit,mouth,entry,mouth);
+        Assert.Equal(transit.WidthMicro,reverse.WidthMicro);
+        Assert.All(transit.Channels.Zip(reverse.Channels),p=>Assert.Equal(p.First.Faces.Reverse().ToArray(),p.Second.Faces.ToArray()));
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -212,6 +262,45 @@ public sealed class SuefGeometricTerrainTests
         });
         Console.WriteLine($"GA_RIVER_HYDRAULIC_GEOMETRY reaches={world.RiverGeometry.Count} min_length={world.RiverGeometry.Values.Min(r=>r.LengthMicro)} max_length={world.RiverGeometry.Values.Max(r=>r.LengthMicro)} max_gradient={world.RiverGeometry.Values.Max(r=>r.GradientMicro)} min_width_index={world.RiverGeometry.Values.Min(r=>r.WidthIndexMicro)} max_width_index={world.RiverGeometry.Values.Max(r=>r.WidthIndexMicro)}");
         var water=world.WaterGeometry;
+        // One explicit diagnostic reference; no change to the active
+        // physical digest or economic profiles. Audit the actual cut
+        // depths rather than using their mean or maximum depth.
+        const long diagnosticDepth=10_000;
+        var weighted=SuefGeometricWater.Read(world.Topology,world.Geometry,world.Relief,world.Geography,
+            world.Retention,world.Soil,diagnosticDepth);
+        Assert.Equal(water.Borders.Count,weighted.Borders.Count);
+        long minEffective=long.MaxValue,maxEffective=0;
+        int reduced=0;
+        using var weightedDigest=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        void Sign(long value)
+        {
+            var bytes=new byte[8];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes,value);
+            weightedDigest.AppendData(bytes);
+        }
+        Sign(diagnosticDepth);
+        foreach(var border in weighted.Borders.Values.OrderBy(b=>b.Edge.Value))
+        {
+            var original=water.Borders[border.Edge];
+            Assert.Equal(original.Wet,border.Wet with {EffectiveWidthMicro=null});
+            Assert.Equal(original.DirectPassage,border.DirectPassage);
+            long effective=border.Wet.EffectiveWidthMicro!.Value;
+            Assert.InRange(effective,0L,border.Wet.WidthMicro);
+            Sign((long)border.Edge.Value);
+            foreach(var q in border.Quarters)Sign(q.EffectiveWidthMicro!.Value);
+            if(!border.DirectPassage)continue;
+            minEffective=Math.Min(minEffective,effective);maxEffective=Math.Max(maxEffective,effective);
+            if(effective<border.Wet.WidthMicro)reduced++;
+        }
+        foreach(var tile in weighted.Tiles.Values.OrderBy(t=>t.Cell.Value))
+        {
+            Sign((long)tile.Cell.Value);
+            foreach(var f in tile.Faces)Sign(f.Outer.EffectiveWidthMicro!.Value);
+            foreach(var seam in tile.Seams)Sign(seam.Cut.EffectiveWidthMicro!.Value);
+        }
+        Assert.True(reduced>0&&maxEffective>0);
+        Console.WriteLine($"GA_EFFECTIVE_WATER_DIGEST {Convert.ToHexString(weightedDigest.GetHashAndReset())} d0={diagnosticDepth} min={minEffective} max={maxEffective} reduced={reduced}");
+
         Assert.Same(water,world.WaterGeometry);
         Assert.NotEmpty(water.Tiles);Assert.NotEmpty(water.Borders);
         int narrow=0,closed=0,interior=0,checkedPairs=0;
@@ -241,6 +330,12 @@ public sealed class SuefGeometricTerrainTests
                     long limit=Math.Min(a.Wet.WidthMicro,b.Wet.WidthMicro);
                     long capacity=t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters);
                     Assert.InRange(capacity,0L,limit);
+                    var weightedTile=weighted.Tiles[t.Cell];var wa=weighted.Borders[a.Edge];var wb=weighted.Borders[b.Edge];
+                    var effective=weightedTile.EffectiveCorridor(a.Edge,wa.Quarters,b.Edge,wb.Quarters);
+                    Assert.InRange(effective.WidthMicro,0L,capacity);
+                    Assert.InRange(effective.WidthMicro,0L,Math.Min(wa.Wet.EffectiveWidthMicro!.Value,wb.Wet.EffectiveWidthMicro!.Value));
+                    Assert.Equal(effective.WidthMicro,weightedTile.EffectiveCorridor(b.Edge,wb.Quarters,a.Edge,wa.Quarters).WidthMicro);
+
                     var previous=a.First==t.Cell?a.Second:a.First;
                     var following=b.First==t.Cell?b.Second:b.First;
                     Assert.Equal(capacity>0,book.CanPass(previous,t.Cell,following));
