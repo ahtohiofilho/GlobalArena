@@ -30,7 +30,8 @@ internal sealed class SuefRecomposedEconomicClose
 
     internal static SuefRecomposedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
-        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
+        SuefRecomposedFirstPublication? previous=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -39,13 +40,14 @@ internal sealed class SuefRecomposedEconomicClose
         var beginning=session.Current;
         var roster=beginning.Civilizations.Civilizations;
         var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
-        if(beginning.WorldBinding!=provider.Binding||beginning.Revision!=0UL||beginning.Treasury.IsInitialized||
+        if(beginning.WorldBinding!=provider.Binding||(beginning.Revision==0UL)!=(previous is null)||
+            (previous is not null&&!ReferenceEquals(previous.State,beginning))||
             !ReferenceEquals(policy.Cargo,settlement.Cargo)||!roster.ToHashSet().SetEquals(taxes.Keys))
-            throw new ArgumentException("First recomposed close requires exact opening, cargo policy and tax roster.");
+            throw new ArgumentException("Recomposed close requires exact opening, cargo policy and tax roster.");
         policy.RequireValid();
-        var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider);
-        var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics);
-        var economic=SuefEconomicCycle.Close(1UL,null,policy,opening.Shared,opening.Land,
+        var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous);
+        var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
+        var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Close.Economic,policy,opening.Shared,opening.Land,
             physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
         if(!ReferenceEquals(session.Current,beginning))
             throw new InvalidOperationException("Source changed during recomposed close proposal.");

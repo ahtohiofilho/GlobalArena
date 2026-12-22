@@ -86,20 +86,26 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     // capital, work evidence or terminal licenses. A beach can serve as
     // a stop, but no natural boarding without an actual preceding close.
     internal Capture CaptureSessionOpening(WorldState.SuefGenesisExploration session)
-        =>CaptureSession(session,false);
+        =>CaptureSession(session,false,null);
 
     // Only the physical calendar calls this for its verified private
     // ending. Pending journeys are not new territory or port authority.
-    internal Capture CaptureCalendarEnding(WorldState.SuefGenesisExploration session)
-        =>CaptureSession(session,true);
+    internal Capture CaptureCalendarEnding(WorldState.SuefGenesisExploration session,
+        SuefRecomposedFirstPublication? previous=null)
+        =>CaptureSession(session,true,previous);
 
-    private Capture CaptureSession(WorldState.SuefGenesisExploration session,bool allowPending)
+    private Capture CaptureSession(WorldState.SuefGenesisExploration session,bool allowPending,
+        SuefRecomposedFirstPublication? previous)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
-        if(state.WorldBinding!=Binding||state.Revision!=0UL||state.Treasury.IsInitialized||
+        if(state.WorldBinding!=Binding||(state.Revision==0UL)!=(previous is null)||
+            (previous is not null&&(previous.State.WorldBinding!=Binding||
+                previous.State.Revision!=state.Revision||
+                previous.State.SuefEconomicCloseDigest!=state.SuefEconomicCloseDigest||
+                !ReferenceEquals(previous.State.Treasury,state.Treasury)))||
             (!allowPending&&state.EdgeTravels.IsInitialized)||state.Transport.IsInitialized)
-            throw new ArgumentException("Require matching revision-zero recomposed session.");
+            throw new ArgumentException("Require matching recomposed session and preceding close.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         var active=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();
@@ -107,7 +113,8 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
         var rates=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>();
         foreach(var owner in state.Civilizations.Civilizations)
         {
-            var local=CaptureKnownRights(session.Knowledge(owner),owner,1UL,null,null,active,banks,rates,rates);
+            var local=CaptureKnownRights(session.Knowledge(owner),owner,checked(state.Revision+1UL),
+                previous?.Close.Economic.Ordinal,previous?.Close.ClosedWork,active,banks,rates,rates);
             land.Add(owner,local.Land);scopes.Add(owner,local.Scope);
         }
         if(!ReferenceEquals(state,session.Current))throw new InvalidOperationException("Session changed during capture.");
