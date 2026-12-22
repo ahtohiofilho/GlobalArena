@@ -4,9 +4,12 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
+internal sealed record SuefTileLogisticsInvestmentNomination(SuefEdgeFundingOrder Funding,PhysicalWorkerId Builder);
+
 internal sealed record SuefRecomposedFinalistRequest(CivilizationId Owner,int Turns,BigInteger MinimumCashScaled,
     BigInteger MarginScaled,SuefTileFinalistObjective Objective,int MaxNativeCloses,
-    SuefFounderStep? Migration=null,SuefTileInvestmentNomination? Investment=null,bool EnableGrowth=true);
+    SuefFounderStep? Migration=null,SuefTileInvestmentNomination? Investment=null,bool EnableGrowth=true,
+    SuefTileLogisticsInvestmentNomination? Logistics=null);
 
 internal sealed record SuefRecomposedFinalistReceipt(SuefRecomposedFirstPublication Publication,
     SuefTileFinalistCashChoice? Selected,IReadOnlyList<SuefTileFinalistCashChoice> Choices,
@@ -74,6 +77,30 @@ internal sealed partial class SuefRecomposedFirstPublication
                 candidates.Add((SuefTileFinalistKind.ProductiveCapital,()=>Advance(none,
                     productiveFunding:new[]{funding},
                     productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(investment.Builder,id)})));
+            }
+        }
+        if(request.Logistics is { } logistics)
+        {
+            var funding=logistics.Funding;
+            var builder=opening.Workers.Workers.SingleOrDefault(w=>w.Id==logistics.Builder);
+            if(funding.Investor!=owner||funding.MoneyMicro==0UL||builder is null||builder.Owner!=owner||
+                builder.TacticalTileId is not { } tile||
+                !_accepted.IsKnownConstructionSite(owner,funding.Edge,tile,funding.RiverBank)||
+                _provider.ConstructionRate is not { } rate||
+                FoundationConstructionWorkPolicy.RequiredWorkMicro(funding.MoneyMicro,rate)>FoundationTileProductivityLaw.Whole)
+                throw new ArgumentException("Require own resident builder at a known logistics site within one turn.");
+            if(cash-GlobalArenaMoneyScale.FromMoneyMicro(funding.MoneyMicro)<request.MinimumCashScaled)
+                deferred.Add(new(SuefTileFinalistKind.LogisticsCapital,SuefTileFinalistDeferralReason.ReserveNotSatisfied));
+            else
+            {
+                // Each candidate gets a separate authorization fork.
+                // Productive funding must not consume this arm's budget.
+                var authorization=Fork();
+                _provider.ReserveEdge(authorization,funding);
+                var id=authorization.Current.Constructions.Projects.Max(p=>p.Id);
+                candidates.Add((SuefTileFinalistKind.LogisticsCapital,()=>Advance(none,
+                    edgeFunding:new[]{funding},
+                    edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(logistics.Builder,id)})));
             }
         }
         var parents=Array.Empty<SuefGrowthParent>();
