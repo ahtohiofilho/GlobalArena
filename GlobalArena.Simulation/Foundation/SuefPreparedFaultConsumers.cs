@@ -22,6 +22,7 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
     internal SuefRecomposedCalendarProvider CreateCalendarProvider(bool enableMaintenance=false,bool enableGrowth=false)=>new(this,enableMaintenance,enableGrowth);
     internal SuefPurchasedGrowthPricePolicy Growth {get;}
+    internal uint MarketEventThresholdBasisPoints {get;}
     internal FoundationInventoryDemandPolicy? InventoryDemand {get;}
     internal SuefCapitalLossPreviewPolicy? LossPolicy {get;}
     internal bool SettleMaintenance {get;}
@@ -39,7 +40,7 @@ internal sealed class SuefPreparedFaultConsumers
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
         ResistanceReferenceRaw=reference;LogisticsPolicy=rules.Logistics;
-        Growth=rules.Growth;
+        Growth=rules.Growth;MarketEventThresholdBasisPoints=rules.MarketEventThresholdBasisPoints;
         InventoryDemand=rules.InventoryDemand;LossPolicy=rules.CapitalLossPolicy;
         SettleMaintenance=rules.SettleExperimentalMaintenance;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;

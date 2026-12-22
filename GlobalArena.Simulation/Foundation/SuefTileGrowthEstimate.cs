@@ -18,7 +18,8 @@ internal sealed record SuefTileGrowthCohort(PhysicalTacticalTileId Node,Commodit
 /// market solve or nutrition close during evaluation.</summary>
 internal sealed class SuefTileGrowthEstimate
 {
-    private readonly SuefConsecutiveEconomicSession _session;
+    private readonly SuefConsecutiveEconomicSession? _session;
+    private readonly SuefRecomposedFirstPublication? _recomposed;
     private readonly WorldState _opening;
     internal SuefAiGrowthEvidence Evidence {get;}
     internal CivilizationId Owner {get;}
@@ -27,14 +28,14 @@ internal sealed class SuefTileGrowthEstimate
     internal IReadOnlyList<SuefTileGrowthCohort> Cohorts {get;}
     internal BigInteger? ExpectedIncrementalScaled {get;}
     internal FoundationEconomicOpportunityScore? Score {get;}
-    internal bool IsCurrent=>ReferenceEquals(_session.Current,_opening);
+    internal bool IsCurrent=>ReferenceEquals(_session?.Current??_recomposed?.State,_opening);
     internal bool Improving=>IsCurrent&&Score is { } score&&score.IncrementalMoneyNumerator.Sign>0;
 
-    private SuefTileGrowthEstimate(SuefConsecutiveEconomicSession session,WorldState opening,
+    private SuefTileGrowthEstimate(SuefConsecutiveEconomicSession? session,WorldState opening,
         CivilizationId owner,SuefAiGrowthEvidence evidence,int parents=0,BigInteger? cost=null,
-        SuefTileGrowthCohort[]? cohorts=null,BigInteger? expected=null,FoundationEconomicOpportunityScore? score=null)
+        SuefTileGrowthCohort[]? cohorts=null,BigInteger? expected=null,FoundationEconomicOpportunityScore? score=null,SuefRecomposedFirstPublication? recomposed=null)
     {
-        _session=session;_opening=opening;Owner=owner;Evidence=evidence;ParentCount=parents;
+        _session=session;_recomposed=recomposed;_opening=opening;Owner=owner;Evidence=evidence;ParentCount=parents;
         PurchaseCostScaled=cost;Cohorts=Array.AsReadOnly(cohorts??Array.Empty<SuefTileGrowthCohort>());
         ExpectedIncrementalScaled=expected;Score=score;
     }
@@ -43,6 +44,12 @@ internal sealed class SuefTileGrowthEstimate
     {
         if(!ReferenceEquals(_session,session)||!IsCurrent)
             throw new InvalidOperationException("Foreign or stale tile growth estimate.");
+    }
+
+    internal void RequireMatches(SuefRecomposedFirstPublication publication)
+    {
+        if(!ReferenceEquals(_recomposed,publication)||!IsCurrent)
+            throw new InvalidOperationException("Foreign recomposed tile growth estimate.");
     }
 
     internal static SuefTileGrowthEstimate Prepare(SuefConsecutiveEconomicSession session,
@@ -78,6 +85,57 @@ internal sealed class SuefTileGrowthEstimate
             budget.Quote(1UL).RemainingCashScaled<minimumCashScaled)
             return Missing(SuefAiGrowthEvidence.InsufficientCash,parents.Length);
         var cost=budget.Quote(1UL).PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+        return PrepareCore(session,null,opening,demand,owner,horizonMicro,maxCohorts,cost,parents,primary,
+            session.TileSpecialization,
+            ()=>SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand).Demand,
+            SuefTileOpportunityAccounting.From(prior,provider.SettleExperimentalMaintenance),
+            SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines),
+            ()=>ReferenceEquals(opening,session.Current)&&ReferenceEquals(prior,session.LatestAccepted));
+    }
+
+    internal static SuefTileGrowthEstimate PrepareRecomposed(SuefRecomposedFirstPublication accepted,
+        SuefRecomposedCalendarProvider provider,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,ulong horizonMicro,BigInteger minimumCashScaled,int maxCohorts)
+    {
+        var opening=accepted.State;
+        if(!opening.Civilizations.Civilizations.Contains(owner)||horizonMicro==0UL||
+            minimumCashScaled.Sign<0||maxCohorts<=0)
+            throw new ArgumentException("Require owner, horizon, reserve and positive cohort limit.");
+        SuefTileGrowthEstimate Missing(SuefAiGrowthEvidence reason,int parents=0)
+            =>new(null,opening,owner,reason,parents,recomposed:accepted);
+        if(opening.WorldBinding!=provider.Binding||provider.PurchasedGrowth is not { } price||
+            !provider.SettleMaintenance||provider.InventoryDemand is null||accepted.Maintenance is null||
+            !opening.PurchasedDemography.IsInitialized||opening.EdgeTravels.Pending.Count!=0||
+            opening.Constructions.Projects.Any(p=>!p.IsActivated)||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue||w.Activity is not
+                (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            return Missing(SuefAiGrowthEvidence.UnsupportedProfile);
+        provider.Primary.Require(opening,demand);
+        var parents=SuefPurchasedGrowthAdmission.EligibleParentsRecomposed(opening,provider.World,owner);
+        if(parents.Length==0)return Missing(SuefAiGrowthEvidence.NoEligibleParent);
+        var cash=BigInteger.Max(BigInteger.Zero,opening.Treasury.Get(owner).CashScaled-minimumCashScaled);
+        var money=price.QuoteBatchWithinBudget(opening.PurchasedDemography.Get(owner),1UL,
+            cash/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        if(money is null)return Missing(SuefAiGrowthEvidence.InsufficientCash,parents.Length);
+        var cost=money.Value*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+        return PrepareCore(null,accepted,opening,demand,owner,horizonMicro,maxCohorts,cost,parents,
+            provider.Primary,accepted.Specialization,()=>provider.ReadInstalled(opening)!.Demand,
+            new SuefTileOpportunityAccounting(true,accepted.Maintenance.Buckets),
+            SuefMarketSignals.From(accepted.Close.Physical.Market.DemandByCivilization,
+                accepted.Close.Physical.Market.SupplyLots,accepted.Close.Economic.Result.Accounting.Lines),
+            ()=>ReferenceEquals(opening,accepted.State));
+    }
+
+    private static SuefTileGrowthEstimate PrepareCore(SuefConsecutiveEconomicSession? session,
+        SuefRecomposedFirstPublication? recomposed,WorldState opening,FoundationActivityCommodityDemandPolicy demand,
+        CivilizationId owner,ulong horizonMicro,int maxCohorts,BigInteger cost,SuefGrowthParent[] parents,
+        SuefPrimaryProduction primary,FoundationTileSpecializationState specialization,
+        Func<IReadOnlyList<FoundationPhysicalPresenceDemand>> readInstalled,SuefTileOpportunityAccounting accounting,
+        SuefMarketSignals signals,Func<bool> isCurrent)
+    {
+        SuefTileGrowthEstimate Missing(SuefAiGrowthEvidence reason,int count,BigInteger amount)
+            =>new(session,opening,owner,reason,count,amount,recomposed:recomposed);
         var people=opening.Workers.Workers.ToDictionary(w=>w.Id);
         var byNode=people.Values.ToLookup(w=>w.TacticalTileId!.Value);
         const ulong whole=FoundationTileProductivityLaw.Whole;
@@ -95,7 +153,7 @@ internal sealed class SuefTileGrowthEstimate
         foreach(var node in nodes)
         {
             var residents=byNode[node].ToArray();
-            var active=session.TileSpecialization.Read(node);
+            var active=specialization.Read(node);
             // Do not silently remove unpriced birthplaces or inspect
             // foreign production. Empty/unresolved activities are a
             // later extension of the ordinary-entry counterfactual.
@@ -113,9 +171,7 @@ internal sealed class SuefTileGrowthEstimate
             if(rates.Length!=1)throw new InvalidOperationException("Require occupation-independent newborn demand.");
             return rates[0];
         });
-        var installed=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand).Demand.ToLookup(r=>r.Node);
-        var accounting=SuefTileOpportunityAccounting.From(prior,provider.SettleExperimentalMaintenance);
-        var signals=SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines);
+        var installed=readInstalled().ToLookup(r=>r.Node);
         var results=new List<SuefTileGrowthCohort>();
         foreach(var nodeGroup in groups.GroupBy(g=>g.Key.Node))
         {
@@ -143,7 +199,7 @@ internal sealed class SuefTileGrowthEstimate
             }
         }
         if(results.Sum(r=>r.ParentCount)!=parents.Length||results.Count>maxCohorts||
-            !ReferenceEquals(opening,session.Current)||!ReferenceEquals(prior,session.LatestAccepted))
+            !isCurrent())
             throw new InvalidOperationException("Growth estimate violated opening, lottery weight or budget.");
         BigInteger? expected=results.All(r=>r.IncrementalResultScaled.HasValue)?
             SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(results.Select(r=>(r.ParentCount,r.IncrementalResultScaled!.Value))):null;
@@ -153,6 +209,6 @@ internal sealed class SuefTileGrowthEstimate
             FoundationEconomicOpportunityKind.DemographicGrowth,owner.Value,whole,cost,
             BigInteger.Zero,expected.Value),horizonMicro):null;
         return new(session,opening,owner,SuefAiGrowthEvidence.CompleteConditional,
-            parents.Length,cost,results.ToArray(),expected,score);
+            parents.Length,cost,results.ToArray(),expected,score,recomposed);
     }
 }

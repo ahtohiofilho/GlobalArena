@@ -36,6 +36,17 @@ internal static class SuefAiGrowthEventGate
         if(accepted is null) return SuefAiGrowthTrigger.None;
         if(!ReferenceEquals(accepted.State,opening))
             throw new ArgumentException("Event evidence must be the current accepted opening.");
+        return DetectCore(opening,prior,owner,price,reserve,planningInputsChanged,
+            SuefLocalEconomicEvents.AffectedNodes(accepted).Concat(accepted.Witness.MarketEventNodes)
+                .Concat(accepted.Witness.LogisticsEventNodes),compareMigration,productiveMoneyMicro,logisticsMoneyMicro,
+            nutritionThresholdBasisPoints);
+    }
+
+    internal static SuefAiGrowthTrigger DetectCore(WorldState opening,WorldState? prior,
+        CivilizationId owner,SuefPurchasedGrowthPricePolicy price,BigInteger reserve,bool planningInputsChanged,
+        IEnumerable<PhysicalTacticalTileId> localEvents,bool compareMigration=false,
+        ulong productiveMoneyMicro=0,ulong logisticsMoneyMicro=0,uint? nutritionThresholdBasisPoints=null)
+    {
         var result=planningInputsChanged?SuefAiGrowthTrigger.PlanningInputsChanged:SuefAiGrowthTrigger.None;
         if(prior is null) return result|SuefAiGrowthTrigger.FirstAcceptedClose;
 
@@ -72,9 +83,7 @@ internal static class SuefAiGrowthEventGate
         // node, including travel origins. No scan of undiscovered geography.
         var nodes=before.Concat(after).Where(w=>w.TacticalTileId.HasValue)
             .Select(w=>w.TacticalTileId!.Value).ToHashSet();
-        if(SuefLocalEconomicEvents.AffectedNodes(accepted)
-            .Concat(accepted.Witness.MarketEventNodes).Concat(accepted.Witness.LogisticsEventNodes)
-            .Any(nodes.Contains))
+        if(localEvents.Any(nodes.Contains))
             result|=SuefAiGrowthTrigger.LocalEconomicEvent;
 
         bool Affordable(WorldState state)
