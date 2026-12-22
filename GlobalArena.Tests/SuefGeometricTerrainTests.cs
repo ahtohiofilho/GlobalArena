@@ -301,8 +301,13 @@ public sealed class SuefGeometricTerrainTests
         // physical digest or economic profiles. Audit the actual cut
         // depths rather than using their mean or maximum depth.
         const long diagnosticDepth=10_000;
-        var weighted=SuefGeometricWater.Read(world.Topology,world.Geometry,world.Relief,world.Geography,
-            world.Retention,world.Soil,diagnosticDepth);
+        var calibrated=SuefPreparedFaultWorld.Prepare(donor,true,
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,diagnosticDepth),100_000_000UL));
+        Assert.NotEqual(world.Sha256Hex,calibrated.Sha256Hex);
+        Assert.Throws<InvalidOperationException>(()=>SuefRecomposedGeographyBinding.FromPrepared(world)
+            .RequireExact(SuefRecomposedGeographyBinding.FromPrepared(calibrated)));
+        Console.WriteLine($"GA_CALIBRATED_WORLD_DIGEST {calibrated.Sha256Hex.ToUpperInvariant()}");
+        var weighted=calibrated.WaterGeometry;
         Assert.Equal(water.Borders.Count,weighted.Borders.Count);
         long minEffective=long.MaxValue,maxEffective=0;
         int reduced=0;
@@ -336,7 +341,7 @@ public sealed class SuefGeometricTerrainTests
         Assert.True(reduced>0&&maxEffective>0);
         // Explicit physical candidate, not an active default. Reuse
         // the same reference depth as the actual ocean cut diagnostic.
-        var riverSections=SuefRiverTransverseGeometry.Read(world,new(10_000,1_000,diagnosticDepth));
+        var riverSections=calibrated.RiverSections!;
         Assert.NotEmpty(riverSections.Reaches);
         Assert.Equal(world.Rivers.Rivers.Count,riverSections.Reaches.Count+riverSections.UnsupportedLinks.Count);
         int outside=0,asymmetric=0;
