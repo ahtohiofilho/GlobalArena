@@ -45,7 +45,10 @@ public sealed class SuefRecomposedLogisticsCapitalTests
         var replay=pending.Advance(empty,edgeConstruction:new[]{assignment});
         Assert.Equal(built.Hash,replay.Hash);
         Assert.True(Assert.Single(built.State.Constructions.Projects).IsActivated);
-        Assert.Equal((uint)project.RequiredWorkMicro,Assert.Single(built.Close.Physical.Timeline,s=>s.ConstructionProjectId==project.Id).DurationMicro);
+        var slice=Assert.Single(built.Close.Physical.Timeline,s=>s.ProjectId==project.Id);
+        Assert.Equal(worker.Id,slice.Worker);
+        Assert.Equal(PhysicalWorkerActivity.Other,slice.Activity);
+        Assert.Equal((uint)project.RequiredWorkMicro,slice.DurationMicro);
         Assert.Equal(funded,Profile(built).ActivatedCapitalMoneyMicro);
         Assert.Equal(funded,built.State.SuefCapitalTracking!.Read(key,funded).SurvivingMoneyMicro);
         Assert.Empty(built.Close.Physical.InstalledDemand!.Contributions);
