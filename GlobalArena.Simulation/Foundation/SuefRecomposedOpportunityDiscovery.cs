@@ -75,6 +75,8 @@ internal sealed partial class SuefRecomposedFirstPublication
         {
             var adjacency=physical.KnownLand(owner).Crossings.SelectMany(c=>new[]{(At:c.A,To:c.B),(At:c.B,To:c.A)})
                 .Distinct().ToLookup(c=>c.At,c=>c.To);
+            var visited=_provider.Primary.Minerals is null?null:opening.SuefExploration!.Observations
+                .Where(o=>o.Owner==owner).SelectMany(o=>o.VisitedTiles).ToHashSet();
             foreach(var group in own)
                 foreach(var worker in group)
                     foreach(var target in adjacency[group.Key].Select(c=>c.To).Distinct())
@@ -82,8 +84,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                         if(residents[target].Any(w=>w.Owner!=owner))continue;
                         // Avoid pricing unexplored mineral opportunities in
                         // a counterfactual. A visited tile is locally assessed.
-                        if(_provider.Primary.Minerals is not null&&
-                            !opening.SuefExploration!.Observations.Any(o=>o.Owner==owner&&o.VisitedTiles.Contains(target)))continue;
+                        if(visited is not null&&!visited.Contains(target))continue;
                         var step=new SuefFounderStep(owner,worker.Id,group.Key,target);
                         PhysicalTacticalEdgeId edge;
                         try{edge=physical.RequireKnownTimedEdge(step);}
@@ -146,7 +147,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                     oldH.ReadProductionEfficiency(old,prior.Treasury.LastSettledEconomicCycleOrdinal),
                     newH.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal),threshold));
             }
-            migrations.AddRange(previous.Migrations.Where(orderedMoves.Contains));
+            migrations.AddRange(previous.Migrations.Where(m=>orderedMoves.Contains(m)));
             // Builder may change with nutrition; retain the pending site
             // and reauthorize its current least-cost resident.
             var remainingSites=previous.Investments.Select(i=>i.Funding.Target.Node).ToHashSet();
