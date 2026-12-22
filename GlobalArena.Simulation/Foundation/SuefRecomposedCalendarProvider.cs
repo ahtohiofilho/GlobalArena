@@ -16,9 +16,12 @@ internal sealed class SuefRecomposedCalendarProvider
     internal FoundationInventoryDemandPolicy? InventoryDemand {get;}
     internal SuefCapitalLossPreviewPolicy? LossPolicy {get;}
     internal bool SettleMaintenance {get;}
-    internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false)
+    internal SuefPurchasedGrowthPricePolicy? PurchasedGrowth {get;}
+    internal SuefPreparedFaultWorld World=>_world;
+    internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false)
     {
         _world=consumers.World;
+        PurchasedGrowth=enableGrowth?consumers.Growth:null;
         if(enableMaintenance)
         {
             InventoryDemand=consumers.InventoryDemand??throw new ArgumentException("Maintenance needs configured inventory demand.");
