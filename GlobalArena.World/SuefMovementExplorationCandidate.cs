@@ -21,7 +21,8 @@ public sealed record SuefRegionalConnectionCandidate(
 /// combat, persistence, naval travel, or authoritative game state.</summary>
 public sealed class SuefMovementExplorationCandidate
 {
-    private readonly SuefRetentionIntegratedCandidate _surface;
+    private readonly SuefRetentionIntegratedCandidate? _surface;
+    private readonly SuefPreparedFaultWorld? _faultSurface;
     private readonly StrategicTopology _topology;
     private readonly HashSet<StrategicCellId> _known = new();
     private readonly HashSet<StrategicCellId> _visited = new();
@@ -30,7 +31,10 @@ public sealed class SuefMovementExplorationCandidate
     public int StepCount { get; private set; }
     public long EffortSpent { get; private set; }
     public long RiverCutoffRaw { get; }
-    internal SuefRetentionIntegratedCandidate PhysicalSurface => _surface;
+    internal object SurfaceSource => _faultSurface is { } fault ? fault : _surface!;
+    internal StrategicTopology PhysicalTopology => _topology;
+    internal SuefRetentionIntegratedCandidate PhysicalSurface => _surface??
+        throw new InvalidOperationException("Recomposed exploration cannot use the native donor surface.");
 
     public SuefMovementExplorationCandidate(SuefRetentionIntegratedCandidate surface,
         PhysicalTacticalTileId start, long? riverCutoffRaw = null)
@@ -42,11 +46,36 @@ public sealed class SuefMovementExplorationCandidate
         RiverCutoffRaw = surface.ResolveRiverCutoff(riverCutoffRaw ?? SuefRetentionIntegratedCandidate.ScaleCutoff(
             4_000_000, 10 * 48 * 48 + 2, _topology.Cells.Count));
         _rivers = surface.RiversForGameplay(RiverCutoffRaw).Select(r => r.Residual.Edge).ToHashSet();
+        Start(start);
+    }
+
+    // The materialized reach set is authoritative for this detached
+    // candidate. Never select the donor's rivers or a local-only cutoff.
+    public static SuefMovementExplorationCandidate FromPreparedFault(SuefPreparedFaultWorld world,
+        PhysicalTacticalTileId start) => new(world,start);
+
+    private SuefMovementExplorationCandidate(SuefPreparedFaultWorld world,PhysicalTacticalTileId start)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        _faultSurface=world;
+        _topology=world.Topology;
+        RiverCutoffRaw=world.Donor.Surface.GameplayRiverCutoffRaw??
+            throw new InvalidOperationException("Recomposed world has no bound river policy.");
+        _rivers=world.Rivers.Rivers.Where(r=>r.IsRiver&&r.Edge.HasValue)
+            .Select(r=>r.Edge!.Value).ToHashSet();
+        Start(start);
+    }
+
+    private void Start(PhysicalTacticalTileId start)
+    {
         if (!IsLocal(start) || !IsLand(start.FineStrategicCellId))
             throw new ArgumentException("The scout must start on a local terrestrial tile.", nameof(start));
         Position = start;
         Reveal();
     }
+
+    private SuefTerrainKind TerrainAt(StrategicCellId id)=>_faultSurface is { } fault?
+        fault.Soil[checked((int)id.Value-1)].Terrain:PhysicalSurface.TerrainAt(id);
 
     private bool IsLocal(PhysicalTacticalTileId id) =>
         id.IsValid && id.FineGoldbergParameters == _topology.Parameters &&
@@ -60,7 +89,7 @@ public sealed class SuefMovementExplorationCandidate
     // Only the discrete terrain/surface contract participates in movement.
     // All terrestrial categories remain walkable; their effort is categorical.
     private bool IsLand(StrategicCellId id) =>
-        _surface.SurfaceAt(id) == FoundationFineSurfaceKind.Land;
+        (_faultSurface is { } fault?fault.SurfaceAt(id):PhysicalSurface.SurfaceAt(id)) == FoundationFineSurfaceKind.Land;
 
     private void Reveal()
     {
@@ -75,7 +104,7 @@ public sealed class SuefMovementExplorationCandidate
 
     public SuefTerrainKind? KnownTerrainAt(PhysicalTacticalTileId id) =>
         IsLocal(id) && _known.Contains(id.FineStrategicCellId)
-            ? _surface.TerrainAt(id.FineStrategicCellId) : null;
+            ? TerrainAt(id.FineStrategicCellId) : null;
 
     private bool EdgeKnown(StrategicEdgeId edgeId)
     {
@@ -124,8 +153,8 @@ public sealed class SuefMovementExplorationCandidate
     {
         var crossing = KnownCrossingAt(from, to);
         if (!crossing.HasValue) return null;
-        return SuefTacticalMovementRules.StepEffort(_surface.TerrainAt(from.FineStrategicCellId),
-            _surface.TerrainAt(to.FineStrategicCellId), crossing.Value);
+        return SuefTacticalMovementRules.StepEffort(TerrainAt(from.FineStrategicCellId),
+            TerrainAt(to.FineStrategicCellId), crossing.Value);
     }
 
     public SuefExplorationStepResult TryStep(PhysicalTacticalTileId target)
@@ -293,7 +322,9 @@ public sealed class SuefMovementExplorationCandidate
     {
         if (riverCutoffRaw != RiverCutoffRaw)
             throw new ArgumentException("Review must use the same river mask as movement.", nameof(riverCutoffRaw));
-        var document = XDocument.Parse(_surface.RenderForReview(
+        if(_faultSurface is not null)
+            throw new NotSupportedException("Native SVG review cannot render recomposed exploration.");
+        var document = XDocument.Parse(PhysicalSurface.RenderForReview(
             Position.FineStrategicCellId, radius, RiverCutoffRaw));
         var root = document.Root!;
         XNamespace ns = root.Name.Namespace;
