@@ -96,6 +96,33 @@ public sealed class SuefRecomposedAquaticProviderTests
             }
         }
         Assert.True(water>0&&river>0&&blocked>0);
+        // Compare actual operational river reaches to the common width
+        // scale currently used by ocean borders and internal cuts.
+        var comparisons=lab.Reaches.Values.Select(r=>SuefAquaticWidthCapacity.Compare(r.Geometry!.Value,
+            SuefRiverHydraulicGeometry.TransverseSpanMicro(world.Topology,world.Geometry,r.Edge),
+            policy.RiverReferenceFlow)).ToArray();
+        Assert.NotEmpty(comparisons);
+        var referenceEnvelope=comparisons.Min(r=>r.ReferenceWidthAtSpanMicro);
+        var incompatible=comparisons.Count(r=>r.LegacyEquivalentWidthMicro>r.TransverseSpanMicro);
+        Assert.True(referenceEnvelope>0);
+        Assert.True(incompatible>0);
+        var maxEquivalent=comparisons.Max(r=>r.LegacyEquivalentWidthMicro);
+        var maxSea=world.WaterGeometry.Borders.Values.Where(b=>b.DirectPassage).Max(b=>b.Wet.WidthMicro);
+        var minSea=world.WaterGeometry.Borders.Values.Where(b=>b.DirectPassage).Min(b=>b.Wet.WidthMicro);
+        // The envelope is evidence only. Using it for this explicit
+        // hypothetical calibration neither clamps channels nor chooses
+        // a default river depth or changes any active cargo quote.
+        foreach(var r in lab.Reaches.Values)
+        {
+            var compared=comparisons.Single(c=>c.Edge==r.Edge);
+            var candidate=SuefAquaticWidthCapacity.CandidateSection(r.Geometry!.Value,new(referenceEnvelope,1_000L));
+            Assert.InRange(candidate.WidthMicro,1L,compared.TransverseSpanMicro);
+            Assert.Equal(FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(candidate.WidthMicro,
+                SuefGeometricCrossing.Scale,policy.RiverReferenceCargo),
+                SuefAquaticWidthCapacity.ForWidth(candidate.WidthMicro,policy.RiverReferenceCargo));
+        }
+        Console.WriteLine($"GA_AQUATIC_CALIBRATION rivers={comparisons.Length} incompatible={incompatible} reference_width_envelope={referenceEnvelope} min_transverse={comparisons.Min(r=>r.TransverseSpanMicro)} max_transverse={comparisons.Max(r=>r.TransverseSpanMicro)} min_legacy_equivalent={comparisons.Min(r=>r.LegacyEquivalentWidthMicro)} max_legacy_equivalent={maxEquivalent} min_open_width={minSea} max_open_width={maxSea} flow_ref={policy.RiverReferenceFlow} cargo_ref={policy.RiverReferenceCargo}");
+
         // Actual narrower-than-nominal water contact, admitted from the
         // same immutable world and a two-tile known territory.
         var narrow=world.WaterGeometry.Borders.Values
