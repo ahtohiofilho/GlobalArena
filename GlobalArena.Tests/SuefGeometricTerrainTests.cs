@@ -27,6 +27,32 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(2*slope,smaller.Gradient,12);
     }
 
+    [Theory]
+    [InlineData(0,0)]
+    [InlineData(125000,0)]
+    [InlineData(250000,500000)]
+    [InlineData(375000,1000000)]
+    [InlineData(1732050,1000000)]
+    public void FixedPointRockUsesExistingCoverageLaw(int gradient,int coverage)
+        =>Assert.Equal(coverage,SuefGeometricProductiveArea.CoverageMicro(gradient));
+
+    [Fact]
+    public void GeometricProductivityUsesOnlyAvailableSoilAndExposedRock()
+    {
+        var refs=new SuefPrimaryProductionReferences(1_000_000,1_000_000,1_000_000);
+        var flat=SuefTierPrimaryProductionLab.GeometricTile(refs,0,750_000,true,0);
+        var half=SuefTierPrimaryProductionLab.GeometricTile(refs,0,750_000,true,500_000);
+        var rock=SuefTierPrimaryProductionLab.GeometricTile(refs,0,750_000,true,1_000_000);
+        Assert.Equal(flat.Crops.Select(q=>q/2).ToArray(),half.Crops.ToArray());
+        Assert.All(rock.Crops,q=>Assert.Equal(0UL,q));
+        Assert.Equal(1_000_000UL,flat.Wood);Assert.Equal(500_000UL,half.Wood);Assert.Equal(0UL,rock.Wood);
+        Assert.Equal(500_000UL,flat.Stone);Assert.Equal(750_000UL,half.Stone);Assert.Equal(1_000_000UL,rock.Stone);
+        var snow=SuefTierPrimaryProductionLab.GeometricTile(refs,-700_000,750_000,true,1_000_000);
+        Assert.Equal(400_000UL,snow.Stone);Assert.Equal(0UL,snow.Wood);Assert.All(snow.Crops,q=>Assert.Equal(0UL,q));
+        var water=SuefTierPrimaryProductionLab.GeometricTile(refs,0,750_000,false,1_000_000);
+        Assert.Equal(0UL,water.Wood);Assert.Equal(0UL,water.Stone);Assert.All(water.Crops,q=>Assert.Equal(0UL,q));
+    }
+
     [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
@@ -36,6 +62,22 @@ public sealed class SuefGeometricTerrainTests
         var world=SuefPreparedFaultWorld.Prepare(donor,true);
         var read=world.GeometricTerrain;
         Assert.Same(read,world.GeometricTerrain);
+        Assert.Equal(read.Count,world.RockFractionMicro.Count);
+        Assert.Equal(world.RockFractionMicro.ToArray(),SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray());
+        for(int i=0;i<read.Count;i++)
+        {
+            Assert.InRange(world.RockFractionMicro[i],0,SuefGeometricProductiveArea.Scale);
+            Assert.InRange(Math.Abs(read[i].RockFraction-world.RockFractionMicro[i]/1_000_000d),0d,0.00002d);
+        }
+        using var digest=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach(int value in world.RockFractionMicro)
+        {
+            var bytes=new byte[4];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes,value);
+            digest.AppendData(bytes);
+        }
+        Console.WriteLine("GA_GEOMETRIC_ROCK_DIGEST "+Convert.ToHexString(digest.GetHashAndReset()));
+
         Assert.Equal(world.Topology.Cells.Count,read.Count);
         Assert.All(read,t=>
         {

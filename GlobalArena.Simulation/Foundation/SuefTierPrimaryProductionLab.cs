@@ -9,6 +9,40 @@ internal static class SuefTierPrimaryProductionLab
 {
     internal sealed record Tile(IReadOnlyList<ulong> Crops,ulong Wood,ulong Stone);
 
+    // Final prepared geometry is authoritative for the recomposed economy.
+    // Keep legacy climate and snow responses, but replace the abstract
+    // crop slope penalty and stone relief bonus rather than stacking them.
+    internal static IReadOnlyList<Tile> Read(SuefPreparedFaultWorld world,SuefPrimaryProductionReferences references)
+    {
+        if(!references.SampledLocalRelief)throw new ArgumentException("Require geometric production profile.");
+        var result=new Tile[world.Soil.Count];
+        for(int i=0;i<result.Length;i++)
+        {
+            var t=world.Geography.Tiles[i];var s=world.Soil[i];
+            if(t.Cell!=s.Cell)throw new ArgumentException("Mismatched production tile.");
+            result[i]=GeometricTile(references,t.TemperatureRaw,s.EffectiveMoistureRaw,
+                world.SurfaceAt(t.Cell)==FoundationFineSurfaceKind.Land,world.RockFractionMicro[i]);
+        }
+        return Array.AsReadOnly(result);
+    }
+
+    internal static Tile GeometricTile(SuefPrimaryProductionReferences references,long temperature,long moisture,bool land,int rock)
+    {
+        const int scale=SuefGeometricProductiveArea.Scale;
+        if(rock<0||rock>scale)throw new ArgumentOutOfRangeException(nameof(rock));
+        var node=new AgriculturalNode(checked((int)temperature),checked((int)moisture),0,land);
+        ulong Available(ulong output)=>checked((ulong)((UInt128)output*(uint)(scale-rock)/scale));
+        var crops=CropCatalog.All.Select(c=>Available(FoundationLandClimateResponse.LimitAgriculturalOutput(
+            checked((ulong)((UInt128)references.CropYieldMicro*(uint)AgriculturalSuitability.Evaluate(c.Id,node)/scale)),
+            temperature))).ToArray();
+        // Reuse the prior stone floor, relief budget and snow accessibility.
+        // Both old relief inputs are replaced by one exposed-rock fraction.
+        return new(Array.AsReadOnly(crops),
+            land?Available(FoundationLandClimateResponse.LimitForestryOutput(references.WoodYieldMicro,temperature,moisture)):0UL,
+            land?FoundationLandClimateResponse.LimitStoneOutput(references.StoneYieldMicro,rock,rock,temperature):0UL);
+    }
+
+    // Historical compatibility audit only; not the recomposed provider.
     internal static IReadOnlyList<Tile> Read(SuefRecomposedFaultGeographyLab.Reading geography,
         IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,SuefPrimaryProductionReferences references)
     {

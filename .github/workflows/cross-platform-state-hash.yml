@@ -74,6 +74,20 @@ jobs:
         if: steps.impact.outputs.run == 'true'
         run: dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName~CanonicalWorldStateHasherTests" --logger "trx;LogFileName=state-hash.trx" --results-directory artifacts
 
+      - name: Validate changed geometric economic inputs
+        if: steps.impact.outputs.run == 'true' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA" "$HEAD_SHA" > changed-paths.txt
+          if grep -E '^GlobalArena.World/Suef(GeometricProductiveArea|GeometricTerrain|PreparedFaultWorld)\.cs$' changed-paths.txt >/dev/null; then
+            dotnet test GlobalArena.Tests/GlobalArena.Tests.csproj --configuration Release --no-build --filter "FullyQualifiedName~SuefGeometricTerrainTests" --logger 'console;verbosity=normal' | tee geometric-rock.log
+            grep -E 'GA_GEOMETRIC_ROCK_DIGEST [A-F0-9]{64}' geometric-rock.log
+          fi
+
       - name: Upload evidence
         if: always() && steps.impact.outputs.run == 'true'
         uses: actions/upload-artifact@v7
