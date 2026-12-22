@@ -12,6 +12,7 @@ internal sealed class SuefRecomposedGroundCoastProvider
     private readonly SuefPreparedFaultWorld _world;
     private readonly Dictionary<PhysicalTacticalEdgeId,PhysicalTransportEdgeRuntimeRecord> _rows;
     private readonly Dictionary<PhysicalTacticalEdgeId,ulong> _groundEffort;
+    private readonly Dictionary<PhysicalTacticalEdgeId,SuefGeometricCrossing.Reading> _groundGeometry;
     internal RuntimeWorldBinding Binding {get;}
     private SuefPreparedLandFreight Ground {get;}
     internal IReadOnlyList<PhysicalTransportEdgeRuntimeRecord> Stock {get;}
@@ -21,12 +22,23 @@ internal sealed class SuefRecomposedGroundCoastProvider
         _world=consumers.World;Binding=RuntimeWorldBinding.FromRecomposedSuef(_world);
         Ground=SuefPreparedLandFreight.FromPreparedFault(consumers,out var inventory);
         Stock=inventory.Edges;
+        _groundGeometry=consumers.Logistics.Quotes.Where(q=>q.GroundGeometry.HasValue)
+            .ToDictionary(q=>new PhysicalTacticalEdgeId(_world.Topology.Parameters,q.Edge),q=>q.GroundGeometry!.Value);
         _rows=Stock.ToDictionary(r=>r.Edge);
         _groundEffort=consumers.Logistics.Quotes.Where(q=>q.GroundEffort.HasValue)
             .ToDictionary(q=>new PhysicalTacticalEdgeId(_world.Topology.Parameters,q.Edge),q=>q.GroundEffort!.Value);
     }
     internal PhysicalTransportEdgeRuntimeRecord NaturalStock(PhysicalTacticalEdgeId edge)=>_rows[edge];
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_groundEffort[edge];
+    // Direction is an explicit endpoint, not a new unit attribute.
+    internal SuefGeometricCrossing.Reading GroundGeometry(PhysicalTacticalEdgeId edge,PhysicalTacticalTileId from)
+    {
+        var reading=_groundGeometry[edge];
+        var cells=_world.Topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds;
+        if(from==new PhysicalTacticalTileId(_world.Topology.Parameters,cells[0]))return reading;
+        if(from==new PhysicalTacticalTileId(_world.Topology.Parameters,cells[1]))return reading.Reverse();
+        throw new ArgumentException("Require an incident departure tile.",nameof(from));
+    }
 
     internal Opening CaptureOpening(WorldState state,CivilizationId owner)
     {
