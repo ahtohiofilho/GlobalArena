@@ -25,10 +25,11 @@ void fragment() {
     ALBEDO = terrain_tint.rgb * (0.88 + 0.20 * grain);
     ROUGHNESS = 0.94;
     SPECULAR = 0.12;
-    // Negative water selector means exposed aquatic BED only.
-    // Alpha is a continuous material weight, never transparency.
+    // -1: aquatic bed slope blend. -2: actual structural fault scarp.
+    // Both use the same globe-fixed rock material. Only the former
+    // can blend with sand. Alpha is a weight, never transparency.
     if (open_water < -0.5) {
-        float cover = clamp(terrain_tint.a, 0.0, 1.0);
+        float cover = open_water < -1.5 ? 1.0 : clamp(terrain_tint.a, 0.0, 1.0);
         vec3 q = terrain_pos * 5.0;
         float stone = texture(grain_atlas, q.yz).r * w.x
                     + texture(grain_atlas, q.xz).r * w.y
