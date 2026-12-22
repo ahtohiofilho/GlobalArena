@@ -145,6 +145,32 @@ public sealed class SuefTileMultiOwnerPreviewTests
         Assert.Equal(explicitControl.Hash,manualClose.Publication.Hash);
         Assert.Same(opening,session.Current);
 
+        var scheduled=session.ForkForDiagnostics();
+        var request=new SuefTileAutomationRequest(owner,2,2L,int.MaxValue,100,1000L,BigInteger.Zero);
+        var scheduledClose=scheduled.AdvanceWithTileAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,scheduledClose.Status);
+        Assert.Equal(node,scheduledClose.AssessedTile!.Value);
+        Assert.Equal(controlClose.Hash,scheduledClose.Publication.Hash);
+        Assert.Equal(expectedOrders.ToArray(),scheduledClose.SubmittedAutomaticOrders.ToArray());
+        Assert.Equal(0,scheduledClose.RemainingTiles);
+        var deferred=session.ForkForDiagnostics();
+        var ordinary=session.ForkForDiagnostics().Advance(commands);
+        var deferredClose=deferred.AdvanceWithTileAutomation(request with {MaxQuotes=1},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredClose.Status);
+        Assert.Equal(SuefTerritorialBudgetLimit.OccupationWork,deferredClose.BudgetLimit!.Value);
+        Assert.Equal(ordinary.Hash,deferredClose.Publication.Hash);
+        Assert.Equal(1,deferredClose.RemainingTiles);
+        Assert.Empty(deferredClose.SubmittedAutomaticOrders);
+        var resumed=deferred.AdvanceWithTileAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,resumed.Status);
+        Assert.Equal(node,resumed.AssessedTile!.Value);
+        Assert.Equal(0,resumed.RemainingTiles);
+        var explicitScheduled=session.ForkForDiagnostics().AdvanceWithTileAutomation(
+            request with {MaxQuotes=1},commands,occupationOrders:explicitOrders);
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,explicitScheduled.Status);
+        Assert.Equal(explicitControl.Hash,explicitScheduled.Publication.Hash);
+        Assert.Empty(explicitScheduled.SubmittedAutomaticOrders);
+
         var automaticClose=session.AdvanceWithTileNutritionHorizon(horizon,BigInteger.Zero,commands);
         Assert.False(automaticClose.DeferredForExplicitOrders);
         Assert.Equal(expectedOrders.ToArray(),automaticClose.SubmittedAutomaticOrders.ToArray());
