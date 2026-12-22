@@ -624,14 +624,17 @@ public static class FoundationRiverShadowMarket
             graphs.Keys.Any(s => !taxes.ContainsKey(s)) ||
             taxes.Any(p => !p.Key.IsValid || p.Value > Basis) ||
             graphs.Any(p => p.Key != p.Value.Seller) ||
-            graphs.Values.Select(g => g.Identity).Distinct().Count() > 1)
+            graphs.Values.Select(g=>(g.RecomposedBinding,
+                Native:g.RecomposedBinding is null?g.Identity:null)).Distinct().Count()>1)
             throw new ArgumentException("Inconsistent detached mixed market inputs.");
         if (graphs.Count > 0)
         {
-            var identity = graphs.Values.First().Identity;
+            var graph=graphs.Values.First();
+            var parameters=graph.PhysicalParameters;
+            ulong count=graph.RecomposedBinding is null?(ulong)graph.Identity.TileCount:parameters.StrategicCellCount;
             if (market.SupplyLots.Select(l => l.Tile).Concat(market.MarketDemand.Select(d => d.Tile))
-                .Any(t => !t.IsValid || t.FineGoldbergParameters != identity.PhysicalParameters ||
-                    t.FineStrategicCellId.Value > (ulong)identity.TileCount))
+                .Any(t => !t.IsValid || t.FineGoldbergParameters != parameters ||
+                    t.FineStrategicCellId.Value > count))
                 throw new ArgumentException("Market tile outside the prepared physical domain.");
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),

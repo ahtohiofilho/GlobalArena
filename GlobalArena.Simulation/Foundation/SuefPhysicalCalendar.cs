@@ -126,6 +126,30 @@ internal sealed class SuefPhysicalCalendar
         return opening;
     }
 
+    // Same ending-state visibility boundary as the native settlement.
+    // The private calendar fork may contain an unfinished crossing;
+    // its worker stays at the origin and has acquired no new knowledge.
+    internal SuefRecomposedLogisticsOpeningProvider.Capture CaptureRecomposedSettlementLogistics(
+        SuefRecomposedLogisticsOpeningProvider provider)
+    {
+        if(!ReferenceEquals(Ending,_endingSession.Current)||
+            new CanonicalWorldStateHasher().Compute(Ending)!=After)
+            throw new InvalidOperationException("Calendar ending evidence changed.");
+        var result=provider.CaptureCalendarEnding(_endingSession);
+        RequireSettlementKnowledge(result.Land);
+        return result;
+    }
+
+    internal void RequireSettlementKnowledge(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land)
+    {
+        foreach(var lot in Market.SupplyLots)
+            if(!land[lot.Owner].KnownLand.Contains(lot.Tile))
+                throw new InvalidOperationException("Production is outside seller settlement knowledge.");
+        foreach(var row in Market.DemandByCivilization)
+            if(!land[row.Owner].KnownLand.Contains(row.Tile))
+                throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
+    }
+
     internal Session ForkPublished(WorldState published,bool allowAssignedNewborns=false,
         IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
     {

@@ -1,0 +1,54 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Private first-close proposal using the same physical scheduler,
+// allocator, financial reconciliation and shared logistics history as
+// native SUEF. No duplicate economic engine and no monetary authority.
+internal sealed class SuefRecomposedEconomicClose
+{
+    internal SuefPhysicalCalendar Physical {get;}
+    internal SuefEconomicCycle Economic {get;}
+    internal IReadOnlyList<FoundationPriorNodeWork> ClosedWork {get;}
+    internal IReadOnlyDictionary<CivilizationId,BigInteger> Credits {get;}
+
+    private SuefRecomposedEconomicClose(SuefPhysicalCalendar physical,SuefEconomicCycle economic)
+    {
+        Physical=physical;Economic=economic;
+        var owners=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
+        ClosedWork=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,owners));
+        var credits=economic.Result.Accounting.Accounts.ToDictionary(a=>a.Civilization,
+            a=>a.SellerNetScaled+a.RevenueTaxScaled+a.TollIncomeScaled);
+        if(credits.Values.Any(c=>c.Sign<0)||
+            credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c)!=economic.Result.Market.TreasuryCreditScaled)
+            throw new InvalidOperationException("Proposed credits do not reconcile.");
+        Credits=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(credits);
+    }
+
+    internal static SuefRecomposedEconomicClose Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
+        SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(settlement);
+        ArgumentNullException.ThrowIfNull(policy);
+        var beginning=session.Current;
+        var roster=beginning.Civilizations.Civilizations;
+        var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
+        if(beginning.WorldBinding!=provider.Binding||beginning.Revision!=0UL||beginning.Treasury.IsInitialized||
+            !ReferenceEquals(policy.Cargo,settlement.Cargo)||!roster.ToHashSet().SetEquals(taxes.Keys))
+            throw new ArgumentException("First recomposed close requires exact opening, cargo policy and tax roster.");
+        policy.RequireValid();
+        var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider);
+        var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics);
+        var economic=SuefEconomicCycle.Close(1UL,null,policy,opening.Shared,opening.Land,
+            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
+        if(!ReferenceEquals(session.Current,beginning))
+            throw new InvalidOperationException("Source changed during recomposed close proposal.");
+        return new(physical,economic);
+    }
+}

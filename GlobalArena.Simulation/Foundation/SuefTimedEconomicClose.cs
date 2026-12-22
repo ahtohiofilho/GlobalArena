@@ -291,12 +291,7 @@ internal sealed class SuefTimedEconomicClose
         var opening=physical.CaptureSettlementLogistics(effectiveProvider,previous);
         // Supply and worker-backed demand locations must be known to their
         // own civilization, even if not known to every other seller.
-        foreach(var lot in physical.Market.SupplyLots)
-            if (!opening.Land[lot.Owner].KnownLand.Contains(lot.Tile))
-                throw new InvalidOperationException("Production is outside seller settlement knowledge.");
-        foreach(var row in physical.Market.DemandByCivilization)
-            if (!opening.Land[row.Owner].KnownLand.Contains(row.Tile))
-                throw new InvalidOperationException("Demand is outside owner settlement knowledge.");
+        physical.RequireSettlementKnowledge(opening.Land);
         var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Economic,policy,opening.Shared,opening.Land,
             physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro,effectiveProvider,physical.MilitaryLastLeg,physical.MilitaryGroundTraversals,physical.MilitaryCoastalTraversals,physical.MilitarySupplyOpening,physical.MilitaryNauticalTraversals);
         var accounting=economic.Result.Accounting;

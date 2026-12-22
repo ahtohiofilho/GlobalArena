@@ -9,12 +9,14 @@ internal sealed class SuefRecomposedCalendarProvider
 {
     private readonly SuefRecomposedGroundCoastProvider _ground;
     internal SuefPrimaryProduction Primary {get;}
+    internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers)
     {
         _ground=consumers.CreateGroundCoast();
         Primary=consumers.CreatePrimaryProduction();
-        if(Primary.Binding!=Binding)
+        Logistics=consumers.CreateLogisticsOpening(_ground);
+        if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
     }
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
