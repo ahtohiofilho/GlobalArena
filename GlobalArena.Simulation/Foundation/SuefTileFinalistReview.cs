@@ -4,7 +4,7 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal enum SuefTileFinalistKind { Specialization,Migration,ProductiveCapital,DemographicGrowth }
+internal enum SuefTileFinalistKind { Specialization,Migration,ProductiveCapital,DemographicGrowth,LogisticsCapital }
 internal enum SuefTileFinalistDeferralReason { NoConversion,ReserveNotSatisfied,TravelBeyondHorizon,GrowthEvidenceIncomplete }
 internal sealed record SuefTileFinalistDeferral(SuefTileFinalistKind Kind,SuefTileFinalistDeferralReason Reason);
 
