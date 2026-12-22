@@ -28,8 +28,19 @@ public sealed record FoundationLogisticsResourceQuote(
     ulong ObservedCargoMicro, ulong ForwardNextSurchargeHalfMicro,
     ulong ReverseNextSurchargeHalfMicro)
 {
-    public ulong ForwardNextRateHalfMicro => checked(Profile.ForwardFreeHalfMicro + ForwardNextSurchargeHalfMicro);
-    public ulong ReverseNextRateHalfMicro => checked(Profile.ReverseFreeHalfMicro + ReverseNextSurchargeHalfMicro);
+    private FoundationWideMoney _forward=new(ForwardNextSurchargeHalfMicro);
+    private FoundationWideMoney _reverse=new(ReverseNextSurchargeHalfMicro);
+    public ulong ForwardNextSurchargeHalfMicro {get=>_forward.ToUInt64();init=>_forward=new(value);}
+    public ulong ReverseNextSurchargeHalfMicro {get=>_reverse.ToUInt64();init=>_reverse=new(value);}
+    internal FoundationWideMoney ForwardExact {get=>_forward;init=>_forward=value;}
+    internal FoundationWideMoney ReverseExact {get=>_reverse;init=>_reverse=value;}
+    internal FoundationWideMoney ForwardExactRate=>new FoundationWideMoney(Profile.ForwardFreeHalfMicro)+_forward;
+    internal FoundationWideMoney ReverseExactRate=>new FoundationWideMoney(Profile.ReverseFreeHalfMicro)+_reverse;
+    internal bool HasSurcharge=>_forward!=default||_reverse!=default;
+    internal bool RequiresWideRate=>ForwardExactRate.Tier!=0||ReverseExactRate.Tier!=0;
+    public ulong ForwardNextRateHalfMicro => ForwardExactRate.ToUInt64();
+    public ulong ReverseNextRateHalfMicro => ReverseExactRate.ToUInt64();
+    public override string ToString()=>$"{Profile.Resource}: {_forward.Exact}/{_reverse.Exact}";
 }
 
 /// <summary>R246B3A detached integrated resource quotation. All input
@@ -197,6 +208,34 @@ public static class FoundationLogisticsResourceCongestionPreview
         return NextCore(rows, cargo, smoothingDenominator, previous);
     }
 
+    // Shared recomposed history can now carry extreme calibrated prices
+    // without narrowing. Noncalibrated resources keep the old checked
+    // behavior until the universal route/settlement migration.
+    internal static IReadOnlyList<FoundationLogisticsResourceQuote> NextSparseExact(
+        IEnumerable<FoundationLogisticsResourceProfile> profiles,
+        IEnumerable<FoundationLogisticsResourceLoad> loads,uint smoothingDenominator,
+        IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> previous)
+    {
+        var rows=profiles.ToDictionary(p=>p.Resource);
+        var cargo=loads.ToDictionary(l=>l.Resource,l=>l.CargoMicro);
+        if(smoothingDenominator==0||cargo.Keys.Any(k=>!rows.ContainsKey(k))||previous.Keys.Any(k=>!rows.ContainsKey(k)))
+            throw new InvalidOperationException("Unknown resource or invalid smoothing in exact candidate update.");
+        var result=new List<FoundationLogisticsResourceQuote>(rows.Count);
+        foreach(var p in rows.Values.OrderBy(p=>p.Resource.Kind).ThenBy(p=>p.Resource.Primary).ThenBy(p=>p.Resource.Secondary))
+        {
+            ulong capacity=EffectiveReference(p),load=cargo.GetValueOrDefault(p.Resource);
+            var prior=previous.GetValueOrDefault(p.Resource);
+            FoundationWideMoney Update(ulong free,FoundationWideMoney old)=>p.FractionalReference is { } exact?
+                FoundationCapitalSensitiveCongestionPreview.NextFiniteSurcharge(free,old,load,exact,p.PrimitiveSensitivityMicro,smoothingDenominator):
+                new FoundationWideMoney(FoundationCapitalSensitiveCongestionPreview.NextSurcharge(
+                    free,old.ToUInt64(),load,capacity,p.PrimitiveSensitivityMicro,smoothingDenominator,
+                    p.ActivatedCapitalMoneyMicro,p.ReferenceConstructionMoneyMicro));
+            result.Add(new(p,capacity,load,0UL,0UL)
+                {ForwardExact=Update(p.ForwardFreeHalfMicro,prior.Forward),ReverseExact=Update(p.ReverseFreeHalfMicro,prior.Reverse)});
+        }
+        return result.AsReadOnly();
+    }
+
     // Opening-only physical rebase. No observed traffic, target rate or
     // historical relaxation is evaluated at this boundary.
     internal static FoundationLogisticsResourceQuote RebaseOpening(
@@ -204,8 +243,8 @@ public static class FoundationLogisticsResourceCongestionPreview
     {
         if(previous is not null && previous.Profile.Resource!=profile.Resource)
             throw new ArgumentException("Congestion memory belongs to another resource.");
-        return new(profile,EffectiveReference(profile),previous?.ObservedCargoMicro??0UL,
-            previous?.ForwardNextSurchargeHalfMicro??0UL,previous?.ReverseNextSurchargeHalfMicro??0UL);
+        return new(profile,EffectiveReference(profile),previous?.ObservedCargoMicro??0UL,0UL,0UL)
+            {ForwardExact=previous?.ForwardExact??default,ReverseExact=previous?.ReverseExact??default};
     }
 
     private static ulong EffectiveReference(FoundationLogisticsResourceProfile p)
