@@ -43,6 +43,7 @@ internal static class FoundationUniversalUseConsolidationPreview
             FoundationLogisticsResourceKind.MaritimeAccess => FoundationUseConsolidationKind.MaritimeAccess,
             FoundationLogisticsResourceKind.RiverBankAccess => FoundationUseConsolidationKind.RiverBankAccess,
             FoundationLogisticsResourceKind.RiverHalfReach => FoundationUseConsolidationKind.RiverHalfReach,
+            FoundationLogisticsResourceKind.OpenWaterBorder => FoundationUseConsolidationKind.OpenSeaEdge,
             _ => throw new ArgumentOutOfRangeException(nameof(key))
         },key.Primary,key.Secondary);
 
