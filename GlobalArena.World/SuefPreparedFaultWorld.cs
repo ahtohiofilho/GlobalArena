@@ -10,7 +10,7 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=6;
+    public const int FormatVersion=7;
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
