@@ -360,6 +360,13 @@ public sealed class SuefGeometricTerrainTests
                 Assert.Equal(s.FirstWidthMicro+s.SecondWidthMicro,s.Section.WidthMicro);
                 Assert.Equal(2L*s.DepthMicro,s.Section.MaximumDepthSumRaw);
                 Assert.InRange(s.Section.EffectiveWidthMicro!.Value,1L,s.Section.WidthMicro);
+                decimal target=(decimal)riverSections.Calibration.WidthMicro*riverSections.Calibration.DepthMicro*reach.FlowRaw/
+                    (2m*SuefRiverTransverseGeometry.Scale*FoundationSpillNavigation.NavigationReferenceFlowRaw);
+                decimal quantization=2m+(s.Section.WidthMicro+2m*s.DepthMicro+2m)/(2m*SuefRiverTransverseGeometry.Scale);
+                Assert.InRange(target-s.Section.AreaMicro,0m,quantization);
+                Assert.Equal((ulong)s.Section.EffectiveWidthMicro.Value,
+                    SuefAquaticWidthCapacity.ForSection(s.Section,1_000_000UL));
+
                 if(s.FirstWidthMicro!=s.SecondWidthMicro)asymmetric++;
                 foreach(long value in new[]{(long)s.Index,s.First.RunMicro,s.First.RiseRaw,s.Second.RunMicro,s.Second.RiseRaw,
                     s.FirstWidthMicro,s.SecondWidthMicro,s.DepthMicro,s.Section.AreaMicro,s.Section.EffectiveWidthMicro!.Value})
