@@ -294,7 +294,7 @@ internal sealed class SuefAquaticResourceScope
         {
             if(!_serviceIndex.TryGetValue((from,to),out var service))
             {
-                var link=graph.LinkBetween(from,to);
+                var link=graph.LinkBetween(from,to)??throw new InvalidOperationException("Unknown exact physical adjacency.");
                 if(link.Kind!=FoundationMixedFreightLinkKind.Ground)
                     throw new InvalidOperationException("Unknown exact aquatic service.");
                 return new(from==link.A?link.AtoBHalfMicro:link.BtoAHalfMicro);
