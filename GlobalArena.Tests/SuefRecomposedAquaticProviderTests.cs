@@ -42,7 +42,7 @@ public sealed class SuefRecomposedAquaticProviderTests
                 Assert.Equal(q.Flow,reach!.FlowRaw);Assert.Equal(q.Capacity,reach.ReferenceCargoMicro);
                 var commercial=freight.QuoteCommercialReach(id,policy.RiverReferenceFlow,policy.RiverReferenceCargo)!;
                 Assert.Equal(q.Rate,commercial.FreeRate);
-                Assert.Equal(calibration is null?q.Capacity:SuefAquaticWidthCapacity.ForSection(
+                Assert.Equal(calibration is null?q.Capacity:SuefAquaticWidthCapacity.ForPreciseSection(
                     world.RiverSections!.Reaches[q.Geometry!.Value.Link].Limiting.Section,calibration.CargoPerGaWidth),commercial.ReferenceCargoMicro);
                 Assert.Equal(q.Rate,reach.FreeRate);Assert.Equal(q.FromVertex,reach.From);Assert.Equal(q.ToVertex,reach.To);
                 Assert.True(q.Geometry.HasValue);
@@ -140,8 +140,8 @@ public sealed class SuefRecomposedAquaticProviderTests
         var profile=freight.OpenWaterProfile(physical,policy.RiverReferenceCargo,policy.Sensitivity.RiverMicro)!;
         Assert.Equal(FoundationLogisticsResourceKind.OpenWaterBorder,profile.Resource.Kind);
         ulong density=calibration?.CargoPerGaWidth??policy.RiverReferenceCargo;
-        long width=calibration is null?narrow.Wet.WidthMicro:narrow.Wet.EffectiveWidthMicro!.Value;
-        Assert.Equal(SuefAquaticWidthCapacity.ForWidth(width,density),profile.NaturalReferenceCargoMicro);
+        long width=calibration is null?narrow.Wet.WidthMicro:narrow.Wet.EffectiveWidthPico!.Value;
+        Assert.Equal(SuefAquaticWidthCapacity.ForQuanta(width,calibration is null?1_000_000L:SuefGeometricWater.EffectiveScale,density),profile.NaturalReferenceCargoMicro);
         ulong full=SuefAquaticWidthCapacity.ForWidth(narrow.FullWidthMicro,density);
         Assert.True(profile.NaturalReferenceCargoMicro<full);
         var two= SuefRevealedTerritorySnapshot.FromPreparedFault(world,new[]{Tile(narrow.First),Tile(narrow.Second)});
@@ -231,7 +231,7 @@ public sealed class SuefRecomposedAquaticProviderTests
                 var id=new StrategicEdgeId(q.Profile.Resource.Primary);
                 var physicalReach=lab.Reaches[id];
                 var section=world.RiverSections!.Reaches[physicalReach.Geometry!.Value.Link].Limiting.Section;
-                Assert.Equal(SuefAquaticWidthCapacity.ForSection(section,density),q.Profile.NaturalReferenceCargoMicro);
+                Assert.Equal(SuefAquaticWidthCapacity.ForPreciseSection(section,density),q.Profile.NaturalReferenceCargoMicro);
                 Assert.Equal(1_000_000UL,q.ObservedCargoMicro);
             }
             Console.WriteLine($"GA_EFFECTIVE_RIVER_CLOSE halves={observed.Length} cargo=1000000 capacities={string.Join(",",observed.Select(q=>q.Profile.NaturalReferenceCargoMicro))} surcharges={string.Join(",",observed.Select(q=>q.ForwardNextSurchargeHalfMicro))}");

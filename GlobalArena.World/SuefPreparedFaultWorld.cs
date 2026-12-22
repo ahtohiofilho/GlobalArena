@@ -10,7 +10,7 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=9;
+    public const int FormatVersion=10;
     // Explicit opt-in experimental contract; no new default calibration.
     public sealed record AquaticCalibration(SuefRiverTransverseGeometry.Reference Dimensions,ulong CargoPerGaWidth);
     public AquaticCalibration? CalibratedAquatic {get;}
@@ -103,7 +103,7 @@ public sealed class SuefPreparedFaultWorld
         // geometry. No route permission or cargo policy is implied.
         void Section(SuefGeometricWater.Section s)
         {S(s.WidthMicro);S(s.MaximumDepthSumRaw);S(s.AreaMicro);
-            if(CalibratedAquatic is not null)S(s.EffectiveWidthMicro??throw new InvalidOperationException("Uncalibrated cut."));}
+            if(CalibratedAquatic is not null)S(s.EffectiveWidthPico??throw new InvalidOperationException("Uncalibrated precise cut."));}
         S(WaterGeometry.Tiles.Count);
         foreach(var t in WaterGeometry.Tiles.Values.OrderBy(t=>t.Cell.Value))
         {

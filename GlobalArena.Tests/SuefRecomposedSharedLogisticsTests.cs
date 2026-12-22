@@ -112,7 +112,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
             where a.Value<b.Value&&!contacts[a].Contains(b)
             from left in Shores(a)
             from right in Shores(b)
-            where left!=right&&!Adjacent(left).Contains(right)&&book.CanPass(a,middle.Cell,b)&&book.Quote(a,middle.Cell,b)!.Geometry.WidthMicro>=100_000
+            where left!=right&&!Adjacent(left).Contains(right)&&book.CanPass(a,middle.Cell,b)&&book.Quote(a,middle.Cell,b)!.Geometry.WidthQuanta>=book.WidthScale/10
             select (A:a,Middle:middle.Cell,B:b,Left:left,Right:right)).First();
         PhysicalTacticalTileId Tile(StrategicCellId id)=>new(world.Topology.Parameters,id);
         var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
@@ -158,10 +158,12 @@ public sealed class SuefRecomposedSharedLogisticsTests
         {
             var q=Assert.Single(actual,q=>q.Profile.Resource==SuefInteriorWaterTransit.Resource(load.Resource));
             Assert.Equal(load.CargoMicro,q.ObservedCargoMicro);
-            long physical=world.WaterGeometry.Tiles[load.Resource.Cell].Seams.Single(s=>
-                SuefInteriorWaterTransit.SeamKey.Of(load.Resource.Cell,s.First,s.Second)==load.Resource).Cut.WidthMicro;
-            Assert.InRange(load.WidthMicro,1L,physical);
-            Assert.Equal(SuefAquaticWidthCapacity.ForWidth(load.WidthMicro,
+            var section=world.WaterGeometry.Tiles[load.Resource.Cell].Seams.Single(s=>
+                SuefInteriorWaterTransit.SeamKey.Of(load.Resource.Cell,s.First,s.Second)==load.Resource).Cut;
+            Assert.Equal(book.WidthScale,load.WidthScale);
+            Assert.Equal(calibrated?section.EffectiveWidthPico!.Value:section.WidthMicro,load.WidthQuanta);
+            Assert.True(load.WidthQuanta>0);
+            Assert.Equal(SuefAquaticWidthCapacity.ForQuanta(load.WidthQuanta,load.WidthScale,
                 calibration?.CargoPerGaWidth??policy.RiverReferenceCargoMicro),q.Profile.NaturalReferenceCargoMicro);
             Assert.Equal(q.ForwardNextSurchargeHalfMicro,q.ReverseNextSurchargeHalfMicro);
         }
@@ -171,7 +173,8 @@ public sealed class SuefRecomposedSharedLogisticsTests
             var t=water.Tiles[candidate.Middle];
             var a=water.Borders.Values.Single(b=>(b.First==candidate.A&&b.Second==candidate.Middle)||(b.Second==candidate.A&&b.First==candidate.Middle));
             var b=water.Borders.Values.Single(b=>(b.First==candidate.B&&b.Second==candidate.Middle)||(b.Second==candidate.B&&b.First==candidate.Middle));
-            Assert.Equal(t.EffectiveCorridor(a.Edge,a.Quarters,b.Edge,b.Quarters).WidthMicro,passage.Geometry.WidthMicro);
+            Assert.Equal(t.PreciseEffectiveCorridor(a.Edge,a.Quarters,b.Edge,b.Quarters).WidthQuanta,passage.Geometry.WidthQuanta);
+            Assert.Equal(SuefGeometricWater.EffectiveScale,passage.Geometry.WidthScale);
             Assert.True(passage.Geometry.WidthMicro<t.CorridorWidthMicro(a.Edge,a.Quarters,b.Edge,b.Quarters));
         }
         var restored=shared.Restore(history.CaptureCheckpoint());

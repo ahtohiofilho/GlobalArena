@@ -17,7 +17,7 @@ public static class SuefRiverTransverseGeometry
     }
     public sealed record Reach(int Link,StrategicEdgeId Edge,long FlowRaw,IReadOnlyList<Sample> Samples)
     {
-        public Sample Limiting=>Samples.OrderBy(s=>s.Section.EffectiveWidthMicro!.Value).ThenBy(s=>s.Index).First();
+        public Sample Limiting=>Samples.OrderBy(s=>s.Section.EffectiveWidthPico!.Value).ThenBy(s=>s.Index).First();
         public long MinimumWidthMicro=>Samples.Min(s=>s.Section.WidthMicro);
         public long MinimumAreaMicro=>Samples.Min(s=>s.Section.AreaMicro);
         public bool WithinApproachSpan=>Samples.All(s=>s.WithinApproachSpan);

@@ -132,7 +132,7 @@ public sealed class SuefPreparedAquaticFreight
             !world.WaterGeometry.Borders.TryGetValue(edge.FineStrategicEdgeId,out var border)||!border.DirectPassage)
             throw new ArgumentException("Require a positive admitted geometric water border.");
         ulong capacity=world.CalibratedAquatic is { } calibration?
-            SuefAquaticWidthCapacity.ForSection(border.Wet,calibration.CargoPerGaWidth):
+            SuefAquaticWidthCapacity.ForPreciseSection(border.Wet,calibration.CargoPerGaWidth):
             SuefAquaticWidthCapacity.ForWidth(border.Wet.WidthMicro,referenceCargo);
         if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated border must not be admitted.");
         ulong rate=checked(2UL*_seaRate);
@@ -195,7 +195,7 @@ public sealed class SuefPreparedAquaticFreight
             ??throw new InvalidOperationException("Missing physical river reach.");
         if(!world.RiverSections!.Reaches.TryGetValue(geometry.Link,out var section))
             throw new InvalidOperationException("Missing calibrated commercial river section.");
-        ulong capacity=SuefAquaticWidthCapacity.ForSection(section.Limiting.Section,calibration.CargoPerGaWidth);
+        ulong capacity=SuefAquaticWidthCapacity.ForPreciseSection(section.Limiting.Section,calibration.CargoPerGaWidth);
         if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated river must not be admitted.");
         return old with {ReferenceCargoMicro=capacity};
     }
