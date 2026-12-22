@@ -15,9 +15,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
         ulong Additive, ulong SeaDistance, ulong Capability,
         FoundationCoastalRouteStep? GroundWitness);
     private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
-        ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale);
+        ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale,
+        FoundationMixedLocation? Arrival);
 
     private readonly Func<ulong,ulong,ulong> _seaQuote;
+    private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
@@ -46,9 +48,10 @@ public sealed class FoundationDirectAutonomyRoutePreview
         IReadOnlyList<FoundationMixedLocation> locations,IReadOnlyList<FoundationSpillMixedLink> links,
         IReadOnlySet<FoundationAquaticBankAccess> allowed,bool includesRiverNavigation,
         ulong seaReference,Func<FoundationAquaticBankAccess,ulong> originCapability,
-        Func<ulong,ulong,ulong> seaQuote,IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
+        Func<ulong,ulong,ulong> seaQuote,IEnumerable<SuefCoastalScaleQuote>? coastalScales=null,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? interior=null)
     {
-        _seaQuote=seaQuote;
+        _seaQuote=seaQuote;_interior=interior;
         _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
         var stops=coastalScales?.ToArray() ?? Array.Empty<SuefCoastalScaleQuote>();
         if (stops.Any(p=>p is null || p.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
@@ -128,7 +131,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
         var results = targets.Values.ToDictionary(d => d, _ => (FoundationDirectAutonomySearchResult?)null);
         if (targets.Count == 0) return results;
         var ground = new Dictionary<FoundationMixedLocation, Label>();
-        var water = new Dictionary<FoundationMixedLocation, List<Label>>();
+        var water = new Dictionary<(FoundationMixedLocation At,FoundationMixedLocation? Arrival), List<Label>>();
         var prices = new Dictionary<(ulong Distance, ulong Capability), ulong>();
         ulong Sea(ulong d, ulong f)
         {
@@ -149,6 +152,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
         void Insert(FoundationMixedLocation at, ulong b, ulong d, ulong f, Label? parent, Arc? via,
             SuefCoastalScaleQuote? scale=null)
         {
+            // Only sea-to-sea arrival context is active in this increment.
+            // Keep it across a stationary stop: a stop is not teleportation.
+            FoundationMixedLocation? arrival=_interior is null||at.Kind!=FoundationMixedLocationKind.SeaTile?null:
+                scale is not null?parent?.Arrival:
+                parent?.At.Kind==FoundationMixedLocationKind.SeaTile?parent.At:null;
             List<Label>? set = null;
             if (at.Kind == FoundationMixedLocationKind.GroundTile)
             {
@@ -156,7 +164,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
             }
             else
             {
-                if (!water.TryGetValue(at, out set)) water.Add(at, set = new());
+                var key=(at,arrival);
+                if (!water.TryGetValue(key, out set)) water.Add(key, set = new());
                 foreach (var x in set)
                     if (x.Base <= b && x.Distance <= d && x.Capability >= f) return;
                 for (int i = set.Count - 1; i >= 0; i--)
@@ -166,7 +175,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 }
             }
             ulong total = checked(b + Sea(d,f));
-            var label = new Label(at,b,d,f,total,parent,via,scale);
+            var label = new Label(at,b,d,f,total,parent,via,scale,arrival);
             if (set is null) ground[at] = label; else set.Add(label);
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
         }
@@ -186,7 +195,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
             }
             else
             {
-                if (!water[label.At].Any(x => ReferenceEquals(x,label))) continue;
+                if (!water[(label.At,label.Arrival)].Any(x => ReferenceEquals(x,label))) continue;
                 expandedWater = checked(expandedWater + 1);
             }
             // Settle the current sea segment and pay exactly one stationary
@@ -201,6 +210,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
             foreach (var arc in _adj[label.At])
             {
                 arcs = checked(arcs + 1);
+                if(_interior is not null&&!_interior(label.Arrival,label.At,arc.To))continue;
                 if (arc.To.Kind == FoundationMixedLocationKind.GroundTile)
                     Insert(arc.To, checked(label.Total + arc.Additive), 0, 0, label, arc);
                 else if (land)
