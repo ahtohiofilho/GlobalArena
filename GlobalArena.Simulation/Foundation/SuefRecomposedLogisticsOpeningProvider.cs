@@ -19,9 +19,12 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     internal sealed record Capture(SuefAquaticResourceScope.Shared Shared,
         IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> Land);
 
-    internal SuefRecomposedLogisticsOpeningProvider(SuefPreparedFaultConsumers consumers,SuefNaturalOpeningPolicy policy)
+    internal SuefRecomposedLogisticsOpeningProvider(SuefPreparedFaultConsumers consumers,SuefNaturalOpeningPolicy policy,
+        SuefRecomposedGroundCoastProvider? ground=null)
     {
-        _world=consumers.World;_policy=policy;_ground=consumers.CreateGroundCoast();
+        _world=consumers.World;_policy=policy;_ground=ground??consumers.CreateGroundCoast();
+        if(_ground.Binding!=RuntimeWorldBinding.FromRecomposedSuef(_world))
+            throw new ArgumentException("Foreign natural ground provider.");
         _aquatic=consumers.CreateAquaticAdmission();_banks=consumers.Aquatic.Banks.ToLookup(b=>b.Cell);
         _bankKeys=consumers.Aquatic.Banks.Select(b=>new FoundationAquaticBankAccess(b.Cell,
             FoundationAquaticLocation.River(b.Edge))).ToHashSet();
@@ -83,12 +86,20 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     // capital, work evidence or terminal licenses. A beach can serve as
     // a stop, but no natural boarding without an actual preceding close.
     internal Capture CaptureSessionOpening(WorldState.SuefGenesisExploration session)
+        =>CaptureSession(session,false);
+
+    // Only the physical calendar calls this for its verified private
+    // ending. Pending journeys are not new territory or port authority.
+    internal Capture CaptureCalendarEnding(WorldState.SuefGenesisExploration session)
+        =>CaptureSession(session,true);
+
+    private Capture CaptureSession(WorldState.SuefGenesisExploration session,bool allowPending)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
         if(state.WorldBinding!=Binding||state.Revision!=0UL||state.Treasury.IsInitialized||
-            state.EdgeTravels.IsInitialized||state.Transport.IsInitialized)
-            throw new ArgumentException("Require matching untimed recomposed session.");
+            (!allowPending&&state.EdgeTravels.IsInitialized)||state.Transport.IsInitialized)
+            throw new ArgumentException("Require matching revision-zero recomposed session.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
         var active=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();

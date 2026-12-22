@@ -22,7 +22,8 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
     internal SuefRecomposedCalendarProvider CreateCalendarProvider()=>new(this);
     internal SuefKnownAquaticAdmission CreateAquaticAdmission()=>SuefKnownAquaticAdmission.FromPreparedFault(this);
-    internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening()=>new(this,LogisticsPolicy);
+    internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening(SuefRecomposedGroundCoastProvider? ground=null)
+        =>new(this,LogisticsPolicy,ground);
     private SuefNaturalOpeningPolicy LogisticsPolicy {get;}
 
     internal SuefPrimaryProduction CreatePrimaryProduction()
