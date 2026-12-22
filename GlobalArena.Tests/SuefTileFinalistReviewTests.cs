@@ -93,13 +93,13 @@ public sealed class SuefTileFinalistReviewTests
         var actualGroups=SuefTileBirthEquivalence.Capture(baselineFirst.State,parents);
         Assert.Equal(3,actualGroups.Sum(g=>g.ParentCount));
         int required=2*(4+actualGroups.Length);
-        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,required-1,specialization,migration,investment,growth));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>session.CompareTileFinalists(owner,2,required-1,specialization,migration,investment,growth));
         var limits=new SuefTileShortlistLimits(4,1000,10000L,2,2L,int.MaxValue,3,required);
         var request=new SuefTileShortlistRequest(owner,2,0,
             new[]{new SuefTileSpecializationNomination(node,first.Id)},new[]{step},permission,
             new[]{new SuefTileInvestmentNomination(first.CellId,funding,second.Id)},true,limits);
-        Assert.Throws<InvalidOperationException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxCandidates=3}}));
-        Assert.Throws<InvalidOperationException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxQuotes=1}}));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxCandidates=3}}));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>session.ReviewTileShortlist(request with {Limits=limits with {MaxQuotes=1}}));
         var shortlist=session.ReviewTileShortlist(request);
         Assert.Equal(4,shortlist.ExaminedCandidates);
         Assert.Equal(1,shortlist.InvestmentChecks);
@@ -111,6 +111,40 @@ public sealed class SuefTileFinalistReviewTests
         Assert.Equal(growth.Score,shortlist.Growth!.Score);
         Assert.Equal(specialization.Improvement?.Result(owner),shortlist.Specialization.Improvement?.Result(owner));
         var review=shortlist.Review;
+        // Exercise real discovery using the existing small world, with
+        // an explicit prohibitive margin to isolate scheduling from
+        // speculative interventions. One slot rotates across families.
+        var discovery=new SuefTileDiscoveryRequest(owner,2,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
+            BigInteger.Pow(10,100),limits with {MaxCandidates=1,MaxNativeCloses=16},
+            true,true,true,null,permission,new[]{amount});
+        var rotating=session.ForkForDiagnostics();
+        var one=rotating.AdvanceWithDiscoveredTileOpportunities(discovery,none);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,one.Status);
+        Assert.Single(one.Specializations);Assert.Empty(one.Migrations);
+        Assert.Empty(one.Investments);Assert.False(one.GrowthNominated);Assert.Null(one.Decision.Selected);
+        Assert.Equal(review.Baseline[0].Hash,one.Decision.Publication.Hash);
+        var two=rotating.AdvanceWithDiscoveredTileOpportunities(discovery,none);
+        // Migration may become unaffordable; whichever family is next,
+        // it must not repeat the first specialization ahead of the tail.
+        Assert.Empty(two.Specializations);
+        Assert.True(two.Migrations.Count+two.Investments.Count+(two.GrowthNominated?1:0)<=1);
+        Assert.Null(two.Decision.Selected);
+        var deferredDiscovery=session.ForkForDiagnostics().AdvanceWithDiscoveredTileOpportunities(
+            discovery with {Limits=discovery.Limits with {MaxQuotes=1}},none);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredDiscovery.Status);
+        Assert.Null(deferredDiscovery.Shortlist);Assert.True(deferredDiscovery.RemainingSpecializations>0);
+        Assert.Equal(review.Baseline[0].Hash,deferredDiscovery.Decision.Publication.Hash);
+        var disabled=session.ForkForDiagnostics().AdvanceWithDiscoveredTileOpportunities(
+            discovery with {EnabledProvinces=Array.Empty<StrategicCellId>(),EnableGrowth=false},none);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
+        Assert.Null(disabled.Shortlist);Assert.Equal(review.Baseline[0].Hash,disabled.Decision.Publication.Hash);
+        var explicitDiscovery=session.ForkForDiagnostics().AdvanceWithDiscoveredTileOpportunities(discovery,new[]{step});
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,explicitDiscovery.Status);
+        Assert.True(explicitDiscovery.Decision.DeferredForExplicitOrders);
+        Assert.Null(explicitDiscovery.Shortlist);
+        Assert.Equal(review.Alternatives.Single(a=>a.Kind==SuefTileFinalistKind.Migration).Turns[0].Hash,
+            explicitDiscovery.Decision.Publication.Hash);
+        Assert.Same(opening,session.Current);
         Assert.True(review.IsCurrent);Assert.Same(opening,session.Current);Assert.Same(accepted,session.LatestAccepted);
         Assert.Equal(required,review.NativeCloseCount);
         Assert.Equal(3,review.Alternatives.Count);
@@ -148,7 +182,7 @@ public sealed class SuefTileFinalistReviewTests
         var bornAt=Assert.Single(Assert.Single(birth.Witness.GrowthReservations).Parents).Node;
         Assert.Contains(lottery.Outcomes,o=>o.Node==bornAt&&o.CashByTurnScaled.SequenceEqual(
             new[]{birth.State.Treasury.Get(owner).CashScaled,afterBirth.State.Treasury.Get(owner).CashScaled}));
-        Assert.Throws<InvalidOperationException>(()=>session.CompareTileFinalists(owner,2,2*(1+actualGroups.Length)-1,growth:growth));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>session.CompareTileFinalists(owner,2,2*(1+actualGroups.Length)-1,growth:growth));
         var denied=session.AssessTileGrowth(owner,2*U,opening.Treasury.Get(owner).CashScaled,3);
         var deferred=session.CompareTileFinalists(owner,2,1,growth:denied);
         Assert.Equal(0,deferred.NativeCloseCount);Assert.Null(deferred.Growth);

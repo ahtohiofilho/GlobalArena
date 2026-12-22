@@ -221,13 +221,13 @@ internal sealed class SuefTileFinalistReview
         // or baseline continuation. No partial comparison escapes.
         int minimumArms=checked(candidates.Count+(parents.Length==0?0:1));
         int minimum=minimumArms==0?0:checked(turns*(1+minimumArms));
-        if(minimum>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded.");
+        if(minimum>maxNativeCloses)throw new SuefTileShortlistBudgetExceededException("Native finalist close budget exceeded.");
         var baselineFork=minimum==0?null:session.ForkForDiagnostics();
         var baselineFirst=baselineFork?.Advance(none);
         var groups=parents.Length==0?Array.Empty<SuefTileBirthGroup>():
             SuefTileBirthEquivalence.Capture(baselineFirst!.State,parents);
         int required=minimum==0?0:checked(turns*(1+candidates.Count+groups.Length));
-        if(required>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded after closing-diet grouping.");
+        if(required>maxNativeCloses)throw new SuefTileShortlistBudgetExceededException("Native finalist close budget exceeded after closing-diet grouping.");
         var firstActions=new Dictionary<SuefTileFinalistKind,SuefTimedCloseWitness>();
         SuefTileFinalistTurn[] Run(Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication>? first,
             SuefConsecutiveEconomicSession? prepared=null,SuefFirstEconomicPublication? preparedFirst=null,
