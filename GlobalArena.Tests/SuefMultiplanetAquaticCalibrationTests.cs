@@ -24,6 +24,14 @@ public sealed class SuefMultiplanetAquaticCalibrationTests
     private static string Distribution(long[] sorted)
         =>string.Join(",",new[]{0,10,50,90,100}.Select(p=>Quantile(sorted,p)));
 
+    private static string RateDistribution(string[] rates)
+    {
+        var finite=rates.Where(v=>v!="overflow"&&v!="unresolved")
+            .Select(v=>ulong.Parse(v,System.Globalization.CultureInfo.InvariantCulture)).OrderBy(v=>v).ToArray();
+        return finite.Length==0?"none":string.Join(",",new[]{0,50,100}.Select(p=>
+            finite[(int)((long)(finite.Length-1)*p/100)]));
+    }
+
     // Return exact target rate or a visible numerical-domain witness.
     // No clamping, no substitution of an infinite/zero-price corridor.
     private static string Rate(ulong free,long width,ulong density,ulong load,uint sensitivity)
@@ -120,7 +128,7 @@ public sealed class SuefMultiplanetAquaticCalibrationTests
                     var stressSeam=Rate(policy.SeaRate,Quantile(seams,0),density,checked(100UL*cargo),sensitivity);
                     // No assertion of zero overflows: measure actual
                     // numerical blockers before choosing/activating k.
-                    Console.WriteLine($"GA_AQUATIC_PLANET_STRESS seed={seed} model={model} candidate={candidate.Name} density_factor={densityFactor} cargo_ref={cargo} median_river_capacity={medianCapacity} median_sea_capacity={SuefAquaticWidthCapacity.ForWidth(medianSea,density)} river_overflow_1={riverRates.Count(v=>v=="overflow")} river_overflow_100={riverHeavy.Count(v=>v=="overflow")} narrow_sea_rate_100={stressMin} narrow_seam_rate_100={stressSeam}");
+                    Console.WriteLine($"GA_AQUATIC_PLANET_STRESS seed={seed} model={model} candidate={candidate.Name} density_factor={densityFactor} cargo_ref={cargo} median_river_capacity={medianCapacity} median_sea_capacity={SuefAquaticWidthCapacity.ForWidth(medianSea,density)} river_rate_q_1={RateDistribution(riverRates)} river_rate_q_100={RateDistribution(riverHeavy)} river_unresolved={riverRates.Count(v=>v=="unresolved")} river_overflow_1={riverRates.Count(v=>v=="overflow")} river_overflow_100={riverHeavy.Count(v=>v=="overflow")} narrow_sea_rate_100={stressMin} narrow_seam_rate_100={stressSeam}");
                 }
             }
         }
