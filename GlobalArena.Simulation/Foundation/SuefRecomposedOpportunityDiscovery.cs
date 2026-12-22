@@ -79,7 +79,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 .Where(o=>o.Owner==owner).SelectMany(o=>o.VisitedTiles).ToHashSet();
             foreach(var group in own)
                 foreach(var worker in group)
-                    foreach(var target in adjacency[group.Key].Select(c=>c.To).Distinct())
+                    foreach(var target in adjacency[group.Key])
                     {
                         if(residents[target].Any(w=>w.Owner!=owner))continue;
                         // Avoid pricing unexplored mineral opportunities in
