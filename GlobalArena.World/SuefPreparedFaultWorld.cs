@@ -10,7 +10,11 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=8;
+    public const int FormatVersion=9;
+    // Explicit opt-in experimental contract; no new default calibration.
+    public sealed record AquaticCalibration(SuefRiverTransverseGeometry.Reference Dimensions,ulong CargoPerGaWidth);
+    public AquaticCalibration? CalibratedAquatic {get;}
+    public SuefRiverTransverseGeometry.Reading? RiverSections {get;}
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
@@ -26,9 +30,12 @@ public sealed class SuefPreparedFaultWorld
     public StrategicTopology Topology=>Donor.Surface.Source.World.PhysicalTopology;
     public StrategicSphericalGeometry Geometry=>Donor.PhysicalGeometry;
 
-    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled)
+    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration)
     {
-        Donor=donor;FaultsEnabled=enabled;
+        Donor=donor;FaultsEnabled=enabled;CalibratedAquatic=calibration;
+        if(calibration is { } c&&(c.Dimensions.WidthMicro<=0||c.Dimensions.DepthMicro<=0||
+            c.Dimensions.NavigationDepthMicro<=0||c.CargoPerGaWidth==0UL||c.CargoPerGaWidth==ulong.MaxValue))
+            throw new ArgumentException("Require explicit finite positive aquatic calibration.",nameof(calibration));
         var surface=donor.Surface;var source=surface.Source;
         var shared=source.SharedRelief??throw new ArgumentException("Require prepared continuous relief.");
         Relief=SuefFaultBankRelief.FromProjection(Topology,shared,
@@ -43,15 +50,17 @@ public sealed class SuefPreparedFaultWorld
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
         RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
-        WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil);
+        WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil,
+            calibration?.Dimensions.NavigationDepthMicro);
         RiverGeometry=SuefRiverHydraulicGeometry.Read(Topology,Geometry,Geography,Rivers);
+        if(calibration is not null)RiverSections=SuefRiverTransverseGeometry.Read(this,calibration.Dimensions);
         Sha256Hex=ComputeDigest();
     }
 
-    public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled)
+    public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration=null)
     {
         ArgumentNullException.ThrowIfNull(donor);
-        return new(donor,enabled);
+        return new(donor,enabled,calibration);
     }
 
     public FoundationFineSurfaceKind SurfaceAt(StrategicCellId id)
@@ -72,6 +81,9 @@ public sealed class SuefPreparedFaultWorld
         // fractions are signed below, alongside the existing inputs.
         S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
+        U(CalibratedAquatic is null?0UL:1UL);
+        if(CalibratedAquatic is { } cal)
+        {S(cal.Dimensions.WidthMicro);S(cal.Dimensions.DepthMicro);S(cal.Dimensions.NavigationDepthMicro);U(cal.CargoPerGaWidth);}
         S(Soil.Count);
         for(int i=0;i<Soil.Count;i++)
         {
@@ -90,7 +102,8 @@ public sealed class SuefPreparedFaultWorld
         // Bind the actual fixed-point aquatic cuts, including frozen
         // geometry. No route permission or cargo policy is implied.
         void Section(SuefGeometricWater.Section s)
-        {S(s.WidthMicro);S(s.MaximumDepthSumRaw);S(s.AreaMicro);}
+        {S(s.WidthMicro);S(s.MaximumDepthSumRaw);S(s.AreaMicro);
+            if(CalibratedAquatic is not null)S(s.EffectiveWidthMicro??throw new InvalidOperationException("Uncalibrated cut."));}
         S(WaterGeometry.Tiles.Count);
         foreach(var t in WaterGeometry.Tiles.Values.OrderBy(t=>t.Cell.Value))
         {
@@ -136,6 +149,20 @@ public sealed class SuefPreparedFaultWorld
         {
             S(r.Link);U(r.Edge.Value);S(r.LengthMicro);S(r.FlowRaw);S(r.HeadSumRaw);
             S(r.UnitLengthHeadSumRaw);S(r.WidthIndexMicro);
+        }
+        if(RiverSections is { } sections)
+        {
+            S(sections.Reaches.Count);
+            foreach(var r in sections.Reaches.Values.OrderBy(r=>r.Link))
+            {
+                S(r.Link);U(r.Edge.Value);S(r.FlowRaw);S(r.Samples.Count);
+                foreach(var sample in r.Samples)
+                {
+                    S(sample.Index);S(sample.First.RunMicro);S(sample.First.RiseRaw);S(sample.Second.RunMicro);S(sample.Second.RiseRaw);
+                    S(sample.FirstWidthMicro);S(sample.SecondWidthMicro);S(sample.DepthMicro);Section(sample.Section);
+                }
+            }
+            S(sections.UnsupportedLinks.Count);foreach(int link in sections.UnsupportedLinks)S(link);
         }
         S(Rivers.Mouths.Count);
         foreach(var p in Rivers.Mouths.OrderBy(p=>p.Key))
