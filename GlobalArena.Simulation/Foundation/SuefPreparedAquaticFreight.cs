@@ -8,12 +8,14 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefNauticalReach(StrategicEdgeId Edge,StrategicVertexId From,StrategicVertexId To,long FlowRaw,
     ulong ReferenceCargoMicro,FoundationRiverDirectionalRate FreeRate)
 {
+    internal FoundationFractionalCargo? FractionalReference {get;init;}
     internal FoundationLogisticsResourceProfile Profile(FoundationRiverHalfReachKey half,uint sensitivity)
     {
         if(half.Edge!=Edge||(half.Endpoint!=From&&half.Endpoint!=To))
             throw new ArgumentException("Require a half of the quoted reach.");
         return new(new(FoundationLogisticsResourceKind.RiverHalfReach,Edge.Value,half.Endpoint.Value),
-            FreeRate.DownstreamUnitCostMicro,FreeRate.UpstreamUnitCostMicro,ReferenceCargoMicro,sensitivity);
+            FreeRate.DownstreamUnitCostMicro,FreeRate.UpstreamUnitCostMicro,ReferenceCargoMicro,sensitivity)
+            {FractionalReference=FractionalReference};
     }
 
     // Individual transport work in the same relative cargo unit and
@@ -138,7 +140,8 @@ public sealed class SuefPreparedAquaticFreight
         ulong rate=checked(2UL*_seaRate);
         return new(new(FoundationLogisticsResourceKind.OpenWaterBorder,
             Math.Min(border.First.Value,border.Second.Value),Math.Max(border.First.Value,border.Second.Value)),
-            rate,rate,capacity,sensitivity);
+            rate,rate,capacity,sensitivity)
+            {FractionalReference=world.CalibratedAquatic is { } cal?SuefAquaticWidthCapacity.ExactForSection(border.Wet,cal.CargoPerGaWidth):null};
     }
 
     private bool IsPotentialAccess(FoundationAquaticBankAccess access)
@@ -197,7 +200,8 @@ public sealed class SuefPreparedAquaticFreight
             throw new InvalidOperationException("Missing calibrated commercial river section.");
         ulong capacity=SuefAquaticWidthCapacity.ForPreciseSection(section.Limiting.Section,calibration.CargoPerGaWidth);
         if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated river must not be admitted.");
-        return old with {ReferenceCargoMicro=capacity};
+        return old with {ReferenceCargoMicro=capacity,
+            FractionalReference=SuefAquaticWidthCapacity.ExactForSection(section.Limiting.Section,calibration.CargoPerGaWidth)};
     }
 
     // Convert monetary physical resistance into time only as a ratio to
