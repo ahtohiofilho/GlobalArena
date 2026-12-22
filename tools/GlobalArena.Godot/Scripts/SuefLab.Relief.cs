@@ -45,7 +45,7 @@ public partial class SuefLab
     {
         using var perf=_perf.Measure(PerfPhase.Relief);
         EnsurePlayerRelief();
-        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
+        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
             _tacticalZoom,Project,_perf);
     }
 
@@ -231,6 +231,24 @@ public partial class SuefLab
         private bool Visible(SuefPlayerTile t)=>_reviewGeography||t.UnitVisible||t.CommercialVisible;
         private Vector2 ToCanvas(Vector2 p)=>p*_size/new Vector2(_viewport.Size.X,_viewport.Size.Y);
         private Vector2 ToViewport(Vector2 p)=>p*new Vector2(_viewport.Size.X,_viewport.Size.Y)/_size;
+
+        // Project a small HUD graphic as if laid flat on the same XZ
+        // plane as the map. Its center is anchored to a canvas pixel;
+        // only the camera projection determines the apparent inclination.
+        // No scene node, extra terrain face or world query is required.
+        internal Func<Vector2,Vector2> GroundOverlayProjection(Vector2 anchor)
+        {
+            var pixel=ToViewport(anchor);
+            var origin=_camera.ProjectRayOrigin(pixel);
+            var direction=_camera.ProjectRayNormal(pixel);
+            if(Mathf.Abs(direction.Y)<1e-6f)return offset=>anchor+offset;
+            var ground=origin-direction*(origin.Y/direction.Y);
+            Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
+            float pixelsPerUnit=Screen(ground+Vector3.Right).DistanceTo(Screen(ground));
+            if(!float.IsFinite(pixelsPerUnit)||pixelsPerUnit<1e-5f)return offset=>anchor+offset;
+            float units=1f/pixelsPerUnit;
+            return offset=>Screen(ground+new Vector3(offset.X*units,0f,offset.Y*units));
+        }
 
         internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project,PerfProbe perf)
         {

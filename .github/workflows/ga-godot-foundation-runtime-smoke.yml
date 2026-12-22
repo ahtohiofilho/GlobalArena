@@ -882,7 +882,7 @@ jobs:
             done
           done
       - name: Render unified fault candidate in locked tactical viewer
-        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-relief-player'
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-relief-player' || steps.impact.outputs.scope == 'suef-fault-review')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -901,7 +901,8 @@ jobs:
           log="$RUNNER_TEMP/ga-godot/morphology-fault-review.log"
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefMilitaryPreview.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_FAULT_REVIEW_PASS .* restored=true locked=true authority=true' "$log"
-          for frame in fault-review-atlas fault-review-on fault-review-off; do
+          grep -q 'GA_SUEF_FAULT_CAMERA_PASS rotation=true north=true focus=true inspection=true' "$log"
+          for frame in fault-review-atlas fault-review-on fault-review-off fault-review-rotated; do
             test -s "$GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR/$frame.png"
           done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
