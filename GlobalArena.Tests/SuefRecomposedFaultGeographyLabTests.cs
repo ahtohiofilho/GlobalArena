@@ -61,7 +61,10 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             onBinding.RequireExact(SuefRecomposedGeographyBinding.FromPrepared(repeated));
             // Same physical field with a different regional resolution.
             // Only the session identity changes, not the physical digest.
-            var otherDonor=SuefPreparedWorldGeography.Prepare(surface,new GoldbergParameters(8,0));
+            var regional=prepared.RegionalTopology.Parameters;
+            // Derive a genuinely different resolution from the actual fixture.
+            var otherDonor=SuefPreparedWorldGeography.Prepare(surface,
+                new GoldbergParameters(checked(regional.M+1),regional.N));
             Assert.NotEqual(prepared.RegionalTopology.Parameters,otherDonor.RegionalTopology.Parameters);
             var otherWorld=SuefPreparedFaultWorld.Prepare(otherDonor,true);
             var otherBinding=SuefRecomposedGeographyBinding.FromPrepared(otherWorld);
