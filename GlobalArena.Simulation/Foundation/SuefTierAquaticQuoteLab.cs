@@ -8,7 +8,11 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed class SuefTierAquaticQuoteLab
 {
     internal sealed record Reach(StrategicEdgeId Edge,int From,int To,StrategicVertexId FromVertex,
-        StrategicVertexId ToVertex,long Flow,long Head,FoundationRiverDirectionalRate Rate,ulong Capacity);
+        StrategicVertexId ToVertex,long Flow,long Head,FoundationRiverDirectionalRate Rate,ulong Capacity)
+    {
+        internal SuefRiverHydraulicGeometry.Reading? Geometry {get;init;}
+        internal int ThermalAvailabilityMicro {get;init;}
+    }
     internal sealed record Bank(StrategicCellId Cell,StrategicEdgeId Edge,ulong Rate);
     internal IReadOnlyDictionary<StrategicEdgeId,Reach> Reaches {get;}
     internal IReadOnlyList<Bank> Banks {get;}
@@ -24,7 +28,8 @@ internal sealed class SuefTierAquaticQuoteLab
     internal SuefTierAquaticQuoteLab(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
         SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
-        SuefNaturalOpeningPolicy policy,SuefGeometricWater.Reading? geometric=null)
+        SuefNaturalOpeningPolicy policy,SuefGeometricWater.Reading? geometric=null,
+        IReadOnlyDictionary<int,SuefRiverHydraulicGeometry.Reading>? riverGeometry=null)
     {
         _topology=topology;_geography=geography;_soil=soil;_seaRate=policy.SeaRate;
         _lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
@@ -52,11 +57,17 @@ internal sealed class SuefTierAquaticQuoteLab
             double temp=e.IncidentCellIds.Sum(c=>geography.Tiles[I(c.Value)].TemperatureRaw)/2.0;
             int availability=FoundationFineRiverThermalNavigation.AvailabilityMicro(temp,f.Raw);
             if(availability==0)continue;
-            var rate=FoundationRiverDirectionalFreightPreview.Quote(policy.SeaRate,head);
-            ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(f.Raw,head,availability,policy.SeaRate);
+            var measured=riverGeometry is null?(SuefRiverHydraulicGeometry.Reading?)null:riverGeometry[f.Link];
+            // Head response uses the same law, now evaluated at the
+            // gradient over one canonical GA length rather than assuming
+            // every logical reach has the same physical length.
+            long normalizedHead=measured?.UnitLengthHeadSumRaw??head;
+            var rate=FoundationRiverDirectionalFreightPreview.Quote(policy.SeaRate,normalizedHead);
+            ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(f.Raw,normalizedHead,availability,policy.SeaRate);
             rate=new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
             reaches.Add(e.Id,new(e.Id,f.From,f.To,a.Vertex,b.Vertex,f.Raw,head,rate,
-                FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.Raw,policy.RiverReferenceFlow,policy.RiverReferenceCargo)));
+                FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.Raw,policy.RiverReferenceFlow,policy.RiverReferenceCargo))
+                {Geometry=measured,ThermalAvailabilityMicro=availability});
             foreach(var c in e.IncidentCellIds)
             {
                 var p=relief.Bank(e.Id,c);
