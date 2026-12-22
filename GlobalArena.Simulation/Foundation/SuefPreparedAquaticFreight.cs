@@ -44,12 +44,17 @@ internal sealed record SuefNauticalLeg(FoundationAquaticLocation From,Foundation
 /// policy, settled port stock, tariff, autonomy, or temporal close.</summary>
 public sealed class SuefPreparedAquaticFreight
 {
-    private readonly SuefAquaticContinuityProbe _continuity;
-    private readonly SuefRetentionIntegratedCandidate _surface;
-    private readonly Dictionary<StrategicEdgeId, FoundationBoundaryHydrologyEdge> _flows;
-    private readonly Dictionary<StrategicEdgeId, FoundationSpillEdgeReading> _original;
+    private readonly SuefAquaticContinuityProbe? _continuity;
+    private readonly SuefRetentionIntegratedCandidate? _surface;
+    private readonly Dictionary<StrategicEdgeId, FoundationBoundaryHydrologyEdge>? _flows;
+    private readonly Dictionary<StrategicEdgeId, FoundationSpillEdgeReading>? _original;
+    private readonly SuefPreparedFaultWorld? _faultWorld;
+    private readonly SuefTierAquaticQuoteLab? _faultQuotes;
+    private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
     private readonly ulong _seaRate;
-    public SuefPhysicalGeographyIdentity Identity { get; }
+    public SuefPhysicalGeographyIdentity Identity=>_nativeIdentity??
+        throw new InvalidOperationException("Use the recomposed aquatic identity.");
+    public SuefRecomposedGeographyBinding? RecomposedBinding {get;}
     internal ulong SeaReference => _seaRate;
 
     public SuefPreparedAquaticFreight(SuefRetentionIntegratedCandidate surface, ulong seaRate)
@@ -58,7 +63,7 @@ public sealed class SuefPreparedAquaticFreight
         if (seaRate == 0UL) throw new ArgumentOutOfRangeException(nameof(seaRate));
         _surface = surface;
         _seaRate = seaRate;
-        Identity = SuefPhysicalGeographySignature.Compute(surface);
+        _nativeIdentity = SuefPhysicalGeographySignature.Compute(surface);
         // One raw runoff unit is the positive integer domain, NOT a
         // calibrated navigability or cartographic threshold.
         _continuity = new SuefAquaticContinuityProbe(surface, surface.ResolveRiverCutoff(1L));
@@ -67,36 +72,58 @@ public sealed class SuefPreparedAquaticFreight
         _original = surface.Source.Edges.ToDictionary(r => r.Flow.Edge);
     }
 
+    internal static SuefPreparedAquaticFreight FromPreparedFault(SuefPreparedFaultConsumers consumers)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        return new(consumers);
+    }
+
+    private SuefPreparedAquaticFreight(SuefPreparedFaultConsumers consumers)
+    {
+        _faultWorld=consumers.World;_faultQuotes=consumers.Aquatic;
+        _seaRate=_faultQuotes.SeaRate;RecomposedBinding=consumers.Binding;
+    }
+
     // Commercial water can include lakes. Keep the current military
     // ocean/river-only domain without changing commercial admission.
     internal bool IsMilitaryWater(FoundationAquaticLocation at)
     {
-        var topology=_surface.Source.World.PhysicalTopology;
+        var topology=_faultWorld?.Topology??_surface!.Source.World.PhysicalTopology;
         if(at.Ordinal==0UL)return false;
         if(at.Kind==FoundationAquaticLocationKind.SeaTile&&at.Ordinal<=(ulong)topology.Cells.Count)
         {
             var cell=new StrategicCellId(at.Ordinal);
-            return _surface.SurfaceAt(cell)==FoundationFineSurfaceKind.OpenWater&&!_surface.IsProposedLake(cell);
+            return _faultWorld is { } fault?
+                fault.SurfaceAt(cell)==FoundationFineSurfaceKind.OpenWater&&fault.Geography.Ocean.Contains(cell):
+                _surface!.SurfaceAt(cell)==FoundationFineSurfaceKind.OpenWater&&!_surface.IsProposedLake(cell);
         }
         return at.Kind==FoundationAquaticLocationKind.RiverEdge&&at.Ordinal<=(ulong)topology.Edges.Count&&
             QuoteReach(new StrategicEdgeId(at.Ordinal)).HasValue;
     }
 
-    internal long ResidualFlow(StrategicEdgeId id) => _flows[id].FlowRaw;
+    internal long ResidualFlow(StrategicEdgeId id) => _faultQuotes is { } fault?fault.Reaches[id].Flow:_flows![id].FlowRaw;
     internal bool DownstreamAt(StrategicEdgeId id, StrategicVertexId endpoint, bool leaving)
     {
-        var flow = _flows[id];
-        if (endpoint != flow.From && endpoint != flow.To)
+        var (from,to)=Endpoints(id);
+        if(endpoint!=from&&endpoint!=to)
             throw new ArgumentException("Foreign river endpoint.");
-        return leaving ? endpoint == flow.To : endpoint == flow.From;
+        return leaving?endpoint==to:endpoint==from;
     }
+    private (StrategicVertexId From,StrategicVertexId To) Endpoints(StrategicEdgeId id)
+        =>_faultQuotes is { } fault?(fault.Reaches[id].FromVertex,fault.Reaches[id].ToVertex):
+            (_flows![id].From,_flows[id].To);
+
     internal SuefAquaticJoinObservation? ObserveJoin(FoundationAquaticLocation a, FoundationAquaticLocation b) =>
-        _continuity.LinkBetween(a,b);
+        _faultQuotes is { } fault?fault.ObserveJoin(a,b):_continuity!.LinkBetween(a,b);
+
+    private bool IsPotentialAccess(FoundationAquaticBankAccess access)
+        =>_faultQuotes is { } fault?fault.IsPotentialAccess(access):_continuity!.IsPotentialAccess(access);
 
     public FoundationRiverDirectionalRate? QuoteReach(StrategicEdgeId id)
     {
-        if (!_flows.TryGetValue(id, out var flow)) return null;
-        var source = _surface.Source;
+        if(_faultQuotes is { } fault)return fault.Reaches.GetValueOrDefault(id)?.Rate;
+        if (!_flows!.TryGetValue(id, out var flow)) return null;
+        var source = _surface!.Source;
         var world = source.World;
         var edge = world.PhysicalTopology.Edges[checked((int)id.Value - 1)];
         if (!edge.IncidentCellIds.All(c => _surface.SurfaceAt(c) == FoundationFineSurfaceKind.Land))
@@ -123,9 +150,10 @@ public sealed class SuefPreparedAquaticFreight
     {
         var rate=QuoteReach(id);
         if(!rate.HasValue)return null;
-        var flow=_flows[id];
-        return new(id,flow.From,flow.To,flow.FlowRaw,
-            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow.FlowRaw,referenceFlow,referenceCargo),rate.Value);
+        var (from,to)=Endpoints(id);
+        long flow=ResidualFlow(id);
+        return new(id,from,to,flow,
+            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow,referenceFlow,referenceCargo),rate.Value);
     }
 
     // Convert monetary physical resistance into time only as a ratio to
@@ -174,7 +202,7 @@ public sealed class SuefPreparedAquaticFreight
     /// on the order of a river list. No invented midpoint adjacency.</summary>
     public FoundationSpillMixedLink? QuoteWaterLink(FoundationAquaticLocation a, FoundationAquaticLocation b)
     {
-        var join = _continuity.LinkBetween(a, b);
+        var join = ObserveJoin(a,b);
         if (join is null) return null;
         ulong? Half(FoundationAquaticLocation loc, bool leaving)
         {
@@ -182,11 +210,7 @@ public sealed class SuefPreparedAquaticFreight
             var id = new StrategicEdgeId(loc.Ordinal);
             var rate = QuoteReach(id);
             if (!rate.HasValue) return null;
-            var flow = _flows[id];
-            var endpoint = join.Junction!.Value;
-            if (endpoint != flow.From && endpoint != flow.To)
-                throw new InvalidOperationException("Foreign river endpoint.");
-            bool downstream = leaving ? endpoint == flow.To : endpoint == flow.From;
+            bool downstream=DownstreamAt(id,join.Junction!.Value,leaving);
             return downstream ? rate.Value.DownstreamUnitCostMicro : rate.Value.UpstreamUnitCostMicro;
         }
         var departA = Half(a, true); var arriveB = Half(b, false);
@@ -200,7 +224,7 @@ public sealed class SuefPreparedAquaticFreight
     public FoundationSpillMixedLink? QuotePortAccess(FoundationAquaticPortQuote port)
     {
         ArgumentNullException.ThrowIfNull(port);
-        if (!_continuity.IsPotentialAccess(port.Access)) return null;
+        if (!IsPotentialAccess(port.Access)) return null;
         if (port.Access.Water.Kind == FoundationAquaticLocationKind.RiverEdge &&
             !QuoteReach(new StrategicEdgeId(port.Access.Water.Ordinal)).HasValue) return null;
         if (port.NaturalUnitCostMicro == 0UL || port.ReferenceConstructionMoneyMicro == 0UL ||
@@ -221,8 +245,9 @@ public sealed class SuefPreparedAquaticFreight
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(exit);
         ArgumentNullException.ThrowIfNull(water);
-        if (entry.Access.Land == exit.Access.Land ||
-            !_continuity.IsPotentialVoyage(entry.Access, water, exit.Access)) return null;
+        if(entry.Access.Land==exit.Access.Land||water.Count==0||
+            water[0]!=entry.Access.Water||water[^1]!=exit.Access.Water||
+            !IsPotentialAccess(entry.Access)||!IsPotentialAccess(exit.Access))return null;
         foreach (var endpoint in new[] { entry.Access.Water, exit.Access.Water })
             if (endpoint.Kind == FoundationAquaticLocationKind.RiverEdge &&
                 !QuoteReach(new StrategicEdgeId(endpoint.Ordinal)).HasValue) return null;

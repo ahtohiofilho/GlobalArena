@@ -16,7 +16,8 @@ public sealed record SuefKnownAquaticServices(
 /// The caller supplies explicitly eligible terminal quotes for this snapshot.</summary>
 public sealed class SuefKnownAquaticAdmission
 {
-    private readonly SuefRetentionIntegratedCandidate _surface;
+    private readonly SuefRetentionIntegratedCandidate? _surface;
+    private readonly SuefPreparedFaultWorld? _faultWorld;
     private readonly StrategicTopology _topology;
     private readonly HashSet<StrategicEdgeId> _positiveRiverEdges;
     public SuefPreparedLandTopology LandTopology { get; }
@@ -35,6 +36,29 @@ public sealed class SuefKnownAquaticAdmission
             throw new InvalidOperationException("Physical preparation identities disagree.");
     }
 
+    internal static SuefKnownAquaticAdmission FromPreparedFault(SuefPreparedFaultConsumers consumers)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        return new(consumers);
+    }
+
+    private SuefKnownAquaticAdmission(SuefPreparedFaultConsumers consumers)
+    {
+        _faultWorld=consumers.World;_topology=_faultWorld.Topology;
+        _positiveRiverEdges=_faultWorld.Rivers.Rivers.Where(r=>r.Edge.HasValue)
+            .Select(r=>r.Edge!.Value).ToHashSet();
+        LandTopology=SuefPreparedLandTopology.FromPreparedFault(_faultWorld);
+        WaterFreight=SuefPreparedAquaticFreight.FromPreparedFault(consumers);
+        if(LandTopology.RecomposedBinding!=WaterFreight.RecomposedBinding)
+            throw new InvalidOperationException("Recomposed aquatic preparation identities disagree.");
+    }
+
+    private FoundationFineSurfaceKind SurfaceAt(StrategicCellId id)=>
+        _faultWorld is { } fault?fault.SurfaceAt(id):_surface!.SurfaceAt(id);
+
+    private bool Belongs(SuefRevealedTerritorySnapshot territory)=>
+        _faultWorld is { } fault?territory.BelongsToFault(fault):territory.BelongsTo(_surface!);
+
     /// <summary>Existing physical resource identity for a river-side asset:
     /// land cell plus river edge, not the transverse GroundCrossing. Thermal
     /// availability and exploration constrain use, not the asset identity.</summary>
@@ -48,7 +72,7 @@ public sealed class SuefKnownAquaticAdmission
         if (!_positiveRiverEdges.Contains(river)) return null;
         var edge=_topology.Edges[checked((int)river.Value-1)];
         if (!edge.IncidentCellIds.Contains(access.Land) ||
-            !edge.IncidentCellIds.All(c=>_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land))
+            !edge.IncidentCellIds.All(c=>SurfaceAt(c)==FoundationFineSurfaceKind.Land))
             return null;
         return new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverBankAccess,
             access.Land.Value,river.Value);
@@ -61,8 +85,8 @@ public sealed class SuefKnownAquaticAdmission
         if (access.Water.Kind != FoundationAquaticLocationKind.SeaTile ||
             !access.Land.IsValid || access.Land.Value > (ulong)_topology.Cells.Count ||
             access.Water.Ordinal == 0UL || access.Water.Ordinal > (ulong)_topology.Cells.Count ||
-            _surface.SurfaceAt(access.Land) != FoundationFineSurfaceKind.Land ||
-            _surface.SurfaceAt(new StrategicCellId(access.Water.Ordinal)) != FoundationFineSurfaceKind.OpenWater)
+            SurfaceAt(access.Land) != FoundationFineSurfaceKind.Land ||
+            SurfaceAt(new StrategicCellId(access.Water.Ordinal)) != FoundationFineSurfaceKind.OpenWater)
             return null;
         var water = new StrategicCellId(access.Water.Ordinal);
         foreach (var id in _topology.Cells[checked((int)access.Land.Value-1)].IncidentEdgeIds)
@@ -83,7 +107,7 @@ public sealed class SuefKnownAquaticAdmission
         {
             var id=tile.FineStrategicCellId;
             foreach(var neighbor in _topology.Cells[checked((int)id.Value-1)].AdjacentCellIds)
-                if(known.Contains(neighbor) && _surface.SurfaceAt(neighbor)==FoundationFineSurfaceKind.OpenWater)
+                if(known.Contains(neighbor) && SurfaceAt(neighbor)==FoundationFineSurfaceKind.OpenWater)
                     result.Add(new(id,FoundationAquaticLocation.Sea(neighbor)));
         }
         return Array.AsReadOnly(result.OrderBy(p=>p.Land.Value).ThenBy(p=>p.Water.Ordinal).ToArray());
@@ -92,7 +116,7 @@ public sealed class SuefKnownAquaticAdmission
     private bool KnownRiverGeometry(StrategicEdge edge,IReadOnlySet<StrategicCellId> known,
         IReadOnlySet<StrategicCellId>? knownLand=null)
         =>edge.IncidentCellIds.All(c=>knownLand is null
-            ?known.Contains(c)&&_surface.SurfaceAt(c)==FoundationFineSurfaceKind.Land:knownLand.Contains(c))&&
+            ?known.Contains(c)&&SurfaceAt(c)==FoundationFineSurfaceKind.Land:knownLand.Contains(c))&&
             edge.IncidentVertexIds.All(v=>_topology.Vertices[checked((int)v.Value-1)].IncidentCellIds.All(known.Contains));
 
     // A known navigable water position and join are shared by the
@@ -110,7 +134,7 @@ public sealed class SuefKnownAquaticAdmission
     internal bool KnownMilitaryRiverBank(SuefRevealedTerritorySnapshot territory,FoundationAquaticBankAccess access)
     {
         ArgumentNullException.ThrowIfNull(territory);
-        if(!territory.BelongsTo(_surface))
+        if(!Belongs(territory))
             throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
         var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
         return RiverBankResource(access).HasValue&&known.Contains(access.Land)&&KnownMilitaryWater(access.Water,known);
@@ -120,7 +144,7 @@ public sealed class SuefKnownAquaticAdmission
         FoundationAquaticLocation from,FoundationAquaticLocation to,bool allowSame=false)
     {
         ArgumentNullException.ThrowIfNull(territory);
-        if(!territory.BelongsTo(_surface))
+        if(!Belongs(territory))
             throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
         var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
         return KnownMilitaryWater(from,known)&&KnownMilitaryWater(to,known)&&
@@ -134,7 +158,7 @@ public sealed class SuefKnownAquaticAdmission
         PhysicalTacticalTileId air,PhysicalTacticalEdgeId river)
     {
         ArgumentNullException.ThrowIfNull(territory);
-        if(!territory.BelongsTo(_surface))
+        if(!Belongs(territory))
             throw new ArgumentException("Territory belongs to another physical surface.",nameof(territory));
         if(!air.IsValid||!river.IsValid||air.FineGoldbergParameters!=_topology.Parameters||
             river.FineGoldbergParameters!=_topology.Parameters||
@@ -174,7 +198,7 @@ public sealed class SuefKnownAquaticAdmission
         StrategicCell Cell(StrategicCellId id)=>_topology.Cells[checked((int)id.Value-1)];
         StrategicEdge Edge(StrategicEdgeId id)=>_topology.Edges[checked((int)id.Value-1)];
         StrategicVertex Vertex(StrategicVertexId id)=>_topology.Vertices[checked((int)id.Value-1)];
-        var wet=known.Where(c=>_surface.SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater)
+        var wet=known.Where(c=>SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater)
             .Select(FoundationAquaticLocation.Sea).ToHashSet();
         foreach(var id in landIds.SelectMany(c=>Cell(c).IncidentEdgeIds).Distinct())
         {
