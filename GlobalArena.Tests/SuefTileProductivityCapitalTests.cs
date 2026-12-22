@@ -1,0 +1,127 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using Xunit.Abstractions;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefTileProductivityCapitalTests
+{
+    private const ulong U=1_000_000UL;
+    private readonly ITestOutputHelper _output;
+    public SuefTileProductivityCapitalTests(ITestOutputHelper output)=>_output=output;
+
+    [Fact]
+    public void NativeFundingCommissionMaintenanceAndSurvivingStockUseOneProductivityLaw()
+    {
+        // Reuse the established prosperous one-owner native capital fixture.
+        // No artificial credit, capital injection or changed production rules.
+        var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
+        var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
+            template.World,1);
+        config=config with {Rules=config.Rules with {
+            Production=config.Rules.Production with {CropYieldMicro=6_250_000UL},
+            FounderMinimumCropOutputMicro=2_000_000UL}};
+        var game=config.Start();
+        var rules=config.Rules;var geography=game.Geography;
+        var primary=game.Session.CurrentProvider.PrimaryProduction!;
+        var founder=Assert.Single(game.Session.Current.Workers.Workers);
+        var owner=founder.Owner;var node=founder.TacticalTileId!.Value;
+        Assert.Equal(PhysicalWorkerOccupation.Agriculture,founder.Occupation!.Value);
+        var second=new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(founder.Id.Value+1UL),
+            owner,founder.CellId,founder.Commodity,founder.OutputMicroPerTurn,
+            PhysicalWorkerActivity.Producing,founder.DemandMultiplierMicro,node,founder.Occupation);
+        var genesis=WorldState.SuefGenesisExploration.Create(geography,config.Roster,
+            new PhysicalWorkerRuntimeState(new[]{founder,second},true,true),rules.Nutrition);
+        var loss=rules.CapitalLossPolicy!;var inventory=rules.InventoryDemand!;
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:inventory,capitalTrackingInertiaDenominator:loss.Inertia.Denominator,
+            capitalLossPreviewPolicy:loss,settleExperimentalMaintenance:true);
+        var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle,
+            specializeTiles:true,tileProductivity:true);
+        var commands=Array.Empty<SuefFounderStep>();
+        var target=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
+        // The native ledger is deployed during the first close, not genesis.
+        ulong Stock(WorldState state)=>state.ProductiveInfrastructure.IsInitialized?
+            SuefCapitalRead.Productive(state,state.ProductiveInfrastructure.Read(target)):0UL;
+        ulong Reference(WorldState state)=>state.ProductiveInfrastructure.IsInitialized?
+            state.ProductiveInfrastructure.Read(target).ReferenceMoneyMicro:
+            FoundationTechnicalProductionCatalog.For(founder.Commodity).ReferenceCapitalMoneyMicro;
+        ulong G=primary.Quote(node,founder.Occupation.Value,founder.Commodity).WholeTurnOutput;
+        Assert.True(G>0UL);
+
+        void Verify(WorldState opening,SuefFirstEconomicPublication closing)
+        {
+            var producers=closing.Witness.Timeline.Where(s=>s.Node==node&&s.Activity==PhysicalWorkerActivity.Producing).ToArray();
+            BigInteger n=producers.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.DurationMicro);
+            var people=opening.Workers.Workers.ToDictionary(w=>w.Id);
+            BigInteger work=producers.Aggregate(BigInteger.Zero,(sum,s)=>sum+s.DurationMicro*
+                (opening.HumanEfficiency is {AppliesToProduction:true} ledger?
+                    ledger.ReadProductionEfficiency(people[s.Worker],opening.Treasury.LastSettledEconomicCycleOrdinal):U));
+            // Independent exact squared inequality: no rounded average,
+            // no legacy capital multiplier, no second application of H.
+            BigInteger r=Reference(opening);
+            BigInteger a=r+Stock(opening),u=U;
+            BigInteger numerator=(BigInteger)G*G*2*n*u*a*work*work;
+            BigInteger denominator=(a*u*u+r*n*n)*u*u*u*u;
+            BigInteger q=closing.Witness.Supply.Where(l=>l.Tile==node&&l.Owner==owner&&l.Commodity==founder.Commodity)
+                .Aggregate(BigInteger.Zero,(sum,l)=>sum+l.CapacityMicroPerTurn);
+            Assert.True(q*q*denominator<=numerator&&(q+1)*(q+1)*denominator>numerator);
+            var finance=Assert.Single(closing.Sustainability!.Finances);
+            Assert.Equal(finance.NetBalanceScaled,closing.State.Treasury.Get(owner).CashScaled);
+            BigInteger priorDebit=opening.Treasury.IsInitialized?
+                opening.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled:BigInteger.Zero;
+            Assert.Equal(finance.BurdenScaled,closing.State.Treasury.Get(owner).TotalSuefMaintenanceDebitsScaled-priorDebit);
+            _output.WriteLine($"GA_TILE_CAPITAL cycle={closing.State.Revision} opening_stock={Stock(opening)} closing_stock={Stock(closing.State)} effort={n} work={work} supply={q} maintenance={finance.BurdenScaled}");
+        }
+
+        var opening=session.Current;
+        var first=session.Advance(commands);
+        Verify(opening,first);
+        const ulong funded=500_000UL;
+        Assert.True(session.Current.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(funded));
+        opening=session.Current;
+        var pending=session.Advance(commands,productiveFunding:new[]{new SuefProductiveFundingOrder(owner,target,funded)});
+        Verify(opening,pending);
+        Assert.False(Assert.Single(pending.State.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(0UL,Stock(pending.State));
+        Assert.DoesNotContain(pending.OpeningInstalledDemand!.Contributions,c=>c.Target==target);
+
+        opening=session.Current;
+        var commissioned=session.Advance(commands,
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(second.Id,1UL)});
+        Verify(opening,commissioned);
+        Assert.True(Assert.Single(commissioned.State.ProductiveInfrastructure.Projects).IsActivated);
+        Assert.Equal(funded,Stock(commissioned.State));
+        Assert.DoesNotContain(commissioned.OpeningInstalledDemand!.Contributions,c=>c.Target==target);
+        Assert.Equal(U/2,commissioned.Witness.Timeline.Where(s=>s.Worker==second.Id&&s.ProductiveProjectId.HasValue)
+            .Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+
+        var fundedOpening=session.Current;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var degraded=session.Advance(commands);
+        _output.WriteLine($"GA_TILE_CAPITAL funded_close_ms={clock.ElapsedMilliseconds}");
+        Verify(fundedOpening,degraded);
+        Assert.Contains(degraded.OpeningInstalledDemand!.Contributions,c=>c.Target==target&&c.InstalledMoneyMicro==funded);
+        ulong surviving=Stock(degraded.State);
+        Assert.InRange(surviving,1UL,funded-1UL);
+        Assert.Equal(funded,degraded.State.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
+        Assert.Equal(funded,Stock(fundedOpening));
+
+        opening=session.Current;
+        clock.Restart();
+        var next=session.Advance(commands);
+        _output.WriteLine($"GA_TILE_CAPITAL degraded_close_ms={clock.ElapsedMilliseconds}");
+        Verify(opening,next);
+        Assert.Contains(next.OpeningInstalledDemand!.Contributions,c=>c.Target==target&&c.InstalledMoneyMicro==surviving);
+        // Compare on identical N and H, rather than conflating the effect
+        // of capital loss with changing nutrition and market conditions.
+        var reference=opening.ProductiveInfrastructure.Read(target).ReferenceMoneyMicro;
+        var primitive=FoundationTileProductivityLaw.TotalOutputMicro(G,2*U,0,reference);
+        var survivingOutput=FoundationTileProductivityLaw.TotalOutputMicro(G,2*U,surviving,reference);
+        var fullOutput=FoundationTileProductivityLaw.TotalOutputMicro(G,2*U,funded,reference);
+        Assert.True(primitive<survivingOutput&&survivingOutput<fullOutput);
+        Assert.Equal(0UL,genesis.Current.Revision);
+    }
+}
