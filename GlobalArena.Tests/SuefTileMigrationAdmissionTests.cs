@@ -102,27 +102,52 @@ public sealed class SuefTileMigrationAdmissionTests
         var request=new SuefTileMigrationAutomationRequest(owner,4_000_000UL,BigInteger.Zero,2,200);
         var automatic=session.ForkForDiagnostics();
         var automaticClose=automatic.AdvanceWithTileMigrationAutomation(request,commands);
-        Assert.Equal(SuefTerritorialAutomationStatus.Planned,automaticClose.Status);
-        Assert.InRange(automaticClose.ExaminedCandidates,1,request.MaxCandidateChecks);
-        Assert.InRange(automaticClose.EstimatedCandidates,0,automaticClose.ExaminedCandidates);
-        Assert.InRange(automaticClose.QuoteCount,0,request.MaxQuotes);
-        Assert.InRange(automaticClose.SubmittedAutomaticMoves.Count,0,1);
-        foreach(var move in automaticClose.SubmittedAutomaticMoves)
-            Assert.True(session.AssessTileMigration(move,request.HorizonMicro,BigInteger.Zero,200).Improving);
-        var direct=session.ForkForDiagnostics().Advance(automaticClose.SubmittedAutomaticMoves);
-        Assert.Equal(direct.Hash,automaticClose.Publication.Hash);
+        // The maintenance-settled fixture can spend more than it earns.
+        // The actual opening reserve gate precedes candidate/quote budgets.
+        // Keep both cash-admitted and cash-refused paths explicit.
+        bool cashSatisfied=opening.Treasury.Get(owner).CashScaled>=request.MinimumCashScaled;
+        Assert.Equal(cashSatisfied,estimate.CashReserveSatisfied);
+        if(!settleMaintenance)Assert.True(cashSatisfied);
+        if(cashSatisfied)
+        {
+            Assert.Equal(SuefTerritorialAutomationStatus.Planned,automaticClose.Status);
+            Assert.InRange(automaticClose.ExaminedCandidates,1,request.MaxCandidateChecks);
+            Assert.InRange(automaticClose.EstimatedCandidates,0,automaticClose.ExaminedCandidates);
+            Assert.InRange(automaticClose.QuoteCount,0,request.MaxQuotes);
+            Assert.InRange(automaticClose.SubmittedAutomaticMoves.Count,0,1);
+            foreach(var move in automaticClose.SubmittedAutomaticMoves)
+                Assert.True(session.AssessTileMigration(move,request.HorizonMicro,BigInteger.Zero,200).Improving);
+            var direct=session.ForkForDiagnostics().Advance(automaticClose.SubmittedAutomaticMoves);
+            Assert.Equal(direct.Hash,automaticClose.Publication.Hash);
 
-        var deferred=session.ForkForDiagnostics();
-        var deferredClose=deferred.AdvanceWithTileMigrationAutomation(request with {MaxQuotes=1},commands);
-        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredClose.Status);
-        Assert.Equal(0,deferredClose.ExaminedCandidates);
-        Assert.Equal(0,deferredClose.QuoteCount);
-        Assert.True(deferredClose.RemainingCandidates>0);
-        Assert.Empty(deferredClose.SubmittedAutomaticMoves);
-        Assert.Equal(stayed.Hash,deferredClose.Publication.Hash);
-        var retried=deferred.AdvanceWithTileMigrationAutomation(request,commands);
-        Assert.True(retried.Triggers.HasFlag(SuefTerritorialAutomationTrigger.PendingSweep));
-        Assert.InRange(retried.ExaminedCandidates,1,request.MaxCandidateChecks);
+            var deferred=session.ForkForDiagnostics();
+            var deferredClose=deferred.AdvanceWithTileMigrationAutomation(request with {MaxQuotes=1},commands);
+            Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredClose.Status);
+            Assert.Equal(0,deferredClose.ExaminedCandidates);
+            Assert.Equal(0,deferredClose.QuoteCount);
+            Assert.True(deferredClose.RemainingCandidates>0);
+            Assert.Empty(deferredClose.SubmittedAutomaticMoves);
+            Assert.Equal(stayed.Hash,deferredClose.Publication.Hash);
+            var retried=deferred.AdvanceWithTileMigrationAutomation(request,commands);
+            Assert.True(retried.Triggers.HasFlag(SuefTerritorialAutomationTrigger.PendingSweep));
+            Assert.InRange(retried.ExaminedCandidates,1,request.MaxCandidateChecks);
+        }
+        else
+        {
+            Assert.Equal(SuefTerritorialAutomationStatus.QuietOpening,automaticClose.Status);
+            Assert.Equal(0,automaticClose.ExaminedCandidates);
+            Assert.Equal(0,automaticClose.EstimatedCandidates);
+            Assert.Equal(0,automaticClose.QuoteCount);
+            Assert.Empty(automaticClose.SubmittedAutomaticMoves);
+            Assert.Equal(stayed.Hash,automaticClose.Publication.Hash);
+            var deferred=session.ForkForDiagnostics().AdvanceWithTileMigrationAutomation(
+                request with {MaxQuotes=1},commands);
+            Assert.Equal(SuefTerritorialAutomationStatus.QuietOpening,deferred.Status);
+            Assert.Equal(0,deferred.ExaminedCandidates);
+            Assert.Equal(0,deferred.QuoteCount);
+            Assert.Empty(deferred.SubmittedAutomaticMoves);
+            Assert.Equal(stayed.Hash,deferred.Publication.Hash);
+        }
 
         var manual=session.ForkForDiagnostics().AdvanceWithTileMigrationAutomation(request with {MaxQuotes=1},new[]{step});
         Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,manual.Status);
