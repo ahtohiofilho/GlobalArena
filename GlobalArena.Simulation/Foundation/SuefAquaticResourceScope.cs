@@ -15,7 +15,12 @@ internal sealed class SuefAquaticResourceScope
     private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),SuefAquaticQuotedService> _serviceIndex = new();
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> _profiles = new();
     private readonly Dictionary<FoundationUseConsolidationKey,ulong> _references = new();
-    private readonly SuefPhysicalGeographyIdentity _identity;
+    private readonly SuefPhysicalGeographyIdentity? _identity;
+    private readonly SuefRecomposedGeographyBinding? _recomposedBinding;
+    private bool Matches(SuefFrozenLandFreight land)=>land.RecomposedBinding==_recomposedBinding&&
+        (_recomposedBinding is not null||land.Identity==_identity);
+    private bool Matches(SuefFrozenMixedFreight graph)=>graph.RecomposedBinding==_recomposedBinding&&
+        (_recomposedBinding is not null||graph.Identity==_identity);
     private readonly CivilizationId? _seller;
     private readonly SuefRiverBankInventory? _riverBanks;
     private readonly ulong _seaReference;
@@ -36,7 +41,13 @@ internal sealed class SuefAquaticResourceScope
         IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
     {
         _waterFreight=provider;
-        _identity = provider.Identity;
+        _recomposedBinding=provider.RecomposedBinding;
+        _identity=_recomposedBinding is null?provider.Identity:null;
+        // Existing paid titles and scale rosters still require their
+        // native inventory attestation. Do not silently accept them.
+        if(_recomposedBinding is not null&&(riverBanks is not null||paidPorts is not null||
+            coastalScales?.Any()==true))
+            throw new ArgumentException("Recomposed title and scale inventories require separate integration.");
         _seaReference=provider.SeaReference;
         _sensitivity=sensitivity;
         _referenceFlow=referenceFlow;
@@ -243,7 +254,7 @@ internal sealed class SuefAquaticResourceScope
     internal SuefFrozenMixedFreight Freeze(SuefFrozenLandFreight land,SuefAquaticHistory? prior,uint penalty)
     {
         if (_seller.HasValue && _seller.Value!=land.Seller) throw new ArgumentException("Foreign seller scope.");
-        return new(land,_identity,Reprice(prior,penalty),_riverBanks,_scales.Values.Select(p=>p.At));
+        return new(land,_identity,Reprice(prior,penalty),_riverBanks,_scales.Values.Select(p=>p.At),_recomposedBinding);
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,
@@ -323,7 +334,7 @@ internal sealed class SuefAquaticResourceScope
 
     private void RequireOpening(SuefFrozenMixedFreight graph,SuefAquaticHistory? prior,uint penalty)
     {
-        if (graph.Identity != _identity || (_seller.HasValue && graph.Seller!=_seller.Value))
+        if (!Matches(graph) || (_seller.HasValue && graph.Seller!=_seller.Value))
             throw new ArgumentException("Foreign graph or seller scope.");
         var quoted=Reprice(prior,penalty);
         bool Same(FoundationSpillMixedLink a,FoundationSpillMixedLink b) =>
@@ -404,7 +415,7 @@ internal sealed class SuefAquaticResourceScope
             ArgumentNullException.ThrowIfNull(scopes);
             _scopes=scopes.ToDictionary(p=>p.Key,p=>p.Value);
             if (_scopes.Count==0 || _scopes.Any(p=>!p.Key.IsValid || p.Value is null || p.Value._seller!=p.Key) ||
-                _scopes.Values.Select(p=>p._identity).Distinct().Count()!=1 ||
+                _scopes.Values.Select(p=>(p._identity,p._recomposedBinding)).Distinct().Count()!=1 ||
                 _scopes.Values.Select(p=>p._seaReference).Distinct().Count()!=1)
                 throw new ArgumentException("Shared aquatic history requires one geography and explicit distinct seller scopes.",nameof(scopes));
             foreach(var scope in _scopes.Values)
@@ -429,7 +440,7 @@ internal sealed class SuefAquaticResourceScope
             }
             if (!_scopes.Keys.ToHashSet().SetEquals(land.Keys) ||
                 groundSensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
-                land.Any(p=>p.Value is null || p.Key!=p.Value.Seller || p.Value.Identity!=_scopes[p.Key]._identity))
+                land.Any(p=>p.Value is null || p.Key!=p.Value.Seller || !_scopes[p.Key].Matches(p.Value)))
                 throw new ArgumentException("Ground history requires matching seller and geography.",nameof(land));
             _land=land.ToDictionary(p=>p.Key,p=>p.Value);
             _groundSensitivity=groundSensitivity;
@@ -486,7 +497,11 @@ internal sealed class SuefAquaticResourceScope
         /// being admitted. This is not a treasury state or save-file schema.</summary>
         internal sealed class Checkpoint
         {
-            internal SuefPhysicalGeographyIdentity Identity { get; }
+            private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
+            internal SuefPhysicalGeographyIdentity Identity=>_nativeIdentity??
+                throw new InvalidOperationException("Use the recomposed history binding.");
+            internal SuefRecomposedGeographyBinding? RecomposedBinding {get;}
+            internal SuefPhysicalGeographyIdentity? NativeIdentity=>_nativeIdentity;
             internal ulong SeaReference { get; }
             private IReadOnlyList<CivilizationLogisticsSurcharge> Rows { get; }
             private IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
@@ -506,7 +521,8 @@ internal sealed class SuefAquaticResourceScope
             internal Checkpoint(History history)
             {
                 var scope=history.Owner._scopes.Values.First();
-                Identity=scope._identity; SeaReference=scope._seaReference;
+                _nativeIdentity=scope._identity;RecomposedBinding=scope._recomposedBinding;
+                SeaReference=scope._seaReference;
                 Rows=Array.AsReadOnly(history.Quotes.Where(q=>q.ForwardNextSurchargeHalfMicro!=0UL ||
                     q.ReverseNextSurchargeHalfMicro!=0UL).OrderBy(q=>q.Profile.Resource.Kind)
                     .ThenBy(q=>q.Profile.Resource.Primary).ThenBy(q=>q.Profile.Resource.Secondary)
@@ -588,7 +604,7 @@ internal sealed class SuefAquaticResourceScope
         {
             ArgumentNullException.ThrowIfNull(previous);
             var oldScope=previous.Owner._scopes.Values.First();
-            return RebasePhysical(oldScope._identity,oldScope._seaReference,previous.Quotes,
+            return RebasePhysical(oldScope._identity,oldScope._recomposedBinding,oldScope._seaReference,previous.Quotes,
                 previous.Memory,previous.References);
         }
 
@@ -606,16 +622,16 @@ internal sealed class SuefAquaticResourceScope
                     surcharge.TryGetValue(q.Profile.Resource,out var r)
                         ? q with { ForwardNextSurchargeHalfMicro=r.Forward,ReverseNextSurchargeHalfMicro=r.Reverse }
                         : q).ToArray();
-            return RebasePhysical(checkpoint.Identity,checkpoint.SeaReference,old,memory,checkpoint.References);
+            return RebasePhysical(checkpoint.NativeIdentity,checkpoint.RecomposedBinding,checkpoint.SeaReference,old,memory,checkpoint.References);
         }
 
-        private History RebasePhysical(SuefPhysicalGeographyIdentity identity,ulong seaReference,
+        private History RebasePhysical(SuefPhysicalGeographyIdentity? identity,SuefRecomposedGeographyBinding? recomposedBinding,ulong seaReference,
             IReadOnlyList<FoundationLogisticsResourceQuote> previousQuotes,
             IReadOnlyDictionary<FoundationUseConsolidationKey,uint> previousMemory,
             IReadOnlyDictionary<FoundationUseConsolidationKey,ulong> previousReferences)
         {
             var newScope=_scopes.Values.First();
-            if (identity!=newScope._identity || seaReference!=newScope._seaReference)
+            if (identity!=newScope._identity || recomposedBinding!=newScope._recomposedBinding || seaReference!=newScope._seaReference)
                 throw new ArgumentException("History belongs to a different physical preparation or sea law.");
             var old=previousQuotes.ToDictionary(q=>q.Profile.Resource);
             foreach(var p in _profiles)
@@ -741,7 +757,7 @@ internal sealed class SuefAquaticResourceScope
                 // in actual terminal capital/admission are allowed.
                 var source=supplyOpening.Owner;
                 var left=_scopes.Values.First();var right=source._scopes.Values.First();
-                if(left._identity!=right._identity||left._seaReference!=right._seaReference||
+                if(left._identity!=right._identity||left._recomposedBinding!=right._recomposedBinding||left._seaReference!=right._seaReference||
                     left._sensitivity!=right._sensitivity||left._referenceFlow!=right._referenceFlow||
                     left._referenceCargo!=right._referenceCargo||left._seaLearningCargo!=right._seaLearningCargo||
                     !source._scopes.Keys.ToHashSet().SetEquals(_scopes.Keys)||
@@ -992,8 +1008,8 @@ internal sealed class SuefAutonomyOpening
     internal SuefMilitaryAquaticSupplyRoute? FindMilitaryAquaticSupply(PhysicalTacticalTileId anchor,
         SuefMilitaryPosition target,IReadOnlySet<SuefMilitaryPosition>? blocked=null)
     {
-        if(!anchor.IsValid||!target.IsValid||anchor.FineGoldbergParameters!=Graph.Identity.PhysicalParameters||
-            target.Parameters!=Graph.Identity.PhysicalParameters)
+        if(!anchor.IsValid||!target.IsValid||anchor.FineGoldbergParameters!=Graph.PhysicalParameters||
+            target.Parameters!=Graph.PhysicalParameters)
             throw new ArgumentException("Foreign military supply position.");
         var destination=target.River is { } river?FoundationAquaticLocation.River(river.FineStrategicEdgeId):
             FoundationAquaticLocation.Sea(target.Tile!.Value.FineStrategicCellId);
@@ -1040,7 +1056,7 @@ internal sealed class SuefAutonomyOpening
     internal IReadOnlyList<FoundationMixedDirectedCargoLoad> AuditMilitaryAquaticSupply(
         PhysicalTacticalTileId anchor,SuefMilitaryAquaticSupplyRoute route,CommodityId item,ulong cargo)
     {
-        if(cargo==0UL||!anchor.IsValid||anchor.FineGoldbergParameters!=Graph.Identity.PhysicalParameters||
+        if(cargo==0UL||!anchor.IsValid||anchor.FineGoldbergParameters!=Graph.PhysicalParameters||
             !route.Destination.IsValid||route.Destination.Parameters!=anchor.FineGoldbergParameters||
             route.Origin.Land!=anchor.FineStrategicCellId||
             !Scope.OwnActivatedSupplyPort(route.Origin)||!_ports.TryGetValue(route.Origin,out var departure)||
@@ -1130,7 +1146,7 @@ internal sealed class SuefCoastalScaleOpening
         var rows=scales.ToArray();
         if ((!historyBound && (autonomy.Prior is not null || autonomy.Penalty!=0U)) ||
             rows.Any(p=>p is null || p.Seller!=autonomy.Graph.Seller ||
-                p.Geography!=autonomy.Graph.Identity || p.InfrastructureOwner==autonomy.Graph.Seller))
+                autonomy.Graph.RecomposedBinding is not null || p.Geography!=autonomy.Graph.Identity || p.InfrastructureOwner==autonomy.Graph.Seller))
             throw new ArgumentException("Coastal quote must belong to this seller and physical preparation.",nameof(scales));
         if (historyBound && !rows.SequenceEqual(autonomy.Scope.RepriceScales(autonomy.Prior,autonomy.Penalty)))
             throw new ArgumentException("Coastal prices must match registered resource history.",nameof(scales));

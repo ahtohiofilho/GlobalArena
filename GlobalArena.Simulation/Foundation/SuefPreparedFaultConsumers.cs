@@ -21,6 +21,8 @@ internal sealed class SuefPreparedFaultConsumers
     // constructor, so existing geography audits need not project minerals.
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
     internal SuefKnownAquaticAdmission CreateAquaticAdmission()=>SuefKnownAquaticAdmission.FromPreparedFault(this);
+    internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening()=>new(this,LogisticsPolicy);
+    private SuefNaturalOpeningPolicy LogisticsPolicy {get;}
 
     internal SuefPrimaryProduction CreatePrimaryProduction()
         =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?
@@ -30,7 +32,7 @@ internal sealed class SuefPreparedFaultConsumers
     {
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
-        ResistanceReferenceRaw=reference;
+        ResistanceReferenceRaw=reference;LogisticsPolicy=rules.Logistics;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
         Production=SuefTierPrimaryProductionLab.Read(world.Geography,world.Soil,ProductionReferences);
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
