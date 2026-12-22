@@ -8,6 +8,7 @@ internal sealed record SuefTileGrowthCohort(PhysicalTacticalTileId Node,Commodit
     BigInteger InheritedH,int ParentCount,ulong BaselineOutputMicro,ulong ExpandedOutputMicro,
     BigInteger IncrementalReceiptScaled,BigInteger? AdditionalMaintenanceScaled)
 {
+    internal IReadOnlyList<SuefTileMaintenanceDelta> Maintenance {get;init;}=Array.Empty<SuefTileMaintenanceDelta>();
     internal BigInteger? IncrementalResultScaled=>AdditionalMaintenanceScaled is { } cost?
         IncrementalReceiptScaled-cost:null;
 }
@@ -113,8 +114,7 @@ internal sealed class SuefTileGrowthEstimate
             return rates[0];
         });
         var installed=SuefInstalledDemand.Project(opening,provider,provider.InventoryDemand).Demand.ToLookup(r=>r.Node);
-        var prices=prior.Witness.Lines.Where(l=>l.Buyer==owner).GroupBy(l=>(l.BuyerTile,l.Commodity))
-            .ToDictionary(g=>g.Key,g=>g.Select(l=>l.MarketPriceMicroPerWholeGood).Distinct().Single());
+        var accounting=SuefTileOpportunityAccounting.From(prior,provider.SettleExperimentalMaintenance);
         var signals=SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines);
         var results=new List<SuefTileGrowthCohort>();
         foreach(var nodeGroup in groups.GroupBy(g=>g.Key.Node))
@@ -127,24 +127,19 @@ internal sealed class SuefTileGrowthEstimate
                 FoundationTileProductivityLaw.EffectiveOutputMicro(input.Natural,labor,input.Surviving,input.Reference,work));
             var need=SuefTileOrdinaryAllocation.Need(demand,residents,installed[node]);
             ulong baseline=Output(n,effort);
-            BigInteger Receipt(ulong q,ulong d)=>signals.Adjust(owner,node,active.Item,
-                FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,0UL,0UL,q))*
-                FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+            BigInteger Receipt(ulong q,ulong d)=>SuefTileOpportunityAccounting.Receipt(signals,owner,node,active.Item,d,q);
             var before=Receipt(baseline,need[active.Item]);
-            // Charge the full extra resident basket at observed local
-            // buyer prices. A missing observation leaves economics
-            // incomplete; never substitute a zero cost for absent trade.
-            BigInteger? maintenance=BigInteger.Zero;
-            foreach(var item in childDemand.Where(p=>p.Value>0UL))
-            {
-                if(!prices.TryGetValue((node,item.Key),out ulong price)){maintenance=null;break;}
-                maintenance+=(BigInteger)item.Value*price*FoundationPhysicalEconomicAccountingProposal.BasisPoints;
-            }
+            // Same realized maintenance basis as capital and migration.
+            // Keep unmet physical demand visible independently of debit.
+            var changes=Array.AsReadOnly(childDemand.Where(p=>p.Value>0UL).OrderBy(p=>p.Key.Value)
+                .Select(p=>accounting.Maintenance(owner,node,p.Key,p.Value)).ToArray());
+            var maintenance=SuefTileOpportunityAccounting.Total(changes);
             foreach(var cohort in nodeGroup)
             {
                 ulong expanded=Output(n+whole,effort+whole*cohort.Key.H);
                 var gain=Receipt(expanded,checked(need[active.Item]+childDemand[active.Item]))-before;
-                results.Add(new(node,active.Item,cohort.Key.H,cohort.Count(),baseline,expanded,gain,maintenance));
+                results.Add(new SuefTileGrowthCohort(node,active.Item,cohort.Key.H,cohort.Count(),baseline,expanded,gain,maintenance)
+                    {Maintenance=changes});
             }
         }
         if(results.Sum(r=>r.ParentCount)!=parents.Length||results.Count>maxCohorts||

@@ -4,10 +4,11 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefTileInvestmentMaintenance(CommodityId Item,ulong AdditionalDemandMicro,ulong? ObservedPriceMicro)
+internal sealed record SuefTileInvestmentMaintenance(SuefTileMaintenanceDelta Delta)
 {
-    internal BigInteger? CostScaled=>ObservedPriceMicro is { } price?
-        (BigInteger)AdditionalDemandMicro*price*FoundationPhysicalEconomicAccountingProposal.BasisPoints:null;
+    internal CommodityId Item=>Delta.Item;
+    internal ulong AdditionalDemandMicro=>checked((ulong)Delta.DemandChangeMicro);
+    internal BigInteger? CostScaled=>Delta.CostScaled;
 }
 
 /// <summary>One authorized same-tile investment, one specified builder,
@@ -97,9 +98,9 @@ internal sealed class SuefTileProductiveInvestmentEstimate
         var need=SuefTileOrdinaryAllocation.Need(demand,people,
             installed?.Demand.Where(r=>r.Node==node)??Array.Empty<FoundationPhysicalPresenceDemand>());
         var signals=SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines);
-        BigInteger Receipt(ulong quantity,ulong localNeed)=>signals.Adjust(policy.Owner,node,selection.Item,
-            FoundationLocalBaseCalendarPlanner.LocalMarginalGross(localNeed,0UL,0UL,quantity))*
-            FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+        var accounting=SuefTileOpportunityAccounting.From(prior,provider.SettleExperimentalMaintenance);
+        BigInteger Receipt(ulong quantity,ulong localNeed)=>SuefTileOpportunityAccounting.Receipt(
+            signals,policy.Owner,node,selection.Item,localNeed,quantity);
         var maintenance=new List<SuefTileInvestmentMaintenance>();
         if(provider.InventoryDemand is { } basket&&installed is not null)
         {
@@ -110,19 +111,16 @@ internal sealed class SuefTileProductiveInvestmentEstimate
             // rounding boundary to native installed-demand projection.
             var current=installed.Contributions.Where(r=>r.Owner==policy.Owner&&r.Node==node)
                 .GroupBy(r=>r.Commodity).ToDictionary(g=>g.Key,g=>g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Numerator));
-            var prices=prior.Witness.Lines.Where(l=>l.Buyer==policy.Owner&&l.BuyerTile==node)
-                .GroupBy(l=>l.Commodity).ToDictionary(g=>g.Key,g=>g.Select(l=>l.MarketPriceMicroPerWholeGood).Distinct().Single());
             foreach(var item in old.Keys.Concat(after.Keys).Distinct().OrderBy(i=>i.Value))
             {
                 var raw=current.GetValueOrDefault(item);
                 var extra=2*(after.GetValueOrDefault(item)-old.GetValueOrDefault(item));
                 ulong added=checked((ulong)((raw+extra)/installed.Denominator-raw/installed.Denominator));
                 if(added==0UL)continue;
-                maintenance.Add(new(item,added,prices.TryGetValue(item,out var price)?price:null));
+                maintenance.Add(new(accounting.Maintenance(policy.Owner,node,item,added)));
             }
         }
-        BigInteger? cost=maintenance.Any(r=>!r.CostScaled.HasValue)?null:
-            maintenance.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.CostScaled!.Value);
+        BigInteger? cost=SuefTileOpportunityAccounting.Total(maintenance.Select(r=>r.Delta));
         ulong ordinaryNeed=need[selection.Item];
         ulong futureNeed=checked(ordinaryNeed+maintenance.Where(r=>r.Item==selection.Item)
             .Aggregate(0UL,(sum,r)=>checked(sum+r.AdditionalDemandMicro)));
@@ -130,8 +128,8 @@ internal sealed class SuefTileProductiveInvestmentEstimate
         var duringReceipt=Receipt(construction,ordinaryNeed);
         var afterReceipt=Receipt(commissioned,futureNeed);
         var lost=beforeReceipt-duringReceipt;
-        // A missing maintenance price is NOT free maintenance. Keep the
-        // physical benefit visible but do not score incomplete economics.
+        // No observed demand bucket means unknown economics. An observed
+        // unmet need carries zero realized debit, not zero physical need.
         // The common opportunity comparator also requires nonnegative loss.
         FoundationEconomicOpportunityScore? score=cost.HasValue&&lost.Sign>=0?
             FoundationEconomicOpportunityComparison.Evaluate(new(

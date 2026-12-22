@@ -93,7 +93,16 @@ public sealed class SuefTileProductivityCapitalTests
         Assert.Equal(Reference(opening),estimate.ReferenceCapitalMicro);
         Assert.True(estimate.CommissionedOutputMicro>=estimate.BaselineOutputMicro);
         Assert.NotEmpty(estimate.AdditionalMaintenance);
-        Assert.Equal(estimate.AdditionalMaintenance.All(r=>r.ObservedPriceMicro.HasValue),estimate.MaintenanceCostScaled.HasValue);
+        var buckets=first.Maintenance!.Buckets.ToDictionary(b=>(b.Owner,b.Node,b.Item),b=>b.Market);
+        foreach(var row in estimate.AdditionalMaintenance)
+        {
+            var observed=buckets.GetValueOrDefault((owner,node,row.Item));
+            Assert.Equal(observed,row.Delta.Observation);
+            BigInteger? expectedCost=observed is null?null:
+                (BigInteger)row.AdditionalDemandMicro*observed.BurdenScaled/observed.DemandMicro;
+            Assert.Equal(expectedCost,row.CostScaled);
+        }
+        Assert.Equal(estimate.AdditionalMaintenance.All(r=>r.CostScaled.HasValue),estimate.MaintenanceCostScaled.HasValue);
         if(estimate.Score is { } score)
         {
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(funded),score.Quote.UpfrontMoneyScaled);
