@@ -103,7 +103,7 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
             (previous is not null&&(previous.State.WorldBinding!=Binding||
                 previous.State.Revision!=state.Revision||
                 previous.State.SuefEconomicCloseDigest!=state.SuefEconomicCloseDigest||
-                !ReferenceEquals(previous.State.Treasury,state.Treasury)))||
+                previous.State.Treasury.LastSettledEconomicCycleOrdinal!=state.Treasury.LastSettledEconomicCycleOrdinal))||
             (!allowPending&&state.EdgeTravels.IsInitialized)||state.Transport.IsInitialized)
             throw new ArgumentException("Require matching recomposed session and preceding close.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();

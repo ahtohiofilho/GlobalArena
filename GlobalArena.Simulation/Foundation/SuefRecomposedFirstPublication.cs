@@ -26,8 +26,10 @@ internal sealed class SuefRecomposedFirstPublication
 
     // Immutable branch continuation: each accepted result can be forked
     // deterministically without crediting its previous treasury twice.
-    internal SuefRecomposedFirstPublication Advance(IEnumerable<SuefFounderStep> commands)
-        =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this);
+    internal SuefRecomposedFirstPublication Advance(IEnumerable<SuefFounderStep> commands,
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
+        =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction);
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
@@ -46,14 +48,20 @@ internal sealed class SuefRecomposedFirstPublication
     private static SuefRecomposedFirstPublication PublishCore(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
-        SuefRecomposedFirstPublication? previous)
+        SuefRecomposedFirstPublication? previous,
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
     {
-        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous);
+        var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
         var priorSpecialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
             provider.Binding.SuefPhysicalParameters!.Value,close.Physical.Beginning.Workers.Workers);
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(priorSpecialization,close.Physical);
+        if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
+            throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         SuefNutritionReading? nutrition=null;
         if(ending.HumanEfficiency is { } efficiency)
         {
@@ -65,13 +73,20 @@ internal sealed class SuefRecomposedFirstPublication
                 provider.Primary,settlement.Demand,ordinal,efficiency.SubsistenceMicroPerWholeGood,
                 efficiency.BetaNumerator,efficiency.BetaDenominator,0);
         }
-        var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization);
+        var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest);
         if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
         foreach(var row in close.Credits)
-            if(state.Treasury.Get(row.Key).CashScaled!=row.Value+(previous?.State.Treasury.Get(row.Key).CashScaled??BigInteger.Zero))
-                throw new InvalidOperationException("Published consecutive balance differs from actual receipts.");
+        {
+            var debit=funding.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
+                (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro));
+            var prior=previous?.State.Treasury.Get(row.Key);
+            var account=state.Treasury.Get(row.Key);
+            if(account.CashScaled!=row.Value+(prior?.CashScaled??BigInteger.Zero)-debit||
+                account.TotalInfrastructureInvestmentScaled!=(prior?.TotalInfrastructureInvestmentScaled??BigInteger.Zero)+debit)
+                throw new InvalidOperationException("Published balance and investment must reconcile to actual receipts and funding.");
+        }
         var accepted=close.Physical.ForkPublished(state);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
@@ -83,12 +98,23 @@ internal sealed class SuefRecomposedFirstPublication
     // to the opening and ending hashes and the selected clock.
     private static string EvidenceDigest(SuefRecomposedEconomicClose close,SuefPhysicalCalendarPolicy time,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,SuefNutritionReading? nutrition,
-        FoundationTileSpecializationState specialization)
+        FoundationTileSpecializationState specialization,IReadOnlyList<SuefProductiveFundingOrder> funding,
+        IReadOnlyList<FoundationProductiveWorkerAssignment> work)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V2");
+        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V3");
+        w.Write(funding.Count);
+        foreach(var order in funding)
+        {
+            w.Write(order.Investor.Value);w.Write(order.Target.Node.FineStrategicCellId.Value);
+            w.Write((uint)order.Target.Activity);w.Write(order.Target.Mineral.HasValue);
+            if(order.Target.Mineral is { } mineral)w.Write((uint)mineral);
+            w.Write(order.MoneyMicro);
+        }
+        w.Write(work.Count);
+        foreach(var assignment in work){w.Write(assignment.Worker.Value);w.Write(assignment.ProjectId);}
         w.Write(close.Economic.Ordinal);
         w.Write(specialization.Rows.Count);
         foreach(var row in specialization.Rows)

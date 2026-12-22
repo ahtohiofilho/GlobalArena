@@ -337,7 +337,8 @@ public sealed partial class WorldState
             if(!Current.Treasury.HasClosedEconomicCycle || !target.IsValid || moneyMicro==0UL || requiredWorkMicro==0UL ||
                 !Current.Civilizations.Civilizations.Contains(investor) ||
                 !Knowledge(investor).KnownTiles.Contains(target.Node) ||
-                _geography.Surface.SurfaceAt(target.Node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                (_faultWorld is { } fault?fault.SurfaceAt(target.Node.FineStrategicCellId):
+                    _geography.Surface.SurfaceAt(target.Node.FineStrategicCellId))!=FoundationFineSurfaceKind.Land)
                 throw new InvalidOperationException("Productive funding requires earned cash and a known land target.");
             var ledger=Current.ProductiveInfrastructure.IsInitialized?Current.ProductiveInfrastructure:
                 FoundationProductiveInfrastructureRuntimeState.CreateEmpty(references);

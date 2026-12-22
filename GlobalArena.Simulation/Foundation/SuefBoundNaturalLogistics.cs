@@ -381,10 +381,15 @@ internal sealed class SuefBoundNaturalLogistics
     }
 
     internal void ReserveProductive(Session fork,SuefProductiveFundingOrder order)
+        =>ReserveBoundProductive(fork,order,RuntimeWorldBinding.FromSuef(_geography),
+            PrimaryProduction,_policy.ConstructionMoneyMicroPerWholeWork);
+
+    internal static void ReserveBoundProductive(Session fork,SuefProductiveFundingOrder order,
+        RuntimeWorldBinding binding,SuefPrimaryProduction? primary,ulong? workRate)
     {
         ArgumentNullException.ThrowIfNull(order);
-        if(fork.Current.WorldBinding!=RuntimeWorldBinding.FromSuef(_geography) || PrimaryProduction is not { } primary ||
-            _policy.ConstructionMoneyMicroPerWholeWork is not { } rate || !order.Target.IsValid ||
+        if(fork.Current.WorldBinding!=binding || primary is null || primary.Binding!=binding ||
+            workRate is not { } rate || !order.Target.IsValid ||
             !fork.Current.Civilizations.Civilizations.Contains(order.Investor) ||
             !fork.Knowledge(order.Investor).KnownTiles.Contains(order.Target.Node) || !primary.SupportsTarget(order.Target))
             throw new InvalidOperationException("Productive funding requires known viable target and explicit construction policy.");
