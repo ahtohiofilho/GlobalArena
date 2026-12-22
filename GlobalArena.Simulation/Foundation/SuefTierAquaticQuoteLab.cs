@@ -67,12 +67,32 @@ internal sealed class SuefTierAquaticQuoteLab
         Banks=Array.AsReadOnly(banks.ToArray());Unsupported=Array.AsReadOnly(unsupported.ToArray());
     }
 
-    private bool Land(StrategicCellId c)=>SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.Land;
-    private bool Open(StrategicCellId c)=>SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.OpenWater;
+    internal ulong SeaRate=>_seaRate;
+    private bool Land(StrategicCellId c)=>c.IsValid&&c.Value<=(ulong)_soil.Count&&
+        SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.Land;
+    private bool Open(StrategicCellId c)=>c.IsValid&&c.Value<=(ulong)_soil.Count&&
+        SuefTerrainClassifier.Surface(_soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.OpenWater;
 
-    internal FoundationRiverDirectionalRate? Join(FoundationAquaticLocation a,FoundationAquaticLocation b)
+    internal bool IsPotentialAccess(FoundationAquaticBankAccess access)
     {
-        if(a==b)return null;
+        if(!Land(access.Land)||access.Water.Ordinal==0UL)return false;
+        return access.Water.Kind switch
+        {
+            FoundationAquaticLocationKind.SeaTile=>Open(new(access.Water.Ordinal))&&
+                _topology.Cells[checked((int)access.Land.Value-1)].AdjacentCellIds.Contains(new StrategicCellId(access.Water.Ordinal)),
+            FoundationAquaticLocationKind.RiverEdge=>Reaches.ContainsKey(new(access.Water.Ordinal))&&
+                _topology.Edges[checked((int)access.Water.Ordinal-1)].IncidentCellIds.Contains(access.Land),
+            _=>false
+        };
+    }
+
+    // The physical witness comes from actual hydraulic tier-node contact,
+    // not just a shared spherical vertex. Translate to an existing half
+    // reach only after continuity has been established.
+    internal SuefAquaticJoinObservation? ObserveJoin(FoundationAquaticLocation a,FoundationAquaticLocation b)
+    {
+        if(a==b||a.Ordinal==0UL||b.Ordinal==0UL||
+            !Enum.IsDefined(a.Kind)||!Enum.IsDefined(b.Kind))return null;
         bool aw=a.Kind==FoundationAquaticLocationKind.SeaTile,bw=b.Kind==FoundationAquaticLocationKind.SeaTile;
         if(aw&&bw)
         {
@@ -81,7 +101,8 @@ internal sealed class SuefTierAquaticQuoteLab
             var e=_topology.Cells[checked((int)left.Value-1)].IncidentEdgeIds.FirstOrDefault(id=>
                 _topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(right));
             if(!e.IsValid||!WaterBorders.Contains(e))return null;
-            ulong rate=checked(2UL*_seaRate);return new(rate,rate);
+            return new(null,new PhysicalTacticalEdgeId(_topology.Parameters,e),
+                Array.Empty<FoundationRiverHalfReachKey>());
         }
         Reach? ar=aw?null:Reaches.GetValueOrDefault(new StrategicEdgeId(a.Ordinal));
         Reach? br=bw?null:Reaches.GetValueOrDefault(new StrategicEdgeId(b.Ordinal));
@@ -102,8 +123,24 @@ internal sealed class SuefTierAquaticQuoteLab
             else if(_lakes.Contains(tile)&&corners.TryGetValue((r.FromVertex,tile),out t)&&t==r.From)junction=r.From;
             else return null;
         }
-        ulong Half(Reach? r,bool leaving)=>r is null?_seaRate:
-            (leaving?junction==r.To:junction==r.From)?r.Rate.DownstreamUnitCostMicro:r.Rate.UpstreamUnitCostMicro;
-        return new(checked(Half(ar,true)+Half(br,false)),checked(Half(br,true)+Half(ar,false)));
+        var vertex=_geography.Graph.Nodes[junction].Vertex;
+        if(!vertex.IsValid)throw new InvalidOperationException("Missing physical river junction.");
+        var halves=new[]{ar,br}.OfType<Reach>().OrderBy(r=>r.Edge.Value)
+            .Select(r=>new FoundationRiverHalfReachKey(r.Edge,vertex)).ToArray();
+        return new(vertex,null,Array.AsReadOnly(halves));
+    }
+
+    internal FoundationRiverDirectionalRate? Join(FoundationAquaticLocation a,FoundationAquaticLocation b)
+    {
+        var join=ObserveJoin(a,b);
+        if(join is null)return null;
+        ulong Half(FoundationAquaticLocation at,bool leaving)
+        {
+            if(at.Kind==FoundationAquaticLocationKind.SeaTile)return _seaRate;
+            var r=Reaches[new StrategicEdgeId(at.Ordinal)];
+            bool downstream=leaving?join.Junction==r.ToVertex:join.Junction==r.FromVertex;
+            return downstream?r.Rate.DownstreamUnitCostMicro:r.Rate.UpstreamUnitCostMicro;
+        }
+        return new(checked(Half(a,true)+Half(b,false)),checked(Half(b,true)+Half(a,false)));
     }
 }
