@@ -77,9 +77,19 @@ public sealed class SuefRecomposedFinalistDecisionTests
         Assert.Equal(alternative,converted.State.Workers.Workers.Single(w=>w.Id==worker.Id).Commodity);
         Assert.Equal(converted.Hash,opening.Advance(none,occupationOrders:orders).Hash);
         Assert.Throws<ArgumentException>(()=>opening.Advance(new[]{move},occupationOrders:orders));
-        Assert.Throws<ArgumentException>(()=>opening.Advance(none,occupationOrders:new[]{orders[0] with {Owner=new CivilizationId(ulong.MaxValue)}}));
+        Assert.Throws<ArgumentException>(()=>opening.Advance(none,occupationOrders:new[]{orders[0] with {Owner=opening.State.Civilizations.Civilizations.First(o=>o!=owner)}}));
         Assert.Throws<ArgumentException>(()=>converted.Advance(none,occupationOrders:orders));
         var growth=opening.Advance(none,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        // The actual purchase creates a second resident, not an injected
+        // worker. Reject a partial conversion even when that resident is
+        // still awaiting ordinary assignment.
+        var collective=growth.PrepareCollectiveConversion(owner,conversion);
+        Assert.Equal(2,collective.Length);
+        Assert.Throws<ArgumentException>(()=>growth.Advance(none,occupationOrders:collective.Take(1).ToArray()));
+        var team=growth.Advance(none,occupationOrders:collective.Reverse().ToArray());
+        Assert.All(team.State.Workers.Workers.Where(w=>w.Owner==owner),
+            w=>Assert.Equal(alternative,w.Commodity));
+        Assert.Equal(team.Hash,growth.Advance(none,occupationOrders:collective).Hash);
         BigInteger Terminal(SuefRecomposedFirstPublication p)
         {
             var close=p.Advance(none);
