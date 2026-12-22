@@ -59,17 +59,22 @@ public static class SuefGeometricTerrain
     public static TriangleReading Face(StrategicSphericalGeometry geometry,SuefFaultBankRelief relief,
         StrategicCellId cell,StrategicEdgeId edge,StrategicVertexId from,StrategicVertexId to,int segment)
     {
+        return Face(geometry.GetCell(cell).Center,geometry.GetVertex(from).Position,
+            geometry.GetVertex(to).Position,relief.Center(cell),relief.Bank(edge,cell),segment);
+    }
+
+    // The same primitive is available to a scoped player projection
+    // without granting access to the prepared world's hidden banks.
+    public static TriangleReading Face(SphericalPoint3 a,SphericalPoint3 u,SphericalPoint3 v,
+        long centerRaw,SuefFaultBankRelief.Profile bank,int segment)
+    {
         if(segment is <0 or >3)throw new ArgumentOutOfRangeException(nameof(segment));
-        var a=geometry.GetCell(cell).Center;
-        var u=geometry.GetVertex(from).Position;var v=geometry.GetVertex(to).Position;
-        var bank=relief.Bank(edge,cell);
         double f=segment/4d,g=(segment+1)/4d;
-        // Use relative heights directly; a common datum cancels.
         return Measure(a.X*PlanetRadius,a.Y*PlanetRadius,a.Z*PlanetRadius,0d,
             (u.X+(v.X-u.X)*f)*PlanetRadius,(u.Y+(v.Y-u.Y)*f)*PlanetRadius,
-            (u.Z+(v.Z-u.Z)*f)*PlanetRadius,(bank.At(segment)-relief.Center(cell))/(double)HeightRawPerUnit,
+            (u.Z+(v.Z-u.Z)*f)*PlanetRadius,(bank.At(segment)-centerRaw)/(double)HeightRawPerUnit,
             (u.X+(v.X-u.X)*g)*PlanetRadius,(u.Y+(v.Y-u.Y)*g)*PlanetRadius,
-            (u.Z+(v.Z-u.Z)*g)*PlanetRadius,(bank.At(segment+1)-relief.Center(cell))/(double)HeightRawPerUnit);
+            (u.Z+(v.Z-u.Z)*g)*PlanetRadius,(bank.At(segment+1)-centerRaw)/(double)HeightRawPerUnit);
     }
 
     // Only compact area-weighted summaries are retained per tile. All

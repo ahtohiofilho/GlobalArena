@@ -76,6 +76,8 @@ public partial class SuefLab
         internal bool CoastalBeach{get;private set;}=true;
         internal int ExposedSandFaces{get;private set;}
         internal int ExposedRockFaces{get;private set;}
+        internal int SlopeSuppressedTrees{get;private set;}
+        internal int SlopeTreeCandidates{get;private set;}
         internal void ToggleCoastalMaterial()
         {
             CoastalBeach=!CoastalBeach;
@@ -95,13 +97,39 @@ public partial class SuefLab
                 Add(f.Water?1f:0f);Add(f.Wall?1f:0f);
                 if(includeTint)
                 {
-                    Add(f.ShoreBed?1f:0f);
+                    Add(f.ShoreBed?1f:0f);Add(f.LandRock?1f:0f);
                     foreach(var tint in new[]{f.CA,f.CB,f.CC}){Add(tint.R);Add(tint.G);Add(tint.B);Add(tint.A);}
                 }
             }
             return Convert.ToHexString(hash.GetHashAndReset());
         }
         internal int SubmittedShoreBedFaces=>_faces.Count(f=>f.ShoreBed);
+        internal (int Rock,int Mixed,int Soil) VerifyLandSlopeMaterial()
+        {
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing terrain mesh.");
+            var arrays=mesh.SurfaceGetArrays(0);
+            var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            var weights=arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+            int rock=0,mixed=0,soil=0;
+            for(int i=0;i<_faces.Count;i++)
+            {
+                var face=_faces[i];
+                if(!face.LandRock)continue;
+                if(face.Water||face.Wall||face.ShoreBed)throw new InvalidOperationException("Invalid land slope material.");
+                for(int j=0;j<3;j++)
+                {
+                    if(selectors[i*3+j].X!=-3f||!float.IsFinite(weights[i*3+j].A)||
+                        weights[i*3+j].A<0f||weights[i*3+j].A>1f)
+                        throw new InvalidOperationException("Missing submitted land rock weight.");
+                    float w=weights[i*3+j].A;
+                    if(w>=.999f)rock++;
+                    else if(w<=.001f)soil++;
+                    else mixed++;
+                }
+            }
+            return (rock,mixed,soil);
+        }
+
         internal void VerifyShoreBedMaterial()
         {
             var rows=_faces.Where(f=>f.ShoreBed).ToArray();
@@ -138,12 +166,12 @@ public partial class SuefLab
             for(int i=0;i<_faces.Count;i++)
             {
                 var f=_faces[i];
-                float expected=f.Wall?-2f:f.ShoreBed?-1f:f.Water?1f:0f;
+                float expected=f.Wall?-2f:f.ShoreBed?-1f:f.LandRock?-3f:f.Water?1f:0f;
                 for(int j=0;j<3;j++)
                     if(selectors[3*i+j].X!=expected)
                         throw new InvalidOperationException("Wrong submitted surface material selector.");
                 if(!f.Wall)continue;
-                if(f.Water||f.ShoreBed)
+                if(f.Water||f.ShoreBed||f.LandRock)
                     throw new InvalidOperationException("Fault wall inherited an aquatic bed material.");
                 walls++;
             }
@@ -175,7 +203,7 @@ public partial class SuefLab
         private Vector3 _center,_north;
         private float _zoom;
         private LocalView? _frame;
-        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false);
+        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
         private readonly List<Face> _faces=new();
         internal Texture2D Texture=>_viewport.GetTexture();
         internal PlayerRelief(Control owner)
@@ -374,7 +402,10 @@ public partial class SuefLab
             _camera.Fov=fieldOfView;
             _camera.Position=new Vector3(0,0.70710678f*distance,0.70710678f*distance);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
-            Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,height*ReliefAmplitude,(p.Y-flat.Origin.Y)/tilePixels);
+            bool geometric=source.FaultReview is not null||source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
+            float heightScale=geometric?flat.Scale/tilePixels/(float)SuefGeometricTerrain.PlanetRadius:1f;
+            float DrawHeight(float height)=>height*ReliefAmplitude*heightScale;
+            Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,DrawHeight(height),(p.Y-flat.Origin.Y)/tilePixels);
             Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
 
             // A local window with buffer for tilt and raised peaks. Shared
@@ -396,6 +427,7 @@ public partial class SuefLab
             // Canonical unit-sphere positions are independent of camera,
             // zoom, screen, world-window origin and terrain visibility.
             float textureScale=source.Physical.M/1.1f;
+            var canonicalVertices=geometric?source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>v.Position):new Dictionary<StrategicVertexId,SphericalPoint3>();
             if(_reviewGeography&&(!ReferenceEquals(source,_source)||_reviewTextureVertices is null))
                 _reviewTextureVertices=source.PhysicalVertices.ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
             if(!_reviewGeography)_reviewTextureVertices=null;
@@ -433,6 +465,7 @@ public partial class SuefLab
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             ExposedSandFaces=ExposedRockFaces=0;
+            SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
@@ -486,12 +519,12 @@ public partial class SuefLab
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
                 sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
-                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc,bool? waterFace=null,bool shoreBed=false)
+                void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc,bool? waterFace=null,bool shoreBed=false,bool landRock=false)
                 {
                     var n=(c-a).Cross(b-a);
                     if(n.Y<0){(b,c)=(c,b);(cb,cc)=(cc,cb);(tb,tc)=(tc,tb);n=-n;}
                     if(n.LengthSquared()<1e-12f)return;
-                    _faces.Add(new(t.Tile,a,b,c,n,waterFace??(t.Terrain==SuefTerrainKind.OpenWater),ca,cb,cc,ta,tb,tc,ShoreBed:shoreBed));
+                    _faces.Add(new(t.Tile,a,b,c,n,waterFace??(t.Terrain==SuefTerrainKind.OpenWater),ca,cb,cc,ta,tb,tc,ShoreBed:shoreBed,LandRock:landRock));
                     normals[a]=normals.GetValueOrDefault(a)+n;
                     normals[b]=normals.GetValueOrDefault(b)+n;
                     normals[c]=normals.GetValueOrDefault(c)+n;
@@ -534,10 +567,14 @@ public partial class SuefLab
                         }
                         else groundTint=new Color("#958875"); // no undisclosed climate lookup
                     }
-                    // Only the experimental aquatic bed uses this field.
-                    // Topological keys share the center, fan samples and
-                    // corner weights even across different edge sectors.
-                    var blend=water&&!frozenBed&&CoastalBeach?
+                    // One physical coverage law, two base materials.
+                    // Full snow remains an opaque cover. Partial snow
+                    // attenuates exposed rock, not the physical gradient.
+                    bool shoreBlend=water&&!frozenBed&&CoastalBeach;
+                    float snow=row.Tile.LandCover is { } cover?cover.SnowMicro/1_000_000f:
+                        t.Terrain is SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain?1f:0f;
+                    bool landBlend=!water&&snow<1f;
+                    var blend=shoreBlend||landBlend?
                         new SuefExposedShoreMaterial.VertexBlend<(ulong Vertex,ulong Edge,double Fraction)>():null;
                     var shoreFaces=blend is null?null:new List<(int Face,
                         (ulong Vertex,ulong Edge,double Fraction) A,
@@ -576,24 +613,30 @@ public partial class SuefLab
                             if(Incident(eid).All(localIds.Contains))faultEdges.Add(eid);
                         }
                         double H(double f){int k=Math.Min(3,(int)(f*4));return p.At(k)+(p.At(k+1)-(double)p.At(k))*(f*4-k);}
+                        // Exact canonical positions, not the float UV anchors.
+                        var tileCenter=row.Tile.Center;
+                        var gu=canonicalVertices[u];var gv=canonicalVertices[v];
+                        var rockWeights=new double[4];
+                        for(int k=0;k<4;k++)
+                            rockWeights[k]=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k).RockCoverage;
                         var fs=fractions.ToArray();
                         for(int j=0;j+1<fs.Length;j++)
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
                             var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
-                            var bedTint=blend is null?sectorTint:new Color("#dbc68f");
+                            var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
                             int bedIndex=_faces.Count;
-                            Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,blend is not null);
+                            Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,shoreBlend,landBlend);
                             if(blend is not null&&_faces.Count>bedIndex)
                             {
                                 // Actual terrain is the bedrock body; no
                                 // detached boulders or fabricated cliffs.
                                 // Slope uses unamplified heights and the
                                 // canonical tangent plane, never screen Y.
-                                double weight=SuefExposedShoreMaterial.RockCoverage(
-                                    textureTop.X,textureTop.Y,textureTop.Z,Level(Center(row.Tile)),
-                                    ta.X,ta.Y,ta.Z,Level(H(fs[j])),
-                                    tb.X,tb.Y,tb.Z,Level(H(fs[j+1])));
+                                // Use the unsplit quarter triangle for a
+                                // stable weight, independent of wall subdivisions.
+                                int segment=Math.Min(3,(int)((fs[j]+fs[j+1])*2d));
+                                double weight=rockWeights[segment];
                                 (ulong,ulong,double) Key(double f)=>f==0d?(u.Value,0UL,0d):
                                     f==1d?(v.Value,0UL,0d):(0UL,eid.Value,f);
                                 var ka=Key(fs[j]);var kb=Key(fs[j+1]);
@@ -605,7 +648,7 @@ public partial class SuefLab
                             {
                                 // Clip the actual displayed fan at the solved water
                                 // level; do not flood the entire nominal water tile.
-                                float y=(float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d)*ReliefAmplitude;
+                                float y=DrawHeight((float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d));
                                 var input=new[]{(P:bedTop,T:textureTop),(P:a,T:ta),(P:b,T:tb)};
                                 var poly=new List<(Vector3 P,Vector3 T)>();
                                 for(int k=0;k<3;k++)
@@ -635,22 +678,39 @@ public partial class SuefLab
                         }
                         int sector=Enumerable.Range(0,ids.Count).First(i=>
                             (ids[i]==u&&ids[(i+1)%ids.Count]==v)||(ids[i]==v&&ids[(i+1)%ids.Count]==u));
-                        var aa=bedTop.Lerp(Point(.25,p.At(1)),.78f);
-                        var bb=bedTop.Lerp(Point(.75,p.At(3)),.78f);
-                        if(!water&&Tree(t.Tile,t.Terrain,visible,sector,aa,bb,footprint,row.Tile.LandCover,ids.Count) is { } tree)
-                            _trees.Add(tree);
+                        if(!water)
+                        {
+                            // Retain the existing deterministic tree site,
+                            // but place it on the actual piecewise fan rather
+                            // than interpolating through a possible ridge.
+                            ulong seed=(t.Tile.FineStrategicCellId.Value*31UL+(ulong)sector*17UL)%97UL;
+                            float variation=(float)seed/96f;
+                            double fraction=.25d+.5d*(.18f+.64f*variation);
+                            int segment=Math.Min(3,(int)(fraction*4d));
+                            var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
+                            double rock=rockWeights[segment];
+                            if(Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
+                            {
+                                // Existing stable seed is reused, with a
+                                // separate rank from the same identity.
+                                double rank=((seed*37UL)%97UL+.5d)/97d;
+                                SlopeTreeCandidates++;
+                                if(rank>=rock)_trees.Add(tree);
+                                else SlopeSuppressedTrees++;
+                            }
+                        }
                     }
                     if(blend is not null)
                     {
-                        float stage=(float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d)*ReliefAmplitude;
-                        var sand=new Color("#dbc68f");
-                        Color Tint(float coverage)=>new(sand.R,sand.G,sand.B,coverage);
+                        float stage=DrawHeight((float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d));
+                        Color Tint(Color basis,float coverage)=>new(basis.R,basis.G,basis.B,
+                            shoreBlend?coverage:coverage*(1f-snow));
                         foreach(var s in shoreFaces!)
                         {
                             var f=_faces[s.Face];
                             float ca=blend.Read(s.A),cb=blend.Read(s.B),cc=blend.Read(s.C);
-                            _faces[s.Face]=f with {CA=Tint(ca),CB=Tint(cb),CC=Tint(cc)};
-                            if(Mathf.Max(f.A.Y,Mathf.Max(f.B.Y,f.C.Y))>stage)
+                            _faces[s.Face]=f with {CA=Tint(f.CA,ca),CB=Tint(f.CB,cb),CC=Tint(f.CC,cc)};
+                            if(shoreBlend&&Mathf.Max(f.A.Y,Mathf.Max(f.B.Y,f.C.Y))>stage)
                             {
                                 if(Mathf.Min(ca,Mathf.Min(cb,cc))<0.5f)ExposedSandFaces++;
                                 if(Mathf.Max(ca,Mathf.Max(cb,cc))>=0.5f)ExposedRockFaces++;
@@ -755,18 +815,18 @@ public partial class SuefLab
             int count=checked(_faces.Count*3),i=0;
             var vertices=new Vector3[count];var normalRows=new Vector3[count];
             var colors=new Color[count];var uv=new Vector2[count];var uv2=new Vector2[count];
-            void Add(Vector3 v,Color color,Vector3 tex,bool water,Vector3? wallNormal=null,bool shoreBed=false)
+            void Add(Vector3 v,Color color,Vector3 tex,bool water,Vector3? wallNormal=null,bool shoreBed=false,bool landRock=false)
             {
                 vertices[i]=v;normalRows[i]=(wallNormal??normals[v]).Normalized();colors[i]=color;
-                uv[i]=new Vector2(wallNormal.HasValue?-2f:shoreBed?-1f:water?1f:0f,tex.X);
+                uv[i]=new Vector2(wallNormal.HasValue?-2f:shoreBed?-1f:landRock?-3f:water?1f:0f,tex.X);
                 uv2[i]=new Vector2(tex.Y,tex.Z);i++;
             }
             foreach(var f in _faces)
             {
                 Vector3? wall=f.Wall?f.Normal:null;
-                Add(f.A,f.CA,f.TA,f.Water,wall,f.ShoreBed);
-                Add(f.B,f.CB,f.TB,f.Water,wall,f.ShoreBed);
-                Add(f.C,f.CC,f.TC,f.Water,wall,f.ShoreBed);
+                Add(f.A,f.CA,f.TA,f.Water,wall,f.ShoreBed,f.LandRock);
+                Add(f.B,f.CB,f.TB,f.Water,wall,f.ShoreBed,f.LandRock);
+                Add(f.C,f.CC,f.TC,f.Water,wall,f.ShoreBed,f.LandRock);
             }
             var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex]=vertices;arrays[(int)Mesh.ArrayType.Normal]=normalRows;
