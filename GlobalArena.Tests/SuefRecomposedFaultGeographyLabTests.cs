@@ -39,12 +39,35 @@ public sealed class SuefRecomposedFaultGeographyLabTests
         Assert.Same(prepared,on.Donor);Assert.Same(on,onConsumers.World);
         Assert.NotEqual(off.Sha256Hex,on.Sha256Hex);
         Assert.Equal(64,on.Sha256Hex.Length);
+        var onBinding=onConsumers.Binding;var offBinding=offConsumers.Binding;
+        var nativeBinding=RuntimeWorldBinding.FromSuef(prepared);
+        Assert.Equal(SuefRecomposedGeographyBinding.SignatureFormatVersion,onBinding.FormatVersion);
+        Assert.NotEqual(nativeBinding.WorldSignatureFormatVersion,onBinding.FormatVersion);
+        Assert.NotEqual(nativeBinding.WorldSignatureSha256Hex,onBinding.Sha256Hex);
+        Assert.NotEqual(nativeBinding.WorldSignatureSha256Hex,offBinding.Sha256Hex);
+        Assert.Equal(64,onBinding.Sha256Hex.Length);
+        Assert.Equal(on.Sha256Hex,onBinding.PhysicalSha256Hex);
+        Assert.Equal(topology.Parameters,onBinding.PhysicalParameters);
+        Assert.Equal(prepared.RegionalTopology.Parameters,onBinding.RegionalParameters);
+        Assert.NotEqual(offBinding,onBinding);
+        Assert.Throws<InvalidOperationException>(()=>onBinding.RequireExact(offBinding));
+        onBinding.RequireExact(SuefRecomposedGeographyBinding.FromPrepared(on));
         // One independent repeated composition verifies reproducibility
         // without doubling the cost of every audit case.
         if(model==SuefPlanetMorphologyLab.Model.CurrentParent)
         {
             var repeated=SuefPreparedFaultWorld.Prepare(prepared,true);
             Assert.Equal(on.Sha256Hex,repeated.Sha256Hex);
+            onBinding.RequireExact(SuefRecomposedGeographyBinding.FromPrepared(repeated));
+            // Same physical field with a different regional resolution.
+            // Only the session identity changes, not the physical digest.
+            var otherDonor=SuefPreparedWorldGeography.Prepare(surface,new GoldbergParameters(8,0));
+            Assert.NotEqual(prepared.RegionalTopology.Parameters,otherDonor.RegionalTopology.Parameters);
+            var otherWorld=SuefPreparedFaultWorld.Prepare(otherDonor,true);
+            var otherBinding=SuefRecomposedGeographyBinding.FromPrepared(otherWorld);
+            Assert.Equal(onBinding.PhysicalSha256Hex,otherBinding.PhysicalSha256Hex);
+            Assert.NotEqual(onBinding.Sha256Hex,otherBinding.Sha256Hex);
+            Assert.Throws<InvalidOperationException>(()=>onBinding.RequireExact(otherBinding));
         }
         Console.WriteLine(FormattableString.Invariant(
             $"GA_PREPARED_FAULT seed={seed} model={model} disabled_ms={disabledMs} enabled_ms={enabledMs} both_consumer_ms={consumerMs} centers={faulted.ChangedCenterCount} common={faulted.CommonOverrideCount} split={faulted.SplitEdgeCount} nodes={shifted.Graph.Nodes.Count} links={shifted.Graph.Links.Count} digest={on.Sha256Hex}"));
@@ -322,6 +345,8 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             var nativeFounders=SuefNewGame.PlaceFounders(prepared,nativeProduction,config.Roster,foodOnly,minimum);
             var disabledFounders=SuefNewGame.PlaceFaultFounders(offConsumers,config.Roster,foodOnly,minimum);
             var faultFounders=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
+            disabledFounders.Require(offConsumers);faultFounders.Require(onConsumers);
+            Assert.Throws<InvalidOperationException>(()=>faultFounders.Require(offConsumers));
             Assert.True(nativeFounders.Workers.SequenceEqual(disabledFounders.Workers));
             Assert.Equal(nativeFounders.Workers.Count,faultFounders.Workers.Count);
             Assert.Equal(faultFounders.Workers.Count,faultFounders.Workers.Select(w=>w.TacticalTileId).Distinct().Count());
