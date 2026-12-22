@@ -113,6 +113,26 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void RiverHeadRespondsToPhysicalLengthAndWidthProxyToSquareRootOfFlow()
+    {
+        var edge=new StrategicEdgeId(1UL);
+        var normal=SuefRiverHydraulicGeometry.Measure(0,edge,1_000_000,1_000_000,200_000);
+        var shortReach=SuefRiverHydraulicGeometry.Measure(0,edge,500_000,4_000_000,200_000);
+        var flat=SuefRiverHydraulicGeometry.Measure(0,edge,500_000,1_000_000,0);
+        Assert.Equal(100_000L,normal.GradientMicro);
+        Assert.Equal(200_000L,shortReach.GradientMicro);
+        Assert.Equal(1_000_000L,normal.WidthIndexMicro);
+        Assert.Equal(2_000_000L,shortReach.WidthIndexMicro);
+        Assert.Equal(0L,flat.GradientMicro);
+        Assert.Throws<ArgumentException>(()=>SuefRiverHydraulicGeometry.Measure(0,edge,0,1,0));
+        Assert.Throws<ArgumentException>(()=>SuefRiverHydraulicGeometry.Measure(0,edge,1,1,-1));
+        var a=FoundationRiverDirectionalFreightPreview.Quote(25_000,normal.UnitLengthHeadSumRaw);
+        var b=FoundationRiverDirectionalFreightPreview.Quote(25_000,shortReach.UnitLengthHeadSumRaw);
+        Assert.True(b.UpstreamUnitCostMicro>a.UpstreamUnitCostMicro);
+        Assert.True(b.DownstreamUnitCostMicro<a.DownstreamUnitCostMicro);
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -159,6 +179,14 @@ public sealed class SuefGeometricTerrainTests
         Console.WriteLine($"GA_GEOMETRIC_CROSSING_DIGEST {Convert.ToHexString(paths.GetHashAndReset())} crossings={crossings}");
 
 
+        Assert.NotEmpty(world.RiverGeometry);
+        Assert.Equal(world.Rivers.Rivers.Count,world.RiverGeometry.Count);
+        Assert.All(world.RiverGeometry.Values,r=>
+        {
+            Assert.True(r.LengthMicro>0&&r.FlowRaw>0&&r.HeadSumRaw>=0&&r.WidthIndexMicro>0);
+            Assert.Equal(r,SuefRiverHydraulicGeometry.Measure(r.Link,r.Edge,r.LengthMicro,r.FlowRaw,r.HeadSumRaw));
+        });
+        Console.WriteLine($"GA_RIVER_HYDRAULIC_GEOMETRY reaches={world.RiverGeometry.Count} min_length={world.RiverGeometry.Values.Min(r=>r.LengthMicro)} max_length={world.RiverGeometry.Values.Max(r=>r.LengthMicro)} max_gradient={world.RiverGeometry.Values.Max(r=>r.GradientMicro)} min_width_index={world.RiverGeometry.Values.Min(r=>r.WidthIndexMicro)} max_width_index={world.RiverGeometry.Values.Max(r=>r.WidthIndexMicro)}");
         var water=world.WaterGeometry;
         Assert.Same(water,world.WaterGeometry);
         Assert.NotEmpty(water.Tiles);Assert.NotEmpty(water.Borders);
