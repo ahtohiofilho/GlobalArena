@@ -130,12 +130,15 @@ internal sealed class SuefPhysicalCalendar
     // The private calendar fork may contain an unfinished crossing;
     // its worker stays at the origin and has acquired no new knowledge.
     internal SuefRecomposedLogisticsOpeningProvider.Capture CaptureRecomposedSettlementLogistics(
-        SuefRecomposedLogisticsOpeningProvider provider)
+        SuefRecomposedLogisticsOpeningProvider provider,SuefRecomposedFirstPublication? previous=null)
     {
         if(!ReferenceEquals(Ending,_endingSession.Current)||
             new CanonicalWorldStateHasher().Compute(Ending)!=After)
             throw new InvalidOperationException("Calendar ending evidence changed.");
-        var result=provider.CaptureCalendarEnding(_endingSession);
+        if((Beginning.Revision==0UL)!=(previous is null)||
+            (previous is not null&&!ReferenceEquals(previous.State,Beginning)))
+            throw new ArgumentException("Settlement requires the actual preceding publication.");
+        var result=provider.CaptureCalendarEnding(_endingSession,previous);
         RequireSettlementKnowledge(result.Land);
         return result;
     }
@@ -158,17 +161,20 @@ internal sealed class SuefPhysicalCalendar
         return fork;
     }
 
-    // Explicit revision-zero proposal. Uses the existing scheduler and
-    // tile production law; no authoritative close or caller-supplied time.
+    // Explicit civilian proposal. Later openings must retain the exact
+    // accepted specialization ledger, not reconstruct it from residents.
     internal static SuefPhysicalCalendar EvaluateRecomposed(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
-        SuefRecomposedCalendarProvider provider)
+        SuefRecomposedCalendarProvider provider,SuefRecomposedFirstPublication? previous=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        var specialization=FoundationTileSpecializationState.FromFounders(
+        if((session.Current.Revision==0UL)!=(previous is null)||
+            (previous is not null&&!ReferenceEquals(previous.State,session.Current)))
+            throw new ArgumentException("Calendar requires exact prior civilian publication.");
+        var specialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
             provider.Binding.SuefPhysicalParameters!.Value,session.Current.Workers.Workers);
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
-            tileSpecialization:specialization,recomposed:provider);
+            tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -189,7 +195,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
         SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false,
-        FoundationTileSpecializationState? tileSpecialization=null,SuefRecomposedCalendarProvider? recomposed=null)
+        FoundationTileSpecializationState? tileSpecialization=null,SuefRecomposedCalendarProvider? recomposed=null,
+        SuefRecomposedFirstPublication? recomposedPrevious=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -199,7 +206,10 @@ internal sealed class SuefPhysicalCalendar
         if(beginning.WorldBinding?.IsRecomposedSuefWorld==true)
         {
             if(recomposed is null||recomposed.Binding!=beginning.WorldBinding||fundingProvider is not null||
-                beginning.Revision!=0UL||beginning.Treasury.IsInitialized||beginning.EdgeTravels.IsInitialized||
+                (beginning.Revision==0UL)!=(recomposedPrevious is null)||
+                (recomposedPrevious is not null&&(!ReferenceEquals(recomposedPrevious.State,beginning)||
+                    !ReferenceEquals(recomposedPrevious.Specialization,tileSpecialization)))||
+                (beginning.Revision==0UL&&beginning.EdgeTravels.IsInitialized)||
                 !policy.PhysicalGroundEffort||!tileProductivity||tileSpecialization is null||
                 funding is {Count:>0}||construction is {Count:>0}||
                 productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}||
@@ -210,10 +220,10 @@ internal sealed class SuefPhysicalCalendar
                 affectedNodes is not null||marketSignals is not null||nutritionPrior is not null||
                 electricalPrior is not null||priorLogisticsHistory is not null||aquaticSupplyPrevious is not null||
                 aquaticSupplyPolicy is not null)
-                throw new ArgumentException("Recomposed calendar currently supports only the bound opening physical proposal.");
+                throw new ArgumentException("Recomposed calendar requires a bound civilian opening and its accepted history.");
             recomposed.Primary.Require(beginning,demand);
         }
-        else if(recomposed is not null)
+        else if(recomposed is not null||recomposedPrevious is not null)
             throw new ArgumentException("Foreign recomposed calendar provider.");
         var boundPrimary=recomposed?.Primary??fundingProvider?.PrimaryProduction;
         if (policy.EffortUnitsPerTurn==0U ||

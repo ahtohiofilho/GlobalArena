@@ -151,12 +151,12 @@ public sealed partial class WorldState
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
             IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false)
         {
-            if(_faultWorld is not null&&(ending.Revision!=0UL||published.Revision!=1UL||
+            if(_faultWorld is not null&&(published.Revision!=checked(ending.Revision+1UL)||
                 allowAssignedNewborns||published.Workers.Workers.Count!=ending.Workers.Workers.Count||
                 reassignedArrivals?.Count>0||deferredMilitaryAdvances?.Count>0||
                 militaryExploration||persistentConquest||captureWorkers||captureIndustry||
                 captureProductive||captureGenerators||captureEdges||territorialTitles))
-                throw new InvalidOperationException("Recomposed publication currently admits only the first civilian cohort.");
+                throw new InvalidOperationException("Recomposed publication currently requires the unchanged civilian cohort.");
             var landArrivals=territorialTitles?_landArrivals.AsReadOnly():null;
             var deferred=deferredMilitaryAdvances?.ToDictionary(u=>u.Id);
             bool MatchesMilitary(MilitaryUnitRuntimeState before,MilitaryUnitRuntimeState after)

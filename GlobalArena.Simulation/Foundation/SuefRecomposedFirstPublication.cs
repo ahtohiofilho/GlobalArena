@@ -17,53 +17,82 @@ internal sealed class SuefRecomposedFirstPublication
     internal WorldStateHash Hash {get;}
     internal SuefRecomposedEconomicClose Close {get;}
     internal SuefNutritionReading? Nutrition {get;}
+    internal FoundationTileSpecializationState Specialization {get;}
+    private readonly SuefPhysicalCalendarPolicy _time;
+    private readonly SuefRecomposedCalendarProvider _provider;
+    private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
+    private readonly SuefEconomicCyclePolicy _policy;
     internal Session Fork()=>_accepted.Fork();
 
-    private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition)
+    // Immutable branch continuation: each accepted result can be forked
+    // deterministically without crediting its previous treasury twice.
+    internal SuefRecomposedFirstPublication Advance(IEnumerable<SuefFounderStep> commands)
+        =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this);
+
+    private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
+        FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
     {
-        _accepted=accepted;Close=close;Nutrition=nutrition;
+        _accepted=accepted;Close=close;Nutrition=nutrition;Specialization=specialization;
+        _time=time;_provider=provider;_settlement=settlement;_policy=policy;
         Hash=new CanonicalWorldStateHasher().Compute(State);
     }
 
     internal static SuefRecomposedFirstPublication Publish(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
+        =>PublishCore(session,commands,time,provider,settlement,policy,null);
+
+    private static SuefRecomposedFirstPublication PublishCore(Session session,IEnumerable<SuefFounderStep> commands,
+        SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
+        SuefRecomposedFirstPublication? previous)
     {
-        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy);
+        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous);
         var ending=close.Physical.Ending;
+        ulong ordinal=close.Economic.Ordinal;
+        var priorSpecialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
+            provider.Binding.SuefPhysicalParameters!.Value,close.Physical.Beginning.Workers.Workers);
+        var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(priorSpecialization,close.Physical);
         SuefNutritionReading? nutrition=null;
         if(ending.HumanEfficiency is { } efficiency)
         {
-            if(!ReferenceEquals(close.Physical.Beginning.HumanEfficiency,efficiency)||efficiency.SourceCycle!=0UL)
+            if(!ReferenceEquals(close.Physical.Beginning.HumanEfficiency,efficiency)||efficiency.SourceCycle!=ending.Revision)
                 throw new InvalidOperationException("Require actual prior nutrition.");
             nutrition=SuefFirstEconomicPublication.ReadClosingNutritionCore(ending,close.Physical.Timeline,
                 close.Economic.Result.Accounting.Lines,close.Physical.Market.SupplyLots,
                 close.Physical.Market.DemandByCivilization,Array.Empty<SuefMilitaryUnitDemand>(),
-                provider.Primary,settlement.Demand,1UL,efficiency.SubsistenceMicroPerWholeGood,
+                provider.Primary,settlement.Demand,ordinal,efficiency.SubsistenceMicroPerWholeGood,
                 efficiency.BetaNumerator,efficiency.BetaDenominator,0);
         }
-        var digest=EvidenceDigest(close,time,settlement,policy,nutrition);
-        var state=ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest);
-        if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(1UL,nutrition.Records);
+        var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization);
+        var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest):
+            ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest);
+        if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
         foreach(var row in close.Credits)
-            if(state.Treasury.Get(row.Key).CashScaled!=row.Value)
-                throw new InvalidOperationException("Published first-cycle balance differs from actual receipts.");
+            if(state.Treasury.Get(row.Key).CashScaled!=row.Value+(previous?.State.Treasury.Get(row.Key).CashScaled??BigInteger.Zero))
+                throw new InvalidOperationException("Published consecutive balance differs from actual receipts.");
         var accepted=close.Physical.ForkPublished(state);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
-        return new(accepted,close,nutrition);
+        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy);
     }
 
     // Distinct in-memory evidence domain. Not a signature or complete
     // persisted policy manifest. Bind actual inputs, receipts and memory
     // to the opening and ending hashes and the selected clock.
     private static string EvidenceDigest(SuefRecomposedEconomicClose close,SuefPhysicalCalendarPolicy time,
-        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,SuefNutritionReading? nutrition)
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,SuefNutritionReading? nutrition,
+        FoundationTileSpecializationState specialization)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write("GA-SUEF-RECOMPOSED-FIRST-CLOSE-V1");
+        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V2");
+        w.Write(close.Economic.Ordinal);
+        w.Write(specialization.Rows.Count);
+        foreach(var row in specialization.Rows)
+        {w.Write(row.Node.FineStrategicCellId.Value);w.Write((uint)row.Occupation);w.Write(row.Item.Value);}
         w.Write(close.Physical.Before.ToString());w.Write(close.Physical.After.ToString());
         w.Write(close.Physical.Calendar.Presence.ScheduleDigest);
         w.Write(time.EffortUnitsPerTurn);w.Write(time.PhysicalGroundEffort);

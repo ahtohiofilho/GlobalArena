@@ -32,14 +32,7 @@ internal static class SuefTileSpecializationAdmission
             // Actual verified productive uses decide ordinary entry and
             // conflicting starts. Historic inactive selection is retained
             // until a real new productive use establishes another one.
-            var census=verified.Physical.ProductionWorkers.ToDictionary(w=>w.Id);
-            foreach(var group in verified.Physical.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing).GroupBy(s=>s.Node))
-            {
-                var selection=group.Select(s=>(Role:s.Occupation,Item:census[s.Worker].Commodity)).Distinct().Single();
-                var previous=prior.Read(group.Key);
-                if(previous?.Item!=selection.Item)
-                    changes.Add(new(group.Key,previous?.Item,selection.Role,selection.Item));
-            }
+            changes.AddRange(ActualChanges(prior,verified.Physical));
         }
         else foreach(var group in orders.GroupBy(o=>o.Node))
         {
@@ -60,6 +53,30 @@ internal static class SuefTileSpecializationAdmission
             if(next.Read(order.Target.Node) is not null&&!next.UsesCapital(order.Target))
                 throw new InvalidOperationException("New productive funding conflicts with tile specialization.");
         return next;
+    }
+
+    private static IEnumerable<FoundationTileSpecializationChange> ActualChanges(
+        FoundationTileSpecializationState prior,SuefPhysicalCalendar physical)
+    {
+        var census=physical.ProductionWorkers.ToDictionary(w=>w.Id);
+        foreach(var group in physical.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing).GroupBy(s=>s.Node))
+        {
+            var selection=group.Select(s=>(Role:s.Occupation,Item:census[s.Worker].Commodity)).Distinct().Single();
+            var previous=prior.Read(group.Key);
+            if(previous?.Item!=selection.Item)
+                yield return new(group.Key,previous?.Item,selection.Role,selection.Item);
+        }
+    }
+
+    internal static FoundationTileSpecializationState AdvanceRecomposed(
+        FoundationTileSpecializationState prior,SuefPhysicalCalendar physical)
+    {
+        if(physical.Beginning.WorldBinding?.IsRecomposedSuefWorld!=true||
+            physical.Beginning.WorldBinding.SuefPhysicalParameters!=prior.Parameters)
+            throw new ArgumentException("Foreign recomposed specialization.");
+        // Actual productive slices have already been admitted against
+        // the bound primary and land provider. Retain dormant selections.
+        return prior.AdvanceCalendar(ActualChanges(prior,physical),physical.ProductionWorkers,physical.Timeline);
     }
 
     private static void RequireLand(FoundationTileSpecializationState state,SuefPreparedWorldGeography geography)
