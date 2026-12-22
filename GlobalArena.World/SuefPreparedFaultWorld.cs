@@ -10,10 +10,11 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=1;
+    public const int FormatVersion=2;
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
+    public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
     public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
     public SuefTierRetentionFootprintLab.Result Retention {get;}
     public SuefTierRiverMaterializationLab.Result Rivers {get;}
@@ -37,6 +38,7 @@ public sealed class SuefPreparedFaultWorld
             surface.GameplayTributaryCutoffRaw??throw new ArgumentException("Require explicit tributary policy."),
             surface.GameplayMouthCutoffRaw??throw new ArgumentException("Require explicit principal mouth policy."));
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
+        GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
         Sha256Hex=ComputeDigest();
     }
 
@@ -50,13 +52,19 @@ public sealed class SuefPreparedFaultWorld
         =>SuefTerrainClassifier.Surface(Soil[checked((int)id.Value-1)].Terrain);
     public long EffectiveMoistureAt(StrategicCellId id)=>Soil[checked((int)id.Value-1)].EffectiveMoistureRaw;
 
+    public SuefGeometricTerrain.TileReading GeometricTile(StrategicCellId id)
+        =>GeometricTerrain[checked((int)id.Value-1)];
+
     private string ComputeDigest()
     {
         using var h=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void U(ulong v){Span<byte> b=stackalloc byte[8];BinaryPrimitives.WriteUInt64BigEndian(b,v);h.AppendData(b);}
         void S(long v)=>U(unchecked((ulong)v));
         U(0x47414641554C5431UL); // GAFAULT1, experimental domain
-        S(FormatVersion);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
+        // Bind the geometric recipe and fixed length reference, not
+        // platform-dependent floating point summaries. All fan inputs
+        // are already signed by the donor and actual bank samples.
+        S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
         S(Soil.Count);
         for(int i=0;i<Soil.Count;i++)
