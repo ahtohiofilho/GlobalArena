@@ -33,7 +33,25 @@ internal sealed class SuefVisibilitySnapshot
         if(state.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || state.SuefExploration is null ||
             (previous is null?state.Revision!=0UL:!ReferenceEquals(previous.State,state)))
             throw new InvalidOperationException("Visibility needs the exact accepted SUEF opening or close.");
-        var topology=geography.Surface.Source.World.PhysicalTopology;
+        return BuildCore(state,geography.Surface.Source.World.PhysicalTopology,previous?.Economic,detection);
+    }
+
+    internal static SuefVisibilitySnapshot BuildRecomposed(SuefRecomposedFirstPublication accepted,
+        SuefPreparedFaultWorld world)
+    {
+        ArgumentNullException.ThrowIfNull(accepted);
+        ArgumentNullException.ThrowIfNull(world);
+        var state=accepted.State;
+        if(state.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world)||state.SuefExploration is null||
+            accepted.Close.Economic.Ordinal!=state.Revision)
+            throw new InvalidOperationException("Visibility needs the exact recomposed accepted close.");
+        return BuildCore(state,world.Topology,accepted.Close.Economic,null);
+    }
+
+    private static SuefVisibilitySnapshot BuildCore(WorldState state,StrategicTopology topology,
+        SuefEconomicCycle? previous,SuefMilitaryDetectionPolicy? detection)
+    {
+        var exploration=state.SuefExploration??throw new InvalidOperationException("Visibility requires accepted exploration.");
         var units=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
         var trade=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
         PhysicalTacticalTileId Tile(ulong ordinal)
@@ -42,7 +60,7 @@ internal sealed class SuefVisibilitySnapshot
                 throw new InvalidOperationException("Visibility tile outside bound topology.");
             return new(topology.Parameters,new StrategicCellId(ordinal));
         }
-        foreach(var observation in state.SuefExploration.Observations)
+        foreach(var observation in exploration.Observations)
         {
             var node=observation.Position;
             var visible=units[observation.Owner];
@@ -92,7 +110,7 @@ internal sealed class SuefVisibilitySnapshot
             }
         }
         if(previous is not null)
-            foreach(var sale in previous.Economic.Result.Market.Sales)
+            foreach(var sale in previous.Result.Market.Sales)
             {
                 if(sale.GoodsMicro==0UL) continue;
                 var footprint=trade[sale.Seller];
@@ -105,8 +123,8 @@ internal sealed class SuefVisibilitySnapshot
         static IReadOnlyList<PhysicalTacticalTileId> Ordered(IEnumerable<PhysicalTacticalTileId> nodes)=>
             Array.AsReadOnly(nodes.Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray());
         return new(units.ToDictionary(p=>p.Key,p=>new SuefOwnerVisibility(
-            Ordered(state.SuefExploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)
-                .Concat(state.SuefExploration.MilitaryObservations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles))),
+            Ordered(exploration.Observations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles)
+                .Concat(exploration.MilitaryObservations.Where(o=>o.Owner==p.Key).SelectMany(o=>o.KnownTiles))),
             Ordered(p.Value),Ordered(trade[p.Key]),Ordered(p.Value.Concat(trade[p.Key])))
             {DetectedMilitary=detection is null?Array.Empty<SuefDetectedMilitaryUnit>():
                 SuefMilitaryDetection.ReadPositions(p.Key,p.Value,submergedSight[p.Key],byFootprint,Footprint)}));

@@ -1,0 +1,7 @@
+# WORLDGEN-17H2 — Owner-scoped civilian player boundary
+
+Base #1701 `491bf8b`: all four workflows successful, five focused tests passed; actual host reached revision four with explicit human orders between AI owners two and three.
+
+Reuse the existing owner visibility algorithm and snapshot rows for recomposed accepted states. Read terrain from final recomposed soil, never donor terrain. Only own workers, own cash, own capital and projects, known scout terrain, current unit and settled seller-trade visibility, and stationary local mineral assessment are projected. Growth displays the native budget-bounded next-worker quote (null when unaffordable or disabled), not an invented price or a lottery. Expose authorized adjacent moves and collective conversion choices. Submit a typed human batch through the existing accepted host; do not return full world state or private AI review. Cache immutable view for one accepted opening. No second ledger or economic authority. Tests cover actual G48 owner visibility, final terrain provenance, foreign worker rejection, stale submission rejection, deterministic native parity and normal turn progression.
+
+This is the UI-neutral adapter, not a Godot activation. Movement and construction use typed batch submission; pending UI drafts, graphical map geometry, construction option presentation and save/reload remain pending. No new coefficients, canonical encoding, legacy startup, recovery checkpoint or merge. Acceptance pending CI.
