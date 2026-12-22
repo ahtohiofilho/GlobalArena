@@ -41,7 +41,7 @@ public partial class SuefLab
         if(!ReliefActive||DisplayMap.FaultReview is null)return;
         EnsurePlayerRelief();
         _playerRelief!.ToggleCoastalMaterial();
-        _status.Text=_playerRelief.CoastalBeach?"C: experimental sand / exposed bedrock on actual relief.":"C: original adjacent-land material.";
+        _status.Text=_playerRelief.CoastalBeach?"C: canonical sand / exposed bedrock.":"C: legacy adjacent-land comparison.";
         RequestMapRedraw();
     }
 
@@ -71,7 +71,9 @@ public partial class SuefLab
         private bool _vegetation=true;
         internal bool Vegetation=>_vegetation;
         internal bool Perspective{get;private set;}
-        internal bool CoastalBeach{get;private set;}
+        // Operator-homologated coastal material; retain C as a legacy
+        // comparison in the prepared fault viewer, not a world rule.
+        internal bool CoastalBeach{get;private set;}=true;
         internal int ExposedSandFaces{get;private set;}
         internal int ExposedRockFaces{get;private set;}
         internal void ToggleCoastalMaterial()
