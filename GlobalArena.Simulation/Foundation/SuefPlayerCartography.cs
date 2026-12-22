@@ -80,6 +80,10 @@ internal static class SuefHighlandPresentation
         return MaximumWeight*t*t*(3f-2f*t);
     }
 }
+// Relative heights on the disclosed tile's own bank only. No hidden
+// opposite bank or reference to the full prepared world.
+internal sealed record SuefMapReliefBank(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
+    StrategicVertexId To,SuefFaultBankRelief.Profile RelativeHeight);
 internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
 {
@@ -87,11 +91,15 @@ internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     // Actual candidate water level, relative to sea. Null for land or legacy relief.
     internal double? RelativeWaterLevelRaw {get;init;}
     internal SuefLandCoverReading? LandCover {get;init;}
+    internal IReadOnlyList<SuefMapReliefBank> ReliefBanks {get;init;}=Array.Empty<SuefMapReliefBank>();
 }
 internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
 internal sealed record SuefMapRiver(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
-    StrategicVertexId To,long FlowRaw,SuefRetentionEdgeRole Role);
+    StrategicVertexId To,long FlowRaw,SuefRetentionEdgeRole Role)
+{
+    internal StrategicCellId? Bank {get;init;}
+}
 internal enum SuefInfrastructurePhase { Draft, Funded, Active }
 internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,SuefInfrastructurePhase Phase);
 internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
@@ -139,15 +147,22 @@ internal sealed class SuefPlayerCartography
     private readonly SuefPreparedWorldGeography _geography;
     private readonly Dictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> _membership;
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
+    private readonly SuefPreparedFaultWorld? _recomposed;
+    private readonly Dictionary<StrategicEdgeId,SuefMapRiver> _recomposedRivers=new();
     private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
 
     private long? CenterElevation(StrategicCellId id)
     {
+        if(_recomposed is { } actual)return actual.Relief.Center(id)-actual.Geography.SeaLevelRaw;
         var source=_geography.Surface.Source;
         return source.SharedRelief is { } field?field.Tiles[checked((int)id.Value-1)].CenterRaw-source.World.SeaLevelRaw:null;
     }
     private SuefLandCoverReading? LandCover(StrategicCellId id)
     {
+        if(_recomposed is { } actual)
+            return actual.SurfaceAt(id)==FoundationFineSurfaceKind.Land?
+                SuefLandCoverReading.FromClimate(actual.EffectiveMoistureAt(id),
+                    actual.Geography.Tiles[checked((int)id.Value-1)].TemperatureRaw):null;
         var source=_geography.Surface.Source;
         if(source.SharedRelief is null||_geography.Surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land)return null;
         var tile=source.World.Tiles[checked((int)id.Value-1)];
@@ -155,24 +170,44 @@ internal sealed class SuefPlayerCartography
     }
     private double? WaterLevel(StrategicCellId id)
     {
+        if(_recomposed is { } actual)
+            return actual.Geography.Ocean.Contains(id)?0d:_retainedWaterLevels.TryGetValue(id,out double stage)?stage:null;
         if(_geography.Surface.Source.SharedRelief is null)return null;
         if(_retainedWaterLevels.TryGetValue(id,out double level))return level;
         return SuefRetentionTopologyAudit.IsLake(_geography.Surface.TerrainAt(id))?0.0:null;
     }
     private SuefMapVertex PhysicalVertex(StrategicVertexId id)
     {
+        if(_recomposed is not null)return new(id,_geography.PhysicalGeometry.GetVertex(id).Position);
         var source=_geography.Surface.Source;
         return new(id,_geography.PhysicalGeometry.GetVertex(id).Position){RelativeElevationRaw=
             source.SharedRelief is { } field?field.VertexElevationRaw[checked((int)id.Value-1)]-source.World.SeaLevelRaw:null};
     }
 
-    internal SuefPlayerCartography(SuefPreparedWorldGeography geography)
+    internal SuefPlayerCartography(SuefPreparedWorldGeography geography):this(geography,null){}
+    internal SuefPlayerCartography(SuefPreparedFaultWorld world):this(world.Donor,world){}
+
+    private SuefPlayerCartography(SuefPreparedWorldGeography geography,SuefPreparedFaultWorld? recomposed)
     {
+        _recomposed=recomposed;
         _geography=geography??throw new ArgumentNullException(nameof(geography));
         _membership=geography.Boards.SelectMany(b=>b.Value.Select(tile=>(Tile:tile,Region:b.Key)))
             .GroupBy(x=>x.Tile).ToDictionary(g=>g.Key,g=>
                 (IReadOnlyList<StrategicCellId>)Array.AsReadOnly(g.Select(x=>x.Region)
                     .OrderBy(r=>r.Value).ToArray()));
+        if(recomposed is not null)
+        {
+            var levels=recomposed.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
+            _retainedWaterLevels=recomposed.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain))
+                .ToDictionary(r=>r.Cell,r=>levels[r.Basin]/2d-recomposed.Geography.SeaLevelRaw);
+            _rivers=new();
+            _recomposedRivers=recomposed.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value,r=>
+                new SuefMapRiver(new(recomposed.Topology.Parameters,r.Edge!.Value),
+                    recomposed.Geography.Graph.Nodes[r.Flow.From].Vertex,
+                    recomposed.Geography.Graph.Nodes[r.Flow.To].Vertex,r.Flow.Raw,r.Role)
+                    {Bank=recomposed.Geography.Graph.Links[r.Flow.Link].Bank});
+            return;
+        }
         var world=geography.Surface.Source.World;
         _retainedWaterLevels=geography.Surface.Geometry.Geometry
             .Where(g=>SuefRetentionTopologyAudit.IsLake(g.RefinedTerrain))
@@ -185,6 +220,10 @@ internal sealed class SuefPlayerCartography
 
     internal IReadOnlyList<SuefMapTradeSegment> ReadTradeSegments(CivilizationId owner,
         IReadOnlySet<StrategicCellId> disclosed,SuefFirstEconomicPublication? close)
+        =>ReadTradeSegmentsCore(owner,disclosed,close?.Economic);
+
+    private IReadOnlyList<SuefMapTradeSegment> ReadTradeSegmentsCore(CivilizationId owner,
+        IReadOnlySet<StrategicCellId> disclosed,SuefEconomicCycle? close)
     {
         if(close is null) return Array.Empty<SuefMapTradeSegment>();
         var topology=_geography.Surface.Source.World.PhysicalTopology;
@@ -215,9 +254,9 @@ internal sealed class SuefPlayerCartography
             return point;
         }
         var loads=new Dictionary<(FoundationMixedLocation A,FoundationMixedLocation B,FoundationMixedFreightLinkKind Kind),BigInteger>();
-        foreach(var sale in close.Economic.Result.Market.Sales.Where(s=>s.Seller==owner&&s.GoodsMicro>0UL))
+        foreach(var sale in close.Result.Market.Sales.Where(s=>s.Seller==owner&&s.GoodsMicro>0UL))
         {
-            var cargo=close.Economic.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
+            var cargo=close.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
             if(cargo==0UL) continue;
             foreach(var link in sale.Route.Links)
             {
@@ -239,6 +278,7 @@ internal sealed class SuefPlayerCartography
     private long _reviewCutoff;
     internal SuefPlayerMap ReviewGeography(SuefPlayerMap player,long riverCutoffRaw)
     {
+        if(_recomposed is not null)throw new InvalidOperationException("Full review is separate from the player projection.");
         riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
         if(player.Physical!=topology.Parameters||player.Regional!=_geography.RegionalTopology.Parameters||player.GeographyReview)
@@ -278,6 +318,30 @@ internal sealed class SuefPlayerCartography
     }
 
     internal SuefPlayerMap Project(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefFirstEconomicPublication? close=null)
+        =>ProjectCore(snapshot,riverCutoffRaw,close?.Economic);
+
+    internal SuefPlayerMap ProjectRecomposed(SuefRecomposedFirstPublication accepted,
+        CivilizationId owner,long riverCutoffRaw)
+    {
+        if(_recomposed is null||accepted.State.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(_recomposed))
+            throw new ArgumentException("Require accepted matching recomposed geography.");
+        return ProjectCore(accepted.ReadPlayer(owner).Snapshot,riverCutoffRaw,accepted.Close.Economic);
+    }
+
+    private IReadOnlyList<SuefMapReliefBank> Banks(StrategicCellId id)
+    {
+        if(_recomposed is not { } actual)return Array.Empty<SuefMapReliefBank>();
+        long sea=actual.Geography.SeaLevelRaw;
+        return Array.AsReadOnly(actual.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value)
+            .Select(eid=>{
+                var edge=actual.Topology.Edges[checked((int)eid.Value-1)];
+                var p=actual.Relief.Bank(eid,id);
+                return new SuefMapReliefBank(new(actual.Topology.Parameters,eid),edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
+                    new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea));
+            }).ToArray());
+    }
+
+    private SuefPlayerMap ProjectCore(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefEconomicCycle? close)
     {
         riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
@@ -287,7 +351,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),LandCover=LandCover(id)};
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),LandCover=LandCover(id),ReliefBanks=Banks(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{
@@ -298,7 +362,11 @@ internal sealed class SuefPlayerCartography
         // A conservative first-view rule: both incident tiles must be
         // disclosed. Do not leak an unseen bank, river flow or terrain.
         // Iterate only disclosed incident edges rather than the globe.
-        var rivers=disclosed.SelectMany(id=>topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds)
+        var incident=disclosed.SelectMany(id=>topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds)
+            .Distinct().OrderBy(id=>id.Value)
+            .Where(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(disclosed.Contains));
+        var rivers=_recomposed is not null?incident.Where(id=>_recomposedRivers.TryGetValue(id,out var row)&&row.FlowRaw>=riverCutoffRaw)
+            .Select(id=>_recomposedRivers[id]).ToArray():incident
             .Distinct().OrderBy(id=>id.Value)
             .Where(id=>_rivers.TryGetValue(id,out var row) && row.Residual.FlowRaw>=riverCutoffRaw &&
                 topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(disclosed.Contains))
@@ -339,8 +407,8 @@ internal sealed class SuefPlayerCartography
             var b=new PhysicalTacticalTileId(topology.Parameters,ends[1]);
             PhysicalTacticalTileId? port=null;
             if(key.Bank is { } bank) port=new PhysicalTacticalTileId(topology.Parameters,bank);
-            else if(_geography.Surface.SurfaceAt(ends[0])==FoundationFineSurfaceKind.OpenWater) port=b;
-            else if(_geography.Surface.SurfaceAt(ends[1])==FoundationFineSurfaceKind.OpenWater) port=a;
+            else if((_recomposed?.SurfaceAt(ends[0])??_geography.Surface.SurfaceAt(ends[0]))==FoundationFineSurfaceKind.OpenWater) port=b;
+            else if((_recomposed?.SurfaceAt(ends[1])??_geography.Surface.SurfaceAt(ends[1]))==FoundationFineSurfaceKind.OpenWater) port=a;
             assets.Add(new(key.Edge,key.Bank,a,b,shared[0],shared[1],port,key.Phase));
         }
         bool KnownEdge(PhysicalTacticalEdgeId e)=>e.FineGoldbergParameters==topology.Parameters&&e.IsValid&&
@@ -374,10 +442,10 @@ internal sealed class SuefPlayerCartography
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Array.AsReadOnly(tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(id=>id.Value).Select(PhysicalVertex).ToArray()),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers)) {CalibratedRelief=_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+            Array.AsReadOnly(rivers)) {CalibratedRelief=_recomposed is not null||_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_recomposed is not null||_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
                     snapshot.Tiles.Select(t=>t.Tile).ToHashSet(),rivers.Select(r=>r.Edge).ToHashSet()),
-                TradeSegments=ReadTradeSegments(snapshot.Owner,disclosed,close)};
+                TradeSegments=ReadTradeSegmentsCore(snapshot.Owner,disclosed,close)};
     }
 }
