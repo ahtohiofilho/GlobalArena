@@ -46,7 +46,7 @@ internal static class SuefTileBirthEquivalence
 }
 // Exact expectation = numerator / parent count; no rounding before comparison.
 internal sealed record SuefTileGrowthFinalist(IReadOnlyList<SuefTileGrowthFinalistOutcome> Outcomes,
-    BigInteger IncrementalCashNumerator,int ParentCount);
+    BigInteger IncrementalCashNumerator,int ParentCount,BigInteger PurchaseCostScaled);
 
 /// <summary>Detached native counterfactuals for a small set of prepared
 /// finalists, including complete uniform parent lottery. Same opening, owner and whole
@@ -57,6 +57,10 @@ internal sealed class SuefTileFinalistReview
     private readonly SuefConsecutiveEconomicSession _session;
     private readonly WorldState _opening;
     private readonly SuefFirstEconomicPublication _accepted;
+    // Only verified deterministic first-close witnesses are retained.
+    // Hypothetical growth branches never return a witness.
+    private readonly SuefTimedCloseWitness? _baselineFirst;
+    private readonly IReadOnlyDictionary<SuefTileFinalistKind,SuefTimedCloseWitness> _firstActions;
     internal CivilizationId Owner {get;}
     internal int HorizonTurns {get;}
     internal int NativeCloseCount {get;}
@@ -68,16 +72,51 @@ internal sealed class SuefTileFinalistReview
 
     private SuefTileFinalistReview(SuefConsecutiveEconomicSession session,WorldState opening,
         SuefFirstEconomicPublication accepted,CivilizationId owner,int turns,int count,
-        SuefTileFinalistTurn[] baseline,SuefTileFinalistArm[] arms,SuefTileFinalistDeferral[] deferred,SuefTileGrowthFinalist? growth)
+        SuefTileFinalistTurn[] baseline,SuefTileFinalistArm[] arms,SuefTileFinalistDeferral[] deferred,SuefTileGrowthFinalist? growth,
+        SuefTimedCloseWitness? baselineFirst,IReadOnlyDictionary<SuefTileFinalistKind,SuefTimedCloseWitness> firstActions)
     {
         _session=session;_opening=opening;_accepted=accepted;Owner=owner;HorizonTurns=turns;NativeCloseCount=count;
         Baseline=Array.AsReadOnly(baseline);Alternatives=Array.AsReadOnly(arms);Deferred=Array.AsReadOnly(deferred);Growth=growth;
+        _baselineFirst=baselineFirst;_firstActions=firstActions;
     }
 
     internal void RequireMatches(SuefConsecutiveEconomicSession session)
     {
         if(!ReferenceEquals(session,_session)||!IsCurrent)
             throw new InvalidOperationException("Foreign or stale native finalist review.");
+    }
+
+    // Explicit cash-horizon decision. Do not confuse this with terminal
+    // wealth or a globally optimal search over unreviewed candidates.
+    internal SuefTileFinalistCashChoice? SelectCashChoice(BigInteger marginScaled)
+    {
+        if(!IsCurrent)throw new InvalidOperationException("Stale native finalist review.");
+        var choices=Alternatives.Select(a=>new SuefTileFinalistCashChoice(a.Kind,a.IncrementalClosingCashScaled,1)).ToList();
+        if(Growth is { } growth)
+            choices.Add(new(SuefTileFinalistKind.DemographicGrowth,growth.IncrementalCashNumerator,growth.ParentCount));
+        return SuefTileFinalistCashDecision.Select(choices,marginScaled);
+    }
+
+    internal SuefTileFinalistExecutionReceipt ExecuteCashChoice(SuefConsecutiveEconomicSession session,BigInteger marginScaled)
+    {
+        RequireMatches(session);
+        var choice=SelectCashChoice(marginScaled);
+        SuefFirstEconomicPublication publication;
+        if(choice is null)
+            publication=_baselineFirst is null?session.Advance(Array.Empty<SuefFounderStep>()):
+                session.AdvanceVerified(_baselineFirst);
+        else if(choice.Kind==SuefTileFinalistKind.DemographicGrowth)
+        {
+            // No sampled result or hypothetical witness participates in
+            // the choice. The real native lottery is invoked only here.
+            var draft=session.PrepareGrowthDraft(Owner).WithQuantity(1UL);
+            if(draft.Quote.PendingMoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro!=Growth!.PurchaseCostScaled)
+                throw new InvalidOperationException("Finalist purchase price changed.");
+            publication=session.AdvanceWithGrowthDrafts(new[]{draft},Array.Empty<SuefFounderStep>());
+        }
+        else
+            publication=session.AdvanceVerified(_firstActions[choice.Kind]);
+        return new(publication,false,choice);
     }
 
     internal static SuefTileFinalistReview Prepare(SuefConsecutiveEconomicSession session,CivilizationId owner,
@@ -165,16 +204,19 @@ internal sealed class SuefTileFinalistReview
             SuefTileBirthEquivalence.Capture(baselineFirst!.State,parents);
         int required=minimum==0?0:checked(turns*(1+candidates.Count+groups.Length));
         if(required>maxNativeCloses)throw new InvalidOperationException("Native finalist close budget exceeded after closing-diet grouping.");
+        var firstActions=new Dictionary<SuefTileFinalistKind,SuefTimedCloseWitness>();
         SuefTileFinalistTurn[] Run(Func<SuefConsecutiveEconomicSession,SuefFirstEconomicPublication>? first,
-            SuefConsecutiveEconomicSession? prepared=null,SuefFirstEconomicPublication? preparedFirst=null)
+            SuefConsecutiveEconomicSession? prepared=null,SuefFirstEconomicPublication? preparedFirst=null,
+            SuefTileFinalistKind? kind=null)
         {
             var fork=prepared??session.ForkForDiagnostics();
             var rows=new SuefTileFinalistTurn[turns];
             for(int i=0;i<turns;i++)
             {
                 var close=i==0?(preparedFirst??(first is not null?first(fork):fork.Advance(none))):fork.Advance(none);
-                if(close.Witness.GrowthReservations.Count!=0)
+                if(close.Witness.GrowthReservations.Count!=0||close.Witness.HypotheticalGrowth)
                     throw new InvalidOperationException("Native deterministic review cannot sample growth.");
+                if(i==0&&kind.HasValue)firstActions.Add(kind.Value,close.Witness);
                 var finance=close.Sustainability!.Finances.Single(f=>f.Owner==owner);
                 var state=close.State;
                 int zero=state.HumanEfficiency is {AppliesToProduction:true} h?
@@ -189,7 +231,7 @@ internal sealed class SuefTileFinalistReview
         var arms=new List<SuefTileFinalistArm>();
         foreach(var candidate in candidates)
         {
-            var rows=Run(candidate.First);
+            var rows=Run(candidate.First,kind:candidate.Kind);
             // Actual closing balances already include funding, forgone
             // work, taxes, tolls, maintenance and nutrition feedback.
             // Do not deduct the upfront cost or prior proxy a second time.
@@ -207,10 +249,11 @@ internal sealed class SuefTileFinalistReview
                 throw new InvalidOperationException("Growth first-close cash or complete probability mass does not reconcile.");
             var numerator=outcomes.Aggregate(BigInteger.Zero,(sum,o)=>sum+
                 o.ParentCount*(o.CashByTurnScaled[^1]-baseline[^1].CashScaled));
-            lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length);
+            lottery=new(Array.AsReadOnly(outcomes),numerator,parents.Length,cost);
         }
         if(!ReferenceEquals(opening,session.Current)||!ReferenceEquals(accepted,session.LatestAccepted))
             throw new InvalidOperationException("Detached finalist review changed accepted opening.");
-        return new(session,opening,accepted,owner,turns,required,baseline,arms.ToArray(),deferred.ToArray(),lottery);
+        return new(session,opening,accepted,owner,turns,required,baseline,arms.ToArray(),deferred.ToArray(),lottery,
+            baselineFirst?.Witness,firstActions);
     }
 }

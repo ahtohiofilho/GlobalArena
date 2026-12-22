@@ -8,6 +8,24 @@ namespace GlobalArena.Tests;
 public sealed class SuefTileFinalistReviewTests
 {
     [Fact]
+    public void CashRankUsesExactLotteryValueStrictMarginAndStableTies()
+    {
+        var conversion=new SuefTileFinalistCashChoice(SuefTileFinalistKind.Specialization,10,1);
+        var migration=new SuefTileFinalistCashChoice(SuefTileFinalistKind.Migration,10,1);
+        var growth=new SuefTileFinalistCashChoice(SuefTileFinalistKind.DemographicGrowth,31,3);
+        var rows=new[]{conversion,migration,growth};
+        Assert.Equal(growth,SuefTileFinalistCashDecision.Select(rows,10));
+        Assert.Equal(growth,SuefTileFinalistCashDecision.Select(rows.Reverse(),0));
+        Assert.Null(SuefTileFinalistCashDecision.Select(rows,11));
+        Assert.Equal(conversion,SuefTileFinalistCashDecision.Select(new[]{migration,conversion,growth with {Numerator=30}},0));
+        Assert.Null(SuefTileFinalistCashDecision.Select(new[]{growth with {Numerator=0}},0));
+        Assert.Null(SuefTileFinalistCashDecision.Select(Array.Empty<SuefTileFinalistCashChoice>(),0));
+        Assert.Throws<ArgumentException>(()=>SuefTileFinalistCashDecision.Select(new[]{growth with {Denominator=0}},0));
+        Assert.Throws<ArgumentException>(()=>SuefTileFinalistCashDecision.Select(new[]{growth,growth},0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefTileFinalistCashDecision.Select(rows,-1));
+    }
+
+    [Fact]
     public void AllFinalistsShareNativeHorizonAndCompleteLotteryDoesNotDraw()
     {
         const ulong U=1_000_000UL;
@@ -148,7 +166,39 @@ public sealed class SuefTileFinalistReviewTests
                 default:throw new InvalidOperationException("Unexpected finalist.");
             }
         }
-        session.Advance(none);
+        // Manual commands take precedence even if a current review exists.
+        // An empty review needs no detached closes.
+        var manual=session.ForkForDiagnostics();
+        var manualReview=manual.CompareTileFinalists(owner,2,1);
+        var manualClose=manual.AdvanceWithTileFinalistCashDecision(manualReview,0,new[]{step});
+        Assert.True(manualClose.DeferredForExplicitOrders);Assert.Null(manualClose.Selected);
+        Assert.Equal(review.Alternatives.Single(a=>a.Kind==SuefTileFinalistKind.Migration).Turns[0].Hash,
+            manualClose.Publication.Hash);
+        Assert.Throws<InvalidOperationException>(()=>session.ForkForDiagnostics()
+            .AdvanceWithTileFinalistCashDecision(review,0,none));
+        Assert.Null(review.SelectCashChoice(BigInteger.Pow(10,100)));
+        var winner=review.SelectCashChoice(0);
+        // Independent exact inequality check against every reviewed arm.
+        if(winner is not null)
+        {
+            Assert.True(winner.Numerator.Sign>0);
+            foreach(var arm in review.Alternatives)
+                Assert.True(winner.Numerator>=arm.IncrementalClosingCashScaled*winner.Denominator);
+            Assert.True(winner.Numerator*lottery.ParentCount>=lottery.IncrementalCashNumerator*winner.Denominator);
+        }
+        else
+        {
+            Assert.All(review.Alternatives,a=>Assert.True(a.IncrementalClosingCashScaled.Sign<=0));
+            Assert.True(lottery.IncrementalCashNumerator.Sign<=0);
+        }
+        var executed=session.AdvanceWithTileFinalistCashDecision(review,0,none);
+        Assert.False(executed.DeferredForExplicitOrders);Assert.Equal(winner,executed.Selected);
+        Assert.Equal(opening.Revision+1UL,executed.Publication.State.Revision);
+        var expectedHash=winner is null?review.Baseline[0].Hash:
+            winner.Kind==SuefTileFinalistKind.DemographicGrowth?birth.Hash:
+                review.Alternatives.Single(a=>a.Kind==winner.Kind).Turns[0].Hash;
+        Assert.Equal(expectedHash,executed.Publication.Hash);
         Assert.False(review.IsCurrent);Assert.Throws<InvalidOperationException>(()=>review.RequireMatches(session));
+        Assert.Throws<InvalidOperationException>(()=>session.AdvanceWithTileFinalistCashDecision(review,0,none));
     }
 }
