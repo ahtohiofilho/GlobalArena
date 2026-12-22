@@ -43,8 +43,13 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();
     private SuefVisibilitySnapshot? _visibility;
     // Explicit manual laboratory opt-in; never present in existing recipes.
-    // Save export is blocked until the versioned replay contract is ready.
+    // Versioned replay binds this state independently of legacy world hashes.
     private FoundationTileSpecializationState? _tileSpecialization;
+    private string? _openingSpecializationDigest;
+    private readonly List<string> _specializationDigests=new();
+    internal string? OpeningSpecializationDigest=>_openingSpecializationDigest;
+    internal string? SpecializationDigest=>_specializationDigests.Count==0?_openingSpecializationDigest:_specializationDigests[^1];
+    internal string SpecializationDigestAt(int index)=>_specializationDigests[index];
     internal FoundationTileSpecializationState? TileSpecialization=>_tileSpecialization;
     internal WorldState Current=>_physical.Current;
     internal bool MeasureTurnPhases { get; set; }
@@ -662,7 +667,12 @@ internal sealed class SuefConsecutiveEconomicSession
         policy.RequireValid();
         _opening=genesis.Fork(); _physical=_opening.Fork();
         _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
-        if(specializeTiles)_tileSpecialization=SuefTileSpecializationAdmission.Open(genesis.Current,provider);
+        if(specializeTiles)
+        {
+            _tileSpecialization=SuefTileSpecializationAdmission.Open(genesis.Current,provider);
+            _openingSpecializationDigest=SuefTileSpecializationEvidence.Compute(_tileSpecialization,provider.Geography,
+                new CanonicalWorldStateHasher().Compute(genesis.Current));
+        }
     }
 
     // Private forecast view of a verified, not-yet-exposed publication.
@@ -804,6 +814,8 @@ internal sealed class SuefConsecutiveEconomicSession
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
         _tileSpecialization=source._tileSpecialization;
+        _openingSpecializationDigest=source._openingSpecializationDigest;
+        _specializationDigests.AddRange(source._specializationDigests);
         foreach(var entry in source._occupationSweeps)_occupationSweeps.Add(entry.Key,entry.Value);
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
@@ -2949,15 +2961,11 @@ internal sealed class SuefConsecutiveEconomicSession
         return estimate;
     }
 
-    internal void WriteOpening(Stream destination)
-    {
-        if(_tileSpecialization is not null)
-            throw new InvalidOperationException("Specialized sessions require versioned specialization replay; legacy export is disabled.");
+    internal void WriteOpening(Stream destination) =>
         SuefExplorationReplayArchive.Write(destination,_opening);
-    }
 
     internal byte[] PolicyDigest() =>
-        SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy);
+        SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy,_tileSpecialization is not null);
 
     // Trusted two-market laboratory quote. Only the actual known crossing,
     // no route discovery, movement, or alternate maritime path forecast.
@@ -3897,8 +3905,11 @@ internal sealed class SuefConsecutiveEconomicSession
         var next=verified.Physical.ForkPublished(publication.State,
             allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true},
             reassignedArrivals:CompletedAutomaticArrivals(verified));
+        var specializationDigest=specialization is null?null:SuefTileSpecializationEvidence.Compute(
+            specialization,verified.EffectiveProvider.Geography,publication.Hash);
         // No state, journal or prior checkpoint mutation before all checks.
         _accepted.Add(publication);
+        if(specializationDigest is not null)_specializationDigests.Add(specializationDigest);
         _physical=next; _previous=publication; _provider=verified.EffectiveProvider;
         _tileSpecialization=specialization;
         _visibility=null;

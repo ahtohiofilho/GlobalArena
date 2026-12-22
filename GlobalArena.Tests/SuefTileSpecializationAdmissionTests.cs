@@ -54,10 +54,36 @@ public sealed class SuefTileSpecializationAdmissionTests
         candidate.Advance(commands);
         Assert.Equal(alternative,candidate.TileSpecialization!.Read(node)!.Item);
         Assert.DoesNotContain(candidate.LatestAccepted!.Witness.Supply,l=>l.Tile==node);
-        // No legacy archive can silently drop the persisted selection.
-        using var archive=new MemoryStream();
-        Assert.Throws<InvalidOperationException>(()=>SuefEconomicReplayArchive.Write(archive,candidate));
-        Assert.Equal(0L,archive.Length);
+        Assert.NotEqual(candidate.OpeningSpecializationDigest,candidate.SpecializationDigest);
+        Assert.Equal(fork.SpecializationDigest,candidate.SpecializationDigestAt(1));
+        // Versioned replay reconstructs the persistent idle selection, and
+        // the same archive cannot be read as a legacy unspecialized session.
+        byte[] Save(SuefConsecutiveEconomicSession session)
+        {
+            using var stream=new MemoryStream();
+            SuefEconomicReplayArchive.Write(stream,session);
+            return stream.ToArray();
+        }
+        SuefConsecutiveEconomicSession Restore(byte[] bytes,bool enabled)=>
+            SuefEconomicReplayArchive.Read(new MemoryStream(bytes,false),geography,rules.Time,provider,
+                rules.Settlement,rules.Cycle,specializeTiles:enabled);
+        var archive=Save(candidate);
+        Assert.False(control.PolicyDigest().SequenceEqual(candidate.PolicyDigest()));
+        Assert.Throws<InvalidDataException>(()=>Restore(archive,false));
+        Assert.Throws<InvalidDataException>(()=>Restore(Save(control),true));
+        var restored=Restore(archive,true);
+        Assert.Equal(candidate.LatestAccepted!.Hash,restored.LatestAccepted!.Hash);
+        Assert.Equal(candidate.SpecializationDigest,restored.SpecializationDigest);
+        Assert.True(candidate.TileSpecialization!.Rows.SequenceEqual(restored.TileSpecialization!.Rows));
+        Assert.Equal(alternative,restored.TileSpecialization.Read(node)!.Item);
+        Assert.Equal(archive,Save(restored));
+        var damaged=archive.ToArray();
+        damaged[^1]^=1;
+        Assert.Throws<InvalidDataException>(()=>Restore(damaged,true));
+        var zero=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle,specializeTiles:true);
+        var zeroRestored=Restore(Save(zero),true);
+        Assert.Equal(zero.OpeningSpecializationDigest,zeroRestored.SpecializationDigest);
+        Assert.Equal(first.Commodity,zeroRestored.TileSpecialization!.Read(node)!.Item);
         Assert.Equal(0UL,genesis.Current.Revision);
     }
 }
