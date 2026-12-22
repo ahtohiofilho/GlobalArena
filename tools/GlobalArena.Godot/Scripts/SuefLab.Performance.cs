@@ -91,7 +91,7 @@ public partial class SuefLab
 
     private void TogglePerformanceProbe()
     {
-        if(!MilitaryPreview||_map is null||_state is null)return;
+        if((!MilitaryPreview&&!RecomposedCivilianPreview)||_map is null||_state is null)return;
         if(_perf.Active)
         {
             _perf.Stop(PerfMode());_status.Text="PERF: sample written to Godot log (GA_PERF).";

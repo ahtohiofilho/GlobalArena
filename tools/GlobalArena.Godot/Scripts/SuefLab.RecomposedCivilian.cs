@@ -1,0 +1,261 @@
+using Godot;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    [Export] public bool RecomposedCivilianPreview {get;set;}
+    private bool _recomposedSmoke;
+    private SuefRecomposedPlayerSession _civilian=null!;
+    private SuefRecomposedPlayerView _civilianView=null!;
+    private SuefFounderStep? _civilianMove;
+    private SuefTileConversionNomination? _civilianConversion;
+    private ulong _civilianPurchase;
+    private OptionButton _civilianProducts=null!;
+    private Button _civilianConvert=null!,_civilianCancel=null!;
+    private Control _civilianPanel=null!;
+    private IReadOnlyList<SuefTileConversionNomination> _civilianChoices=Array.Empty<SuefTileConversionNomination>();
+
+    private void BeginRecomposedPreview()
+    {
+        _recomposedSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_SMOKE")=="1";
+        if(SceneFilePath!="res://Scenes/SuefRecomposedCivilian.tscn"||MilitaryPreview||ElectricalPreview||
+            TerritorialPreview||ApplicationCandidate||_smoke||_nutritionSmoke||_morphologyVisualSmoke||
+            _militaryVisualSmoke||_reliefPlayerSmoke||_territorialSmoke||_electricalSmoke)
+            throw new InvalidOperationException("Select only the recomposed civilian scene.");
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var seed=ulong.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")??"104729",
+            System.Globalization.CultureInfo.InvariantCulture);
+        var modelText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL")??"CurrentParent";
+        if(!Enum.TryParse<SuefPlanetMorphologyLab.Model>(modelText,out var model)||model.ToString()!=modelText)
+            throw new ArgumentException("Select a named morphology.");
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,true,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
+        // Explicit laboratory scheduling policy; reuse the previous
+        // 100k funding trial, not a new capital or productivity law.
+        const int budget=12;
+        var requests=config.Roster.Civilizations.Where(o=>o!=config.Human)
+            .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
+                budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
+                EnableConversion:true)).ToArray();
+        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget));
+        _civilian=new(host);
+        long kernelMs=clock.ElapsedMilliseconds;
+        GetWindow().Title=$"GLOBAL ARENA — Recomputed civilian preview | {model} | {seed}";
+        ComposeRecomposedShell();
+        _reliefMode=true;
+        RefreshRecomposed();
+        _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
+        GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
+        if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
+    }
+
+    private void ComposeRecomposedShell()
+    {
+        var root=new VBoxContainer {Name="SuefGraphiteRoot"};
+        AddChild(root);root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var top=new HBoxContainer();root.AddChild(top);
+        var identity=new Label{Text=GaCivilizationVisualIdentity.EnglishNameFor(_civilian.Owner.Value)};
+        GaVisualFoundation.StyleHudIdentity(identity);top.AddChild(identity);
+        Label Metric(string caption)
+        {
+            var col=new VBoxContainer{CustomMinimumSize=new Vector2(95,0)};
+            top.AddChild(col);col.AddChild(new Label{Text=caption});var value=new Label();col.AddChild(value);return value;
+        }
+        Button ActionButton(Container parent,string title,Action action)
+        {
+            var b=new Button{Text=title,FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(b);parent.AddChild(b);
+            b.Pressed+=()=>Execute(action);return b;
+        }
+        _treasury=Metric("Treasury");_population=Metric("Population");_turn=Metric("Turn");_purchasePrice=Metric("Next worker");
+        top.AddChild(new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill});
+        _buy=ActionButton(top,"+ Worker",QueueRecomposedPurchase);
+        _mapMode=ActionButton(top,"Map (M)",ToggleMap);
+        ActionButton(top,"Relief (V)",ToggleRelief);
+        _advance=ActionButton(top,"End Turn (E)",AdvanceRecomposed);
+        var body=new HBoxContainer{SizeFlagsVertical=SizeFlags.ExpandFill};root.AddChild(body);
+        _canvas=new Control{Name="SuefCanonicalMap",SizeFlagsHorizontal=SizeFlags.ExpandFill,
+            SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,MouseFilter=MouseFilterEnum.Stop};
+        body.AddChild(_canvas);_canvas.Draw+=DrawMap;_canvas.GuiInput+=OnMapGuiInput;
+        _canvas.Resized+=RequestMapRedraw;_canvas.MouseExited+=ResetMapPointer;GetWindow().FocusExited+=ResetMapPointer;
+        var panel=new VBoxContainer{CustomMinimumSize=new Vector2(304,0)};
+        _civilianPanel=panel;body.AddChild(panel);
+        VBoxContainer Card(string title)
+        {
+            var frame=new PanelContainer();frame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+            panel.AddChild(frame);var box=new VBoxContainer();frame.AddChild(box);
+            var heading=new Label{Text=title};GaVisualFoundation.StyleHudSectionTitle(heading);box.AddChild(heading);return box;
+        }
+        var unit=Card("UNIT");
+        _workers=new OptionButton();unit.AddChild(_workers);
+        _workers.ItemSelected+=index=>{
+            if(index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();RequestMapRedraw();}
+        };
+        _unitReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};unit.AddChild(_unitReadout);
+        _move=ActionButton(unit,"Move (G)",ArmRecomposedMove);
+        _civilianProducts=new OptionButton();unit.AddChild(_civilianProducts);
+        _civilianConvert=ActionButton(unit,"Queue conversion",()=>{
+            int i=_civilianProducts.Selected;if(i>=0&&i<_civilianChoices.Count)QueueRecomposedConversion(_civilianChoices[i]);
+        });
+        var context=Card("CONTEXT / ORDERS");
+        _terrainReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};context.AddChild(_terrainReadout);
+        _civilianCancel=ActionButton(context,"Cancel draft (X)",ClearRecomposedDraft);
+        var planet=Card("PLANET");
+        _planetReadout=new Label();planet.AddChild(_planetReadout);
+        _planetCanvas=new Control{CustomMinimumSize=new Vector2(220,160),MouseFilter=MouseFilterEnum.Ignore};
+        planet.AddChild(_planetCanvas);_planetCanvas.Draw+=DrawPlanetInset;
+        _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
+    }
+
+    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0;
+    private void ClearRecomposedDraft()
+    {
+        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_moveArmed=false;
+    }
+    private void RequireEmptyRecomposedDraft()
+    {
+        if(HasRecomposedDraft)throw new InvalidOperationException("Publish or cancel the current draft first.");
+    }
+    private void ArmRecomposedMove()
+    {
+        RequireEmptyRecomposedDraft();
+        if(_atlas||!_actorSelected||_civilian.MoveChoices(_selected).Count==0)
+            throw new InvalidOperationException("Select an owned stationary worker in tactical view.");
+        _moveArmed=!_moveArmed;
+    }
+    private void QueueRecomposedMove(PhysicalTacticalTileId target)
+    {
+        RequireEmptyRecomposedDraft();
+        if(!_civilian.MoveChoices(_selected).Contains(target))throw new ArgumentException("Require a known adjacent crossing.");
+        var w=_state.Workers.Single(w=>w.Worker==_selected);
+        _civilianMove=new(_state.Owner,w.Worker,w.Tile,target);
+    }
+    private void QueueRecomposedPurchase()
+    {
+        RequireEmptyRecomposedDraft();
+        if(!_civilianView.CanPurchaseWorker)throw new InvalidOperationException("Purchase unavailable.");
+        _civilianPurchase=1;_moveArmed=false;
+    }
+    private void QueueRecomposedConversion(SuefTileConversionNomination choice)
+    {
+        RequireEmptyRecomposedDraft();
+        if(!_civilian.ConversionChoices(_selected).Contains(choice))throw new ArgumentException("Require a viable own-site conversion.");
+        _civilianConversion=choice;_moveArmed=false;
+    }
+    private void AdvanceRecomposed()
+    {
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
+        var next=_civilian.Submit(_civilianView.OpeningHash,moves,purchases:_civilianPurchase,conversion:_civilianConversion);
+        ClearRecomposedDraft();
+        GD.Print($"GA_SUEF_RECOMPOSED_TURN revision={next.Snapshot.Turn} submit_ms={watch.ElapsedMilliseconds}");
+    }
+    private void RefreshRecomposed()
+    {
+        bool follow=!_navigationReady;
+        if(_navigationReady&&_state is not null&&_map is not null)
+        {
+            var w=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+            var tile=w is null?null:_map.Tiles.FirstOrDefault(t=>t.State.Tile==w.Tile);
+            follow=tile is not null&&_navigation.Center(NorthAxis).DistanceSquaredTo(V(tile.Center))<1e-10f;
+        }
+        _civilianView=_civilian.Read();
+        _state=_civilianView.Snapshot with {PendingMoves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>()};
+        _map=_civilian.Map(RiverCutoff);
+        if(!_state.Workers.Any(w=>w.Worker==_selected))
+        {_selected=_state.Workers[0].Worker;_actorSelected=true;follow=true;}
+        if(follow)FocusSelected();
+        if(_selectedTile.HasValue&&!_map.Tiles.Any(t=>t.State.Tile==_selectedTile.Value))_selectedTile=null;
+        _workers.Clear();
+        foreach(var w in _state.Workers)
+        {
+            _workers.AddItem($"Worker {w.Worker.Value}");
+            if(w.Worker==_selected)_workers.Select(_workers.ItemCount-1);
+        }
+        _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
+        _purchasePrice.Text=_civilianView.NextWorkerPriceMoneyMicro is { } p?FormatMicro(p):"Unavailable";
+        _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
+        _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
+        _planetReadout.Text=$"Disclosed: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+        RefreshRecomposedSelection();RequestMapRedraw();
+    }
+    private void RefreshRecomposedSelection()
+    {
+        var w=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
+        _unitReadout.Text=w is null?"Select a worker.":$"{w.Activity} | {ItemReading(w.Commodity)}\nTile {w.Tile.FineStrategicCellId.Value}";
+        _civilianChoices=w is null||HasRecomposedDraft?Array.Empty<SuefTileConversionNomination>():_civilian.ConversionChoices(w.Worker);
+        _civilianProducts.Clear();
+        foreach(var choice in _civilianChoices)_civilianProducts.AddItem($"{choice.Occupation} | {ItemReading(choice.Commodity)}");
+        _civilianConvert.Disabled=_civilianChoices.Count==0;
+        _move.Disabled=w is null||HasRecomposedDraft||_atlas||_civilian.MoveChoices(w.Worker).Count==0;
+        _civilianCancel.Disabled=!HasRecomposedDraft&&!_moveArmed;
+        var tile=_selectedTile is { } selected?_map.Tiles.FirstOrDefault(t=>t.State.Tile==selected):null;
+        string draft=_civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
+            _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
+            _civilianPurchase>0?"Purchase one worker":"None";
+        _terrainReadout.Text=(tile is null?"":$"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
+            $"Pending: {draft}\nOwn active / funded projects: {_state.OwnGroundProjects.Count+_state.OwnProductiveProjects.Count}\nE publishes; X cancels.";
+    }
+    private void RecomposedKey(InputEvent @event)
+    {
+        if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
+        switch(key.Keycode)
+        {
+            case Key.E:Execute(AdvanceRecomposed);break;
+            case Key.M:Execute(ToggleMap);break;
+            case Key.G:Execute(ArmRecomposedMove);break;
+            case Key.X:case Key.Escape:Execute(ClearRecomposedDraft);break;
+            case Key.V:ToggleRelief();break;
+            case Key.F7:ToggleReliefPerspective();break;
+            case Key.B:ToggleReliefVegetation();break;
+            case Key.P:ToggleReliefPalette();break;
+            case Key.Q:RotateView(15f);break;
+            case Key.R:RotateView(-15f);break;
+            case Key.N:SetViewBearing(0f);break;
+            case Key.F9:TogglePerformanceProbe();break;
+            case Key.Tab:_civilianPanel.Visible=!_civilianPanel.Visible;RequestMapRedraw();break;
+            default:return;
+        }
+        GetViewport().SetInputAsHandled();
+    }
+    private async void RunRecomposedSmoke()
+    {
+        try
+        {
+            for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
+            if(_player is not null||_map.FaultReview is not null||_map.GeographyReview||
+                _map.Tiles.Count==0||_map.Tiles.Any(t=>t.ReliefBanks.Count==0)||ReliefPresentation().Tiles.Count==0)
+                throw new InvalidOperationException("Require actual scoped civilian scene.");
+            var focus=_navigation.Center(NorthAxis);
+            RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});
+            if(!_atlas||_civilian.Read().OpeningHash!=initial||_navigation.Center(NorthAxis)!=focus)
+                throw new InvalidOperationException("Strategic switch altered authority.");
+            RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});
+            if(_atlas||_civilianChoices.Count==0)throw new InvalidOperationException("Missing actual conversion choice.");
+            _civilianProducts.Select(0);var choice=_civilianChoices[0];
+            _civilianConvert.EmitSignal(Button.SignalName.Pressed);
+            if(_civilianConversion!=choice||_civilian.Read().OpeningHash!=initial)
+                throw new InvalidOperationException("Draft must not publish.");
+            RecomposedKey(new InputEventKey{Keycode=Key.X,Pressed=true});
+            if(HasRecomposedDraft||_civilian.Read().OpeningHash!=initial)
+                throw new InvalidOperationException("Cancel changed authority.");
+            _civilianConvert.EmitSignal(Button.SignalName.Pressed);
+            RecomposedKey(new InputEventKey{Keycode=Key.E,Pressed=true});
+            if(_state.Turn!=turn+1||_state.Workers.Single().Commodity!=choice.Commodity||HasRecomposedDraft)
+                throw new InvalidOperationException("Actual conversion failed.");
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=turn+2||_map.Turn!=_state.Turn||_civilian.Read().OpeningHash==initial)
+                throw new InvalidOperationException("Actual next civilian close failed.");
+            ReliefPresentation();
+            GD.Print($"GA_SUEF_RECOMPOSED_PASS revision={_state.Turn} scoped=true draft=true cancel=true conversion=true close=true scale=true");
+            GetTree().Quit();
+        }
+        catch(Exception e){Fail(e);}
+    }
+}
