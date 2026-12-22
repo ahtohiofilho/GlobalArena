@@ -102,6 +102,32 @@ public partial class SuefLab
             return Convert.ToHexString(hash.GetHashAndReset());
         }
         internal int SubmittedShoreBedFaces=>_faces.Count(f=>f.ShoreBed);
+        internal (int Rock,int Mixed,int Soil) VerifyLandSlopeMaterial()
+        {
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing terrain mesh.");
+            var arrays=mesh.SurfaceGetArrays(0);
+            var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            var weights=arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+            int rock=0,mixed=0,soil=0;
+            for(int i=0;i<_faces.Count;i++)
+            {
+                var face=_faces[i];
+                if(!face.LandRock)continue;
+                if(face.Water||face.Wall||face.ShoreBed)throw new InvalidOperationException("Invalid land slope material.");
+                for(int j=0;j<3;j++)
+                {
+                    if(selectors[i*3+j].X!=-3f||!float.IsFinite(weights[i*3+j].A)||
+                        weights[i*3+j].A<0f||weights[i*3+j].A>1f)
+                        throw new InvalidOperationException("Missing submitted land rock weight.");
+                    float w=weights[i*3+j].A;
+                    if(w>=.999f)rock++;
+                    else if(w<=.001f)soil++;
+                    else mixed++;
+                }
+            }
+            return (rock,mixed,soil);
+        }
+
         internal void VerifyShoreBedMaterial()
         {
             var rows=_faces.Where(f=>f.ShoreBed).ToArray();
