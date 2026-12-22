@@ -1,0 +1,21 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// The two immutable natural providers are prepared once for this
+// calendar proposal family. No per-worker or per-turn world generation.
+internal sealed class SuefRecomposedCalendarProvider
+{
+    private readonly SuefRecomposedGroundCoastProvider _ground;
+    internal SuefPrimaryProduction Primary {get;}
+    internal RuntimeWorldBinding Binding=>_ground.Binding;
+    internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers)
+    {
+        _ground=consumers.CreateGroundCoast();
+        Primary=consumers.CreatePrimaryProduction();
+        if(Primary.Binding!=Binding)
+            throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
+    }
+    internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
+}

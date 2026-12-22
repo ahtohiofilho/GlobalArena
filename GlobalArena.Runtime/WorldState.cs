@@ -1076,13 +1076,13 @@ public sealed partial class WorldState
         if ((worldBinding?.IsSuefWorld==true) != (suefExploration is not null))
             throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
         suefExploration?.RequireMatches(workerState);
-        // Temporary integration boundary: verified untimed exploration
-        // at revision zero only. No native settlement, pending movement,
-        // military authority or calendar advancement.
+        // Revision-zero physical calendar proposals may carry pending
+        // travel in their private fork. Treasury, military authority and
+        // advancing the revision remain forbidden until settlement binds.
         if(worldBinding?.IsRecomposedSuefWorld==true &&
-            (revision!=0UL||treasuryState.IsInitialized||travelState.IsInitialized||
+            (revision!=0UL||treasuryState.IsInitialized||
              warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0))
-            throw new InvalidOperationException("Recomposed runtime is restricted to untimed opening exploration.");
+            throw new InvalidOperationException("Recomposed runtime is restricted to opening exploration and calendar proposals.");
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         // Verified economic publication owns loss authority. Every state

@@ -878,10 +878,11 @@ public sealed partial class WorldState
 
         // Duration is the explicit calendar policy's frozen quote. Existing
         // pending progress can only be consumed, never replaced or requoted.
-        internal uint SpendTimedCrossing(SuefFounderStep step,ulong duration,uint available)
+        internal uint SpendTimedCrossing(SuefFounderStep step,ulong duration,uint available,
+            bool recomposedProposal=false)
         {
-            if(_faultWorld is not null)
-                throw new InvalidOperationException("Recomposed timed calendar is not integrated.");
+            if((_faultWorld is not null)!=recomposedProposal)
+                throw new InvalidOperationException("Timed crossing requires its matching physical calendar.");
             if (duration==0UL || available==0U)
                 throw new ArgumentException("Crossing needs positive duration and remaining time.");
             var edge=RequireKnownTimedEdge(step);

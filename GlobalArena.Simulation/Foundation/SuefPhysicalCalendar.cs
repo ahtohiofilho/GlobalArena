@@ -19,7 +19,13 @@ internal sealed record SuefPhysicalCalendarPolicy(uint EffortUnitsPerTurn)
         if(EffortUnitsPerTurn==0U||provider is null||!provider.Policy.Operating.SampledCrossingRelief||
             !provider.Geography.Surface.GameplayRiverCutoffRaw.HasValue)
             throw new InvalidOperationException("Physical worker travel requires bound continuous logistics and positive speed.");
-        ulong effort=provider.PhysicalGroundEffortMicro(crossing.Edge);
+        return DurationPhysicalMicro(provider.PhysicalGroundEffortMicro(crossing.Edge));
+    }
+
+    internal ulong DurationPhysicalMicro(ulong effort)
+    {
+        if(EffortUnitsPerTurn==0U||effort==0UL)
+            throw new ArgumentException("Positive physical effort and speed required.");
         return effort/EffortUnitsPerTurn+(effort%EffortUnitsPerTurn==0UL?0UL:1UL);
     }
 
@@ -128,6 +134,19 @@ internal sealed class SuefPhysicalCalendar
         return fork;
     }
 
+    // Explicit revision-zero proposal. Uses the existing scheduler and
+    // tile production law; no authoritative close or caller-supplied time.
+    internal static SuefPhysicalCalendar EvaluateRecomposed(Session session,IEnumerable<SuefFounderStep> commands,
+        SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
+        SuefRecomposedCalendarProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        var specialization=FoundationTileSpecializationState.FromFounders(
+            provider.Binding.SuefPhysicalParameters!.Value,session.Current.Workers.Workers);
+        return Evaluate(session,commands,policy,demand,tileProductivity:true,
+            tileSpecialization:specialization,recomposed:provider);
+    }
+
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
         IReadOnlyList<SuefEdgeFundingOrder>? funding=null,SuefBoundNaturalLogistics? fundingProvider=null,
@@ -146,13 +165,33 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
         SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false,
-        FoundationTileSpecializationState? tileSpecialization=null)
+        FoundationTileSpecializationState? tileSpecialization=null,SuefRecomposedCalendarProvider? recomposed=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(demand);
         var beginning=session.Current;
+        if(beginning.WorldBinding?.IsRecomposedSuefWorld==true)
+        {
+            if(recomposed is null||recomposed.Binding!=beginning.WorldBinding||fundingProvider is not null||
+                beginning.Revision!=0UL||beginning.Treasury.IsInitialized||beginning.EdgeTravels.IsInitialized||
+                !policy.PhysicalGroundEffort||!tileProductivity||tileSpecialization is null||
+                funding is {Count:>0}||construction is {Count:>0}||
+                productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}||
+                activityOrders is {Count:>0}||occupationOrders is {Count:>0}||reassessActive||
+                electricalFunding is {Count:>0}||electricalWork is {Count:>0}||
+                industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
+                militaryPurchases is {Count:>0}||militaryMoves is {Count:>0}||declaredDiplomacy is not null||
+                affectedNodes is not null||marketSignals is not null||nutritionPrior is not null||
+                electricalPrior is not null||priorLogisticsHistory is not null||aquaticSupplyPrevious is not null||
+                aquaticSupplyPolicy is not null)
+                throw new ArgumentException("Recomposed calendar currently supports only the bound opening physical proposal.");
+            recomposed.Primary.Require(beginning,demand);
+        }
+        else if(recomposed is not null)
+            throw new ArgumentException("Foreign recomposed calendar provider.");
+        var boundPrimary=recomposed?.Primary??fundingProvider?.PrimaryProduction;
         if (policy.EffortUnitsPerTurn==0U ||
             beginning.Revision!=beginning.Treasury.LastSettledEconomicCycleOrdinal ||
             beginning.SuefExploration is null || beginning.Transport.IsInitialized ||
@@ -389,7 +428,8 @@ internal sealed class SuefPhysicalCalendar
             {
                 var quote=fork.QuoteTimedStep(step,includeLegacyEffort:!policy.PhysicalGroundEffort); // own scout only, at departure time
                 var pending=fork.Current.EdgeTravels.Pending.SingleOrDefault(p=>p.Worker==step.Worker);
-                ulong duration=pending?.OriginalDurationMicro ?? policy.DurationMicro(quote,fundingProvider);
+                ulong duration=pending?.OriginalDurationMicro ?? (recomposed is null?
+                    policy.DurationMicro(quote,fundingProvider):policy.DurationPhysicalMicro(recomposed.GroundEffort(quote.Edge)));
                 ulong remaining=pending?.RemainingMicro ?? duration;
                 uint spent=checked((uint)Math.Min(remaining,(ulong)(whole-action.Start)));
                 if (spent==0U) throw new InvalidOperationException("Scheduled crossing has no time.");
@@ -401,7 +441,7 @@ internal sealed class SuefPhysicalCalendar
             }
             else
             {
-                uint spent=fork.SpendTimedCrossing(step,action.Duration,whole-action.Start);
+                uint spent=fork.SpendTimedCrossing(step,action.Duration,whole-action.Start,recomposed is not null);
                 if (checked(action.Start+spent)!=priority.Time)
                     throw new InvalidOperationException("Scheduled crossing duration changed.");
                 timeline.Add(new(step.Worker,step.Origin,action.Start,spent,
@@ -428,7 +468,7 @@ internal sealed class SuefPhysicalCalendar
         {
             if(tileSpecialization is null)
                 throw new InvalidOperationException("Specialized allocation requires the session opening selection.");
-            var primary=fundingProvider!.PrimaryProduction!;
+            var primary=boundPrimary??throw new InvalidOperationException("Tile productivity requires primary provider.");
             var arrived=events.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>e.Step.Worker).ToHashSet();
             var explicitIdle=local.Where(o=>o.Activity==PhysicalWorkerActivity.Other).Select(o=>o.Worker).ToHashSet();
             var explicitWorkers=occupations.Select(o=>o.Worker).ToHashSet();
@@ -493,7 +533,7 @@ internal sealed class SuefPhysicalCalendar
         if(declaredDiplomacy is not null)fork.ApplyVerifiedMilitaryHostility(declaredDiplomacy);
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
-            retainWorkerDemand:installedReading is not null,suefProduction:fundingProvider?.PrimaryProduction,
+            retainWorkerDemand:installedReading is not null,suefProduction:boundPrimary,
             territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity,
             tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);

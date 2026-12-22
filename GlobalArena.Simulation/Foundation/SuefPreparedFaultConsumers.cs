@@ -20,6 +20,7 @@ internal sealed class SuefPreparedFaultConsumers
     // Explicit preparation once; not part of the detached visual/lab
     // constructor, so existing geography audits need not project minerals.
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
+    internal SuefRecomposedCalendarProvider CreateCalendarProvider()=>new(this);
     internal SuefKnownAquaticAdmission CreateAquaticAdmission()=>SuefKnownAquaticAdmission.FromPreparedFault(this);
     internal SuefRecomposedLogisticsOpeningProvider CreateLogisticsOpening()=>new(this,LogisticsPolicy);
     private SuefNaturalOpeningPolicy LogisticsPolicy {get;}
