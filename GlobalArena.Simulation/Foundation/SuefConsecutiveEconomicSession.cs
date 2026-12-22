@@ -610,6 +610,105 @@ internal sealed class SuefConsecutiveEconomicSession
         return review.ExecuteChoice(this,marginScaled,objective);
     }
 
+    // Detached coordinated screening of an explicitly authorized finite
+    // nomination batch. One shared opening, path capture, migration cache
+    // and cumulative work limits. Never advance independent automation
+    // hosts to discover what they would have submitted.
+    internal SuefTileShortlist ReviewTileShortlist(SuefTileShortlistRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var opening=Current;var accepted=_previous;
+        var owner=request.Owner;var limits=request.Limits;
+        ArgumentNullException.ThrowIfNull(limits);
+        if(!opening.Civilizations.Civilizations.Contains(owner)||request.Turns<2||
+            request.MinimumCashScaled.Sign<0||limits.MaxCandidates<=0||limits.MaxQuotes<=0||
+            limits.MaxBuyerChecks<=0||limits.MaxOrigins<=0||limits.MaxPairs<=0||
+            limits.MaxGraphLocations<=0||limits.MaxGrowthCohorts<=0||limits.MaxNativeCloses<=0)
+            throw new ArgumentException("Require valid owner, horizon, reserve and positive shortlist limits.");
+        if(!TileProductivity||_tileSpecialization is null||accepted is null||!ReferenceEquals(accepted.State,opening)||
+            accepted.Maintenance is null||!_provider.SettleExperimentalMaintenance||_provider.PrimaryProduction is null||
+            _provider.AutomaticMigration is not null||_provider.AutomaticIdleAllocation||
+            _provider.MilitaryUnits is not null||_provider.Electrical is not null||_provider.IndustrialWorkMoneyMicro.HasValue||
+            opening.EdgeTravels.Pending.Count!=0||opening.Constructions.Projects.Any(p=>!p.IsActivated)||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            throw new InvalidOperationException("Require accepted stationary specialized primary opening.");
+        // Bound materialization too: each list has a known count and all
+        // nominated rows must fit, not an input-order biased prefix.
+        ArgumentNullException.ThrowIfNull(request.Specializations);
+        ArgumentNullException.ThrowIfNull(request.Migrations);
+        ArgumentNullException.ThrowIfNull(request.Investments);
+        long nominated=(long)request.Specializations.Count+request.Migrations.Count+
+            request.Investments.Count+(request.EnableGrowth?1L:0L);
+        if(nominated>limits.MaxCandidates)
+            throw new InvalidOperationException("Shared shortlist candidate budget exceeded.");
+        var conversions=request.Specializations.OrderBy(c=>c.Node.FineStrategicCellId.Value)
+            .ThenBy(c=>c.Worker.Value).ToArray();
+        var migrations=request.Migrations.OrderBy(c=>c.Worker.Value)
+            .ThenBy(c=>c.Origin.FineStrategicCellId.Value).ThenBy(c=>c.Target.FineStrategicCellId.Value).ToArray();
+        var investments=request.Investments.OrderBy(c=>c.Funding.Target.Node.FineStrategicCellId.Value)
+            .ThenBy(c=>c.Funding.MoneyMicro).ThenBy(c=>c.Builder.Value).ToArray();
+        if(conversions.Select(c=>c.Node).Distinct().Count()!=conversions.Length||
+            migrations.Distinct().Count()!=migrations.Length||investments.Distinct().Count()!=investments.Length||
+            migrations.Any(c=>c.Owner!=owner)||investments.Any(c=>c.Funding.Investor!=owner)||
+            (investments.Length!=0&&request.InvestmentPolicy?.Owner!=owner))
+            throw new ArgumentException("Require unique own nominations and explicit investment authority.");
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during shortlist capture.");
+        ulong horizon=checked((ulong)request.Turns*FoundationEconomicOpportunityComparison.MicroTurnsPerTurn);
+        int quotes=0;long buyers=0;
+        SuefTileNutritionHorizon? specialization=null;
+        BigInteger? bestConversion=null;
+        if(conversions.Length!=0)
+        {
+            var paths=CaptureMultiOwnerTerritorialPaths(limits.MaxOrigins,limits.MaxPairs,limits.MaxGraphLocations,true);
+            int items=_settlement.Demand.Commodities.Count;
+            long origins=paths.Origins.Count,nodes=paths.Nodes.Count;
+            long quoteBound=checked(2L*items+origins+(items+1L)*origins+
+                SuefTileOrdinaryAllocation.StationaryQuoteBound(opening.Workers.Workers,items));
+            long buyerBound=checked((3L*items+items+1L)*origins*nodes);
+            foreach(var c in conversions)
+            {
+                if(limits.MaxQuotes-quotes<quoteBound||limits.MaxBuyerChecks-buyers<buyerBound)
+                    throw new InvalidOperationException("Shared shortlist specialization work budget exceeded.");
+                var reading=PreviewTileNutritionHorizon(paths,owner,c.Node,c.Worker,
+                    limits.MaxQuotes-quotes,limits.MaxBuyerChecks-buyers);
+                quotes=checked(quotes+reading.QuoteCount);buyers=checked(buyers+reading.BuyerChecks);
+                var options=reading.Options.Where(o=>o.First.Choice!.Orders.Count!=0).ToArray();
+                if(options.Length==0)continue;
+                var gain=options.Max(o=>o.Result(owner))-reading.Baseline.Result(owner);
+                if(!bestConversion.HasValue||gain>bestConversion.Value)
+                {specialization=reading;bestConversion=gain;}
+            }
+        }
+        SuefTileMigrationEstimate? migration=null;
+        var inputs=migrations.Length==0?null:new SuefTileMigrationInputs(this,owner);
+        foreach(var c in migrations)
+        {
+            if(limits.MaxQuotes-quotes<SuefTileMigrationEstimate.TechnicalQuoteBound(_settlement.Demand))
+                throw new InvalidOperationException("Shared shortlist migration work budget exceeded.");
+            var reading=SuefTileMigrationEstimate.Prepare(this,_physical,_settlement.Demand,_time,c,horizon,
+                request.MinimumCashScaled,limits.MaxQuotes-quotes,inputs);
+            quotes=checked(quotes+reading.QuoteCount);
+            if(!reading.CashReserveSatisfied||reading.DelayMicro>=horizon)continue;
+            if(migration is null||SuefTileShortlist.Prefer(reading.Score,migration.Score))migration=reading;
+        }
+        SuefTileProductiveInvestmentEstimate? investment=null;
+        foreach(var c in investments)
+        {
+            var reading=AssessTileProductiveInvestment(request.InvestmentPolicy!,c.Province,c.Funding,c.Builder,horizon);
+            if(reading.Draft.CashAfterFundingScaled<request.MinimumCashScaled)continue;
+            if(investment is null||SuefTileShortlist.Prefer(reading.Score,investment.Score))investment=reading;
+        }
+        var growth=request.EnableGrowth?AssessTileGrowth(owner,horizon,request.MinimumCashScaled,limits.MaxGrowthCohorts):null;
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Detached shortlist changed accepted opening.");
+        var review=CompareTileFinalists(owner,request.Turns,limits.MaxNativeCloses,specialization,migration,investment,growth);
+        return new(review,checked((int)nominated),quotes,buyers,investments.Length,growth?.Cohorts.Count??0,
+            specialization,migration,investment,growth);
+    }
+
     internal SuefTileFinalistReview CompareTileFinalists(CivilizationId owner,int turns,int maxNativeCloses,
         SuefTileNutritionHorizon? specialization=null,SuefTileMigrationEstimate? migration=null,
         SuefTileProductiveInvestmentEstimate? investment=null,SuefTileGrowthEstimate? growth=null)
