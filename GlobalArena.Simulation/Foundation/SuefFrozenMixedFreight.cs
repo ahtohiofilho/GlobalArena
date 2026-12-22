@@ -65,7 +65,8 @@ public sealed class SuefFrozenMixedFreight
         if((identity is null)==(recomposedBinding is null)||
             land.RecomposedBinding!=recomposedBinding||
             (recomposedBinding is null&&land.Identity!=identity)||
-            (riverBanks is not null&&(recomposedBinding is not null||riverBanks.Identity!=identity)))
+            (riverBanks is not null&&(riverBanks.RecomposedBinding!=recomposedBinding||
+                (recomposedBinding is null&&riverBanks.Identity!=identity))))
             throw new ArgumentException("Mixed providers must describe the same physical geography.");
         _nativeIdentity=identity;RecomposedBinding=recomposedBinding;Seller=land.Seller;
         var groundNodes = land.KnownLand.Select(t => FoundationMixedLocation.Ground(t.FineStrategicCellId)).ToHashSet();

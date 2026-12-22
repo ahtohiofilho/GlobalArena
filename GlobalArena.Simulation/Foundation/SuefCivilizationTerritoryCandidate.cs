@@ -87,10 +87,10 @@ public sealed class SuefPriorAquaticWork
         if(!_eligibleBuiltOwners.Contains(civilization)||_eligibleBuiltOwners.Any(c=>!c.IsValid))
             throw new ArgumentException("Valid built owner scope including requester required.",nameof(eligibleBuiltOwners));
         var rows = priorWork?.ToArray() ?? Array.Empty<FoundationPriorNodeWork>();
-        var identity = admission.LandTopology.Identity;
+        var parameters=admission.LandTopology.PhysicalParameters;
         if (rows.Any(w => w is null || !w.Owner.IsValid || !w.Node.IsValid ||
-            w.Node.FineGoldbergParameters != identity.PhysicalParameters ||
-            w.Node.FineStrategicCellId.Value > (ulong)identity.TileCount ||
+            w.Node.FineGoldbergParameters != parameters ||
+            w.Node.FineStrategicCellId.Value > parameters.StrategicCellCount ||
             w.DurationMicro == 0U || w.StartMicro >= FoundationClosedNodeWorkEvidence.WholeTurnMicro ||
             w.DurationMicro > FoundationClosedNodeWorkEvidence.WholeTurnMicro - w.StartMicro))
             throw new ArgumentException("Invalid closed physical work interval.", nameof(priorWork));
@@ -126,7 +126,7 @@ public sealed class SuefPriorAquaticWork
     {
         if (PriorWorkTurn != OpeningTurn - 1UL) return false;
         if (byBank.TryGetValue(bank, out bool allowed)) return allowed;
-        var node = new PhysicalTacticalTileId(_admission.LandTopology.Identity.PhysicalParameters, bank);
+        var node = new PhysicalTacticalTileId(_admission.LandTopology.PhysicalParameters, bank);
         var evidence = FoundationClosedNodeWorkProjector.Read(
             _work.GetValueOrDefault(node) ?? Array.Empty<FoundationPriorNodeWork>(),
             node, Civilization, _eligibleOwners);
@@ -249,7 +249,9 @@ public sealed class SuefPriorAquaticWork
                     permission.Access.Water.Ordinal),
                 crossing.AtoBHalfMicro,checked(2UL*tariff),
                 tariff==0UL?null:row.Owner,quote.ReferenceCargoMicro,quote.ReferenceConstructionMoneyMicro,
-                row.ActivatedCapitalMicro) { Seller=Civilization,Geography=_admission.LandTopology.Identity });
+                row.ActivatedCapitalMicro) { Seller=Civilization,
+                    Geography=_admission.LandTopology.RecomposedBinding is null?_admission.LandTopology.Identity:null,
+                    RecomposedBinding=_admission.LandTopology.RecomposedBinding });
         }
         return Array.AsReadOnly(result.ToArray());
     }
@@ -435,6 +437,7 @@ internal sealed class SuefRiverBankInventory
     private readonly SuefKnownAquaticAdmission _admission;
     private readonly Dictionary<FoundationLogisticsResourceKey,SuefRiverBankStock> _stock;
     internal SuefPhysicalGeographyIdentity Identity => _admission.LandTopology.Identity;
+    internal SuefRecomposedGeographyBinding? RecomposedBinding=>_admission.LandTopology.RecomposedBinding;
     internal IReadOnlyList<SuefRiverBankStock> Rows { get; }
 
     internal SuefRiverBankInventory(SuefKnownAquaticAdmission admission,
@@ -480,6 +483,7 @@ internal sealed record SuefCoastalScaleQuote(FoundationAquaticBankAccess Access,
 {
     internal CivilizationId Seller { get; init; }
     internal SuefPhysicalGeographyIdentity? Geography { get; init; }
+    internal SuefRecomposedGeographyBinding? RecomposedBinding {get;init;}
     internal FoundationMixedLocation At=>FoundationMixedLocation.Water(Access.Water);
     internal ulong TotalHalfMicro=>checked(PhysicalHalfMicro+TariffHalfMicro);
 }

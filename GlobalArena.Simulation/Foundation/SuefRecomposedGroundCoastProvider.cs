@@ -41,9 +41,12 @@ internal sealed class SuefRecomposedGroundCoastProvider
 
     // Detached quote for diagnostics. Exact surface-instance provenance;
     // no discovery, trading or operational right is conferred.
-    internal Opening CaptureKnown(SuefRevealedTerritorySnapshot territory,CivilizationId owner)
+    internal Opening CaptureKnown(SuefRevealedTerritorySnapshot territory,CivilizationId owner,
+        IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>? active=null,
+        IReadOnlyDictionary<(CivilizationId Owner,CivilizationId Seller),ulong>? paidRates=null)
     {
-        var land=Ground.FreezeTerritory(territory,owner);
+        var land=active is null?Ground.FreezeTerritory(territory,owner):
+            Ground.FreezeActivatedTerritory(territory,owner,active,paidRates);
         var known=territory.KnownTiles.Select(t=>t.FineStrategicCellId).ToHashSet();
         var coast=new List<Coast>();
         foreach(var tile in land.KnownLand)
