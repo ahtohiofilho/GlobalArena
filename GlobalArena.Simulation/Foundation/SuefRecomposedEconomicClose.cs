@@ -35,7 +35,8 @@ internal sealed class SuefRecomposedEconomicClose
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
-        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -50,7 +51,7 @@ internal sealed class SuefRecomposedEconomicClose
             throw new ArgumentException("Recomposed close requires exact opening, cargo policy and tax roster.");
         policy.RequireValid();
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous,
-            productiveFunding,productiveConstruction,edgeFunding,edgeConstruction);
+            productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders);
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
         var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Close.Economic,policy,opening.Shared,opening.Land,
             physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);

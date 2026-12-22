@@ -50,23 +50,46 @@ public sealed class SuefRecomposedFinalistDecisionTests
         var edge=opening.Fork().RequireKnownTimedEdge(move);
         var roadFunding=new SuefEdgeFundingOrder(owner,edge,amount);
         var logistics=new SuefTileLogisticsInvestmentNomination(roadFunding,worker.Id);
+        var alternative=provider.Primary.Crops.Values
+            .Where(item=>item!=selected.Item&&provider.Primary.Quote(node,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput>0UL)
+            .OrderBy(item=>item.Value).First();
+        var conversion=new SuefTileConversionNomination(node,PhysicalWorkerOccupation.Agriculture,alternative);
+        var orders=opening.PrepareCollectiveConversion(owner,conversion);
+        Assert.Equal(worker.Id,Assert.Single(orders).Worker);
         var request=new SuefRecomposedFinalistRequest(owner,2,0,0,
-            SuefTileFinalistObjective.CashAndSurvivingCapital,11,move,investment,Logistics:logistics);
+            SuefTileFinalistObjective.CashAndSurvivingCapital,13,move,investment,Logistics:logistics,Conversion:conversion);
         var original=opening.Hash;
-        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>opening.AdvanceWithFinalists(request with {MaxNativeCloses=10}));
+        Assert.Throws<SuefTileShortlistBudgetExceededException>(()=>opening.AdvanceWithFinalists(request with {MaxNativeCloses=12}));
         var result=opening.AdvanceWithFinalists(request);
         Assert.Empty(result.Deferred);
-        Assert.Equal(4,result.Choices.Count);
+        Assert.Equal(5,result.Choices.Count);
         Assert.Equal(1,result.GrowthParentCount);
         Assert.Equal(1,result.GrowthGroups);
-        Assert.InRange(result.NativeCloseCount,10,11);
+        Assert.InRange(result.NativeCloseCount,12,13);
         var baseline=opening.Advance(none);
         var migration=opening.Advance(new[]{move});
         var capital=opening.Advance(none,productiveFunding:new[]{funding},
             productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(worker.Id,1UL)});
         var road=opening.Advance(none,edgeFunding:new[]{roadFunding},
             edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(worker.Id,1UL)});
+        var converted=opening.Advance(none,occupationOrders:orders);
+        Assert.Equal(alternative,converted.Specialization.Read(node)!.Item);
+        Assert.Equal(alternative,converted.State.Workers.Workers.Single(w=>w.Id==worker.Id).Commodity);
+        Assert.Equal(converted.Hash,opening.Advance(none,occupationOrders:orders).Hash);
+        Assert.Throws<ArgumentException>(()=>opening.Advance(new[]{move},occupationOrders:orders));
+        Assert.Throws<ArgumentException>(()=>opening.Advance(none,occupationOrders:new[]{orders[0] with {Owner=opening.State.Civilizations.Civilizations.First(o=>o!=owner)}}));
+        Assert.Throws<ArgumentException>(()=>converted.Advance(none,occupationOrders:orders));
         var growth=opening.Advance(none,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        // The actual purchase creates a second resident, not an injected
+        // worker. Reject a partial conversion even when that resident is
+        // still awaiting ordinary assignment.
+        var collective=growth.PrepareCollectiveConversion(owner,conversion);
+        Assert.Equal(2,collective.Length);
+        Assert.Throws<ArgumentException>(()=>growth.Advance(none,occupationOrders:collective.Take(1).ToArray()));
+        var team=growth.Advance(none,occupationOrders:collective.Reverse().ToArray());
+        Assert.All(team.State.Workers.Workers.Where(w=>w.Owner==owner),
+            w=>Assert.Equal(alternative,w.Commodity));
+        Assert.Equal(team.Hash,growth.Advance(none,occupationOrders:collective).Hash);
         BigInteger Terminal(SuefRecomposedFirstPublication p)
         {
             var close=p.Advance(none);
@@ -78,6 +101,7 @@ public sealed class SuefRecomposedFinalistDecisionTests
             [SuefTileFinalistKind.Migration]=migration,
             [SuefTileFinalistKind.ProductiveCapital]=capital,
             [SuefTileFinalistKind.LogisticsCapital]=road,
+            [SuefTileFinalistKind.Specialization]=converted,
             [SuefTileFinalistKind.DemographicGrowth]=growth
         };
         foreach(var choice in result.Choices)

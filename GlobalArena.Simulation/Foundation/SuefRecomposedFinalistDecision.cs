@@ -9,7 +9,7 @@ internal sealed record SuefTileLogisticsInvestmentNomination(SuefEdgeFundingOrde
 internal sealed record SuefRecomposedFinalistRequest(CivilizationId Owner,int Turns,BigInteger MinimumCashScaled,
     BigInteger MarginScaled,SuefTileFinalistObjective Objective,int MaxNativeCloses,
     SuefFounderStep? Migration=null,SuefTileInvestmentNomination? Investment=null,bool EnableGrowth=true,
-    SuefTileLogisticsInvestmentNomination? Logistics=null);
+    SuefTileLogisticsInvestmentNomination? Logistics=null,SuefTileConversionNomination? Conversion=null);
 
 internal sealed record SuefRecomposedFinalistReceipt(SuefRecomposedFirstPublication Publication,
     SuefTileFinalistCashChoice? Selected,IReadOnlyList<SuefTileFinalistCashChoice> Choices,
@@ -102,6 +102,13 @@ internal sealed partial class SuefRecomposedFirstPublication
                     edgeFunding:new[]{funding},
                     edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(logistics.Builder,id)})));
             }
+        }
+        if(request.Conversion is { } conversion)
+        {
+            var orders=PrepareCollectiveConversion(owner,conversion);
+            if(cash<request.MinimumCashScaled)
+                deferred.Add(new(SuefTileFinalistKind.Specialization,SuefTileFinalistDeferralReason.ReserveNotSatisfied));
+            else candidates.Add((SuefTileFinalistKind.Specialization,()=>Advance(none,occupationOrders:orders)));
         }
         var parents=Array.Empty<SuefGrowthParent>();
         BigInteger? price=null;
