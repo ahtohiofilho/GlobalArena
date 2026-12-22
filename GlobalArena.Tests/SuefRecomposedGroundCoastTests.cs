@@ -40,7 +40,20 @@ public sealed class SuefRecomposedGroundCoastTests
             Assert.Equal(q.Cargo,r.CargoMicroAtReferenceLoad);
             Assert.Equal(PhysicalTransportOwnershipKind.NoInfrastructure,r.OwnershipKind);
             Assert.Null(r.InfrastructureOwner);Assert.Null(r.CommittedInvestmentMoneyMicro);
-            if(g){ground++;Assert.Equal(q.GroundEffort!.Value,provider.GroundEffort(Edge(e.Id)));if(q.WallRaw>0)wallGround++;}
+            if(g)
+            {
+                ground++;Assert.Equal(q.GroundEffort!.Value,provider.GroundEffort(Edge(e.Id)));
+                if(q.WallRaw>0)wallGround++;
+                var geo=provider.GroundGeometry(Edge(e.Id),Tile(a));
+                Assert.Equal(geo,q.GroundGeometry!.Value);
+                var reverse=provider.GroundGeometry(Edge(e.Id),Tile(b));
+                Assert.Equal(geo.Reverse(),reverse);
+                Assert.Equal(geo.AscentRaw,reverse.DescentRaw);
+                Assert.Equal(geo.PathLengthMicro,reverse.PathLengthMicro);
+                Assert.Equal(geo.ResistanceRaw(100_000),q.ResistanceRaw);
+                Assert.Equal(geo.ResistanceRaw(100_000),reverse.ResistanceRaw(100_000));
+                Assert.True(geo.First.RunMicro>0&&geo.Second.RunMicro>0);
+            }
             else coast++;
         }
         Assert.True(ground>0&&coast>0);

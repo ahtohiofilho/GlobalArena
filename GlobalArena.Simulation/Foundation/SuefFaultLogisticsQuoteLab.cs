@@ -41,6 +41,28 @@ internal static class SuefFaultLogisticsQuoteLab
         return new(rate,nonChannel,capital);
     }
 
+    // Canonical geometric ground approach: existing rates and river
+    // surcharge, replacing vertical variation by normalized local grade.
+    // The separate wall quadratic remains exactly once in operation.
+    internal static GroundQuote Ground(FoundationNaturalLogisticsCostPreview operating,
+        FoundationMonetaryConstructionPolicy construction,SuefGeometricCrossing.Reading crossing,long referenceRaw,
+        long temperatureA,long moistureA,long temperatureB,long moistureB,long flow)
+    {
+        if(!operating.SampledCrossingRelief||!construction.SampledLandRelief)
+            throw new ArgumentException("Require sampled geometric ground policies.");
+        long resistance=crossing.ResistanceRaw(referenceRaw);
+        ulong relief=checked((ulong)((BigInteger)operating.ReliefMicro*resistance/1_000_000L));
+        ulong nonChannel=checked(operating.Ground(temperatureA,moistureA,temperatureB,moistureB,0,0)+relief);
+        ulong rate=checked(nonChannel+operating.Transverse(flow));
+        // Same quadratic construction law, without the legacy 4M
+        // height-range guard: a dimensionless grade is not a height.
+        BigInteger grade=crossing.ConstructionIndexRaw;
+        ulong capital=checked((ulong)(construction.LandBaseCostMoneyMicro+
+            (BigInteger)construction.LandHeightSquaredCostMoneyMicro*grade*grade/1_000_000L/1_000_000L+
+            construction.RiverConstructionSurchargeMoneyMicro(flow)));
+        return new(rate,nonChannel,capital);
+    }
+
     internal static ulong Coast(FoundationNaturalLogisticsCostPreview operating,
         SuefFaultQuadraticResistance.Reading crossing,long temperature,long moisture)
         =>checked(operating.Access(temperature,moisture,0)+ReliefCharge(operating,crossing));
