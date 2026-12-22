@@ -38,6 +38,7 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,SuefTileMigrationSchedule> _migrationSchedules=new();
     private readonly Dictionary<CivilizationId,SuefTileInvestmentSchedule> _tileInvestmentSchedules=new();
     private readonly Dictionary<CivilizationId,SuefTileGrowthSchedule> _tileGrowthSchedules=new();
+    private readonly Dictionary<CivilizationId,SuefTileDiscoverySchedule> _tileDiscoverySchedules=new();
     private CivilizationId? _previousTileOwner;
     private CivilizationId? _previousCollectiveFirst;
     private CivilizationId? _previousInvestmentFirst;
@@ -614,6 +615,227 @@ internal sealed class SuefConsecutiveEconomicSession
     // nomination batch. One shared opening, path capture, migration cache
     // and cumulative work limits. Never advance independent automation
     // hosts to discover what they would have submitted.
+    // Explicitly authorized, single-owner rotating discovery. Persist
+    // candidate identities only; every forecast belongs to this opening.
+    internal SuefTileDiscoveryReceipt AdvanceWithDiscoveredTileOpportunities(
+        SuefTileDiscoveryRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(request);ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(request.Limits);ArgumentNullException.ThrowIfNull(request.InvestmentSizes);
+        var opening=Current;var accepted=_previous;var owner=request.Owner;var limits=request.Limits;
+        if(!opening.Civilizations.Civilizations.Contains(owner)||request.Turns<2||
+            request.MinimumCashScaled.Sign<0||request.MarginScaled.Sign<0||!Enum.IsDefined(request.Objective)||
+            limits.MaxCandidates<=0||limits.MaxQuotes<=0||limits.MaxBuyerChecks<=0||limits.MaxOrigins<=0||
+            limits.MaxPairs<=0||limits.MaxGraphLocations<=0||limits.MaxGrowthCohorts<=0||limits.MaxNativeCloses<=0)
+            throw new ArgumentException("Require explicit owner, objective, horizon, reserve and positive limits.");
+        var provinces=request.EnabledProvinces?.OrderBy(p=>p.Value).ToArray();
+        var scope=SuefTerritorialProvinceScope.Capture(provinces,id=>_provider.Geography.Boards.ContainsKey(id));
+        var sizes=request.InvestmentSizes.OrderBy(x=>x).ToArray();
+        var investment=request.InvestmentPolicy;
+        if(sizes.Any(x=>x==0UL)||sizes.Distinct().Count()!=sizes.Length||
+            (sizes.Length!=0&&investment is null))
+            throw new ArgumentException("Investment sizes require distinct positive amounts and explicit permission.");
+        if(investment is not null)
+        {
+            ArgumentNullException.ThrowIfNull(investment.Provinces);
+            var permissions=investment.Provinces.OrderBy(p=>p.Province.Value).ToArray();
+            if(investment.Owner!=owner||permissions.Any(p=>!p.Province.IsValid||!_provider.Geography.Boards.ContainsKey(p.Province))||
+                permissions.Select(p=>p.Province).Distinct().Count()!=permissions.Length)
+                throw new ArgumentException("Require own distinct known investment provinces.");
+            investment=investment with {Provinces=Array.AsReadOnly(permissions)};
+        }
+        request=request with {EnabledProvinces=provinces is null?null:Array.AsReadOnly(provinces),
+            InvestmentSizes=Array.AsReadOnly(sizes),InvestmentPolicy=investment};
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during discovery capture.");
+        var previous=_tileDiscoverySchedules.GetValueOrDefault(owner);
+        bool changed=request.PlanningInputsChanged||previous is null||previous.Cycle!=opening.Revision||
+            !previous.Matches(request,scope);
+        var conversionSweep=changed?SuefTileAutomationSweep.Empty:previous!.Conversions;
+        var migrationSweep=changed?SuefTileMigrationSweep.Empty:previous!.Migrations;
+        var investmentSweep=changed?SuefTileAutomationSweep.Empty:previous!.Investments;
+        bool growthPending=!changed&&previous!.GrowthPending;
+        int last=previous?.LastFamily??-1;
+        var events=SuefTerritorialAutomationTrigger.None;
+        var conversions=new List<SuefTileSpecializationNomination>();
+        var migrations=new List<SuefFounderStep>();
+        var investments=new List<SuefTileInvestmentNomination>();
+        bool nominateGrowth=false;
+        SuefTileDiscoveryReceipt Publish(SuefTerritorialAutomationStatus status,SuefTileShortlist? shortlist=null,bool refresh=false)
+        {
+            if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+                throw new InvalidOperationException("Opening changed during coordinated discovery.");
+            var decision=shortlist is null?new SuefTileFinalistExecutionReceipt(
+                Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
+                status==SuefTerritorialAutomationStatus.ExplicitOrders,null,request.Objective):
+                shortlist.Review.ExecuteChoice(this,request.MarginScaled,request.Objective);
+            if(refresh||decision.Selected is not null)
+            {
+                conversionSweep=conversionSweep.RequestRefresh();migrationSweep=migrationSweep.RequestRefresh();
+                investmentSweep=investmentSweep.RequestRefresh();growthPending=request.EnableGrowth;
+            }
+            _tileDiscoverySchedules[owner]=new(request with {PlanningInputsChanged=false},scope,decision.Publication.State.Revision,
+                conversionSweep,migrationSweep,investmentSweep,growthPending,last);
+            return new(decision,status,events,shortlist,Array.AsReadOnly(conversions.ToArray()),
+                Array.AsReadOnly(migrations.ToArray()),Array.AsReadOnly(investments.ToArray()),nominateGrowth,
+                conversionSweep.RemainingCount,migrationSweep.RemainingCount,investmentSweep.RemainingCount,growthPending);
+        }
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+            return Publish(SuefTerritorialAutomationStatus.ExplicitOrders,refresh:true);
+        bool territorial=!scope.Disabled&&(request.EnableSpecialization||request.EnableMigration||
+            (investment is not null&&sizes.Length!=0));
+        if(!territorial&&!request.EnableGrowth)return Publish(SuefTerritorialAutomationStatus.DisabledScope);
+        if(accepted is null)return Publish(SuefTerritorialAutomationStatus.NoAcceptedOpening,refresh:true);
+        if(!TileProductivity||_tileSpecialization is null||accepted.Maintenance is null||
+            !_provider.SettleExperimentalMaintenance||_provider.PrimaryProduction is not { } primary||
+            _provider.AutomaticMigration is not null||_provider.AutomaticIdleAllocation||
+            _provider.MilitaryUnits is not null||_provider.Electrical is not null||_provider.IndustrialWorkMoneyMicro.HasValue||
+            opening.EdgeTravels.Pending.Count!=0||opening.Constructions.Projects.Any(p=>!p.IsActivated)||
+            opening.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated)||
+            opening.Workers.Workers.Any(w=>!w.TacticalTileId.HasValue||
+                w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
+            return Publish(SuefTerritorialAutomationStatus.UnsupportedProfile,refresh:true);
+        var prior=_accepted.Count>1?_accepted[^2].State:null;
+        BigInteger Reserve()=>BigInteger.Max(request.MinimumCashScaled,investment is null?BigInteger.Zero:
+            GlobalArenaMoneyScale.FromMoneyMicro(investment.MinimumCashReserveMoneyMicro));
+        bool CanSpend(WorldState state,ulong money,BigInteger reserve)=>state.Treasury.HasClosedEconomicCycle&&
+            state.Treasury.Get(owner).CashScaled-reserve>=GlobalArenaMoneyScale.FromMoneyMicro(money);
+        bool affordability=prior is not null&&(
+            CanSpend(prior,0UL,request.MinimumCashScaled)!=CanSpend(opening,0UL,request.MinimumCashScaled)||
+            sizes.Any(s=>CanSpend(prior,s,Reserve())!=CanSpend(opening,s,Reserve())));
+        events=SuefTerritorialAutomationEvents.Detect(opening,prior,accepted,owner,changed||affordability,
+            _provider.MarketEventThresholdBasisPoints);
+        if(request.EnableGrowth&&_provider.PurchasedGrowth is { } price)
+        {
+            var birthEvents=SuefAiGrowthEventGate.Detect(opening,prior,accepted,owner,price,
+                request.MinimumCashScaled,changed,nutritionThresholdBasisPoints:_provider.MarketEventThresholdBasisPoints);
+            growthPending|=birthEvents!=SuefAiGrowthTrigger.None||events!=SuefTerritorialAutomationTrigger.None;
+        }
+        else growthPending=false;
+        // Index residents once for discovery; no global market solve here.
+        var residentGroups=opening.Workers.Workers.ToLookup(w=>w.TacticalTileId!.Value);
+        var own=residentGroups.Where(g=>g.All(w=>w.Owner==owner)).ToArray();
+        var scoped=own.Where(g=>g.All(w=>scope.Includes(w.CellId))).ToArray();
+        var conversionCandidates=request.EnableSpecialization&&!scope.Disabled?
+            scoped.Select(g=>new SuefTileAutomationCandidate(g.Key,g.OrderBy(w=>w.Activity==PhysicalWorkerActivity.Other?0:1)
+                .ThenBy(w=>w.Id.Value).First().Id,g.Any(w=>w.Activity==PhysicalWorkerActivity.Other))).ToArray():
+            Array.Empty<SuefTileAutomationCandidate>();
+        var conversionPick=conversionSweep.Select(conversionCandidates,events);
+        conversionSweep=conversionPick.Sweep;
+        var migrationCandidates=Array.Empty<SuefFounderStep>();
+        if(request.EnableMigration&&!scope.Disabled&&CanSpend(opening,0UL,request.MinimumCashScaled))
+        {
+            var adjacency=KnownGroundCrossings(owner).SelectMany(c=>new[]{(At:c.A,To:c.B),(At:c.B,To:c.A)})
+                .Distinct().ToLookup(c=>c.At,c=>c.To);
+            var visible=VisibilityFor(owner).UnitVisible.ToHashSet();
+            migrationCandidates=scoped.SelectMany(g=>g.SelectMany(w=>adjacency[g.Key]
+                .Where(target=>visible.Contains(target)&&residentGroups[target].All(r=>r.Owner==owner&&scope.Includes(r.CellId))&&
+                    (primary.Minerals is null||residentGroups[target].Any())&&
+                    scope.Includes(_physical.RegionAfterKnownStep(w.CellId,target.FineStrategicCellId)))
+                .Select(target=>new SuefFounderStep(owner,w.Id,g.Key,target)))).ToArray();
+        }
+        var migrationPick=migrationSweep.Select(migrationCandidates,events);
+        migrationSweep=migrationPick.Sweep;
+        var sites=new Dictionary<PhysicalTacticalTileId,SuefTileInvestmentSite>();
+        if(investment is not null&&!scope.Disabled&&sizes.Length!=0&&
+            _provider.Policy.ConstructionMoneyMicroPerWholeWork is { } rate)
+        {
+            var permissions=investment.Provinces.Where(p=>p.AllowProductive&&p.MaxMoneyMicro>0UL).ToDictionary(p=>p.Province);
+            var ledger=opening.ProductiveInfrastructure.IsInitialized?opening.ProductiveInfrastructure:
+                FoundationProductiveInfrastructureRuntimeState.CreateEmpty(primary.CapitalReferences());
+            BigInteger H(PhysicalWorkerRuntimeRecord w)=>opening.HumanEfficiency is {AppliesToProduction:true} nutrition?
+                nutrition.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal):FoundationTileProductivityLaw.Whole;
+            foreach(var g in scoped)
+            {
+                if(g.Any(w=>!permissions.ContainsKey(w.CellId)))continue;
+                var selection=_tileSpecialization.Read(g.Key);
+                if(selection is null||!g.Any(w=>w.Activity==PhysicalWorkerActivity.Producing))continue;
+                var target=FoundationTerritorialProductionPolicy.Target(g.Key,selection.Occupation,selection.Item);
+                if(!primary.SupportsTarget(target))continue;
+                var stock=ledger.Read(target);
+                if(stock.PendingCapitalMoneyMicro!=0UL||(stock.ReservedOwner.HasValue&&stock.ReservedOwner!=owner))continue;
+                ulong cap=Math.Min(Math.Min(investment.MaxMoneyMicro,rate),g.Min(w=>permissions[w.CellId].MaxMoneyMicro));
+                cap=Math.Min(cap,ulong.MaxValue-stock.ActivatedCapitalMoneyMicro);
+                var amounts=sizes.Where(s=>s<=cap&&CanSpend(opening,s,Reserve())).ToArray();
+                if(amounts.Length==0)continue;
+                var builder=g.OrderBy(H).ThenBy(w=>w.Id.Value).First();
+                sites.Add(g.Key,new(target,builder.Id,builder.CellId,amounts));
+            }
+        }
+        var investmentPick=investmentSweep.Select(sites.Select(p=>new SuefTileAutomationCandidate(p.Key,p.Value.Builder,false)).ToArray(),events);
+        investmentSweep=investmentPick.Sweep;
+        events|=conversionPick.Triggers|migrationPick.Triggers|investmentPick.Triggers;
+        // One head per family; all affordable sizes of one site stay
+        // together. Rotate scarce shared slots, drain finite tails first.
+        int available=limits.MaxCandidates;
+        int familyCount=0;
+        int? lastAdmitted=null;
+        bool blocked=false;
+        foreach(int family in Enumerable.Range(1,4).Select(i=>(last+i)%4))
+        {
+            int count=family switch
+            {
+                0=>conversionPick.Candidate is null?0:1,
+                1=>migrationPick.Candidates.Count==0?0:1,
+                2=>investmentPick.Candidate is { } siteHead?sites[siteHead.Node].Sizes.Length:0,
+                _=>growthPending?1:0
+            };
+            if(count==0)continue;
+            if(count>available||(long)request.Turns*(familyCount+2)>limits.MaxNativeCloses)
+            {blocked=true;continue;}
+            switch(family)
+            {
+                case 0:
+                    var c=conversionPick.Candidate!;
+                    conversions.Add(new(c.Node,c.Worker));break;
+                case 1:
+                    var move=migrationPick.Candidates[0];
+                    try{_physical.RequireKnownTimedEdge(move);}
+                    catch(ArgumentException){migrationSweep=migrationSweep.Complete(1);continue;}
+                    migrations.Add(move);break;
+                case 2:
+                    var site=sites[investmentPick.Candidate!.Node];
+                    investments.AddRange(site.Sizes.Select(amount=>new SuefTileInvestmentNomination(site.Province,
+                        new SuefProductiveFundingOrder(owner,site.Target,amount),site.Builder)));break;
+                default:nominateGrowth=true;break;
+            }
+            available-=count;familyCount++;lastAdmitted=family;
+        }
+        if(familyCount==0)return Publish(blocked?SuefTerritorialAutomationStatus.BudgetDeferred:
+            SuefTerritorialAutomationStatus.QuietOpening);
+        SuefTileShortlist shortlist;
+        try
+        {
+            shortlist=ReviewTileShortlist(new(owner,request.Turns,request.MinimumCashScaled,
+                conversions,migrations,investment,investments,nominateGrowth,limits));
+        }
+        catch(SuefTileShortlistBudgetExceededException){return Publish(SuefTerritorialAutomationStatus.BudgetDeferred);}
+        catch(SuefTerritorialBudgetExceededException){return Publish(SuefTerritorialAutomationStatus.BudgetDeferred);}
+        if(conversions.Count!=0)conversionSweep=conversionSweep.Complete(conversions[0].Node);
+        if(migrations.Count!=0)migrationSweep=migrationSweep.Complete(1);
+        if(investments.Count!=0)investmentSweep=investmentSweep.Complete(investments[0].Funding.Target.Node);
+        if(nominateGrowth)growthPending=shortlist.Growth?.Evidence==SuefAiGrowthEvidence.NodeBudgetExceeded;
+        last=lastAdmitted!.Value;
+        return Publish(SuefTerritorialAutomationStatus.Planned,shortlist);
+    }
+
     internal SuefTileShortlist ReviewTileShortlist(SuefTileShortlistRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -642,7 +864,7 @@ internal sealed class SuefConsecutiveEconomicSession
         long nominated=(long)request.Specializations.Count+request.Migrations.Count+
             request.Investments.Count+(request.EnableGrowth?1L:0L);
         if(nominated>limits.MaxCandidates)
-            throw new InvalidOperationException("Shared shortlist candidate budget exceeded.");
+            throw new SuefTileShortlistBudgetExceededException("Shared shortlist candidate budget exceeded.");
         var conversions=request.Specializations.OrderBy(c=>c.Node.FineStrategicCellId.Value)
             .ThenBy(c=>c.Worker.Value).ToArray();
         var migrations=request.Migrations.OrderBy(c=>c.Worker.Value)
@@ -671,7 +893,7 @@ internal sealed class SuefConsecutiveEconomicSession
             foreach(var c in conversions)
             {
                 if(limits.MaxQuotes-quotes<quoteBound||limits.MaxBuyerChecks-buyers<buyerBound)
-                    throw new InvalidOperationException("Shared shortlist specialization work budget exceeded.");
+                    throw new SuefTileShortlistBudgetExceededException("Shared shortlist specialization work budget exceeded.");
                 var reading=PreviewTileNutritionHorizon(paths,owner,c.Node,c.Worker,
                     limits.MaxQuotes-quotes,limits.MaxBuyerChecks-buyers);
                 quotes=checked(quotes+reading.QuoteCount);buyers=checked(buyers+reading.BuyerChecks);
@@ -687,7 +909,7 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var c in migrations)
         {
             if(limits.MaxQuotes-quotes<SuefTileMigrationEstimate.TechnicalQuoteBound(_settlement.Demand))
-                throw new InvalidOperationException("Shared shortlist migration work budget exceeded.");
+                throw new SuefTileShortlistBudgetExceededException("Shared shortlist migration work budget exceeded.");
             var reading=SuefTileMigrationEstimate.Prepare(this,_physical,_settlement.Demand,_time,c,horizon,
                 request.MinimumCashScaled,limits.MaxQuotes-quotes,inputs);
             quotes=checked(quotes+reading.QuoteCount);
@@ -1646,6 +1868,7 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var entry in source._migrationSchedules)_migrationSchedules.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileInvestmentSchedules)_tileInvestmentSchedules.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileGrowthSchedules)_tileGrowthSchedules.Add(entry.Key,entry.Value);
+        foreach(var entry in source._tileDiscoverySchedules)_tileDiscoverySchedules.Add(entry.Key,entry.Value);
         _previousTileOwner=source._previousTileOwner;
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
