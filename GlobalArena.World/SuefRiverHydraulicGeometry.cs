@@ -30,6 +30,17 @@ public static class SuefRiverHydraulicGeometry
         return new(link,edge,lengthMicro,flowRaw,headSumRaw,head,width);
     }
 
+    // Measured transverse size envelope through the existing edge
+    // midpoint, not the actual width of an incised river channel.
+    public static long TransverseSpanMicro(StrategicTopology topology,StrategicSphericalGeometry geometry,StrategicEdgeId edge)
+    {
+        if(!edge.IsValid)throw new ArgumentException("Require physical edge.",nameof(edge));
+        var e=topology.Edges[checked((int)edge.Value-1)];
+        var u=geometry.GetVertex(e.IncidentVertexIds[0]).Position;
+        var v=geometry.GetVertex(e.IncidentVertexIds[1]).Position;
+        return e.IncidentCellIds.Sum(c=>SuefGeometricCrossing.RadialRunMicro(geometry.GetCell(c).Center,u,v,2));
+    }
+
     public static IReadOnlyDictionary<int,Reading> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRiverMaterializationLab.Result rivers)
     {
