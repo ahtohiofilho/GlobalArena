@@ -40,6 +40,28 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         }
         return game;
     }
+    // Explicit opt-in civilian startup. The historical Start/restore
+    // path and its recipe remain unchanged. No implicit AI balance,
+    // visual activation or military authority follows from this profile.
+    internal SuefRecomposedCivilianHost StartRecomposedCivilian(
+        SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
+        SuefRecomposedCollectiveDiscoveryRequest automation)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        if(!Rules.Time.PhysicalGroundEffort||!Rules.SettleExperimentalMaintenance||
+            Rules.InventoryDemand is null||Rules.CapitalLossPolicy is null||resistanceReferenceRaw<=0L)
+            throw new ArgumentException("Require configured recomposed civilian time and maintenance policies.");
+        var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology);
+        var world=SuefPreparedFaultWorld.Prepare(donor,faults);
+        var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition);
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
+            Rules.Time,provider,Rules.Settlement,Rules.Cycle);
+        return new(opening,Human,automation);
+    }
+
     internal SuefAcceptedGame RestoreAccepted(Stream source)=>SuefNewGame.RestoreAccepted(source,World,Rules,Roster,Human);
     internal SuefAcceptedGame RestoreAcceptedPrepared(Stream source,SuefPreparedWorldGeography geography)
         =>SuefNewGame.RestoreAcceptedPrepared(source,geography,Rules,Roster,Human);
