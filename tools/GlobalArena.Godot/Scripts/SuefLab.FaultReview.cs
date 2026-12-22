@@ -29,7 +29,7 @@ public partial class SuefLab
         _reviewHydroTile=null;ClearLakeExpansion();
         RefreshReviewReadout();RequestMapRedraw();
         GetWindow().Title="GA WORLDGEN-15X — "+_morphologyReviewLabel+" | faults ON";
-        _status.Text="FAULT REVIEW — F6 on/off; M scale; V relief; B vegetation. No orders, saves or donor hydrology.";
+        _status.Text="FAULT REVIEW — F6 on/off; M scale; Q/R rotate; N north; F10 inspect tile. No orders or saves.";
         GD.Print($"GA_SUEF_FAULT_REVIEW_READY digest={on.Sha256Hex} split={on.Relief.SplitEdgeCount} focus_edge={e?.Id.Value??0} prepare_ms={watch.ElapsedMilliseconds}");
     }
 
@@ -69,6 +69,27 @@ public partial class SuefLab
             var focus=_navigation.Center(NorthAxis);
             var on=DisplayMap;
             await Capture("fault-review-on");
+            var north=ViewNorth(_navigation);
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.Q,Pressed=true});
+            if(_viewBearing==0f||ViewNorth(_navigation).DistanceSquaredTo(north)<1e-4f||
+                _navigation.Center(NorthAxis)!=focus||ReliefPresentation().Tiles.Count==0)
+                throw new InvalidOperationException("Fault camera rotation failed.");
+            await Capture("fault-review-rotated");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.R,Pressed=true});
+            if(_viewBearing!=0f||ViewNorth(_navigation)!=north)
+                throw new InvalidOperationException("Fault camera reverse rotation failed.");
+            RotateView(90f);
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.N,Pressed=true});
+            if(_viewBearing!=0f||ViewNorth(_navigation)!=north||_navigation.Center(NorthAxis)!=focus)
+                throw new InvalidOperationException("Fault camera north reset changed focus.");
+            // The real F10 inspection reads the prepared fault candidate,
+            // not the old donor. Inspect the currently rendered local tile.
+            _reviewHydroTile=view.Tiles[0].Tile.State.Tile;
+            OpenHydrologyAuditCore();
+            if(!_inspector.Visible||!_inspector.DialogText.Contains("Water / relief"))
+                throw new InvalidOperationException("Fault water inspection unavailable.");
+            _inspector.Hide();
+            GD.Print("GA_SUEF_FAULT_CAMERA_PASS rotation=true north=true focus=true inspection=true");
             ToggleFaultReview();var off=ReliefPresentation();
             if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
                 throw new InvalidOperationException("Disabled comparison changed footprint or retained walls.");

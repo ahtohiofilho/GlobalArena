@@ -45,7 +45,7 @@ public partial class SuefLab
     {
         using var perf=_perf.Measure(PerfPhase.Relief);
         EnsurePlayerRelief();
-        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),
+        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
             _tacticalZoom,Project,_perf);
     }
 

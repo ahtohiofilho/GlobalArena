@@ -1397,7 +1397,7 @@ public partial class SuefLab : Control
         _candidateGame=game;
         _player=game.Game.Player;
         // UI-only state is deliberately reset, not carried across worlds.
-        _navigationReady=false; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
+        _navigationReady=false; _viewBearing=0f; _atlas=false; _dragging=false; _dragMoved=false; _moveArmed=false;
         _playerRelief?.Invalidate();_geographyReview=false;_reviewMap=null;_reviewProjectionIndex=null;ClearLakeExpansion();
         _tacticalZoom=1f; _atlasZoom=1f;
         _hoverTile=null; _selectedTile=null; _selected=default; _actorSelected=false; _report=null;
@@ -1874,7 +1874,7 @@ public partial class SuefLab : Control
         var origin=size*0.5f;
         var scale=Math.Max(1f,Math.Min(size.X,size.Y)*0.45f);
         var source=DisplayMap;
-        var key=(size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),scale,true);
+        var key=(size,_navigation.Center(NorthAxis),ViewNorth(_navigation),scale,true);
         if(!ReferenceEquals(source,_insetSource)||key!=_insetKey||_insetView is null)
         {
             using var build=_perf.Measure(PerfPhase.InsetBuild);
@@ -2015,7 +2015,7 @@ public partial class SuefLab : Control
     {
         using var perf=_perf.Measure(PerfPhase.Projection);
         var source=DisplayMap;
-        var key=(_canvas.Size,_navigation.Center(NorthAxis),_navigation.North(NorthAxis),ProjectionScale(),_atlas);
+        var key=(_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),ProjectionScale(),_atlas);
         if(ReferenceEquals(source,_projectedMap)&&key==_projectionKey&&_projectedView is not null)return _projectedView;
         using var build=_perf.Measure(PerfPhase.ProjectionBuild);
         _projectedView=ProjectAt(key.Item1*0.5f,key.Item4,_atlas,source:source,tacticalSize:key.Item1);
@@ -2029,7 +2029,7 @@ public partial class SuefLab : Control
         source??=_map;
         var projection=navigation??_navigation;
         var normal=projection.Center(NorthAxis);
-        var up=projection.North(NorthAxis);
+        var up=ViewNorth(projection);
         var right=up.Cross(normal).Normalized();
         Vector2 Point(SphericalPoint3 p)
         { var v=V(p); return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale; }
@@ -2067,7 +2067,7 @@ public partial class SuefLab : Control
         var p=(position-view.Origin)/view.Scale;
         if(p.LengthSquared()>=1f) return false;
         var normal=_navigation.Center(NorthAxis);
-        var up=_navigation.North(NorthAxis);
+        var up=ViewNorth(_navigation);
         var right=up.Cross(normal).Normalized();
         _navigation.SetCenter((normal*Mathf.Sqrt(1f-p.LengthSquared())+right*p.X-up*p.Y).Normalized(),NorthAxis);
         return true;
@@ -2203,7 +2203,7 @@ public partial class SuefLab : Control
                 _canvas.DrawLine(from,to,new Color("#53c5ef"),2.5f,true);
         foreach(var region in view.Regions)
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
-        if(DisplayMap.FaultReview is not null)return; // no donor session assets on candidate geography
+        if(DisplayMap.FaultReview is not null){DrawViewCompass();return;} // no donor session assets on candidate geography
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
         DrawTradeRoutes(view,byTile);
         if(!_atlas) DrawInfrastructure(view,byTile);
@@ -2226,6 +2226,7 @@ public partial class SuefLab : Control
         foreach(var move in _state.PendingMoves)
             if(byTile.TryGetValue(move.Origin,out var a)&&byTile.TryGetValue(move.Target,out var b))
                 _canvas.DrawLine(a.Center,b.Center,Colors.White,3f,true);
+        DrawViewCompass();
     }
 
     // Tactics only; no marker changes selection, hit tests, or geography.
@@ -2418,7 +2419,7 @@ public partial class SuefLab : Control
                 if(_dragMoved)
                 {
                     var scale=ProjectionScale();
-                    _navigation.Move(NorthAxis,-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
+                    PanView(-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
                     _hoverTile=null; RequestDragRedraw();
                 }
             }
@@ -2521,6 +2522,9 @@ public partial class SuefLab : Control
         else if(key.Keycode==Key.F9 && MilitaryPreview) TogglePerformanceProbe();
         else if(key.Keycode==Key.F8 && MilitaryPreview) ToggleGeographyReview();
         else if(key.Keycode==Key.F7 && ReliefActive) ToggleReliefPerspective();
+        else if(key.Keycode==Key.Q) RotateView(15f);
+        else if(key.Keycode==Key.R) RotateView(-15f);
+        else if(key.Keycode==Key.N) SetViewBearing(0f);
         else if(key.Keycode==Key.E) Execute(AdvanceInteractive);
         else if(key.Keycode==Key.M) Execute(ToggleMap);
         else if(key.Keycode==Key.V) ToggleRelief();

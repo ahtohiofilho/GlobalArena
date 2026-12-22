@@ -58,7 +58,21 @@ public partial class SuefLab
 
     private void OpenHydrologyAuditCore()
     {
-        if(_faultReviewOn is not null){_status.Text="Fault review: donor hydrology inspector disabled.";return;}
+        if(DisplayMap.FaultReview is { } fault)
+        {
+            if(_reviewHydroTile is not { } selected)
+            {
+                _status.Text="Click a fault-review tile, then F10.";
+                return;
+            }
+            var reading=SuefFaultTileInspection.Read(fault,selected.FineStrategicCellId);
+            var message=SuefFaultTileInspection.Format(reading);
+            _inspector.Title="Water / relief — prepared fault review";
+            _inspector.DialogText=message;
+            _inspector.PopupCentered(new Vector2I(1050,620));
+            GD.Print("GA_FAULT_TILE_INSPECT "+message.Replace("\n"," | "));
+            return;
+        }
         if(!_geographyReview||_reviewHydroTile is not { } tile)
         {
             _status.Text="In full geography review (F8), click a lake first.";
