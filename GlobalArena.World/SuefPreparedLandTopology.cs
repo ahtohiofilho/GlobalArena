@@ -9,21 +9,33 @@ public readonly record struct SuefPreparedLandCrossing(
 public sealed class SuefPreparedLandTopology
 {
     private sealed record SuefPreparedLandCrossingEntry(SuefPreparedLandCrossing Value, StrategicCellId[] Required);
-    private readonly SuefRetentionIntegratedCandidate _surface;
+    private readonly object _surface;
+    private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
     private readonly StrategicTopology _topology;
     private readonly SuefPreparedLandCrossingEntry?[] _edges;
     private readonly bool[] _land;
-    public SuefPhysicalGeographyIdentity Identity { get; }
+    public SuefPhysicalGeographyIdentity Identity => _nativeIdentity??
+        throw new InvalidOperationException("Use the explicit recomposed geography binding, not native identity.");
+    public SuefRecomposedGeographyBinding? RecomposedBinding {get;}
     public int EdgeCount => _edges.Length;
     public int TileCount => _land.Length;
 
     public SuefPreparedLandTopology(SuefRetentionIntegratedCandidate surface)
+        :this(surface??throw new ArgumentNullException(nameof(surface)),surface.Source.World.PhysicalTopology,
+            surface.SurfaceAt,SuefPhysicalGeographySignature.Compute(surface),null) { }
+
+    public static SuefPreparedLandTopology FromPreparedFault(SuefPreparedFaultWorld world)
     {
-        ArgumentNullException.ThrowIfNull(surface);
-        _surface = surface;
-        _topology = surface.Source.World.PhysicalTopology;
-        Identity = SuefPhysicalGeographySignature.Compute(surface);
-        _land = _topology.Cells.Select(c => surface.SurfaceAt(c.Id) == FoundationFineSurfaceKind.Land).ToArray();
+        ArgumentNullException.ThrowIfNull(world);
+        return new(world,world.Topology,world.SurfaceAt,null,SuefRecomposedGeographyBinding.FromPrepared(world));
+    }
+
+    private SuefPreparedLandTopology(object source,StrategicTopology topology,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
+        SuefPhysicalGeographyIdentity? nativeIdentity,SuefRecomposedGeographyBinding? recomposedBinding)
+    {
+        _surface=source;_topology=topology;_nativeIdentity=nativeIdentity;RecomposedBinding=recomposedBinding;
+        _land = _topology.Cells.Select(c => surfaceAt(c.Id) == FoundationFineSurfaceKind.Land).ToArray();
         _edges = new SuefPreparedLandCrossingEntry?[_topology.Edges.Count];
         foreach (var edge in _topology.Edges)
         {
@@ -57,7 +69,7 @@ public sealed class SuefPreparedLandTopology
         CaptureTerritory(SuefRevealedTerritorySnapshot territory)
     {
         ArgumentNullException.ThrowIfNull(territory);
-        if (!ReferenceEquals(territory.PhysicalSurface, _surface))
+        if (!ReferenceEquals(territory.SurfaceSource, _surface))
             throw new ArgumentException("Territory belongs to another physical surface.", nameof(territory));
         var known = territory.KnownTiles.Select(t => t.FineStrategicCellId).ToHashSet();
         var land = known.Where(c => _land[checked((int)c.Value - 1)])
