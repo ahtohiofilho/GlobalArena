@@ -285,9 +285,16 @@ internal sealed class SuefAquaticResourceScope
     internal FoundationDirectAutonomyRoutePreview FreezeExactSearch(SuefFrozenLandFreight land,
         ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
         SuefAquaticHistory? prior=null,uint penalty=0U)
+        =>FreezeExactOpening(land,referenceAutonomyHalfEdges,law,prior,penalty).CreateSearch();
+
+    internal SuefExactAutonomyOpening FreezeExactOpening(SuefFrozenLandFreight land,
+        ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
+        SuefAquaticHistory? prior=null,uint penalty=0U)
     {
         RequireHistory(prior);
         if(!Matches(land))throw new ArgumentException("Foreign exact search geography.");
+        _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
+            FoundationMaritimeAutonomyPreview.CapabilityScale,law);
         var graph=Freeze(land,null,0U);
         var quotes=prior?.Quotes.ToDictionary(q=>q.Profile.Resource);
         FoundationWideMoney Directed(FoundationMixedLocation from,FoundationMixedLocation to)
@@ -306,10 +313,13 @@ internal sealed class SuefAquaticResourceScope
         }
         var book=Interior;
         var interior=book?.ExactPrice(prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>());
-        return new(graph.Locations,graph.Links,_capabilities.Keys.ToHashSet(),true,_seaReference,
-            a=>_capabilities[a],(d,f)=>FoundationMaritimeAutonomyPreview.Quote(_seaReference,d,
-                referenceAutonomyHalfEdges,f,law),RepriceScales(prior,penalty),
-            book is null?null:book.Allows,exactRate:Directed,exactInteriorPrice:interior);
+        // Eagerly bind directed prices and terminal capability to the
+        // frozen identity graph. Audit does not read mutable scope lists
+        // or trust a price supplied by the frontier's witness.
+        var rates=graph.Links.SelectMany(l=>new[]{(From:l.A,To:l.B),(From:l.B,To:l.A)})
+            .ToDictionary(p=>(p.From,p.To),p=>Directed(p.From,p.To));
+        return new(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law,
+            RepriceScales(prior,penalty),rates,book,interior);
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,
