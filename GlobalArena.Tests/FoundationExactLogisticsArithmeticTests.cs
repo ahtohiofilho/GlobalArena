@@ -8,8 +8,8 @@ public sealed class FoundationExactLogisticsArithmeticTests
     [Fact]
     public void FractionalCapacityDoesNotBecomeOneCargoQuantumInCongestion()
     {
-        var capacity=new FoundationFractionalCargo(1,4);
-        Assert.Equal(capacity,new FoundationFractionalCargo(25,100));
+        var capacity=new FoundationFractionalCargo(1UL,4UL);
+        Assert.Equal(capacity,new FoundationFractionalCargo(25UL,100UL));
         Assert.Equal(1UL,capacity.Ceiling());
         var rate=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(100,1,capacity,500_000);
         // 100 * (1 + (1/2)*4^4) = 12900, not 150.
@@ -76,7 +76,7 @@ public sealed class FoundationExactLogisticsArithmeticTests
     public void ExtremePositiveCutHasFiniteExactRateAndRecoversWhenIdle()
     {
         var capacity=SuefAquaticWidthCapacity.ExactForQuanta(1,1_000_000_000_000L,100_000_000UL);
-        Assert.Equal(new FoundationFractionalCargo(1,10_000),capacity);
+        Assert.Equal(new FoundationFractionalCargo(1UL,10_000UL),capacity);
         const ulong free=50_000,load=100_000_000;
         var rate=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(free,load,capacity,500_000);
         var expected=new BigInteger(free)+25_000*BigInteger.Pow(new BigInteger(load)*10_000,4);
