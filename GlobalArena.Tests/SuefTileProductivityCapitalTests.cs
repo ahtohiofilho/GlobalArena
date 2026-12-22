@@ -42,7 +42,12 @@ public sealed class SuefTileProductivityCapitalTests
             specializeTiles:true,tileProductivity:true);
         var commands=Array.Empty<SuefFounderStep>();
         var target=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
-        ulong Stock(WorldState state)=>SuefCapitalRead.Productive(state,state.ProductiveInfrastructure.Read(target));
+        // The native ledger is deployed during the first close, not genesis.
+        ulong Stock(WorldState state)=>state.ProductiveInfrastructure.IsInitialized?
+            SuefCapitalRead.Productive(state,state.ProductiveInfrastructure.Read(target)):0UL;
+        ulong Reference(WorldState state)=>state.ProductiveInfrastructure.IsInitialized?
+            state.ProductiveInfrastructure.Read(target).ReferenceMoneyMicro:
+            FoundationTechnicalProductionCatalog.For(founder.Commodity).ReferenceCapitalMoneyMicro;
         ulong G=primary.Quote(node,founder.Occupation.Value,founder.Commodity).WholeTurnOutput;
         Assert.True(G>0UL);
 
@@ -56,7 +61,7 @@ public sealed class SuefTileProductivityCapitalTests
                     ledger.ReadProductionEfficiency(people[s.Worker],opening.Treasury.LastSettledEconomicCycleOrdinal):U));
             // Independent exact squared inequality: no rounded average,
             // no legacy capital multiplier, no second application of H.
-            BigInteger r=opening.ProductiveInfrastructure.Read(target).ReferenceMoneyMicro;
+            BigInteger r=Reference(opening);
             BigInteger a=r+Stock(opening),u=U;
             BigInteger numerator=(BigInteger)G*G*2*n*u*a*work*work;
             BigInteger denominator=(a*u*u+r*n*n)*u*u*u*u;
