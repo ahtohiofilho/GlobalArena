@@ -1,0 +1,53 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// UI-neutral adapter. Do not expose the host, world, AI decisions,
+// hypothetical receipts or foreign balances to the presentation caller.
+internal sealed class SuefRecomposedPlayerSession
+{
+    private readonly SuefRecomposedCivilianHost _host;
+    private SuefRecomposedPlayerView? _cached;
+    internal SuefRecomposedPlayerSession(SuefRecomposedCivilianHost host)
+        =>_host=host??throw new ArgumentNullException(nameof(host));
+    internal CivilizationId Owner=>_host.Human;
+
+    internal SuefRecomposedPlayerView Read()
+    {
+        var current=_host.Current;
+        if(_cached is null||_cached.OpeningHash!=current.Hash)
+            _cached=current.ReadPlayer(Owner);
+        return _cached;
+    }
+
+    internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
+        =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
+
+    internal IReadOnlyList<SuefTileConversionNomination> ConversionChoices(PhysicalWorkerId worker)
+    {
+        var current=_host.Current;
+        var row=current.State.Workers.Workers.SingleOrDefault(w=>w.Owner==Owner&&w.Id==worker);
+        if(row?.TacticalTileId is not { } node)return Array.Empty<SuefTileConversionNomination>();
+        return Array.AsReadOnly(current.DiscoverConversionFinalists(Owner,0).Where(c=>c.Node==node).ToArray());
+    }
+
+    // Explicit one-turn batch rather than a second mutable draft ledger.
+    // All authority remains at the host and verified native calendar.
+    internal SuefRecomposedPlayerView Submit(WorldStateHash expectedOpening,
+        IEnumerable<SuefFounderStep> moves,
+        IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
+        ulong purchases=0,SuefTileConversionNomination? conversion=null)
+    {
+        var current=_host.Current;
+        if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
+        var orders=conversion is null?Array.Empty<SuefLocalOccupationOrder>():
+            current.PrepareCollectiveConversion(Owner,conversion);
+        _host.Advance(expectedOpening,moves,productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},orders);
+        return Read();
+    }
+}
