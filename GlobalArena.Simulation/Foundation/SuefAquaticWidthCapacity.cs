@@ -15,6 +15,22 @@ internal static class SuefAquaticWidthCapacity
     internal static ulong ForWidth(long widthMicro,ulong cargoPerGaWidth)
         =>FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(widthMicro,Scale,cargoPerGaWidth);
 
+    // Explicit units: precise width is not a micro-width argument.
+    // Retain the rational capacity until the legacy integral profile
+    // boundary. Its existing ceiling is a numerical limitation that
+    // the next wide-money/fractional-capacity increment must remove.
+    internal static ulong ForQuanta(long width,long scale,ulong density)
+        =>FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,scale,density);
+
+    internal static ulong ForPreciseSection(SuefGeometricWater.Section section,ulong density)
+    {
+        long width=section.EffectiveWidthPico??throw new ArgumentException("Require precise section.");
+        if(width<0)
+            throw new ArgumentException("Invalid precise effective width.");
+        _=ForWidth(Scale,density);
+        return width==0?0UL:ForQuanta(width,SuefGeometricWater.EffectiveScale,density);
+    }
+
     // One capacity law for a calibrated effective section, independent
     // of whether the section belongs to a river, lake or open sea.
     // Zero resolved effective width means zero reference cargo in this
