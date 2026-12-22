@@ -126,6 +126,31 @@ public partial class SuefLab
                 throw new InvalidOperationException("Frozen shoreline lost its ice plane.");
             return exposed.Length;
         }
+        internal int VerifyFaultWallMaterial()
+        {
+            // Inspect the submitted mesh, not only its CPU face labels.
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing fault surface mesh.");
+            var arrays=mesh.SurfaceGetArrays(0);
+            var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            if(selectors.Length!=_faces.Count*3)
+                throw new InvalidOperationException("Fault material vertex count mismatch.");
+            int walls=0;
+            for(int i=0;i<_faces.Count;i++)
+            {
+                var f=_faces[i];
+                float expected=f.Wall?-2f:f.ShoreBed?-1f:f.Water?1f:0f;
+                for(int j=0;j<3;j++)
+                    if(selectors[3*i+j].X!=expected)
+                        throw new InvalidOperationException("Wrong submitted surface material selector.");
+                if(!f.Wall)continue;
+                if(f.Water||f.ShoreBed)
+                    throw new InvalidOperationException("Fault wall inherited an aquatic bed material.");
+                walls++;
+            }
+            if(walls!=FaultWallFaces||walls==0)
+                throw new InvalidOperationException("Fault scarp material was not submitted.");
+            return walls;
+        }
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -633,7 +658,11 @@ public partial class SuefLab
                     {
                         var a=P(w.A);var b=P(w.B);var c=P(w.C);var n=(c-a).Cross(b-a);
                         if(n.LengthSquared()<1e-12f)continue;
-                        var tint=new Color("#958476");
+                        // An actual fault scarp exposes the structural
+                        // rock body, independent of either bank's biome,
+                        // water class or sand/bedrock comparison mode.
+                        // Alpha one selects full rock in the shared shader.
+                        var tint=new Color("#726960");
                         _faces.Add(new(new PhysicalTacticalTileId(source.Physical,w.LowerBank),a,b,c,n,false,tint,tint,tint,T(w.A),T(w.B),T(w.C),true));
                         FaultWallFaces++;
                     }
@@ -687,7 +716,8 @@ public partial class SuefLab
             void Add(Vector3 v,Color color,Vector3 tex,bool water,Vector3? wallNormal=null,bool shoreBed=false)
             {
                 vertices[i]=v;normalRows[i]=(wallNormal??normals[v]).Normalized();colors[i]=color;
-                uv[i]=new Vector2(shoreBed?-1f:water?1f:0f,tex.X);uv2[i]=new Vector2(tex.Y,tex.Z);i++;
+                uv[i]=new Vector2(wallNormal.HasValue?-2f:shoreBed?-1f:water?1f:0f,tex.X);
+                uv2[i]=new Vector2(tex.Y,tex.Z);i++;
             }
             foreach(var f in _faces)
             {

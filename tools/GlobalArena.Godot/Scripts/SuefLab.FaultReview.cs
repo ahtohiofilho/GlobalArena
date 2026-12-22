@@ -67,6 +67,17 @@ public partial class SuefLab
             if(!renderer.CoastalBeach)throw new InvalidOperationException("Homologated shore material is not the default.");
             int count=view.Tiles.Count,faces=renderer.SubmittedFaces,walls=renderer.FaultWallFaces;
             if(count==0||walls==0||faces<=walls)throw new InvalidOperationException("No actual local fault geometry.");
+            int structuralWalls=renderer.VerifyFaultWallMaterial();
+            string wallGeometry=renderer.CoastalGeometryWitness();
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(renderer.VerifyFaultWallMaterial()!=structuralWalls||renderer.CoastalGeometryWitness()!=wallGeometry)
+                throw new InvalidOperationException("Legacy coastal comparison changed fault scarp material or geometry.");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(renderer.VerifyFaultWallMaterial()!=structuralWalls||renderer.CoastalGeometryWitness()!=wallGeometry)
+                throw new InvalidOperationException("Canonical coastal comparison did not restore the scarp.");
+            GD.Print($"GA_SUEF_FAULT_ROCK_PASS walls={structuralWalls} both_material_modes=true geometry=true");
             var focus=_navigation.Center(NorthAxis);
             var on=DisplayMap;
             await Capture("fault-review-on");
