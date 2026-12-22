@@ -10,11 +10,12 @@ namespace GlobalArena.World;
 /// This experimental digest is deliberately not RuntimeWorldBinding.</summary>
 public sealed class SuefPreparedFaultWorld
 {
-    public const int FormatVersion=2;
+    public const int FormatVersion=3;
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
+    public IReadOnlyList<int> RockFractionMicro {get;}
     public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
     public SuefTierRetentionFootprintLab.Result Retention {get;}
     public SuefTierRiverMaterializationLab.Result Rivers {get;}
@@ -39,6 +40,7 @@ public sealed class SuefPreparedFaultWorld
             surface.GameplayMouthCutoffRaw??throw new ArgumentException("Require explicit principal mouth policy."));
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
+        RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
         Sha256Hex=ComputeDigest();
     }
 
@@ -62,15 +64,15 @@ public sealed class SuefPreparedFaultWorld
         void S(long v)=>U(unchecked((ulong)v));
         U(0x47414641554C5431UL); // GAFAULT1, experimental domain
         // Bind the geometric recipe and fixed length reference, not
-        // platform-dependent floating point summaries. All fan inputs
-        // are already signed by the donor and actual bank samples.
-        S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
+        // floating point diagnostic summaries. The actual integer rock
+        // fractions are signed below, alongside the existing inputs.
+        S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
         S(Soil.Count);
         for(int i=0;i<Soil.Count;i++)
         {
             var t=Geography.Tiles[i];var s=Soil[i];
-            U(t.Cell.Value);S(t.ElevationRaw);S(t.MoistureRaw);S(t.TemperatureRaw);S(t.LiquidRunoffRaw);
+            U(t.Cell.Value);S(RockFractionMicro[i]);S(t.ElevationRaw);S(t.MoistureRaw);S(t.TemperatureRaw);S(t.LiquidRunoffRaw);
             U((ulong)t.Surface);U(Geography.Ocean.Contains(t.Cell)?1UL:0UL);
             U((ulong)s.Terrain);S(s.EffectiveMoistureRaw);S(s.LocalReliefRaw);S(s.IncidentFlowRaw);S(s.RetentionInfluenceRaw);
         }
