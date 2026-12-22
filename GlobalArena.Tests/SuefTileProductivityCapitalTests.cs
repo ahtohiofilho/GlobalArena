@@ -111,6 +111,47 @@ public sealed class SuefTileProductivityCapitalTests
         Assert.Equal(estimate.ConstructionOutputMicro,buildClose.Witness.Supply.Where(s=>s.Tile==node&&s.Commodity==founder.Commodity)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn)));
         Assert.Equal(funded,Stock(buildClose.State));
+        // Assess both sizes on the same opening and verify exactly the
+        // submitted funding/work against the ordinary native command path.
+        var request=new SuefTileInvestmentAutomationRequest(permission,new[]{funded,funded/2},8*U,BigInteger.Zero,2);
+        var automatic=session.ForkForDiagnostics();
+        var automaticClose=automatic.AdvanceWithTileInvestmentAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,automaticClose.Status);
+        Assert.Equal(node,automaticClose.AssessedTile!.Value);
+        Assert.Equal(2,automaticClose.EvaluatedCandidates);
+        var direct=session.ForkForDiagnostics();
+        if(automaticClose.Submitted is { } selected)
+        {
+            var evidence=session.AssessTileProductiveInvestment(permission,founder.CellId,selected,
+                automaticClose.Builder!.Value,request.HorizonMicro);
+            Assert.True(evidence.Improving);
+            Assert.Equal(direct.Advance(commands,productiveFunding:new[]{selected},
+                productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(automaticClose.Builder.Value,1UL)}).Hash,
+                automaticClose.Publication.Hash);
+        }
+        else Assert.Equal(baselineClose.Hash,automaticClose.Publication.Hash);
+        var reversed=session.ForkForDiagnostics().AdvanceWithTileInvestmentAutomation(
+            request with {Sizes=request.Sizes.Reverse().ToArray()},commands);
+        Assert.Equal(automaticClose.Publication.Hash,reversed.Publication.Hash);
+        var deferred=session.ForkForDiagnostics();
+        var deferredClose=deferred.AdvanceWithTileInvestmentAutomation(request with {MaxCandidateChecks=1},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,deferredClose.Status);
+        Assert.Equal(0,deferredClose.EvaluatedCandidates);
+        Assert.Equal(1,deferredClose.RemainingTiles);
+        Assert.Equal(baselineClose.Hash,deferredClose.Publication.Hash);
+        var retried=deferred.AdvanceWithTileInvestmentAutomation(request,commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,retried.Status);
+        Assert.Equal(2,retried.EvaluatedCandidates);
+        var disabled=session.ForkForDiagnostics().AdvanceWithTileInvestmentAutomation(
+            request with {Policy=permission with {Provinces=Array.Empty<SuefProvincialInvestmentPermission>()}},commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,disabled.Status);
+        Assert.Equal(baselineClose.Hash,disabled.Publication.Hash);
+        var manual=session.ForkForDiagnostics().AdvanceWithTileInvestmentAutomation(request,commands,
+            productiveFunding:new[]{funding},productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(second.Id,1UL)});
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,manual.Status);
+        Assert.Null(manual.Submitted);
+        Assert.Equal(buildClose.Hash,manual.Publication.Hash);
+        Assert.Same(opening,session.Current);
         var pending=session.Advance(commands,productiveFunding:new[]{funding});
         Assert.False(estimate.IsCurrent);
         Verify(opening,pending);
