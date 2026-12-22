@@ -27,7 +27,9 @@ public sealed class SuefTileDiscoveryCostDiagnosticsTests
             game.Session.Current.Workers,rules.Nutrition);
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
             primaryProduction:game.Session.CurrentProvider.PrimaryProduction!,
-            marketEventThresholdBasisPoints:rules.MarketEventThresholdBasisPoints,
+            // Tile productivity uses its own discovery scheduler; the
+            // legacy market-event threshold requires legacy auto-allocation,
+            // which is intentionally disabled in both measured branches.
             purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:rules.CapitalLossPolicy?.Inertia.Denominator,
             capitalLossPreviewPolicy:rules.CapitalLossPolicy,settleExperimentalMaintenance:true);
