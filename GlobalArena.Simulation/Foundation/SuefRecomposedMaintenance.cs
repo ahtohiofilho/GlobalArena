@@ -3,7 +3,7 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Explicit productive-only maintenance adapter. All quantity attribution,
+// Explicit civilian capital maintenance adapter. All quantity attribution,
 // monetary burden and loss equations are the existing native operations.
 internal static class SuefRecomposedMaintenance
 {

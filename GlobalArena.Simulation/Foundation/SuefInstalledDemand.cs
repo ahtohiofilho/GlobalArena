@@ -46,12 +46,13 @@ internal static class SuefInstalledDemand
     }
 
     internal static Reading ProjectRecomposed(WorldState opening,SuefPreparedFaultWorld world,
-        SuefPrimaryProduction primary,FoundationInventoryDemandPolicy policy)
+        SuefPrimaryProduction primary,FoundationInventoryDemandPolicy policy,
+        Func<PhysicalTacticalEdgeId,StrategicCellId,bool> navigableBank)
     {
         if(opening.WorldBinding!=primary.Binding||primary.Binding!=RuntimeWorldBinding.FromRecomposedSuef(world)||
-            primary.Minerals is null||opening.Constructions.IsInitialized)
-            throw new InvalidOperationException("Recomposed installed demand requires bound productive-only twenty-item opening.");
-        return ProjectCore(opening,world.Topology,world.SurfaceAt,primary,(_,_)=>false,policy,null);
+            primary.Minerals is null)
+            throw new InvalidOperationException("Recomposed installed demand requires bound twenty-item opening.");
+        return ProjectCore(opening,world.Topology,world.SurfaceAt,primary,navigableBank,policy,null);
     }
 
     private static Reading ProjectCore(WorldState opening,StrategicTopology topology,

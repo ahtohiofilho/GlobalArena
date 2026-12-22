@@ -1083,10 +1083,9 @@ public sealed partial class WorldState
              treasuryState.LastSettledEconomicCycleOrdinal!=revision||
              (revision!=0UL&&suefEconomicCloseDigest is null)||
              transportState.IsInitialized||warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0||
-             constructions?.IsInitialized==true||
              purchasedDemography?.IsInitialized==true||
              treasuryState.SuefElectricalProjects.Count!=0||treasuryState.SuefIndustrialProjects.Count!=0))
-            throw new InvalidOperationException("Recomposed runtime currently admits only verified civilian closes and productive projects.");
+            throw new InvalidOperationException("Recomposed runtime currently admits only verified civilian closes and civilian construction.");
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         // Verified economic publication owns loss authority. Every state

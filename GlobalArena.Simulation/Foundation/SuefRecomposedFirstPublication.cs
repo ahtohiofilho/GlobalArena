@@ -30,8 +30,11 @@ internal sealed class SuefRecomposedFirstPublication
     // deterministically without crediting its previous treasury twice.
     internal SuefRecomposedFirstPublication Advance(IEnumerable<SuefFounderStep> commands,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
-        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
-        =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction);
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
+        =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction,
+            edgeFunding,edgeConstruction);
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
@@ -54,11 +57,15 @@ internal sealed class SuefRecomposedFirstPublication
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
         SuefRecomposedFirstPublication? previous,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
-        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
     {
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
-        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work);
+        var roads=edgeFunding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var roadWork=edgeConstruction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work,roads,roadWork);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
         var priorSpecialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
@@ -81,7 +88,7 @@ internal sealed class SuefRecomposedFirstPublication
         var tracking=SuefRecomposedMaintenance.Advance(close,provider,maintenance);
         var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance);
         var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
-            provider,tracking,sustainability);
+            provider,tracking,sustainability,roads,roadWork);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking);
         if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
@@ -93,7 +100,9 @@ internal sealed class SuefRecomposedFirstPublication
         foreach(var row in close.Credits)
         {
             var debit=funding.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
-                (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro));
+                (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro))+
+                roads.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
+                    (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro));
             var prior=previous?.State.Treasury.Get(row.Key);
             var account=state.Treasury.Get(row.Key);
             var burden=provider.SettleMaintenance?sustainability!.Finances.Single(r=>r.Owner==row.Key).BurdenScaled:BigInteger.Zero;
@@ -115,12 +124,21 @@ internal sealed class SuefRecomposedFirstPublication
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,IReadOnlyList<SuefProductiveFundingOrder> funding,
         IReadOnlyList<FoundationProductiveWorkerAssignment> work,SuefRecomposedCalendarProvider provider,
-        SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability)
+        SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability,
+        IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V4");
+        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V5");
+        w.Write(roads.Count);
+        foreach(var order in roads)
+        {
+            w.Write(order.Investor.Value);w.Write(order.Edge.FineStrategicEdgeId.Value);
+            w.Write(order.RiverBank?.Value??0UL);w.Write(order.MoneyMicro);
+        }
+        w.Write(roadWork.Count);
+        foreach(var assignment in roadWork){w.Write(assignment.Worker.Value);w.Write(assignment.ProjectId);}
         w.Write(provider.SettleMaintenance);
         w.Write(provider.LossPolicy is not null);
         if(provider.LossPolicy is { } loss)
@@ -135,10 +153,18 @@ internal sealed class SuefRecomposedFirstPublication
             Money(tracking.ResidualDenominator);w.Write(tracking.SourceCycle);w.Write(tracking.Entries.Count);
             foreach(var entry in tracking.Entries)
             {
-                var target=entry.Asset.Target??throw new InvalidOperationException("Only productive losses admitted.");
-                w.Write(entry.Asset.Owner.Value);w.Write(target.Node.FineStrategicCellId.Value);
-                w.Write((uint)target.Activity);w.Write(target.Mineral.HasValue);
-                if(target.Mineral is { } mineral)w.Write((uint)mineral);
+                w.Write(entry.Asset.Owner.Value);w.Write(entry.Asset.Target.HasValue);
+                if(entry.Asset.Target is { } target)
+                {
+                    w.Write(target.Node.FineStrategicCellId.Value);
+                    w.Write((uint)target.Activity);w.Write(target.Mineral.HasValue);
+                    if(target.Mineral is { } mineral)w.Write((uint)mineral);
+                }
+                else
+                {
+                    w.Write(entry.Asset.Edge!.Value.FineStrategicEdgeId.Value);
+                    w.Write(entry.Asset.RiverBank?.Value??0UL);
+                }
                 w.Write(entry.CumulativeLossMoneyMicro);Money(entry.ResidualNumerator);
             }
         }

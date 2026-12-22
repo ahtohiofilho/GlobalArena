@@ -35,7 +35,27 @@ internal sealed class SuefRecomposedCalendarProvider
     }
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
     internal SuefInstalledDemand.Reading? ReadInstalled(WorldState opening)
-        =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory):null;
+        =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
+            Logistics.HasNavigableRiverBank):null;
+
+    internal void ReserveEdge(WorldState.SuefGenesisExploration fork,SuefEdgeFundingOrder order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if(fork.Current.WorldBinding!=Binding||_constructionRate is not { } rate||
+            !fork.Current.Treasury.HasClosedEconomicCycle||
+            !fork.Current.Civilizations.Civilizations.Contains(order.Investor)||order.MoneyMicro==0UL||
+            fork.Current.Treasury.Get(order.Investor).CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(order.MoneyMicro))
+            throw new InvalidOperationException("Edge funding requires bound geography, work policy and earned cash.");
+        if(order.RiverBank is { } bank)
+        {
+            if(!Logistics.HasNavigableRiverBank(order.Edge,bank))
+                throw new InvalidOperationException("Funding requires actual navigable river bank.");
+        }
+        else if(!Logistics.HasFinanceableEdge(order.Edge))
+            throw new InvalidOperationException("Funding requires a real financeable crossing.");
+        fork.ReserveVerifiedEdgeConstruction(order.Investor,order.Edge,order.MoneyMicro,
+            FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate),order.RiverBank);
+    }
 
     internal void ReserveProductive(WorldState.SuefGenesisExploration fork,SuefProductiveFundingOrder order)
         =>SuefBoundNaturalLogistics.ReserveBoundProductive(fork,order,Binding,Primary,_constructionRate);

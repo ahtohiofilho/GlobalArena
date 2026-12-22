@@ -167,7 +167,9 @@ internal sealed class SuefPhysicalCalendar
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
         SuefRecomposedCalendarProvider provider,SuefRecomposedFirstPublication? previous=null,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
-        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null)
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -177,7 +179,8 @@ internal sealed class SuefPhysicalCalendar
             provider.Binding.SuefPhysicalParameters!.Value,session.Current.Workers.Workers);
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
-            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction);
+            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
+            funding:edgeFunding,construction:edgeConstruction);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -214,8 +217,8 @@ internal sealed class SuefPhysicalCalendar
                     !ReferenceEquals(recomposedPrevious.Specialization,tileSpecialization)))||
                 (beginning.Revision==0UL&&beginning.EdgeTravels.IsInitialized)||
                 !policy.PhysicalGroundEffort||!tileProductivity||tileSpecialization is null||
-                funding is {Count:>0}||construction is {Count:>0}||
-                (beginning.Revision==0UL&&(productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}))||
+                (beginning.Revision==0UL&&(funding is {Count:>0}||construction is {Count:>0}||
+                    productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}))||
                 activityOrders is {Count:>0}||occupationOrders is {Count:>0}||reassessActive||
                 electricalFunding is {Count:>0}||electricalWork is {Count:>0}||
                 industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
@@ -326,8 +329,13 @@ internal sealed class SuefPhysicalCalendar
         // movement. Failed batches remain private and are discarded.
         if (funding is { Count: >0 })
         {
-            if (fundingProvider is null) throw new ArgumentException("Funding needs a bound provider.");
-            foreach(var order in funding) fundingProvider.Reserve(fork,order);
+            if(recomposed is { } actualProvider)
+                foreach(var order in funding) actualProvider.ReserveEdge(fork,order);
+            else
+            {
+                if (fundingProvider is null) throw new ArgumentException("Funding needs a bound provider.");
+                foreach(var order in funding) fundingProvider.Reserve(fork,order);
+            }
         }
         if(productiveFunding is { Count: >0 })
         {
