@@ -117,7 +117,7 @@ public static class FoundationMixedRouteAuditor
         var book=opening.Scope.Interior;
         var result=AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
             AutonomyInputs(deliveries,opening.Terminal,opening.OriginCapability,opening.SeaReference,
-                opening.SeaQuote,true,arrivalAware:book is not null),graph.HasRiverBankTitle);
+                opening.SeaQuote,true,arrivalAware:book is not null,interiorPrice:opening.InteriorPrice),graph.HasRiverBankTitle);
         return WithInterior(result,book);
     }
 
@@ -130,7 +130,7 @@ public static class FoundationMixedRouteAuditor
         var book=autonomy.Scope.Interior;
         var result=AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
             AutonomyInputs(deliveries,autonomy.Terminal,autonomy.OriginCapability,autonomy.SeaReference,
-                autonomy.SeaQuote,true,opening.Read,book is not null),graph.HasRiverBankTitle);
+                autonomy.SeaQuote,true,opening.Read,book is not null,autonomy.InteriorPrice),graph.HasRiverBankTitle);
         return WithInterior(result,book);
     }
 
@@ -141,7 +141,8 @@ public static class FoundationMixedRouteAuditor
         Func<FoundationAquaticBankAccess,FoundationSpillMixedLink> terminal,
         Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
         Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation,
-        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale=null,bool arrivalAware=false)
+        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale=null,bool arrivalAware=false,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null)
     {
         ArgumentNullException.ThrowIfNull(deliveries);
         return deliveries.Select(d =>
@@ -150,7 +151,7 @@ public static class FoundationMixedRouteAuditor
                 throw new ArgumentException("Invalid autonomy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
                 d.Origin, d.Destination, d.Route.CostHalfMicro,
-                (known,scales) => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation,scales,readScale,arrivalAware));
+                (known,scales) => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation,scales,readScale,arrivalAware,interiorPrice));
         });
     }
 
@@ -188,7 +189,8 @@ public static class FoundationMixedRouteAuditor
         Func<FoundationAquaticBankAccess,ulong> originCapability,ulong seaReference,
         Func<ulong,ulong,ulong> seaQuote,bool includesRiverNavigation,
         List<FoundationCoastalScaleReceipt> scales,
-        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale,bool arrivalAware)
+        Func<FoundationAquaticBankAccess,SuefCoastalScaleQuote?>? readScale,bool arrivalAware,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice)
     {
         if(delivery.Route.Steps.Count==0) return Array.Empty<FoundationMixedDirectedStep>();
         var at = delivery.Origin;
@@ -264,12 +266,13 @@ public static class FoundationMixedRouteAuditor
                     distance = checked(distance + d);
                     segmentDistance=checked(segmentDistance+d);
                     ulong nextSea = seaQuote(segmentDistance, capability);
-                    steps.Add(step with { PhysicalHalfMicro = checked(riverStep + nextSea - sea) });
+                    ulong interiorCharge=interiorPrice?.Invoke(previousSea,at,step.To)??0UL;
+                    steps.Add(step with { PhysicalHalfMicro = checked(riverStep + nextSea - sea + interiorCharge) });
                     sea = nextSea;
                     ulong seaCharge = d == 2UL ? riverStep : link.MouthSeaConsolidationHalfMicro;
                     if (link.MouthSeaConsolidationHalfMicro != 0 && d != 1UL)
                         throw new InvalidOperationException("Mouth memory requires one sea half.");
-                    seaConsolidation = checked(seaConsolidation + seaCharge);
+                    seaConsolidation = checked(seaConsolidation + seaCharge + interiorCharge);
                     river = checked(river + riverStep - seaCharge);
                     at = step.To;previousSea=nextArrival;
                     traversedLinks++;
