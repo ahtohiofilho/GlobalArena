@@ -277,20 +277,23 @@ public sealed partial class WorldState
         internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,
             PhysicalTacticalTileId? workerTile=null,StrategicCellId? riverBank=null)
         {
-            var surface=_geography.Surface;
-            var topology=surface.Source.World.PhysicalTopology;
+            var topology=Topology;
+            FoundationFineSurfaceKind Surface(StrategicCellId id)=>_faultWorld is { } fault?
+                fault.SurfaceAt(id):_geography.Surface.SurfaceAt(id);
             if (edge.FineGoldbergParameters!=topology.Parameters ||
                 edge.FineStrategicEdgeId.Value==0UL ||
                 edge.FineStrategicEdgeId.Value>(ulong)topology.Edges.Count) return false;
             var ends=topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds;
             var a=ends[0]; var b=ends[1];
-            var sa=surface.SurfaceAt(a); var sb=surface.SurfaceAt(b);
+            var sa=Surface(a); var sb=Surface(b);
             if (sa==FoundationFineSurfaceKind.Land && sb==FoundationFineSurfaceKind.Land)
             {
                 if (riverBank is { } bank &&
                     (!ends.Contains(bank) ||
                      (workerTile.HasValue&&workerTile.Value.FineStrategicCellId!=bank) ||
-                     !surface.HasGameplayRiver(edge.FineStrategicEdgeId)))
+                     !(_faultWorld is { } fault?
+                         fault.Rivers.Rivers.Any(r=>r.Edge==edge.FineStrategicEdgeId):
+                         _geography.Surface.HasGameplayRiver(edge.FineStrategicEdgeId))))
                     return false;
                 return KnownLand(owner).Crossings.Any(c=>c.Edge==edge&&
                     (!workerTile.HasValue||c.A==workerTile.Value||c.B==workerTile.Value));

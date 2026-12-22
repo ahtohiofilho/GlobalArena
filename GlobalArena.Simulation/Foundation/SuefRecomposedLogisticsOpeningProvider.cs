@@ -25,10 +25,18 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
         _world=consumers.World;_policy=policy;_ground=ground??consumers.CreateGroundCoast();
         if(_ground.Binding!=RuntimeWorldBinding.FromRecomposedSuef(_world))
             throw new ArgumentException("Foreign natural ground provider.");
+        _financeable=_ground.Stock.Where(r=>r.NaturalConstructionCostMoneyMicro is >0UL).Select(r=>r.Edge).ToHashSet();
         _aquatic=consumers.CreateAquaticAdmission();_banks=consumers.Aquatic.Banks.ToLookup(b=>b.Cell);
         _bankKeys=consumers.Aquatic.Banks.Select(b=>new FoundationAquaticBankAccess(b.Cell,
             FoundationAquaticLocation.River(b.Edge))).ToHashSet();
     }
+
+    internal bool HasFinanceableEdge(PhysicalTacticalEdgeId edge)=>_financeable.Contains(edge);
+    private readonly HashSet<PhysicalTacticalEdgeId> _financeable;
+
+    internal bool HasNavigableRiverBank(PhysicalTacticalEdgeId edge,StrategicCellId bank)
+        =>edge.FineGoldbergParameters==_world.Topology.Parameters&&_financeable.Contains(edge)&&
+            _bankKeys.Contains(new(bank,FoundationAquaticLocation.River(edge.FineStrategicEdgeId)));
 
     // Detached scenario only. The surviving capital and closed work
     // supplied here are hypothetical evidence, not a canonical debit or
@@ -108,8 +116,25 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
             throw new ArgumentException("Require matching recomposed session and preceding close.");
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
         var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
+        // Same native settlement boundary: newly commissioned services
+        // are available to the closing market. Material loss applies to
+        // opening stock only and affects the following market.
         var active=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();
         var banks=new Dictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Money)>();
+        foreach(var group in state.Constructions.Projects.Where(p=>p.IsActivated)
+            .GroupBy(p=>(p.Edge,p.SuefRiverBank,p.Investor)))
+        {
+            var key=group.Key;
+            if(key.SuefRiverBank is { } bank&&!HasNavigableRiverBank(key.Edge,bank)||
+                !HasFinanceableEdge(key.Edge))
+                throw new InvalidOperationException("Foreign commissioned logistics asset.");
+            var money=SuefCapitalRead.Surviving(state,new(key.Investor,null,key.Edge,key.SuefRiverBank),
+                group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)));
+            if(money==0UL)continue;
+            if(key.SuefRiverBank is { } at)
+                banks.Add(new(at,FoundationAquaticLocation.River(key.Edge.FineStrategicEdgeId)),(key.Investor,money));
+            else active.Add(key.Edge,(key.Investor,money));
+        }
         var rates=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>();
         foreach(var owner in state.Civilizations.Civilizations)
         {
