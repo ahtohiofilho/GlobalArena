@@ -352,7 +352,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
             }
             if (steps.Aggregate(0UL, (sum,s) => checked(sum + s.CostHalfMicro)) != winner.Total.ToUInt64())
                 throw new InvalidOperationException("Direct search did not reconcile.");
-            return new(new(winner.Total, Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
+            return new(new(winner.Total.ToUInt64(), Array.AsReadOnly(steps.ToArray()), expandedGround, 0, 0),
                 expandedWater, arcs, accepted, prices.Count);
         }
     }
