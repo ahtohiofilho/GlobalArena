@@ -2193,9 +2193,10 @@ public partial class SuefLab : Control
             }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
-        if(_geographyReview)
+        bool bankRivers=ReliefActive&&(DisplayMap.FaultReview is not null||DisplayMap.Tiles.Any(t=>t.ReliefBanks.Count!=0));
+        if(_geographyReview||bankRivers)
         {
-            var segments=ReliefActive&&DisplayMap.FaultReview is not null?_playerRelief!.FaultRiverLines:RiverLines(rivers,view);
+            var segments=bankRivers?_playerRelief!.FaultRiverLines:RiverLines(rivers,view);
             if(segments.Length>0)_canvas.DrawMultiline(segments,new Color("#53c5ef"),2.5f,true);
         }
         else foreach(var river in rivers)

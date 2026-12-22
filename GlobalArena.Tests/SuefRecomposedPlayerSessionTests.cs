@@ -81,6 +81,41 @@ public sealed class SuefRecomposedPlayerSessionTests
                 id=>Assert.Contains(id,disclosed));
         }
         Assert.Throws<InvalidOperationException>(()=>new SuefPlayerCartography(world).ReviewGeography(map,1));
+        var scoped=new SuefScopedRelief(map);
+        Assert.Equal(disclosed.OrderBy(x=>x.Value).ToArray(),scoped.Tiles.Keys.OrderBy(x=>x.Value).ToArray());
+        foreach(var edge in scoped.Edges)
+        {
+            var incident=world.Topology.Edges[checked((int)edge.Key.Value-1)].IncidentCellIds;
+            Assert.Equal(incident.Where(disclosed.Contains).OrderBy(c=>c.Value).ToArray(),scoped.Incident(edge.Key));
+            if(edge.Value.Length==1)Assert.False(scoped.Walls.ContainsKey(edge.Key));
+        }
+        // Explicit detached geometry witness, not a grant of player vision.
+        // Choose an actual split edge and disclose just its two real banks.
+        var split=world.Relief.SplitEdges.First();
+        var actualEdge=world.Topology.Edges[checked((int)split.Value-1)];
+        var witnessTiles=actualEdge.IncidentCellIds.Select(id=>
+        {
+            var cell=world.Geometry.GetCell(id);
+            var banks=world.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Select(eid=>
+            {
+                var e=world.Topology.Edges[checked((int)eid.Value-1)];
+                var b=world.Relief.Bank(eid,id);long sea=world.Geography.SeaLevelRaw;
+                return new SuefMapReliefBank(new(world.Topology.Parameters,eid),e.IncidentVertexIds[0],e.IncidentVertexIds[1],
+                    new(b.At(0)-sea,b.At(1)-sea,b.At(2)-sea,b.At(3)-sea,b.At(4)-sea));
+            }).ToArray();
+            return new SuefMapTile(new(new(world.Topology.Parameters,id),world.Soil[checked((int)id.Value-1)].Terrain,true,true,false),
+                cell.Center,cell.BoundaryVertexIds,Array.Empty<StrategicCellId>()){ReliefBanks=banks,
+                RelativeElevationRaw=world.Relief.Center(id)-world.Geography.SeaLevelRaw};
+        }).ToArray();
+        var witness=map with {Tiles=witnessTiles,PhysicalVertices=witnessTiles.SelectMany(t=>t.Boundary).Distinct()
+            .Select(v=>new SuefMapVertex(v,world.Geometry.GetVertex(v).Position)).ToArray()};
+        var pair=new SuefScopedRelief(witness);
+        var wall=Assert.Single(pair.Walls);
+        Assert.Equal(split,wall.Key);Assert.NotEmpty(wall.Value.Triangles);
+        Assert.All(wall.Value.Triangles,t=>Assert.True(t.TwiceParametricArea>0));
+        Assert.Empty(new SuefScopedRelief(witness with {Tiles=witnessTiles.Take(1).ToArray()}).Walls);
+        Console.WriteLine($"GA_FAULT_SCOPED_RELIEF disclosed={disclosed.Count} witness_walls={pair.Walls.Count} faces={wall.Value.Triangles.Count}");
+
 
         Assert.Equal(provider.PurchasedGrowth!.QuoteBatchWithinBudget(opening.State.PurchasedDemography.Get(owner),
             1UL,BigInteger.Max(BigInteger.Zero,read.Snapshot.CashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro),
