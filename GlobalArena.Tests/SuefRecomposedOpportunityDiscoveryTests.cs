@@ -129,4 +129,79 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         Assert.Same(source.Genesis,source.Current);
         Console.WriteLine($"GA_FAULT_DISCOVERY choices={actual.Decision.Choices.Count} closes={actual.Decision.NativeCloseCount} deferredRotation={next.RemainingInvestments}");
     }
+
+    [Fact]
+    public void CollectiveDiscoveryRotatesOwnersPreservesTailsAndHonorsExplicitOrders()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);var rules=config.Rules;
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        var none=Array.Empty<SuefFounderStep>();
+        var opening=SuefRecomposedFirstPublication.Publish(source,none,rules.Time with {PhysicalGroundEffort=true},
+            provider,rules.Settlement,rules.Cycle);
+        var owners=opening.State.Workers.Workers.Select(w=>w.Owner).Distinct().OrderBy(o=>o.Value)
+            .Where(o=>opening.DiscoverConversionFinalists(o,0).Length>=2).Take(2).ToArray();
+        Assert.Equal(2,owners.Length);
+        var firstOwner=owners[0];var secondOwner=owners[1];
+        SuefRecomposedDiscoveryRequest Policy(CivilizationId owner)=>new(owner,2,0,BigInteger.Pow(10,100),
+            SuefTileFinalistObjective.CashAndSurvivingCapital,1,EnableMigration:false,EnableGrowth:false,EnableConversion:true);
+        var request=new SuefRecomposedCollectiveDiscoveryRequest(owners.Reverse().Select(Policy).ToArray(),1);
+        var original=opening.Hash;
+        var first=opening.AdvanceWithCollectiveDiscovery(request,none);
+        Assert.Equal(firstOwner,first.AssessedOwner);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,first.Status);
+        Assert.Equal(opening.DiscoverConversionFinalists(firstOwner,0).Length-1,first.Review!.RemainingConversions);
+        Assert.Equal(SuefTerritorialAutomationStatus.AwaitingRotation,first.Owners.Single(o=>o.Owner==secondOwner).Status);
+        Assert.Equal(opening.Advance(none).Hash,first.Publication.Hash);
+        var replay=opening.AdvanceWithCollectiveDiscovery(request with {Owners=request.Owners.Reverse().ToArray()},none);
+        Assert.Equal(first.Publication.Hash,replay.Publication.Hash);
+        Assert.Equal(first.AssessedOwner,replay.AssessedOwner);
+        var second=first.Publication.AdvanceWithCollectiveDiscovery(request,none);
+        Assert.Equal(secondOwner,second.AssessedOwner);
+        Assert.Equal(SuefTerritorialAutomationStatus.BudgetDeferred,second.Status);
+        var third=second.Publication.AdvanceWithCollectiveDiscovery(request,none);
+        Assert.Equal(firstOwner,third.AssessedOwner);
+        Assert.Equal(first.Review.RemainingConversions-1,third.Review!.RemainingConversions);
+        Assert.Equal(opening.State.Revision+3UL,third.Publication.State.Revision);
+        // A policy reset submitted for a waiting owner must survive
+        // another owner's review and must not clear the other queue.
+        var changed=request with {Owners=request.Owners.Select(p=>p with {PlanningInputsChanged=p.Owner==secondOwner}).ToArray()};
+        var waiting=second.Publication.AdvanceWithCollectiveDiscovery(changed,none);
+        Assert.Equal(firstOwner,waiting.AssessedOwner);
+        var reset=waiting.Publication.AdvanceWithCollectiveDiscovery(request,none);
+        Assert.Equal(secondOwner,reset.AssessedOwner);
+        Assert.Equal(waiting.Publication.DiscoverConversionFinalists(secondOwner,0).Length-1,
+            reset.Review!.RemainingConversions);
+        // Explicit conversion takes precedence and consumes no rotation.
+        var explicitSite=first.Publication.DiscoverConversionFinalists(firstOwner,0).First();
+        var orders=first.Publication.PrepareCollectiveConversion(firstOwner,explicitSite);
+        var manual=first.Publication.AdvanceWithCollectiveDiscovery(request,none,occupationOrders:orders);
+        Assert.Equal(SuefTerritorialAutomationStatus.ExplicitOrders,manual.Status);
+        Assert.Null(manual.AssessedOwner);Assert.Null(manual.Review);
+        Assert.Equal(first.Publication.Advance(none,occupationOrders:orders).Hash,manual.Publication.Hash);
+        Assert.Equal(secondOwner,manual.Publication.AdvanceWithCollectiveDiscovery(request,none).AssessedOwner);
+        var disabled=request with {Owners=request.Owners.Select(p=>p with {EnableConversion=false}).ToArray()};
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,opening.AdvanceWithCollectiveDiscovery(disabled,none).Status);
+        Assert.Throws<ArgumentException>(()=>opening.AdvanceWithCollectiveDiscovery(request with {MaxNativeCloses=2},none));
+        Assert.Throws<ArgumentException>(()=>opening.AdvanceWithCollectiveDiscovery(request with {Owners=new[]{Policy(firstOwner),Policy(firstOwner)}},none));
+        // Sufficient budget: direct native decision parity for selected owner.
+        var funded=request with {MaxNativeCloses=4,Owners=request.Owners.Select(p=>p with {MaxNativeCloses=4}).ToArray()};
+        var actual=opening.AdvanceWithCollectiveDiscovery(funded,none);
+        Assert.Equal(firstOwner,actual.AssessedOwner);
+        Assert.Equal(SuefTerritorialAutomationStatus.Planned,actual.Status);
+        Assert.Equal(4,actual.Review!.Decision!.NativeCloseCount);
+        var direct=opening.AdvanceWithDiscoveredFinalists(funded.Owners.Single(p=>p.Owner==firstOwner));
+        Assert.Equal(direct.Publication.Hash,actual.Publication.Hash);
+        Assert.Equal(direct.Decision!.Choices.ToArray(),actual.Review.Decision.Choices.ToArray());
+        Assert.Equal(original,opening.Hash);
+        Assert.Same(source.Genesis,source.Current);
+        Console.WriteLine($"GA_FAULT_COLLECTIVE owners={owners.Length} closes={actual.Review.Decision.NativeCloseCount} retained={third.Review.RemainingConversions}");
+    }
+
 }
