@@ -296,6 +296,38 @@ public partial class SuefLab
                 throw new InvalidOperationException("Actual next civilian close failed.");
             ReliefPresentation();
             GD.Print($"GA_SUEF_RECOMPOSED_PASS revision={_state.Turn} scoped=true draft=true cancel=true conversion=true close=true scale=true");
+            // Exercise real UI drafting without borrowing or minting
+            // cash. Native kernel tests cover roads and both port types.
+            for(int i=0;i<12&&_state.CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(100_000UL);i++)
+                _advance.EmitSignal(Button.SignalName.Pressed);
+            int siteIndex=Enumerable.Range(0,_civilianBuildChoices.Count).First(i=>
+                _civilianBuildChoices[i].Target.HasValue&&!_civilianBuildChoices[i].ProjectId.HasValue);
+            var site=_civilianBuildChoices[siteIndex];
+            var opening=_civilianView.OpeningHash;
+            var funds=_state.CashScaled;
+            if(funds<GlobalArenaMoneyScale.FromMoneyMicro(100_000UL))
+                throw new InvalidOperationException("No earned cash for construction witness.");
+            _civilianBuildSites.Select(siteIndex);RefreshRecomposedBuildAmount();
+            _civilianBuildAmount.Text="0.1";
+            _civilianBuild.EmitSignal(Button.SignalName.Pressed);
+            if(_civilianConstruction is null||_civilian.Read().OpeningHash!=opening||_state.CashScaled!=funds)
+                throw new InvalidOperationException("Construction draft changed authority.");
+            RecomposedKey(new InputEventKey{Keycode=Key.X,Pressed=true});
+            if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+                throw new InvalidOperationException("Construction cancel changed authority.");
+            siteIndex=Enumerable.Range(0,_civilianBuildChoices.Count).Single(i=>_civilianBuildChoices[i]==site);
+            _civilianBuildSites.Select(siteIndex);RefreshRecomposedBuildAmount();
+            _civilianBuild.EmitSignal(Button.SignalName.Pressed);
+            var priorTurn=_state.Turn;
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=priorTurn+1||HasRecomposedDraft||
+                !_state.OwnProductiveProjects.Any(p=>p.Target==site.Target&&p.IsActivated)||
+                !_map.ProductiveAssets.Any(p=>p.Target==site.Target&&p.Phase==SuefInfrastructurePhase.Active))
+                throw new InvalidOperationException("Actual player construction did not commission.");
+            ReliefPresentation();
+            if(!_playerRelief!.HasProductiveFigure(site.Target!.Value.Node,site.Target.Value.Activity))
+                throw new InvalidOperationException("Commissioned player asset missing in relief.");
+            GD.Print("GA_SUEF_RECOMPOSED_BUILD_PASS draft=true cancel=true commissioned=true rendered=true");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
