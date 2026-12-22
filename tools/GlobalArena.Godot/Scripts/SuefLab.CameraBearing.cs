@@ -50,7 +50,7 @@ public partial class SuefLab
             float a=i*Mathf.Tau/48f;
             return project(new Vector2(Mathf.Cos(a),Mathf.Sin(a))*32f);
         }).ToArray();
-        _canvas.DrawColoredPolygon(disk,new Color(0.07f,0.10f,0.13f,0.82f));
+        _canvas.DrawColoredPolygon(disk,new Color(0.07f,0.10f,0.13f,0.20f));
         _canvas.DrawPolyline(disk.Append(disk[0]).ToArray(),new Color("#aab6c1"),1.4f,true);
         var up=ViewNorth(_navigation);
         var right=up.Cross(_navigation.Center(NorthAxis)).Normalized();

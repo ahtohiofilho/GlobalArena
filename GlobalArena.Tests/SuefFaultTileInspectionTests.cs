@@ -42,6 +42,35 @@ public sealed class SuefFaultTileInspectionTests
             _output.WriteLine($"GA_FAULT_TILE_INSPECT faults={enabled} "+SuefFaultTileInspection.Format(reading).Replace("\n"," | "));
         }
         AuditSplitShorelines(on,off);
+        // Actual user-selected tile and retained basin from the F10
+        // capture. Reuse the two worlds, without another generation.
+        var lakeId=new StrategicCellId(16011UL);
+        var lake=SuefFaultTileInspection.Read(on,lakeId);
+        Assert.False(lake.Tile.Ocean);
+        Assert.Equal(9165,lake.Tile.Basin);
+        Assert.NotNull(lake.Balance);
+        var balance=lake.Balance!.Value;
+        Assert.Equal(balance.SupplyRaw,balance.LossRaw+balance.OutletRaw);
+        Assert.Equal(lake.SpillLevelSumRaw,lake.Tile.WaterLevelSumRaw);
+        var walls=lake.Banks.Where(b=>on.Relief.IsSplit(b.Edge)).ToArray();
+        Assert.Equal(3,walls.Length);
+        Assert.All(walls,b=>{
+            Assert.All(b.OwnRaw,h=>Assert.True(2L*h<lake.Tile.WaterLevelSumRaw!.Value));
+            Assert.All(b.AcrossRaw,h=>Assert.True(2L*h>lake.Tile.WaterLevelSumRaw!.Value));
+        });
+        var route=lake.OutletRoute!;
+        Assert.NotEmpty(route.Reaches);
+        Assert.Equal(balance.OutletRaw,route.Reaches[0].FlowRaw);
+        Assert.True(route.CoastalTerminal);
+        for(int i=0;i<route.Reaches.Count;i++)
+        {
+            var row=route.Reaches[i];
+            Assert.True(row.FromEscapeSumRaw>=row.ToEscapeSumRaw);
+            if(i>0)Assert.Equal(route.Reaches[i-1].To,row.From);
+            Assert.Equal(row.VisibleRole.HasValue,on.Rivers.Rivers.Any(r=>r.Flow.Link==row.Link));
+        }
+        _output.WriteLine("GA_FAULT_TILE_INSPECT SELECTED_ON "+SuefFaultTileInspection.Format(lake).Replace("\n"," | "));
+        _output.WriteLine("GA_FAULT_TILE_INSPECT SELECTED_OFF "+SuefFaultTileInspection.Format(SuefFaultTileInspection.Read(off,lakeId)).Replace("\n"," | "));
     }
 
     // Audit the reported planet, without selecting cases by their visual
