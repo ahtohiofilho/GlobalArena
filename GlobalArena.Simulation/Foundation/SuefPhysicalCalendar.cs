@@ -169,7 +169,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
-        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -180,7 +181,7 @@ internal sealed class SuefPhysicalCalendar
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
-            funding:edgeFunding,construction:edgeConstruction);
+            funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -219,7 +220,7 @@ internal sealed class SuefPhysicalCalendar
                 !policy.PhysicalGroundEffort||!tileProductivity||tileSpecialization is null||
                 (beginning.Revision==0UL&&(funding is {Count:>0}||construction is {Count:>0}||
                     productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}))||
-                activityOrders is {Count:>0}||occupationOrders is {Count:>0}||reassessActive||
+                activityOrders is {Count:>0}||(beginning.Revision==0UL&&occupationOrders is {Count:>0})||reassessActive||
                 electricalFunding is {Count:>0}||electricalWork is {Count:>0}||
                 industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
                 militaryPurchases is {Count:>0}||militaryMoves is {Count:>0}||declaredDiplomacy is not null||
@@ -409,7 +410,7 @@ internal sealed class SuefPhysicalCalendar
             throw new ArgumentException("Conflicting local occupation orders.",nameof(occupationOrders));
         if(occupations.Count>0)
         {
-            var primary=fundingProvider?.PrimaryProduction ?? throw new InvalidOperationException("Reassignment requires bound primary production.");
+            var primary=boundPrimary ?? throw new InvalidOperationException("Reassignment requires bound primary production.");
             primary.Require(fork.Current,demand);
             var openingPeople=beginning.Workers.Workers.ToDictionary(w=>w.Id);
             foreach(var order in occupations.OrderBy(o=>o.Worker.Value))
