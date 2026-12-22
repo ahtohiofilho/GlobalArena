@@ -66,7 +66,7 @@ public sealed class SuefRecomposedGroundCoastTests
         var local=SuefRevealedTerritorySnapshot.FromPreparedFault(world,localIds);
         var localCapture=provider.CaptureKnown(local,seller);
         Assert.DoesNotContain(Tile(lake),localCapture.Land.KnownLand);
-        var terminal=Assert.Single(localCapture.Coasts.Where(c=>c.Quote.Access.Land==shore&&c.Quote.Access.Water.Ordinal==lake.Value));
+        var terminal=Assert.Single(localCapture.Coasts,c=>c.Quote.Access.Land==shore&&c.Quote.Access.Water.Ordinal==lake.Value);
         Assert.Throws<KeyNotFoundException>(()=>provider.GroundEffort(terminal.Edge));
         foreach(var c in localCapture.Coasts)
         {
