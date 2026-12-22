@@ -22,6 +22,17 @@ internal static class SuefAquaticWidthCapacity
     internal static ulong ForQuanta(long width,long scale,ulong density)
         =>FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,scale,density);
 
+    internal static FoundationFractionalCargo ExactForQuanta(long width,long scale,ulong density)
+    {
+        if(width<=0||scale<=0||density==0||density==ulong.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(width));
+        return new((UInt128)(ulong)width*density,(ulong)scale);
+    }
+
+    internal static FoundationFractionalCargo ExactForSection(SuefGeometricWater.Section section,ulong density)
+        =>ExactForQuanta(section.EffectiveWidthPico??throw new ArgumentException("Require precise section."),
+            SuefGeometricWater.EffectiveScale,density);
+
     internal static ulong ForPreciseSection(SuefGeometricWater.Section section,ulong density)
     {
         long width=section.EffectiveWidthPico??throw new ArgumentException("Require precise section.");
