@@ -63,7 +63,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null)
+        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,PhysicalWorkerId? hypotheticalParent=null)
     {
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
@@ -72,6 +72,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         var purchases=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         if(provider.PurchasedGrowth is null&&(purchases.Length!=0||session.Current.PurchasedDemography.IsInitialized))
             throw new InvalidOperationException("Purchased growth is not enabled.");
+        if(hypotheticalParent.HasValue&&(previous is null||purchases.Length!=1||purchases[0].Quantity!=1UL||
+            funding.Length!=0||work.Length!=0||roads.Length!=0||roadWork.Length!=0))
+            throw new InvalidOperationException("Hypothetical growth requires a stationary single-purchase branch.");
         var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work,roads,roadWork);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
@@ -89,7 +92,9 @@ internal sealed partial class SuefRecomposedFirstPublication
             }
             if(ledger.InitialMoneyMicro!=price.InitialMoneyMicro)
                 throw new InvalidOperationException("Purchased growth price changed.");
-            reservations=SuefPurchasedGrowthAdmission.PlanRecomposed(close.Physical,provider.World,ledger,purchases)
+            reservations=(hypotheticalParent is { } representative?
+                SuefPurchasedGrowthAdmission.PlanHypotheticalRecomposed(close.Physical,provider.World,ledger,purchases.Single(),representative):
+                SuefPurchasedGrowthAdmission.PlanRecomposed(close.Physical,provider.World,ledger,purchases))
                 .Reservations.ToArray();
         }
         var growthDebits=reservations.ToDictionary(row=>row.Owner,

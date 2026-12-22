@@ -37,9 +37,17 @@ internal static class SuefPurchasedGrowthAdmission
         return PlanCore(calendar,RuntimeWorldBinding.FromRecomposedSuef(world),world.SurfaceAt,ledger,orders);
     }
 
+    // Only the detached finalist review may request a representative.
+    // Reuse all admission checks and price, but do not draw a lottery.
+    internal static SuefGrowthPurchasePlan PlanHypotheticalRecomposed(SuefPhysicalCalendar calendar,
+        SuefPreparedFaultWorld world,FoundationPurchasedDemographyRuntimeState ledger,
+        SuefGrowthPurchaseOrder order,PhysicalWorkerId representative)
+        =>PlanCore(calendar,RuntimeWorldBinding.FromRecomposedSuef(world),world.SurfaceAt,ledger,
+            new[]{order},representative);
+
     private static SuefGrowthPurchasePlan PlanCore(SuefPhysicalCalendar calendar,RuntimeWorldBinding binding,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,FoundationPurchasedDemographyRuntimeState ledger,
-        IEnumerable<SuefGrowthPurchaseOrder> orders)
+        IEnumerable<SuefGrowthPurchaseOrder> orders,PhysicalWorkerId? representative=null)
     {
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(ledger);
@@ -62,6 +70,8 @@ internal static class SuefPurchasedGrowthAdmission
         var requests=orders.ToArray();
         if(requests.Any(o=>o is null || !roster.Contains(o.Owner) || o.Quantity==0UL))
             throw new ArgumentException("Purchases require positive quantities and real civilization owners.");
+        if(representative.HasValue&&(requests.Length!=1||requests[0].Quantity!=1UL))
+            throw new ArgumentException("Hypothetical admission requires one purchase.");
         if(requests.Length==0) return new(Array.Empty<SuefGrowthPurchaseReservation>(),ledger);
         if(!opening.Treasury.HasClosedEconomicCycle || !ending.Treasury.HasClosedEconomicCycle ||
             opening.Treasury.LastSettledEconomicCycleOrdinal!=ending.Treasury.LastSettledEconomicCycleOrdinal)
@@ -86,8 +96,11 @@ internal static class SuefPurchasedGrowthAdmission
             // WITH replacement; only pre-birth existing workers in the pool.
             var parents=new SuefGrowthParent[checked((int)quantity)];
             string key="GA-SUEF-PURCHASE-PARENT-V1|"+calendar.Before;
-            for(int i=0;i<parents.Length;i++)
-                parents[i]=pool[checked((int)Draw(key,owner,checked(account.PurchasedWorkers+(ulong)i),(ulong)pool.Length))];
+            if(representative is { } id)
+                parents[0]=pool.Single(p=>p.Worker==id);
+            else
+                for(int i=0;i<parents.Length;i++)
+                    parents[i]=pool[checked((int)Draw(key,owner,checked(account.PurchasedWorkers+(ulong)i),(ulong)pool.Length))];
             reservations.Add(new(owner,account.PurchasedWorkers,price,Array.AsReadOnly(parents)));
         }
         return new(Array.AsReadOnly(reservations.ToArray()),next);
