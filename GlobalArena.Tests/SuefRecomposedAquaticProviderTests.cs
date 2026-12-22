@@ -84,6 +84,50 @@ public sealed class SuefRecomposedAquaticProviderTests
             }
         }
         Assert.True(water>0&&river>0&&blocked>0);
+        // Actual narrower-than-nominal water contact, admitted from the
+        // same immutable world and a two-tile known territory.
+        var narrow=world.WaterGeometry.Borders.Values
+            .Where(b=>b.DirectPassage&&b.Wet.WidthMicro<b.FullWidthMicro)
+            .OrderByDescending(b=>b.Wet.WidthMicro).First();
+        var wa=FoundationAquaticLocation.Sea(narrow.First);var wb=FoundationAquaticLocation.Sea(narrow.Second);
+        var physical=new PhysicalTacticalEdgeId(world.Topology.Parameters,narrow.Edge);
+        var profile=freight.OpenWaterProfile(physical,policy.RiverReferenceCargo,policy.Sensitivity.RiverMicro)!;
+        Assert.Equal(FoundationLogisticsResourceKind.OpenWaterBorder,profile.Resource.Kind);
+        Assert.Equal(FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(narrow.Wet.WidthMicro,
+            SuefGeometricCrossing.Scale,policy.RiverReferenceCargo),profile.NaturalReferenceCargoMicro);
+        ulong full=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(narrow.FullWidthMicro,
+            SuefGeometricCrossing.Scale,policy.RiverReferenceCargo);
+        Assert.True(profile.NaturalReferenceCargoMicro<full);
+        var two= SuefRevealedTerritorySnapshot.FromPreparedFault(world,new[]{Tile(narrow.First),Tile(narrow.Second)});
+        var sellerForWater=config.Roster.Civilizations.First();
+        var localWater=consumers.CreateGroundCoast().CaptureKnown(two,sellerForWater);
+        var admitted=admission.CaptureTerritory(two,Array.Empty<FoundationAquaticPortQuote>());
+        Assert.Single(admitted.Links);
+        var scope=new SuefAquaticResourceScope(freight,admitted.Ports,admitted.Links,policy.Sensitivity,
+            policy.RiverReferenceFlow,policy.RiverReferenceCargo,policy.SeaLearningCargo,seller:sellerForWater);
+        var graph=scope.Freeze(localWater.Land,null,0U);
+        var ma=FoundationMixedLocation.Water(wa);var mb=FoundationMixedLocation.Water(wb);
+        var ab=graph.FindRoutes(ma,new[]{mb})[mb]!;
+        var ba=graph.FindRoutes(mb,new[]{ma})[ma]!;
+        Assert.Single(ab.Links);Assert.Single(ba.Links);
+        ulong load=profile.NaturalReferenceCargoMicro;
+        var history=scope.Next(graph,new[]{(ma,ab,load),(mb,ba,load)},null,0U,1U,1U);
+        var congested=Assert.Single(history.Quotes);
+        Assert.Equal(profile,congested.Profile);
+        Assert.Equal(checked(2UL*load),congested.ObservedCargoMicro);
+        Assert.True(congested.ForwardNextSurchargeHalfMicro>0);
+        Assert.Equal(congested.ForwardNextSurchargeHalfMicro,congested.ReverseNextSurchargeHalfMicro);
+        var expectedRate=FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(profile.ForwardFreeHalfMicro,
+            2UL*load,profile.NaturalReferenceCargoMicro,profile.PrimitiveSensitivityMicro);
+        Assert.Equal(expectedRate,congested.ForwardNextRateHalfMicro);
+        Assert.True(expectedRate>FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(profile.ForwardFreeHalfMicro,
+            2UL*load,full,profile.PrimitiveSensitivityMicro));
+        Assert.Single(history.Memory);
+        Assert.Contains(FoundationUniversalUseConsolidationPreview.Sea(ma,mb),history.Memory.Keys);
+        var nextGraph=scope.Freeze(localWater.Land,history,0U);
+        Assert.Equal(expectedRate,Assert.Single(nextGraph.Links).AtoBHalfMicro);
+        Console.WriteLine($"GA_WATER_BORDER_CAPACITY edge={narrow.Edge.Value} width={narrow.Wet.WidthMicro} nominal={narrow.FullWidthMicro} cargo={load} observed={congested.ObservedCargoMicro} surcharge={congested.ForwardNextSurchargeHalfMicro}");
+
         foreach(var id in lab.DiscontinuousBorders)
         {
             var cells=Edge(id).IncidentCellIds;
