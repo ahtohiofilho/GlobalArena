@@ -72,6 +72,17 @@ internal static class SuefTileOrdinaryAllocation
         return result.OrderBy(w=>w.Id.Value).ToArray();
     }
 
+    // Shared catalogue for ordinary entry and conversion discovery.
+    internal static IEnumerable<(PhysicalWorkerOccupation Role,CommodityId Item)> PrimaryOptions(SuefPrimaryProduction primary)
+    {
+        var options=primary.Crops.Values.Select(item=>(Role:PhysicalWorkerOccupation.Agriculture,Item:item))
+            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
+            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
+        if(primary.Minerals is not null)options=options.Concat(FoundationMineralCommodityCatalog.Commodities
+            .Select(item=>(Role:PhysicalWorkerOccupation.Mining,Item:item)));
+        return options;
+    }
+
     internal static SuefTileOrdinaryChoice Choose(WorldState opening,SuefPrimaryProduction primary,
         PhysicalTacticalTileId node,IReadOnlyList<SuefTileAvailableLabor> labor,
         IReadOnlyDictionary<CommodityId,ulong> localDemand,
@@ -99,11 +110,7 @@ internal static class SuefTileOrdinaryAllocation
                 l.EffortMicro*(opening.HumanEfficiency is {AppliesToProduction:true} ledger?
                     ledger.ReadProductionEfficiency(l.Worker,opening.Treasury.LastSettledEconomicCycleOrdinal):
                     FoundationTileProductivityLaw.Whole)))).ToArray();
-        var options=primary.Crops.Values.Select(item=>(Role:PhysicalWorkerOccupation.Agriculture,Item:item))
-            .Append((Role:PhysicalWorkerOccupation.Forestry,Item:primary.Wood))
-            .Append((Role:PhysicalWorkerOccupation.Mining,Item:primary.Stone));
-        if(primary.Minerals is not null)options=options.Concat(FoundationMineralCommodityCatalog.Commodities
-            .Select(item=>(Role:PhysicalWorkerOccupation.Mining,Item:item)));
+        var options=PrimaryOptions(primary);
         FoundationTileSpecialization? best=null;
         BigInteger bestScore=0;
         int quotes=0;
