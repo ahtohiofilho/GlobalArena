@@ -19,6 +19,8 @@ internal sealed class SuefPreparedFaultConsumers
 
     // Explicit preparation once; not part of the detached visual/lab
     // constructor, so existing geography audits need not project minerals.
+    internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
+
     internal SuefPrimaryProduction CreatePrimaryProduction()
         =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?
             SuefMineralProduction.FromPreparedFault(World,yield):null);

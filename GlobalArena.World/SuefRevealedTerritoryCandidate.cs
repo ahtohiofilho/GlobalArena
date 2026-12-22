@@ -44,6 +44,17 @@ public sealed class SuefRevealedTerritorySnapshot
             .OrderBy(t=>t.FineStrategicCellId.Value).ToArray()));
     }
 
+    // Detached projection, not discovery authority.
+    public static SuefRevealedTerritorySnapshot FromPreparedFault(SuefPreparedFaultWorld world,
+        IEnumerable<PhysicalTacticalTileId> known)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        long cutoff=world.Donor.Surface.GameplayRiverCutoffRaw??
+            throw new InvalidOperationException("Recomposed knowledge requires its bound river policy.");
+        return new SuefRevealedTerritorySnapshot(world,world.Topology,cutoff,
+            Array.Empty<PhysicalTacticalTileId>()).WithAdditionalKnownTiles(known);
+    }
+
     public static SuefRevealedTerritorySnapshot EmptyFromScout(SuefMovementExplorationCandidate scout)
     {
         ArgumentNullException.ThrowIfNull(scout);
