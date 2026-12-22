@@ -31,6 +31,7 @@ internal sealed class SuefAquaticResourceScope
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
     private readonly HashSet<FoundationAquaticBankAccess> _ownActivatedPorts=new();
     private readonly SuefPreparedAquaticFreight _waterFreight;
+    internal SuefInteriorWaterTransit? Interior=>_waterFreight.Interior;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
     internal SuefAquaticResourceScope(SuefPreparedAquaticFreight provider,
@@ -995,7 +996,8 @@ internal sealed class SuefAutonomyOpening
             throw new ArgumentException("Capability must match admitted terminals.");
         _ground=graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
             .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
-        _search=new(graph.Locations,graph.Links,_ports.Keys.ToHashSet(),true,seaReference,OriginCapability,SeaQuote);
+        _search=new(graph.Locations,graph.Links,_ports.Keys.ToHashSet(),true,seaReference,OriginCapability,SeaQuote,
+            interior:scope.Interior is { } book?book.Allows:null);
     }
 
     // Explicit research preview only. The ordinary market opening remains
@@ -1004,7 +1006,8 @@ internal sealed class SuefAutonomyOpening
         => new(this,scales);
 
     internal FoundationDirectAutonomyRoutePreview CreateScaleSearch(IEnumerable<SuefCoastalScaleQuote> scales)
-        => new(Graph.Locations,Graph.Links,_ports.Keys.ToHashSet(),true,SeaReference,OriginCapability,SeaQuote,scales);
+        => new(Graph.Locations,Graph.Links,_ports.Keys.ToHashSet(),true,SeaReference,OriginCapability,SeaQuote,scales,
+            Scope.Interior is { } book?book.Allows:null);
 
     internal FoundationSpillMixedLink Terminal(FoundationAquaticBankAccess access) =>
         _ports.TryGetValue(access,out var port)?port:throw new InvalidOperationException("Unknown detached terminal.");
