@@ -418,6 +418,10 @@ internal sealed class SuefConsecutiveEconomicSession
 
     // Trusted AI planning caller supplies comparable alternative estimates,
     // not commands or arbitrary cash. Decision is detached until submitted.
+    internal SuefTileGrowthEstimate AssessTileGrowth(CivilizationId owner,ulong horizonMicro,
+        BigInteger minimumCashScaled,int maxCohorts)
+        =>SuefTileGrowthEstimate.Prepare(this,_settlement.Demand,owner,horizonMicro,minimumCashScaled,maxCohorts);
+
     internal SuefAiGrowthAssessment AssessGrowthOpportunity(CivilizationId owner,
         ulong horizonMicro,System.Numerics.BigInteger minimumCashScaled,int maxBirthNodes,
         IEnumerable<FoundationEconomicOpportunityQuote>? alternatives=null,bool localSurplusGrowth=false)=>
@@ -446,7 +450,7 @@ internal sealed class SuefConsecutiveEconomicSession
         if(triggers==SuefAiGrowthTrigger.None) return new(triggers,null);
         // The aligned policy cannot evaluate competing gross proxies yet.
         // Suppress even their detached planners under this explicit profile.
-        if(_provider.TerritorialProduction is not null || (_provider.LocalNutritionAllocationBudget.HasValue &&
+        if(TileProductivity || _provider.TerritorialProduction is not null || (_provider.LocalNutritionAllocationBudget.HasValue &&
             (maxMigrationChecks>0 || maxProductiveChecks>0 || maxLogisticsChecks>0)))
             return new(triggers,new SuefAiGrowthAssessment(SuefAiGrowthEvidence.UnsupportedProfile,
                 Array.Empty<SuefAiBirthNodeEstimate>(),null,null,null));
