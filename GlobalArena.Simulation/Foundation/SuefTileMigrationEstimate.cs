@@ -17,6 +17,7 @@ internal sealed class SuefTileMigrationInputs
     internal ILookup<PhysicalTacticalTileId,FoundationPhysicalPresenceDemand> Installed {get;}
     internal SuefMarketSignals? SelectionSignals {get;}
     internal SuefMarketSignals ReceiptSignals {get;}
+    internal SuefTileOpportunityAccounting Accounting {get;}
 
     internal SuefTileMigrationInputs(SuefConsecutiveEconomicSession session,CivilizationId owner)
     {
@@ -30,6 +31,7 @@ internal sealed class SuefTileMigrationInputs
             .ToLookup(r=>r.Node);
         ReceiptSignals=SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines);
         SelectionSignals=provider.MarketEventThresholdBasisPoints.HasValue?ReceiptSignals:null;
+        Accounting=SuefTileOpportunityAccounting.From(prior,provider.SettleExperimentalMaintenance);
     }
 
     internal void RequireMatches(SuefConsecutiveEconomicSession session,CivilizationId owner)
@@ -56,6 +58,8 @@ internal sealed class SuefTileMigrationEstimate
     internal SuefTileMigrationScenario Stay {get;}
     internal SuefTileMigrationScenario Travel {get;}
     internal SuefTileMigrationScenario Arrive {get;}
+    internal IReadOnlyList<SuefTileMaintenanceDelta> ArrivalMaintenanceChanges {get;}
+    internal BigInteger? ArrivalMaintenanceDeltaScaled {get;}
     internal FoundationEconomicOpportunityScore? Score {get;}
     internal bool CashReserveSatisfied {get;}
     internal int QuoteCount {get;}
@@ -65,10 +69,12 @@ internal sealed class SuefTileMigrationEstimate
 
     private SuefTileMigrationEstimate(SuefConsecutiveEconomicSession session,WorldState opening,SuefFounderStep step,
         ulong delay,SuefTileMigrationScenario stay,SuefTileMigrationScenario travel,SuefTileMigrationScenario arrive,
-        FoundationEconomicOpportunityScore? score,bool cash,int quotes,int bound)
+        FoundationEconomicOpportunityScore? score,bool cash,int quotes,int bound,
+        SuefTileMaintenanceDelta[] maintenance,BigInteger? maintenanceDelta)
     {
         _session=session;_opening=opening;Step=step;DelayMicro=delay;Stay=stay;Travel=travel;Arrive=arrive;
         Score=score;CashReserveSatisfied=cash;QuoteCount=quotes;QuoteBound=bound;
+        ArrivalMaintenanceChanges=Array.AsReadOnly(maintenance);ArrivalMaintenanceDeltaScaled=maintenanceDelta;
     }
 
     internal void RequireMatches(SuefConsecutiveEconomicSession session)
@@ -166,9 +172,7 @@ internal sealed class SuefTileMigrationEstimate
                     ulong q=output.Where(r=>r.Commodity==item).Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro));
                     ulong d=need[item];
                     markets.Add(new(node,item,d,q,q));
-                    receipt+=receipts.Adjust(step.Owner,node,item,
-                        FoundationLocalBaseCalendarPlanner.LocalMarginalGross(d,0UL,0UL,q))*
-                        FoundationPhysicalEconomicAccountingProposal.BasisPoints;
+                    receipt+=SuefTileOpportunityAccounting.Receipt(receipts,step.Owner,node,item,d,q);
                 }
             }
             return new(production.AsReadOnly(),markets.AsReadOnly(),receipt);
@@ -177,15 +181,23 @@ internal sealed class SuefTileMigrationEstimate
         var travel=Scenario(step.Origin,false);
         var arrive=Scenario(step.Target,true);
         var lost=stay.ReceiptProxyScaled-travel.ReceiptProxyScaled;
+        // The traveler retains demand at origin during the crossing.
+        // After arrival, only the worker's demand moves; installed capital
+        // (including dormant assets) and its demand stay in place.
+        var ownNeed=SuefTileOrdinaryAllocation.Need(demand,new[]{worker},Array.Empty<FoundationPhysicalPresenceDemand>());
+        var changes=ownNeed.Where(p=>p.Value>0UL).OrderBy(p=>p.Key.Value).SelectMany(p=>new[]{
+            inputs.Accounting.Maintenance(step.Owner,step.Origin,p.Key,-(BigInteger)p.Value),
+            inputs.Accounting.Maintenance(step.Owner,step.Target,p.Key,p.Value)}).ToArray();
+        var maintenance=SuefTileOpportunityAccounting.Total(changes);
         var gain=arrive.ReceiptProxyScaled-stay.ReceiptProxyScaled;
-        // The common comparator admits nonnegative forgone receipts.
-        // An unusual gain during travel is left unscored, not clamped.
-        var score=lost.Sign<0?null:FoundationEconomicOpportunityComparison.Evaluate(new(
+        // Unobserved new buyer buckets remain unpriced. An unusual gain
+        // during travel is left unscored under the existing comparator.
+        var score=lost.Sign<0||!maintenance.HasValue?null:FoundationEconomicOpportunityComparison.Evaluate(new(
             FoundationEconomicOpportunityKind.Expansion,step.Target.FineStrategicCellId.Value,delay,
-            BigInteger.Zero,lost,gain),horizonMicro);
+            BigInteger.Zero,lost,gain-maintenance.Value),horizonMicro);
         if(quotes>bound||!ReferenceEquals(opening,session.Current)||!ReferenceEquals(previous,session.LatestAccepted))
             throw new InvalidOperationException("Tile migration opening or quote bound changed.");
         return new(session,opening,step,delay,stay,travel,arrive,score,
-            opening.Treasury.Get(step.Owner).CashScaled>=minimumCashScaled,quotes,bound);
+            opening.Treasury.Get(step.Owner).CashScaled>=minimumCashScaled,quotes,bound,changes,maintenance);
     }
 }

@@ -8,9 +8,10 @@ namespace GlobalArena.Tests;
 public sealed class SuefTileMigrationAdmissionTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ArrivalRespectsDestinationWithoutRefusingMovement(bool slow)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public void ArrivalRespectsDestinationWithoutRefusingMovement(bool slow,bool settleMaintenance)
     {
         var template=SuefExperimentalStartup.Candidate(20261013UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),template.World,1);
@@ -46,7 +47,11 @@ public sealed class SuefTileMigrationAdmissionTests
         var step=new SuefFounderStep(owner,migrant.Id,source,node);
         int effort=genesis!.QuoteTimedStep(step).Effort;
         var time=new SuefPhysicalCalendarPolicy(slow?1U:checked((uint)(effort*2)));
-        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary);
+        var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,primaryProduction:primary,
+            inventoryDemand:settleMaintenance?rules.InventoryDemand:null,
+            capitalTrackingInertiaDenominator:settleMaintenance?rules.CapitalLossPolicy!.Inertia.Denominator:null,
+            capitalLossPreviewPolicy:settleMaintenance?rules.CapitalLossPolicy:null,
+            settleExperimentalMaintenance:settleMaintenance);
         SuefConsecutiveEconomicSession Start()=>new(genesis,time,provider,rules.Settlement,rules.Cycle,
             specializeTiles:true,tileProductivity:true);
         var commands=Array.Empty<SuefFounderStep>();
@@ -69,10 +74,26 @@ public sealed class SuefTileMigrationAdmissionTests
         foreach(var market in estimate.Stay.Markets)
             Assert.Equal(market.OwnSupplyMicro,stayed.Witness.Supply.Where(l=>l.Tile==market.Node&&l.Commodity==market.Item)
                 .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+        Assert.NotEmpty(estimate.ArrivalMaintenanceChanges);
+        foreach(var pair in estimate.ArrivalMaintenanceChanges.GroupBy(c=>c.Item))
+            Assert.Equal(BigInteger.Zero,pair.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.DemandChangeMicro));
+        if(settleMaintenance)
+        {
+            var buckets=session.LatestAccepted!.Maintenance!.Buckets.ToDictionary(b=>(b.Owner,b.Node,b.Item),b=>b.Market);
+            foreach(var change in estimate.ArrivalMaintenanceChanges)
+            {
+                var observed=buckets.GetValueOrDefault((owner,change.Node,change.Item));
+                Assert.Equal(observed,change.Observation);
+                BigInteger? expectedCost=observed is null?null:
+                    change.DemandChangeMicro*observed.BurdenScaled/observed.DemandMicro;
+                Assert.Equal(expectedCost,change.CostScaled);
+            }
+        }
+        else Assert.Equal((BigInteger?)BigInteger.Zero,estimate.ArrivalMaintenanceDeltaScaled);
         if(estimate.Score is { } score)
         {
             ulong delay=Math.Min(4_000_000UL,estimate.DelayMicro);
-            Assert.Equal((estimate.Arrive.ReceiptProxyScaled-estimate.Stay.ReceiptProxyScaled)*(4_000_000UL-delay)-
+            Assert.Equal((estimate.Arrive.ReceiptProxyScaled-estimate.Stay.ReceiptProxyScaled-estimate.ArrivalMaintenanceDeltaScaled!.Value)*(4_000_000UL-delay)-
                 (estimate.Stay.ReceiptProxyScaled-estimate.Travel.ReceiptProxyScaled)*delay,score.IncrementalMoneyNumerator);
             Assert.Equal(BigInteger.Zero,score.Quote.UpfrontMoneyScaled);
         }

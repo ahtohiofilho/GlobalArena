@@ -68,6 +68,24 @@ public sealed class SuefTileGrowthEstimateTests
         ulong supply=control.Witness.Supply.Where(s=>s.Tile==node&&s.Commodity==founder.Commodity)
             .Aggregate(0UL,(sum,s)=>checked(sum+s.CapacityMicroPerTurn));
         Assert.All(estimate.Cohorts,c=>Assert.Equal(supply,c.BaselineOutputMicro));
+        var buckets=session.LatestAccepted!.Maintenance!.Buckets.ToDictionary(b=>(b.Owner,b.Node,b.Item),b=>b.Market);
+        Assert.All(estimate.Cohorts,c=>
+        {
+            Assert.NotEmpty(c.Maintenance);
+            foreach(var change in c.Maintenance)
+            {
+                var observed=buckets.GetValueOrDefault((owner,node,change.Item));
+                Assert.Equal(observed,change.Observation);
+                BigInteger? expectedCost=observed is null?null:
+                    change.DemandChangeMicro*observed.BurdenScaled/observed.DemandMicro;
+                Assert.Equal(expectedCost,change.CostScaled);
+            }
+            Assert.Equal(c.Maintenance.All(m=>m.CostScaled.HasValue),c.AdditionalMaintenanceScaled.HasValue);
+        });
+        // This occupied single-sector economy has real demand even for
+        // unsupplied goods: absence of a price no longer blocks the score.
+        Assert.Contains(estimate.Cohorts[0].Maintenance,m=>m.Observation is {MaintainedMicro:0UL,DemandMicro:>0UL});
+        Assert.NotNull(estimate.Score);
         if(estimate.ExpectedIncrementalScaled is { } expected)
         {
             Assert.Equal(SuefLocalGrowthSurplus.ExpectedIncrementalSurplus(estimate.Cohorts.Select(
