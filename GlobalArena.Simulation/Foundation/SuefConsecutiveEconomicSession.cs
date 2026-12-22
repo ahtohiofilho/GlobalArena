@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Diagnostics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
