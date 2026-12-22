@@ -1,4 +1,5 @@
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Runtime;
 using GlobalArena.World;
 
 namespace GlobalArena.Tests;
@@ -84,4 +85,70 @@ public sealed class SuefInteriorWaterTransitTests
         Assert.Equal(4UL,Assert.Single(loads,x=>x.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,3,4)).CargoMicro);
         Assert.Equal(10UL,Assert.Single(loads,x=>x.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,0,7)).CargoMicro);
     }
+
+    [Fact]
+    public void MaritimeSearchKeepsCostlierArrivalWhenCheaperArrivalCannotReachExit()
+    {
+        var origin=new StrategicCellId(1UL);var destination=new StrategicCellId(2UL);
+        FoundationAquaticLocation W(ulong id)=>FoundationAquaticLocation.Sea(new StrategicCellId(id));
+        FoundationMixedLocation Water(ulong id)=>FoundationMixedLocation.Water(W(id));
+        var start=new FoundationAquaticBankAccess(origin,W(10));
+        var finish=new FoundationAquaticBankAccess(destination,W(14));
+        FoundationSpillMixedLink Port(FoundationAquaticBankAccess p)=>new(
+            FoundationMixedLocation.Ground(p.Land),FoundationMixedLocation.Water(p.Water),
+            FoundationMixedFreightLinkKind.PortAccess,100UL,100UL,1000UL,PortAccess:p);
+        FoundationSpillMixedLink Sea(ulong a,ulong b,ulong rate)=>new(Water(a),Water(b),
+            FoundationMixedFreightLinkKind.Aquatic,rate,rate,1000UL);
+        var links=new[]{Port(start),Port(finish),Sea(10,11,200),Sea(11,13,200),
+            Sea(10,12,300),Sea(12,13,300),Sea(13,14,200)};
+        var locations=links.SelectMany(l=>new[]{l.A,l.B}).Distinct().ToArray();
+        bool Gate(FoundationMixedLocation? prior,FoundationMixedLocation at,FoundationMixedLocation next)
+        {
+            if(prior.HasValue&&prior.Value==next&&at.Kind==FoundationMixedLocationKind.SeaTile)return false;
+            return !(prior==Water(11)&&at==Water(13)&&next==Water(14));
+        }
+        FoundationDirectAutonomyRoutePreview Search(bool aware)=>new(locations,links,
+            new[]{start,finish}.ToHashSet(),true,100UL,_=>FoundationMaritimeAutonomyPreview.CapabilityScale,
+            (d,_)=>100UL*d,interior:aware?Gate:null);
+        var old=Search(false).FindRoute(origin,destination)!.Route;
+        var changed=Search(true).FindRoute(origin,destination)!.Route;
+        Assert.Equal(800UL,old.CostHalfMicro);
+        Assert.Equal(1000UL,changed.CostHalfMicro);
+        Assert.Equal(new[]{links[4],links[5],links[6]},Assert.Single(changed.Steps).MaritimeLeg!.AquaticWitness.ToArray());
+        Assert.Equal(6UL,Assert.Single(changed.Steps).MaritimeLeg!.DistanceHalfEdges);
+    }
+
+    [Fact]
+    public void OrderedDeliveryReceiptsDoNotInferTransitFromUnrelatedBorderTraffic()
+    {
+        var cell=new StrategicCellId(1UL);var a=new StrategicCellId(2UL);var b=new StrategicCellId(3UL);
+        var entry=new StrategicEdgeId(1UL);var exit=new StrategicEdgeId(2UL);
+        SuefGeometricWater.Section Cut(long w)=>new(w,w,w);
+        var faces=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Face(i,i<4?entry:exit,i%4,Cut(100))).ToArray();
+        var seams=Enumerable.Range(0,8).Select(i=>new SuefGeometricWater.Seam(i,(i+1)%8,Cut(i==3?10:i==7?0:100))).ToArray();
+        var tile=new SuefGeometricWater.Tile(cell,0,true,faces,seams);
+        var quarters=Array.AsReadOnly(Enumerable.Repeat(Cut(100),4).ToArray());
+        SuefInteriorWaterTransit Book()=>new(new(new Dictionary<StrategicCellId,SuefGeometricWater.Tile>{{cell,tile}},
+            new Dictionary<StrategicEdgeId,SuefGeometricWater.Border>
+            {{entry,new(entry,cell,a,true,true,400,quarters)},{exit,new(exit,cell,b,true,true,400,quarters)}}));
+        FoundationMixedLocation W(StrategicCellId id)=>FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(id));
+        FoundationMixedDirectedStep Step(StrategicCellId from,StrategicCellId to)=>new(W(from),W(to),
+            FoundationMixedFreightLinkKind.Aquatic,null,null,null,null,200UL,0UL);
+        FoundationMixedDeliveryReceipt Delivery(ulong ordinal,params FoundationMixedDirectedStep[] steps)
+            =>new(ordinal,new CommodityId(1U),7UL,steps[0].From,steps[^1].To,steps,0,0);
+        var first=Step(a,cell);var last=Step(cell,b);
+        var book=Book();
+        Assert.True(book.CanPass(a,cell,b));Assert.True(book.CanPass(b,cell,a));
+        Assert.Empty(book.ReadReceipts(new[]{Delivery(1,first),Delivery(2,last)}));
+        var transit=Assert.Single(book.ReadReceipts(new[]{Delivery(3,first,last)}));
+        Assert.Equal(7UL,transit.CargoMicro);
+        Assert.Equal(7UL,Assert.Single(book.Project(new[]{transit}),l=>
+            l.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,3,4)).CargoMicro);
+        seams[3]=seams[3] with {Cut=default};
+        var blocked=Book();
+        Assert.False(blocked.CanPass(a,cell,b));
+        Assert.False(blocked.Allows(W(a),W(cell),W(b)));
+        Assert.Throws<InvalidOperationException>(()=>blocked.ReadReceipts(new[]{Delivery(4,first,last)}));
+    }
+
 }
