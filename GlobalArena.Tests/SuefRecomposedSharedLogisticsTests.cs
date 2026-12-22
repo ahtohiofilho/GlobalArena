@@ -219,9 +219,17 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Assert.Contains(route.Steps,s=>s.Interior.Tier>0);
             var charges=route.Steps.Aggregate(default(FoundationWideMoney),(sum,s)=>sum+s.Additive+s.Interior);
             var distance=route.Steps.Aggregate(0UL,(sum,s)=>checked(sum+s.SeaDistance));
-            var sea=FoundationMaritimeAutonomyPreview.Quote(scopes[owners[0]].FreezeAutonomy(
-                land[owners[0]],policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw).SeaReference,
-                distance,route.Steps[0].Capability,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+            // Recompute the nonlinear sea component independently.
+            // Named arguments prevent swapping autonomy distance and capability.
+            var seaReference=scopes[owners[0]].FreezeAutonomy(
+                land[owners[0]],policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw).SeaReference;
+            Assert.True(route.Steps[0].Capability>=FoundationMaritimeAutonomyPreview.CapabilityScale);
+            var sea=FoundationMaritimeAutonomyPreview.Quote(
+                seaReferenceUnitCostMicro:seaReference,
+                distanceHalfEdges:distance,
+                referenceAutonomyHalfEdges:policy.ReferenceAutonomyHalfEdges,
+                capabilityMicro:route.Steps[0].Capability,
+                law:policy.AutonomyLaw);
             Assert.Equal(charges+new FoundationWideMoney(sea),route.Cost);
             Assert.Throws<InvalidOperationException>(()=>search.FindRoute(candidate.Left,candidate.Right));
             Console.WriteLine($"GA_WIDE_ROUTE tile={candidate.Middle.Value} cost={route.Cost.Exact} tier={route.Cost.Tier} steps={route.Steps.Count} restored=true");
