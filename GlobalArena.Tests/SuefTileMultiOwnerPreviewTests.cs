@@ -90,10 +90,43 @@ public sealed class SuefTileMultiOwnerPreviewTests
             Assert.Equal(opening.Workers.Workers.Single(w=>w.Owner==foreign).Commodity,
                 close.State.Workers.Workers.Single(w=>w.Owner==foreign).Commodity);
         }
+        Assert.Throws<InvalidOperationException>(()=>session.PreviewTileNutritionHorizon(paths,owner,node,first.Id,1,1000L));
+        Assert.Throws<InvalidOperationException>(()=>session.PreviewTileNutritionHorizon(paths,owner,node,first.Id,100,1L));
+        var horizon=session.PreviewTileNutritionHorizon(paths,owner,node,first.Id,100,1000L);
+        Assert.True(horizon.QuoteCount<=100);
+        Assert.InRange(horizon.BuyerChecks,1L,horizon.BuyerCheckBound);
+        var nutrition=opening.HumanEfficiency!;
+        var horizonChange=Assert.Single(horizon.Options,o=>o.First.Choice!.Item==change.Choice!.Item);
+        foreach(var arm in new[]{horizon.Baseline,horizonChange})
+        {
+            var fork=session.ForkForDiagnostics();
+            var one=fork.Advance(commands,occupationOrders:arm.First.Choice?.Orders);
+            var actualH=one.ReadNutrition(nutrition.SubsistenceMicroPerWholeGood,nutrition.BetaNumerator,nutrition.BetaDenominator);
+            Assert.Equal(actualH.SourceCycle,arm.FirstNutrition.SourceCycle);
+            Assert.Equal(actualH.Intake.ToArray(),arm.FirstNutrition.Intake.ToArray());
+            Assert.Equal(actualH.Records.ToArray(),arm.FirstNutrition.Records.ToArray());
+            var two=fork.Advance(commands);
+            // In this capital-free fixture the second supply is exact.
+            // Native second freight can evolve; do not claim market parity
+            // against the intentionally frozen second-close paths.
+            foreach(var group in arm.SecondProduction.GroupBy(r=>(r.Node,r.Owner,r.Commodity)))
+            {
+                ulong expected=group.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro));
+                ulong actual=two.Witness.Supply.Where(l=>l.Tile==group.Key.Node&&l.Owner==group.Key.Owner&&
+                    l.Commodity==group.Key.Commodity).Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn));
+                Assert.Equal(expected,actual);
+            }
+            Assert.Equal(arm.FirstNutrition.SourceCycle+1UL,arm.SecondNutrition.SourceCycle);
+            Assert.Equal(arm.First.Result(owner)+arm.SecondGoods.Aggregate(BigInteger.Zero,
+                (sum,g)=>sum+g.Finances.Single(f=>f.Owner==owner).OperatingResultScaled),arm.Result(owner));
+        }
         Assert.Same(opening,session.Current);
+        Assert.True(horizon.IsCurrent);
         Assert.True(read.IsCurrent);
         session.Advance(commands);
         Assert.False(read.IsCurrent);
+        Assert.False(horizon.IsCurrent);
         Assert.Throws<InvalidOperationException>(()=>read.RequireMatches(session));
+        Assert.Throws<InvalidOperationException>(()=>horizon.RequireMatches(session));
     }
 }
