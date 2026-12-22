@@ -209,17 +209,24 @@ internal sealed class SuefInteriorWaterTransit
     internal Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong> Price(
         IEnumerable<FoundationLogisticsResourceQuote> quotes)
     {
+        var exact=ExactPrice(quotes);
+        return (previous,at,next)=>exact(previous,at,next).ToUInt64();
+    }
+
+    internal Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney> ExactPrice(
+        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+    {
         var active=quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&
-            q.ForwardNextSurchargeHalfMicro!=0UL).ToDictionary(q=>q.Profile.Resource,q=>q.ForwardNextSurchargeHalfMicro);
+            q.HasSurcharge).ToDictionary(q=>q.Profile.Resource,q=>q.ForwardExact);
         var cells=active.Keys.Select(k=>k.Primary).ToHashSet();
-        var cache=new Dictionary<(ulong A,ulong B,ulong C),ulong>();
+        var cache=new Dictionary<(ulong A,ulong B,ulong C),FoundationWideMoney>();
         return (previous,at,next)=>
         {
             if(previous is not {Kind:FoundationMixedLocationKind.SeaTile} p||
                 at.Kind!=FoundationMixedLocationKind.SeaTile||next.Kind!=FoundationMixedLocationKind.SeaTile||
-                !cells.Contains(at.Ordinal))return 0UL;
+                !cells.Contains(at.Ordinal))return default;
             var key=(Math.Min(p.Ordinal,next.Ordinal),at.Ordinal,Math.Max(p.Ordinal,next.Ordinal));
-            if(cache.TryGetValue(key,out ulong price))return price;
+            if(cache.TryGetValue(key,out var price))return price;
             var passage=Quote(new(key.Item1),new(key.Item2),new(key.Item3))
                 ??throw new InvalidOperationException("Cannot price unavailable interior transit.");
             System.Numerics.BigInteger weighted=0;
@@ -227,10 +234,10 @@ internal sealed class SuefInteriorWaterTransit
             {
                 System.Numerics.BigInteger sum=0;
                 for(int j=1;j<channel.Faces.Count;j++)
-                    sum+=active.GetValueOrDefault(Resource(SeamKey.Of(passage.Through,channel.Faces[j-1],channel.Faces[j])));
+                    sum+=active.GetValueOrDefault(Resource(SeamKey.Of(passage.Through,channel.Faces[j-1],channel.Faces[j]))).Exact;
                 weighted+=sum*channel.WidthQuanta;
             }
-            price=checked((ulong)((weighted+passage.Geometry.WidthQuanta/2)/passage.Geometry.WidthQuanta));
+            price=FoundationWideMoney.From((weighted+passage.Geometry.WidthQuanta/2)/passage.Geometry.WidthQuanta);
             cache.Add(key,price);return price;
         };
     }
