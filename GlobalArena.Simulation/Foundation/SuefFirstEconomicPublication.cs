@@ -57,14 +57,28 @@ internal sealed class SuefFirstEconomicPublication
     private static SuefNutritionReading ReadClosingNutrition(WorldState state,SuefTimedCloseWitness witness,
         ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths,
         IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null)
+        =>ReadClosingNutritionCore(state,witness.Timeline,witness.Lines,witness.Supply,witness.Demand,
+            witness.MilitaryProcurement,witness.Provider.PrimaryProduction,witness.Settlement.Demand,
+            ordinal,conversion,betaNumerator,betaDenominator,excludedBirths,settledOwners);
+
+    // Shared actual food attribution and H update. Both publication
+    // paths use exactly the same lagged nutrition law.
+    internal static SuefNutritionReading ReadClosingNutritionCore(WorldState state,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
+        IReadOnlyList<FoundationPhysicalEconomicAccountingLine> lines,
+        IReadOnlyList<FoundationPhysicalSupplyLot> supply,
+        IReadOnlyList<FoundationPhysicalCommodityDemandLine> demand,
+        IReadOnlyList<SuefMilitaryUnitDemand> militaryProcurement,
+        SuefPrimaryProduction? primary,FoundationActivityCommodityDemandPolicy demandPolicy,
+        ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths,
+        IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null)
     {
         if(conversion==0UL || betaDenominator==0UL)
             throw new ArgumentOutOfRangeException(nameof(conversion));
         var foods=Enumerable.Range(3,6).Select(i=>new CommodityId((uint)i)).ToArray();
-        if(witness.Provider.PrimaryProduction is null ||
-            !foods.All(witness.Settlement.Demand.Commodities.Contains))
+        if(primary is null || !foods.All(demandPolicy.Commodities.Contains))
             throw new InvalidOperationException("Nutrition requires the bound six-crop market.");
-        var times=witness.Timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
+        var times=timeline.GroupBy(s=>s.Worker).ToDictionary(g=>g.Key,
             g=>g.Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro)));
         var census=state.Workers.Workers.Where(w=>times.ContainsKey(w.Id)).Select(w=>settledOwners is null?w:
             w.WithConquestOwner(settledOwners.GetValueOrDefault(w.Id,w.Owner))).ToArray();
@@ -72,10 +86,10 @@ internal sealed class SuefFirstEconomicPublication
             state.Workers.Workers.Count-census.Length!=excludedBirths)
             throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
         var intake=SuefMilitaryUnitPolicy.AttributeCivilianFood(census,
-            witness.Timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
-            witness.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
-            food=>witness.Supply.Where(l=>l.Commodity==food)
-                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),witness.Demand,witness.MilitaryProcurement);
+            timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
+            lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
+            food=>supply.Where(l=>l.Commodity==food)
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),demand,militaryProcurement);
         var grouped=intake.ToLookup(r=>r.Worker);
         var records=census.Select(w=>new FoundationWorkerEfficiencyRecord(w.Id,w.Owner,
             FoundationRootNutritionFixedPoint.Evaluate(times[w.Id],grouped[w.Id].Select(r=>
