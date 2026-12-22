@@ -55,8 +55,10 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
         Assert.NotNull(actual.Migration);Assert.NotNull(actual.Investment);Assert.True(actual.GrowthNominated);
         Assert.Equal(owner,actual.Migration!.Owner);
         Assert.Equal(owner,actual.Investment!.Funding.Investor);
-        Assert.Contains(opening.State.SuefExploration!.Observations.Where(o=>o.Owner==owner),
-            o=>o.VisitedTiles.Contains(actual.Migration.Target));
+        Assert.True(opening.Fork().RequireKnownTimedEdge(actual.Migration!).IsValid);
+        if(provider.Primary.Minerals is not null)
+            Assert.Contains(opening.State.SuefExploration!.Observations.Where(o=>o.Owner==owner),
+                o=>o.VisitedTiles.Contains(actual.Migration!.Target));
         Assert.Equal(3,actual.Decision!.Choices.Count);
         Assert.Null(actual.Decision.Selected);
         Assert.InRange(actual.Decision.NativeCloseCount,12,13);
