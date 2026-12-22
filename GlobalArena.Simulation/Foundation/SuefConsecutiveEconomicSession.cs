@@ -281,7 +281,8 @@ internal sealed class SuefConsecutiveEconomicSession
                 distinguishBudget:true);
             var items=_settlement.Demand.Commodities.Count;
             long origins=paths.Origins.Count,nodes=paths.Nodes.Count;
-            long quoteBound=checked(2L*items+origins+(items+1L)*origins);
+            long quoteBound=checked(2L*items+origins+(items+1L)*origins+
+                SuefTileOrdinaryAllocation.StationaryQuoteBound(opening.Workers.Workers,items));
             long buyerBound=checked((3L*items+items+1L)*origins*nodes);
             if(request.MaxQuotes<quoteBound||request.MaxBuyerChecks<buyerBound)
                 throw new SuefTerritorialBudgetExceededException(SuefTerritorialBudgetLimit.OccupationWork,

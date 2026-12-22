@@ -421,44 +421,61 @@ internal sealed class SuefPhysicalCalendar
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
         SuefIndustrialConstructionCalendar.Work(fork,factoryWork,cursor,timeline);
-        // Resolve productive intent only after all movement and temporary
-        // work. A completed journey is never refused because its former
-        // occupation is incompatible with the destination. A carried
-        // journey has no arrival admission yet. No winner by arrival order.
-        if(tileProductivity&&events.Any(e=>e.Kind==SuefCalendarMotionKind.Arrive))
+        // Ordinary assignment consumes only the available remainder of a
+        // worker-turn. Resolve all arrivals together, never by worker ID.
+        // Explicit idle lasts this close; temporary work retains priority.
+        if(tileProductivity)
         {
             if(tileSpecialization is null)
-                throw new InvalidOperationException("Specialized migration requires the session's opening selection.");
-            var arrived=events.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive)
-                .Select(e=>e.Step.Worker).ToHashSet();
-            var explicitSelections=occupations.GroupBy(o=>o.Node).ToDictionary(g=>g.Key,g=>
-            {
-                var first=g.First();
-                if(g.Any(o=>o.Commodity!=first.Commodity||o.Occupation!=first.Occupation))
-                    throw new InvalidOperationException("Incompatible explicit productive orders on one tile.");
-                return new FoundationTileSpecialization(g.Key,first.Occupation,first.Commodity);
-            });
-            // Snapshot groups before changing any activity. An old
-            // selection remains binding even on an unoccupied tile.
-            var groups=fork.Current.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)
+                throw new InvalidOperationException("Specialized allocation requires the session opening selection.");
+            var primary=fundingProvider!.PrimaryProduction!;
+            var arrived=events.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>e.Step.Worker).ToHashSet();
+            var explicitIdle=local.Where(o=>o.Activity==PhysicalWorkerActivity.Other).Select(o=>o.Worker).ToHashSet();
+            var explicitWorkers=occupations.Select(o=>o.Worker).ToHashSet();
+            var proposals=occupations.ToLookup(o=>o.Node);
+            var installedByNode=installed.ToLookup(r=>r.Node);
+            var groups=fork.Current.Workers.Workers.Where(w=>w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
                 .GroupBy(w=>w.TacticalTileId!.Value).ToArray();
             foreach(var group in groups)
             {
-                if(!group.Any(w=>arrived.Contains(w.Id)))continue;
-                var selected=explicitSelections.GetValueOrDefault(group.Key)??tileSpecialization.Read(group.Key);
-                if(selected is null)
+                var people=group.ToArray();
+                var candidates=people.Where(w=>!explicitIdle.Contains(w.Id)&&cursor[w.Id]<whole).ToArray();
+                var running=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing&&!arrived.Contains(w.Id)&&
+                    !explicitWorkers.Contains(w.Id)).Select(w=>new FoundationTileSpecialization(group.Key,w.Occupation!.Value,w.Commodity))
+                    .Distinct().ToArray();
+                var requested=proposals[group.Key].Select(o=>new FoundationTileSpecialization(group.Key,o.Occupation,o.Commodity))
+                    .Distinct().ToArray();
+                if(running.Length>1||running.Length==1&&requested.Any(r=>r!=running[0]))
+                    throw new InvalidOperationException("Collective conversion requires compatible incumbent orders.");
+                if(candidates.Length==0)
                 {
-                    // A virgin tile with a stationary incumbent uses
-                    // that intent; otherwise all arriving intents must
-                    // agree. Conflicting arrivals all wait idle.
-                    var incumbent=group.Where(w=>!arrived.Contains(w.Id)).ToArray();
-                    var intents=(incumbent.Length==0?group.AsEnumerable():incumbent)
-                        .Select(w=>(Role:w.Occupation!.Value,Item:w.Commodity)).Distinct().ToArray();
-                    if(intents.Length==1)selected=new(group.Key,intents[0].Role,intents[0].Item);
-                }
-                foreach(var w in group.Where(w=>arrived.Contains(w.Id)))
-                    if(selected is null||w.Occupation!=selected.Occupation||w.Commodity!=selected.Item)
+                    // A final-microturn arrival has no work left. Do not
+                    // leave incompatible producing intent for next turn.
+                    foreach(var w in people.Where(w=>arrived.Contains(w.Id)&&w.Activity==PhysicalWorkerActivity.Producing))
                         fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
+                    continue;
+                }
+                if(requested.Length==0&&running.Length==1&&people.All(w=>w.Activity==PhysicalWorkerActivity.Producing&&
+                    !arrived.Contains(w.Id)))continue;
+                var authority=requested.Length==1?requested[0]:null;
+                var incumbent=running.SingleOrDefault();
+                var needs=authority is null&&incumbent is null?
+                    SuefTileOrdinaryAllocation.Need(demand,people,installedByNode[group.Key]):new Dictionary<CommodityId,ulong>();
+                var choice=SuefTileOrdinaryAllocation.Choose(beginning,primary,group.Key,
+                    candidates.Select(w=>new SuefTileAvailableLabor(w,whole-cursor[w.Id])).ToArray(),needs,
+                    authority,incumbent,marketSignals,requested.Length>1?requested.Select(r=>r.Item).ToHashSet():null).Selection;
+                if(choice is null)
+                {
+                    foreach(var w in people.Where(w=>arrived.Contains(w.Id)&&w.Activity==PhysicalWorkerActivity.Producing))
+                        fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
+                    continue;
+                }
+                // Already-committed stationary work is not reallocated.
+                // Completed arrivals with zero residual can inherit the
+                // selected intent for the next close without any output now.
+                foreach(var w in people.Where(w=>!explicitIdle.Contains(w.Id)&&(cursor[w.Id]<whole||arrived.Contains(w.Id))))
+                    if(w.Activity!=PhysicalWorkerActivity.Producing||w.Occupation!=choice.Occupation||w.Commodity!=choice.Item)
+                        fork.ApplyVerifiedLocalOccupation(w.Owner,w.Id,group.Key,choice.Occupation,choice.Item);
             }
         }
         // Independent clocks, no global serial worker time. A pending
@@ -477,10 +494,11 @@ internal sealed class SuefPhysicalCalendar
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:fundingProvider?.PrimaryProduction,
-            territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity);
+            territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity,
+            tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ProductionWorkers=productionOpening.Workers.Workers,ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryNauticalTraversals=nauticalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryNauticalTraversal>)Array.Empty<SuefMilitaryNauticalTraversal>(),MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ProductionWorkers=tileProductivity?fork.Current.Workers.Workers:productionOpening.Workers.Workers,ElectricalInstallation=electrical,IndustrialDemand=industrialReading,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryNauticalTraversals=nauticalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryNauticalTraversal>)Array.Empty<SuefMilitaryNauticalTraversal>(),MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
     }
 }

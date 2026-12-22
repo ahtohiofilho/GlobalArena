@@ -28,15 +28,19 @@ public sealed class SuefTileOccupationPreviewTests
         var session=new SuefConsecutiveEconomicSession(genesis,rules.Time,provider,rules.Settlement,rules.Cycle,
             specializeTiles:true,tileProductivity:true);
         var commands=Array.Empty<SuefFounderStep>();
-        session.Advance(commands);
+        var initial=session.Advance(commands);
+        Assert.Equal(PhysicalWorkerActivity.Producing,initial.State.Workers.Workers.Single(w=>w.Id==idle.Id).Activity);
+        // Explicit idle applies only to that turn. Next ordinary close
+        // and baseline estimate must both include the available worker.
+        session.Advance(commands,activityOrders:new[]{new SuefLocalActivityOrder(first.Owner,idle.Id,node,PhysicalWorkerActivity.Other)});
         var opening=session.Current;
         var selection=session.TileSpecialization;
         Assert.Throws<InvalidOperationException>(()=>session.PreviewTileOccupation(first.Owner,node,idle.Id,1));
         var read=session.PreviewTileOccupation(first.Owner,node,idle.Id,100);
-        Assert.Equal(2,read.Baseline.Count);
+        Assert.Equal(3,read.Baseline.Count);
         Assert.True(read.QuoteCount<=100);
         var join=Assert.Single(read.Options,o=>o.Item==first.Commodity);
-        Assert.Equal(idle.Id,Assert.Single(join.Orders).Worker);
+        Assert.Empty(join.Orders);
         var change=read.Options.First(o=>o.Item!=first.Commodity&&o.Occupation==PhysicalWorkerOccupation.Agriculture);
         Assert.Equal(3,change.Orders.Count);
         Assert.All(change.Orders,o=>Assert.Equal(change.Item,o.Commodity));

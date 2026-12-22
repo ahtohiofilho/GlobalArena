@@ -125,11 +125,11 @@ internal sealed class SuefTileNutritionHorizon
         {
             ulong cycle=checked(opening.Revision+1UL);
             var h=Diet(arm.Goods,cycle);
-            var assignments=(arm.Choice?.Orders??Array.Empty<SuefLocalOccupationOrder>()).ToDictionary(o=>o.Worker);
-            var assigned=people.Select(w=>assignments.TryGetValue(w.Id,out var o)?
-                new PhysicalWorkerRuntimeRecord(w.Id,w.Owner,w.CellId,o.Commodity,w.OutputMicroPerTurn,
-                    PhysicalWorkerActivity.Producing,w.DemandMultiplierMicro,w.TacticalTileId,o.Occupation,
-                    w.NatalNode,w.NatalCity,w.BirthWaitTurns,w.UniformCityDemography):w).ToArray();
+            var firstProduction=arm.Choice is null?first.BaselineProduction:
+                first.BaselineProduction.Where(r=>r.Node!=node).Concat(arm.Choice.Production).ToArray();
+            var assignments=firstProduction.ToDictionary(r=>r.Worker);
+            var assigned=people.Select(w=>assignments.TryGetValue(w.Id,out var row)?
+                SuefTileOrdinaryAllocation.Assign(w,new(row.Node,row.SliceOccupation!.Value,row.Commodity)):w).ToArray();
             var timeline=assigned.Select(w=>new FoundationPersistentWorkerSlice(w.Id,w.TacticalTileId!.Value,
                 0U,1_000_000U,w.Activity,w.Occupation!.Value,null)).ToArray();
             quotes=checked(quotes+assigned.Where(w=>w.Activity==PhysicalWorkerActivity.Producing)

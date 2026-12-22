@@ -70,20 +70,19 @@ public sealed class SuefTileMigrationAdmissionTests
         }
         var arrived=Arrive(session);
         var retained=Arrive(matching);
-        Assert.Equal(PhysicalWorkerActivity.Other,arrived.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Activity);
+        Assert.Equal(PhysicalWorkerActivity.Producing,arrived.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Activity);
+        Assert.Equal(first.Commodity,arrived.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Commodity);
         Assert.Equal(PhysicalWorkerActivity.Producing,retained.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Activity);
-        Assert.DoesNotContain(arrived.Witness.Timeline,s=>s.Worker==migrant.Id&&s.Activity==PhysicalWorkerActivity.Producing);
         if(!slow)
         {
             Assert.Contains(arrived.Witness.Timeline,s=>s.Worker==migrant.Id&&s.Node==node&&
-                s.Activity==PhysicalWorkerActivity.Other&&s.DurationMicro==500_000U);
+                s.Activity==PhysicalWorkerActivity.Producing&&s.DurationMicro==500_000U);
             Assert.Contains(retained.Witness.Timeline,s=>s.Worker==migrant.Id&&s.Node==node&&
                 s.Activity==PhysicalWorkerActivity.Producing&&s.DurationMicro==500_000U);
         }
         Assert.Equal(first.Commodity,session.TileSpecialization!.Read(node)!.Item);
         Assert.Equal(migrant.Commodity,session.TileSpecialization.Read(source)!.Item);
-        var joined=session.Advance(commands,occupationOrders:new[]{new SuefLocalOccupationOrder(owner,migrant.Id,node,
-            first.Occupation!.Value,first.Commodity)});
+        var joined=session.Advance(commands);
         Assert.Equal(PhysicalWorkerActivity.Producing,joined.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Activity);
         using var stream=new MemoryStream();
         SuefEconomicReplayArchive.Write(stream,session);stream.Position=0;
