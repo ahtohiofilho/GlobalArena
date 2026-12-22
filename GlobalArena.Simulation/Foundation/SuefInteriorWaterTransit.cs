@@ -1,0 +1,149 @@
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// This physical witness is intentionally separate from the current
+// nominal-tile route and border congestion ledger. It can be consumed
+// by an arrival-context-aware route search without making the same
+// seam a different capacity for every pair of incident contacts.
+internal sealed class SuefInteriorWaterTransit
+{
+    internal readonly record struct SeamKey(StrategicCellId Cell,int FirstFace,int SecondFace)
+    {
+        internal static SeamKey Of(StrategicCellId cell,int a,int b)
+            =>new(cell,Math.Min(a,b),Math.Max(a,b));
+    }
+    internal sealed record Passage(StrategicCellId From,StrategicCellId Through,StrategicCellId To,
+        SuefGeometricWater.Transit Geometry);
+    internal sealed record ChannelCargo(ulong CargoMicro,IReadOnlyList<int> Faces);
+    internal sealed record Receipt(Passage Passage,ulong CargoMicro,IReadOnlyList<ChannelCargo> Channels);
+    internal sealed record Load(SeamKey Resource,ulong CargoMicro,long WidthMicro);
+    internal sealed record Congestion(SeamKey Resource,long WidthMicro,ulong ReferenceCargoMicro,
+        ulong ObservedCargoMicro,ulong NextSurchargeHalfMicro);
+
+
+    private readonly SuefGeometricWater.Reading _world;
+    private readonly Dictionary<(StrategicCellId,StrategicCellId),SuefGeometricWater.Border> _borders=new();
+    private readonly Dictionary<SeamKey,long> _seams=new();
+
+    internal SuefInteriorWaterTransit(SuefGeometricWater.Reading world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        _world=world;
+        foreach(var b in world.Borders.Values.Where(b=>b.DirectPassage))
+        {
+            _borders.Add((b.First,b.Second),b);
+            _borders.Add((b.Second,b.First),b);
+        }
+        foreach(var tile in world.Tiles.Values.Where(t=>t.Open))
+            foreach(var s in tile.Seams.Where(s=>s.Cut.WidthMicro>0))
+                _seams.Add(SeamKey.Of(tile.Cell,s.First,s.Second),s.Cut.WidthMicro);
+    }
+
+    // Only actual positive adjacent water contacts; no inland teleport,
+    // point contact, same-border U-turn or hidden terrain permission.
+    internal Passage? Quote(StrategicCellId from,StrategicCellId through,StrategicCellId to)
+    {
+        if(from==to||from==through||to==through||!_world.Tiles.TryGetValue(through,out var tile)||
+            !tile.Open||!_borders.TryGetValue((from,through),out var entry)||
+            !_borders.TryGetValue((through,to),out var exit))return null;
+        var transit=tile.Corridor(entry.Edge,entry.Quarters,exit.Edge,exit.Quarters);
+        return transit.WidthMicro>0?new(from,through,to,transit):null;
+    }
+
+    // Divide cargo in proportion to the deterministic channel widths.
+    // Largest remainder uses canonical channel order; reverse traffic
+    // follows exactly the reversed same allocation. No unit is lost.
+    internal Receipt Allocate(Passage passage,ulong cargo)
+    {
+        if(cargo==0UL)throw new ArgumentOutOfRangeException(nameof(cargo));
+        var verified=Quote(passage.From,passage.Through,passage.To)
+            ??throw new ArgumentException("Unavailable interior passage.",nameof(passage));
+        if(!Same(verified.Geometry,passage.Geometry))
+            throw new ArgumentException("Foreign or altered interior passage.",nameof(passage));
+        var g=verified.Geometry;
+        var amounts=new ulong[g.Channels.Count];
+        var remainders=new ulong[g.Channels.Count];
+        ulong sum=0;
+        for(int i=0;i<amounts.Length;i++)
+        {
+            UInt128 numerator=(UInt128)cargo*(ulong)g.Channels[i].WidthMicro;
+            amounts[i]=checked((ulong)(numerator/(ulong)g.WidthMicro));
+            remainders[i]=checked((ulong)(numerator%(ulong)g.WidthMicro));
+            sum=checked(sum+amounts[i]);
+        }
+        ulong missing=cargo-sum;
+        foreach(int i in Enumerable.Range(0,amounts.Length).OrderByDescending(i=>remainders[i]).ThenBy(i=>i))
+        {
+            if(missing==0)break;
+            amounts[i]++;missing--;
+        }
+        if(missing!=0)throw new InvalidOperationException("Interior cargo allocation did not reconcile.");
+        return new(verified,cargo,Array.AsReadOnly(g.Channels.Select((c,i)=>
+            new ChannelCargo(amounts[i],c.Faces)).ToArray()));
+    }
+
+    private static bool Same(SuefGeometricWater.Transit a,SuefGeometricWater.Transit b)
+        =>a.Cell==b.Cell&&a.Entry==b.Entry&&a.Exit==b.Exit&&a.WidthMicro==b.WidthMicro&&
+            a.Channels.Count==b.Channels.Count&&a.Channels.Zip(b.Channels).All(p=>
+                p.First.WidthMicro==p.Second.WidthMicro&&p.First.Faces.SequenceEqual(p.Second.Faces));
+
+    // Audited cargo on different pairs, directions or sellers contributes
+    // to the very same seam. Borders are deliberately excluded here:
+    // they already have their own native resource and observation.
+    internal IReadOnlyList<Load> Project(IEnumerable<Receipt> traffic)
+    {
+        ArgumentNullException.ThrowIfNull(traffic);
+        var loads=new Dictionary<SeamKey,ulong>();
+        foreach(var receipt in traffic)
+        {
+            var verified=Allocate(receipt.Passage,receipt.CargoMicro);
+            if(verified.Channels.Count!=receipt.Channels.Count||
+                !verified.Channels.Zip(receipt.Channels).All(p=>p.First.CargoMicro==p.Second.CargoMicro&&
+                    p.First.Faces.SequenceEqual(p.Second.Faces)))
+                throw new ArgumentException("Altered interior cargo receipt.",nameof(traffic));
+            foreach(var channel in verified.Channels.Where(c=>c.CargoMicro>0))
+                for(int i=1;i<channel.Faces.Count;i++)
+                {
+                    var key=SeamKey.Of(verified.Passage.Through,channel.Faces[i-1],channel.Faces[i]);
+                    if(!_seams.ContainsKey(key))throw new InvalidOperationException("Unknown physical seam.");
+                    loads[key]=checked(loads.GetValueOrDefault(key)+channel.CargoMicro);
+                }
+        }
+        return Array.AsReadOnly(loads.OrderBy(p=>p.Key.Cell.Value).ThenBy(p=>p.Key.FirstFace)
+            .ThenBy(p=>p.Key.SecondFace).Select(p=>new Load(p.Key,p.Value,_seams[p.Key])).ToArray());
+    }
+
+    // Detached next-price witness. A single half-sea rate is a diagnostic
+    // reference, NOT an extra free-flow charge for each triangle crossed.
+    // Actual route quotation must allocate the existing sea distance
+    // and aggregate only interior surcharges at the right transit.
+    internal IReadOnlyList<Congestion> Next(IEnumerable<Receipt> traffic,ulong referenceCargo,
+        uint sensitivity,ulong seaHalfRate,uint relaxation,
+        IReadOnlyDictionary<SeamKey,ulong>? prior=null)
+    {
+        _=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(SuefGeometricCrossing.Scale,
+            SuefGeometricCrossing.Scale,referenceCargo);
+        if(seaHalfRate==0UL||relaxation==0U||
+            sensitivity>FoundationCapitalSensitiveCongestionPreview.SensitivityScale)
+            throw new ArgumentException("Require existing positive aquatic rate and valid relaxation.");
+        if(prior is not null&&prior.Keys.Any(k=>!_seams.ContainsKey(k)))
+            throw new ArgumentException("Foreign interior surcharge history.",nameof(prior));
+        var observed=Project(traffic).ToDictionary(l=>l.Resource,l=>l.CargoMicro);
+        var keys=observed.Keys.Union(prior?.Keys??Enumerable.Empty<SeamKey>()).OrderBy(k=>k.Cell.Value)
+            .ThenBy(k=>k.FirstFace).ThenBy(k=>k.SecondFace);
+        var result=new List<Congestion>();
+        foreach(var key in keys)
+        {
+            long width=_seams[key];
+            ulong capacity=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,
+                SuefGeometricCrossing.Scale,referenceCargo);
+            ulong load=observed.GetValueOrDefault(key);
+            ulong next=FoundationCapitalSensitiveCongestionPreview.NextSurcharge(seaHalfRate,
+                prior?.GetValueOrDefault(key)??0UL,load,capacity,sensitivity,relaxation);
+            result.Add(new(key,width,capacity,load,next));
+        }
+        return result.AsReadOnly();
+    }
+
+}
