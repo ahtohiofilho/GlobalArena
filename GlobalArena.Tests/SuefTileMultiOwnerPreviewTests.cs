@@ -123,7 +123,34 @@ public sealed class SuefTileMultiOwnerPreviewTests
         Assert.Same(opening,session.Current);
         Assert.True(horizon.IsCurrent);
         Assert.True(read.IsCurrent);
-        session.Advance(commands);
+        var selected=horizon.Improvement;
+        var expectedOrders=selected?.First.Choice?.Orders??Array.Empty<SuefLocalOccupationOrder>();
+        Assert.Equal(expectedOrders.ToArray(),horizon.SelectOrders(BigInteger.Zero).ToArray());
+        Assert.Empty(horizon.SelectOrders(BigInteger.Max(BigInteger.Zero,
+            (selected?.Result(owner)??horizon.Baseline.Result(owner))-horizon.Baseline.Result(owner))));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>horizon.SelectOrders(-BigInteger.One));
+
+        var control=session.ForkForDiagnostics();
+        Assert.Throws<InvalidOperationException>(()=>control.AdvanceWithTileNutritionHorizon(horizon,BigInteger.Zero,commands));
+        var controlClose=control.Advance(commands,occupationOrders:expectedOrders);
+        var manual=session.ForkForDiagnostics();
+        var manualPaths=manual.CaptureMultiOwnerTerritorialPaths(2,2L,int.MaxValue);
+        var manualHorizon=manual.PreviewTileNutritionHorizon(manualPaths,owner,node,first.Id,100,1000L);
+        var explicitOrders=change.Choice!.Orders;
+        var explicitControl=session.ForkForDiagnostics().Advance(commands,occupationOrders:explicitOrders);
+        var manualClose=manual.AdvanceWithTileNutritionHorizon(manualHorizon,BigInteger.Zero,commands,
+            occupationOrders:explicitOrders);
+        Assert.True(manualClose.DeferredForExplicitOrders);
+        Assert.Empty(manualClose.SubmittedAutomaticOrders);
+        Assert.Equal(explicitControl.Hash,manualClose.Publication.Hash);
+        Assert.Same(opening,session.Current);
+
+        var automaticClose=session.AdvanceWithTileNutritionHorizon(horizon,BigInteger.Zero,commands);
+        Assert.False(automaticClose.DeferredForExplicitOrders);
+        Assert.Equal(expectedOrders.ToArray(),automaticClose.SubmittedAutomaticOrders.ToArray());
+        Assert.Equal(controlClose.Hash,automaticClose.Publication.Hash);
+        Assert.Equal(control.SpecializationDigest,session.SpecializationDigest);
+        Assert.Throws<InvalidOperationException>(()=>session.AdvanceWithTileNutritionHorizon(horizon,BigInteger.Zero,commands));
         Assert.False(read.IsCurrent);
         Assert.False(horizon.IsCurrent);
         Assert.Throws<InvalidOperationException>(()=>read.RequireMatches(session));

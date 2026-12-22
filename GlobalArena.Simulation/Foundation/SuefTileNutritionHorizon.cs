@@ -26,6 +26,7 @@ internal sealed class SuefTileNutritionHorizon
 {
     private readonly SuefConsecutiveEconomicSession _session;
     private readonly WorldState _opening;
+    internal CivilizationId Owner {get;}
     internal SuefTileHorizonCase Baseline {get;}
     internal IReadOnlyList<SuefTileHorizonCase> Options {get;}
     internal IReadOnlyList<CommodityId> UnpricedOptions {get;}
@@ -39,12 +40,22 @@ internal sealed class SuefTileNutritionHorizon
         CivilizationId owner,SuefTileHorizonCase baseline,SuefTileHorizonCase[] options,
         CommodityId[] unpriced,int quotes,long checks,long bound)
     {
-        _session=session;_opening=opening;Baseline=baseline;Options=Array.AsReadOnly(options);
+        _session=session;_opening=opening;Owner=owner;Baseline=baseline;Options=Array.AsReadOnly(options);
         UnpricedOptions=Array.AsReadOnly(unpriced);QuoteCount=quotes;BuyerChecks=checks;BuyerCheckBound=bound;
         // Strict two-close improvement. Zero-H deterioration is reported
         // separately, not an additional penalty or arbitrary threshold.
         Improvement=options.Where(o=>o.First.Choice!.Orders.Count>0&&o.Result(owner)>baseline.Result(owner))
             .OrderByDescending(o=>o.Result(owner)).ThenBy(o=>o.First.Choice!.Item.Value).FirstOrDefault();
+    }
+
+    // Selection is bound to the original immutable forecast, not a
+    // caller-supplied alternative or claimed financial result.
+    internal IReadOnlyList<SuefLocalOccupationOrder> SelectOrders(BigInteger marginScaled)
+    {
+        if(marginScaled.Sign<0)throw new ArgumentOutOfRangeException(nameof(marginScaled));
+        if(Improvement is not { } choice||choice.Result(Owner)-Baseline.Result(Owner)<=marginScaled)
+            return Array.Empty<SuefLocalOccupationOrder>();
+        return choice.First.Choice!.Orders;
     }
 
     internal void RequireMatches(SuefConsecutiveEconomicSession session)
