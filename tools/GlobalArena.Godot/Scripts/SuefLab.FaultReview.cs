@@ -195,6 +195,44 @@ public partial class SuefLab
                 _player.CaptureContinuation().OpeningHash!=before||_state.Turn!=0UL)
                 throw new InvalidOperationException("Review did not restore geometry and authority.");
             GD.Print($"GA_SUEF_FAULT_REVIEW_PASS tiles={count} faces={faces} walls={walls} restored=true locked=true authority=true");
+            // Exercise the same real renderer with only two disclosed
+            // banks and no prepared world reference. Detached diagnostic,
+            // not a change to the player's accepted exploration.
+            var split=prepared.Relief.SplitEdges.Select(id=>prepared.Topology.Edges[checked((int)id.Value-1)])
+                .Where(e=>e.IncidentCellIds.All(id=>prepared.SurfaceAt(id)==FoundationFineSurfaceKind.Land))
+                .OrderByDescending(e=>Math.Abs(prepared.Relief.Bank(e.Id,e.IncidentCellIds[0]).At(2)-
+                    prepared.Relief.Bank(e.Id,e.IncidentCellIds[1]).At(2))).First();
+            var rows=on.Tiles.Where(t=>split.IncidentCellIds.Contains(t.State.Tile.FineStrategicCellId)).Select(t=>
+            {
+                var id=t.State.Tile.FineStrategicCellId;
+                var banks=prepared.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Select(eid=>
+                {
+                    var edge=prepared.Topology.Edges[checked((int)eid.Value-1)];
+                    var p=prepared.Relief.Bank(eid,id);long sea=prepared.Geography.SeaLevelRaw;
+                    return new SuefMapReliefBank(new(prepared.Topology.Parameters,eid),edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
+                        new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea));
+                }).ToArray();
+                return t with {State=t.State with {KnownByScouts=true,UnitVisible=true},ReliefBanks=banks};
+            }).ToArray();
+            var vertices=rows.SelectMany(t=>t.Boundary).ToHashSet();
+            var scoped=on with {FaultReview=null,GeographyReview=false,Tiles=rows,
+                PhysicalVertices=on.PhysicalVertices.Where(v=>vertices.Contains(v.Id)).ToArray(),
+                Rivers=Array.Empty<SuefMapRiver>()};
+            var nav=new CanonicalNorthUpNavigation();
+            nav.SetCenter(V(rows[0].Center),NorthAxis);
+            var size=_canvas.Size;float scale=Math.Max(20f,Math.Min(size.X,size.Y))*scoped.Physical.M*0.15f*_tacticalZoom;
+            LocalView ScopedFrame(SuefPlayerMap map)=>renderer.Frame(map,size,nav.Center(NorthAxis),ViewNorth(nav),
+                _tacticalZoom,()=>ProjectAt(size*0.5f,scale,false,nav,source:map),_perf);
+            var pair=ScopedFrame(scoped);
+            if(pair.Tiles.Count!=2||renderer.FaultWallFaces==0)
+                throw new InvalidOperationException("Scoped renderer lost the disclosed fault.");
+            renderer.VerifyFaultWallMaterial();
+            var single=ScopedFrame(scoped with {Tiles=rows.Take(1).ToArray()});
+            if(single.Tiles.Count!=1||renderer.FaultWallFaces!=0)
+                throw new InvalidOperationException("Scoped renderer exposed an unknown opposite bank.");
+            ScopedFrame(scoped);renderer.VerifyFaultWallMaterial();
+            ReliefPresentation();
+            GD.Print("GA_SUEF_SCOPED_RELIEF_PASS pair=true hidden_bank=false restored=true");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
