@@ -174,7 +174,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             $"GA_TIER_RIVERS seed={seed} model={model} native={nativeRivers.Count} disabled={oldIds.Count} disabled_mask_delta={nativeDelta} disabled_flow_delta={flowDelta} fault={newIds.Count} fault_links={newRivers.Rivers.Count} fault_split={newIds.Count(split.Contains)} parallel_edges={newRivers.ParallelPhysicalEdges} vertical_witnesses={newRivers.VerticalWitnesses.Count} connected_lakes={newRivers.ConnectedLakes} same_lake_returns={newRivers.SameLakeReturns}"));
         var oldSoil=off.Soil;var newSoil=on.Soil;
         var refs=config.Rules.Production;
-        var oldOutput=offConsumers.Production;var newOutput=onConsumers.Production;
+        var oldOutput=SuefTierPrimaryProductionLab.Read(off.Geography,off.Soil,refs);var newOutput=onConsumers.Production;
         var crops=CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U));
         var wood=new CommodityId(1U);var stone=new CommodityId(2U);
         var nativeProduction=new SuefPrimaryProduction(prepared,refs,crops,wood,stone);
@@ -350,7 +350,11 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             var faultFounders=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
             disabledFounders.Require(offConsumers);faultFounders.Require(onConsumers);
             Assert.Throws<InvalidOperationException>(()=>faultFounders.Require(offConsumers));
-            Assert.True(nativeFounders.Workers.SequenceEqual(disabledFounders.Workers));
+            // Disabling faults preserves geography, not the superseded economic slope law.
+            Assert.Equal(nativeFounders.Workers.Count,disabledFounders.Workers.Count);
+            Assert.All(disabledFounders.Workers,w=>Assert.Equal(FoundationFineSurfaceKind.Land,
+                off.SurfaceAt(w.TacticalTileId!.Value.FineStrategicCellId)));
+            Assert.True(disabledFounders.Workers.SequenceEqual(SuefNewGame.PlaceFaultFounders(offConsumers,config.Roster,foodOnly,minimum).Workers));
             Assert.Equal(nativeFounders.Workers.Count,faultFounders.Workers.Count);
             Assert.Equal(faultFounders.Workers.Count,faultFounders.Workers.Select(w=>w.TacticalTileId).Distinct().Count());
             foreach(var w in faultFounders.Workers)
@@ -374,7 +378,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             var repeated=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,foodOnly,minimum);
             Assert.True(repeated.Workers.SequenceEqual(faultFounders.Workers));
             Console.WriteLine(FormattableString.Invariant(
-                $"GA_FAULT_FOUNDERS seed={seed} model={model} food_only={foodOnly} count={faultFounders.Workers.Count} changed_sites={nativeFounders.Workers.Zip(faultFounders.Workers,(a,b)=>a.TacticalTileId!=b.TacticalTileId).Count(x=>x)} disabled_exact=true"));
+                $"GA_FAULT_FOUNDERS seed={seed} model={model} food_only={foodOnly} count={faultFounders.Workers.Count} changed_sites={nativeFounders.Workers.Zip(faultFounders.Workers,(a,b)=>a.TacticalTileId!=b.TacticalTileId).Count(x=>x)} disabled_geography_exact=true"));
         }
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
