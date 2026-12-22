@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
@@ -50,6 +51,31 @@ public sealed class SuefTileMigrationAdmissionTests
             specializeTiles:true,tileProductivity:true);
         var commands=Array.Empty<SuefFounderStep>();
         var session=Start();session.Advance(commands);
+        var opening=session.Current;
+        Assert.Throws<InvalidOperationException>(()=>session.AssessTileMigration(step,4_000_000UL,BigInteger.Zero,1));
+        var estimate=session.AssessTileMigration(step,4_000_000UL,BigInteger.Zero,200);
+        Assert.Equal(time.DurationMicro(effort),estimate.DelayMicro);
+        Assert.InRange(estimate.QuoteCount,1,estimate.QuoteBound);
+        Assert.Same(opening,session.Current);
+        Assert.True(estimate.IsCurrent);
+        Assert.Equal(first.Commodity,Assert.Single(estimate.Arrive.Production,r=>r.Worker==migrant.Id).Commodity);
+        Assert.Equal(node,Assert.Single(estimate.Arrive.Production,r=>r.Worker==migrant.Id).Node);
+        Assert.DoesNotContain(estimate.Travel.Production,r=>r.Worker==migrant.Id);
+        Assert.Equal(estimate.Stay.Markets.Where(r=>r.Node==source).Select(r=>r.DemandMicro),
+            estimate.Travel.Markets.Where(r=>r.Node==source).Select(r=>r.DemandMicro));
+        var stationary=session.ForkForDiagnostics();
+        Assert.Throws<InvalidOperationException>(()=>estimate.RequireMatches(stationary));
+        var stayed=stationary.Advance(commands);
+        foreach(var market in estimate.Stay.Markets)
+            Assert.Equal(market.OwnSupplyMicro,stayed.Witness.Supply.Where(l=>l.Tile==market.Node&&l.Commodity==market.Item)
+                .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)));
+        if(estimate.Score is { } score)
+        {
+            ulong delay=Math.Min(4_000_000UL,estimate.DelayMicro);
+            Assert.Equal((estimate.Arrive.ReceiptProxyScaled-estimate.Stay.ReceiptProxyScaled)*(4_000_000UL-delay)-
+                (estimate.Stay.ReceiptProxyScaled-estimate.Travel.ReceiptProxyScaled)*delay,score.IncrementalMoneyNumerator);
+            Assert.Equal(BigInteger.Zero,score.Quote.UpfrontMoneyScaled);
+        }
         var matching=Start();
         matching.Advance(commands,occupationOrders:new[]{new SuefLocalOccupationOrder(owner,migrant.Id,source,
             first.Occupation!.Value,first.Commodity)});
@@ -69,6 +95,8 @@ public sealed class SuefTileMigrationAdmissionTests
             return close;
         }
         var arrived=Arrive(session);
+        Assert.False(estimate.IsCurrent);
+        Assert.Throws<InvalidOperationException>(()=>estimate.RequireMatches(session));
         var retained=Arrive(matching);
         Assert.Equal(PhysicalWorkerActivity.Producing,arrived.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Activity);
         Assert.Equal(first.Commodity,arrived.State.Workers.Workers.Single(w=>w.Id==migrant.Id).Commodity);

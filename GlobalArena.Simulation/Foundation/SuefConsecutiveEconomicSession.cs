@@ -886,11 +886,20 @@ internal sealed class SuefConsecutiveEconomicSession
         return new(publication,batch.Decisions,Array.AsReadOnly(deferred));
     }
 
+    internal SuefTileMigrationEstimate AssessTileMigration(SuefFounderStep step,ulong horizonMicro,
+        BigInteger minimumCashScaled,int maxQuotes)
+    {
+        if(!TileProductivity||_tileSpecialization is null)
+            throw new InvalidOperationException("Require specialized tile productivity.");
+        return SuefTileMigrationEstimate.Prepare(this,_physical,_settlement.Demand,_time,step,
+            horizonMicro,minimumCashScaled,maxQuotes);
+    }
+
     internal SuefMarginalMigrationAssessment AssessMarginalMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)
     {
-        if(_provider.TerritorialProduction is not null)
-            throw new InvalidOperationException("Migration estimator requires territorial allocation integration.");
+        if(TileProductivity||_provider.TerritorialProduction is not null)
+            throw new InvalidOperationException("Migration estimator requires the matching territorial allocation profile.");
         return SuefMarginalMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
             step,horizonMicro,minimumCashScaled);
     }
@@ -899,8 +908,8 @@ internal sealed class SuefConsecutiveEconomicSession
     internal SuefMigrationAssessment AssessMigration(SuefFounderStep step,ulong horizonMicro,
         System.Numerics.BigInteger minimumCashScaled)
     {
-        if(_provider.TerritorialProduction is not null)
-            throw new InvalidOperationException("Migration estimator requires territorial allocation integration.");
+        if(TileProductivity||_provider.TerritorialProduction is not null)
+            throw new InvalidOperationException("Migration estimator requires the matching territorial allocation profile.");
         return SuefMigrationAssessment.Evaluate(_physical,_previous,_provider,_settlement.Demand,_time,
             step,horizonMicro,minimumCashScaled);
     }
