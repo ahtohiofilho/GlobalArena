@@ -52,13 +52,14 @@ public sealed class SuefRecomposedOpportunityDiscoveryTests
             SuefTileFinalistObjective.CashAndSurvivingCapital,13,ProductiveInvestmentMoneyMicro:amount);
         var actual=opening.AdvanceWithDiscoveredFinalists(request);
         Assert.Equal(SuefTerritorialAutomationStatus.Planned,actual.Status);
-        Assert.NotNull(actual.Migration);Assert.NotNull(actual.Investment);Assert.True(actual.GrowthNominated);
-        Assert.Equal(owner,actual.Migration!.Owner);
+        Assert.True(actual.Migration.HasValue);Assert.NotNull(actual.Investment);Assert.True(actual.GrowthNominated);
+        var migration=actual.Migration.Value;
+        Assert.Equal(owner,migration.Owner);
         Assert.Equal(owner,actual.Investment!.Funding.Investor);
-        Assert.True(opening.Fork().RequireKnownTimedEdge(actual.Migration!).IsValid);
+        Assert.True(opening.Fork().RequireKnownTimedEdge(migration).IsValid);
         if(provider.Primary.Minerals is not null)
             Assert.Contains(opening.State.SuefExploration!.Observations.Where(o=>o.Owner==owner),
-                o=>o.VisitedTiles.Contains(actual.Migration!.Target));
+                o=>o.VisitedTiles.Contains(migration.Target));
         Assert.Equal(3,actual.Decision!.Choices.Count);
         Assert.Null(actual.Decision.Selected);
         Assert.InRange(actual.Decision.NativeCloseCount,12,13);
