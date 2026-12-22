@@ -5,6 +5,40 @@ using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
+// Immutable detached inputs shared by all estimates in a single search.
+// The caller cannot supply routes, observations, or a replacement census.
+internal sealed class SuefTileMigrationInputs
+{
+    private readonly SuefConsecutiveEconomicSession _session;
+    private readonly WorldState _opening;
+    private readonly CivilizationId _owner;
+    internal ILookup<PhysicalTacticalTileId,PhysicalWorkerRuntimeRecord> Residents {get;}
+    internal IReadOnlySet<PhysicalTacticalTileId> Visible {get;}
+    internal ILookup<PhysicalTacticalTileId,FoundationPhysicalPresenceDemand> Installed {get;}
+    internal SuefMarketSignals? SelectionSignals {get;}
+    internal SuefMarketSignals ReceiptSignals {get;}
+
+    internal SuefTileMigrationInputs(SuefConsecutiveEconomicSession session,CivilizationId owner)
+    {
+        _session=session;_opening=session.Current;_owner=owner;
+        var prior=session.LatestAccepted??throw new InvalidOperationException("Require accepted migration opening.");
+        var provider=session.CurrentProvider;
+        Residents=_opening.Workers.Workers.Where(w=>w.TacticalTileId.HasValue).ToLookup(w=>w.TacticalTileId!.Value);
+        Visible=session.VisibilityFor(owner).UnitVisible.ToHashSet();
+        Installed=(provider.InventoryDemand is { } inventory?
+            SuefInstalledDemand.Project(_opening,provider,inventory).Demand:Array.Empty<FoundationPhysicalPresenceDemand>())
+            .ToLookup(r=>r.Node);
+        ReceiptSignals=SuefMarketSignals.From(prior.Witness.Demand,prior.Witness.Supply,prior.Witness.Lines);
+        SelectionSignals=provider.MarketEventThresholdBasisPoints.HasValue?ReceiptSignals:null;
+    }
+
+    internal void RequireMatches(SuefConsecutiveEconomicSession session,CivilizationId owner)
+    {
+        if(!ReferenceEquals(session,_session)||!ReferenceEquals(_opening,session.Current)||owner!=_owner)
+            throw new InvalidOperationException("Foreign or stale migration search inputs.");
+    }
+}
+
 internal sealed record SuefTileMigrationScenario(
     IReadOnlyList<FoundationTemporalPhysicalProduction> Production,
     IReadOnlyList<SuefMigrationLocalMarket> Markets,BigInteger ReceiptProxyScaled);
@@ -43,9 +77,11 @@ internal sealed class SuefTileMigrationEstimate
             throw new InvalidOperationException("Foreign or stale tile migration evidence.");
     }
 
+    internal static int TechnicalQuoteBound(FoundationActivityCommodityDemandPolicy demand)=>checked(6*(demand.Commodities.Count+1));
+
     internal static SuefTileMigrationEstimate Prepare(SuefConsecutiveEconomicSession session,Session physical,
         FoundationActivityCommodityDemandPolicy demand,SuefPhysicalCalendarPolicy time,SuefFounderStep step,
-        ulong horizonMicro,BigInteger minimumCashScaled,int maxQuotes)
+        ulong horizonMicro,BigInteger minimumCashScaled,int maxQuotes,SuefTileMigrationInputs? inputs=null)
     {
         if(horizonMicro==0UL||minimumCashScaled.Sign<0||maxQuotes<=0)
             throw new ArgumentException("Require positive horizon and quote budget and nonnegative reserve.");
@@ -65,30 +101,26 @@ internal sealed class SuefTileMigrationEstimate
         // Authorize actual known crossing before inspecting destination.
         var crossing=physical.QuoteTimedStep(step,includeLegacyEffort:!time.PhysicalGroundEffort);
         ulong delay=time.DurationMicro(crossing,provider);
-        var visible=session.VisibilityFor(step.Owner).UnitVisible.ToHashSet();
-        if(!visible.Contains(step.Target))
+        int bound=TechnicalQuoteBound(demand);
+        if(maxQuotes<bound)throw new InvalidOperationException("Tile migration quote budget exceeded.");
+        inputs??=new SuefTileMigrationInputs(session,step.Owner);
+        inputs.RequireMatches(session,step.Owner);
+        if(!inputs.Visible.Contains(step.Target))
             throw new ArgumentException("Require current unit-visible destination.");
         var nodes=new[]{step.Origin,step.Target};
-        var residents=opening.Workers.Workers.Where(w=>w.TacticalTileId is { } n&&nodes.Contains(n)).ToArray();
+        var residents=inputs.Residents[step.Origin].Concat(inputs.Residents[step.Target]).ToArray();
         if(residents.Any(w=>w.Owner!=step.Owner||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)))
             throw new ArgumentException("Require own or empty stationary endpoints.");
         // No mineral forecast for a destination which cannot yet be
         // prospectively inspected. Do not price a restricted catalogue
         // and mistake its result for the actual full ordinary selection.
-        if(primary.Minerals is not null&&!SuefMigrationAssessment.HasLocalMineralEvidence(opening,step.Owner,step.Target))
+        if(primary.Minerals is not null&&!inputs.Residents[step.Target].Any(w=>w.Owner==step.Owner&&
+            w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))
             throw new ArgumentException("Mineral-profile estimate requires locally assessed destination.");
-        int bound=checked(6*(demand.Commodities.Count+1));
-        if(maxQuotes<bound)throw new InvalidOperationException("Tile migration quote budget exceeded.");
-        var installed=provider.InventoryDemand is { } inventory?
-            SuefInstalledDemand.Project(opening,provider,inventory).Demand.Where(r=>nodes.Contains(r.Node)).ToArray():
-            Array.Empty<FoundationPhysicalPresenceDemand>();
-        var byNode=installed.ToLookup(r=>r.Node);
-        var signals=SuefTileOrdinaryAllocation.Signals(session);
-        // Match ordinary choice on empty tiles. For receipt scoring reuse
-        // accepted supplier-local market observations even when event
-        // detection is disabled. Missing observations use the local proxy.
-        var receipts=signals??SuefMarketSignals.From(previous.Witness.Demand,previous.Witness.Supply,previous.Witness.Lines);
+        var byNode=inputs.Installed;
+        var signals=inputs.SelectionSignals;
+        var receipts=inputs.ReceiptSignals;
         var other=residents.Where(w=>w.Id!=worker.Id).ToArray();
         int quotes=0;
         SuefTileMigrationScenario Scenario(PhysicalTacticalTileId residence,bool working)
