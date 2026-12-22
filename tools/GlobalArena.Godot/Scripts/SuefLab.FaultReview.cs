@@ -64,6 +64,7 @@ public partial class SuefLab
             await Capture("fault-review-atlas");
             Execute(ToggleMap);
             var view=ReliefPresentation();var renderer=_playerRelief!;
+            if(!renderer.CoastalBeach)throw new InvalidOperationException("Homologated shore material is not the default.");
             int count=view.Tiles.Count,faces=renderer.SubmittedFaces,walls=renderer.FaultWallFaces;
             if(count==0||walls==0||faces<=walls)throw new InvalidOperationException("No actual local fault geometry.");
             var focus=_navigation.Center(NorthAxis);
@@ -116,6 +117,10 @@ public partial class SuefLab
             _navigation.SetCenter(V(prepared.Geometry.GetCell(shore.IncidentCellIds.Single(prepared.Geography.Ocean.Contains)).Center),NorthAxis);
             ReliefPresentation();
             var shoreFocus=_navigation.Center(NorthAxis);
+            string defaultTint=renderer.CoastalGeometryWitness(includeTint:true);
+            if(renderer.SubmittedShoreBedFaces==0)throw new InvalidOperationException("Default coastal material not submitted.");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
             string geometry=renderer.CoastalGeometryWitness(),originalTint=renderer.CoastalGeometryWitness(includeTint:true);
             int shoreFaces=renderer.SubmittedFaces,trees=renderer.SubmittedTreeInstances;
             if(renderer.SubmittedShoreBedFaces!=0)throw new InvalidOperationException("Original coast has experimental bedrock.");
@@ -134,6 +139,7 @@ public partial class SuefLab
             int sand=renderer.ExposedSandFaces,rock=renderer.ExposedRockFaces,bedFaces=renderer.SubmittedShoreBedFaces;
             renderer.VerifyShoreBedMaterial();
             var bedWitness=renderer.CoastalGeometryWitness(includeTint:true);
+            if(bedWitness!=defaultTint)throw new InvalidOperationException("Default shore material differs from homologated A/B arm.");
             _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
             ReliefPresentation();
             if(renderer.CoastalBeach||renderer.CoastalGeometryWitness()!=geometry||
@@ -144,10 +150,8 @@ public partial class SuefLab
             ReliefPresentation();
             if(renderer.CoastalGeometryWitness(includeTint:true)!=bedWitness)
                 throw new InvalidOperationException("Coastal bedrock field is not reproducible.");
-            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
-            ReliefPresentation();
             _navigation.SetCenter(focus,NorthAxis);ReliefPresentation();
-            GD.Print($"GA_SUEF_COAST_AB_PASS sand={sand} rock={rock} bed_faces={bedFaces} geometry=true restored=true");
+            GD.Print($"GA_SUEF_COAST_AB_PASS sand={sand} rock={rock} bed_faces={bedFaces} default=bedrock geometry=true restored=true");
             ToggleFaultReview();var off=ReliefPresentation();
             if(renderer.FaultWallFaces!=0||off.Tiles.Count!=count||DisplayMap.FaultReview!.FaultsEnabled)
                 throw new InvalidOperationException("Disabled comparison changed footprint or retained walls.");
