@@ -54,6 +54,33 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
+    public void GeometricCrossingMeasuresGradeLengthAndReversesWithoutNewWallCharge()
+    {
+        var flat=new SuefGeometricCrossing.Reading(1,new(500_000,0),0,new(500_000,0));
+        var steep=new SuefGeometricCrossing.Reading(1,new(500_000,500_000),0,new(500_000,-500_000));
+        var shortSlope=steep with {First=new(250_000,500_000)};
+        Assert.Equal(0L,flat.ResistanceRaw(100_000));
+        Assert.Equal(1_000_000L,steep.GradeIndexRaw);
+        Assert.Equal(1_414_212L,steep.PathLengthMicro);
+        Assert.True(shortSlope.ResistanceRaw(100_000)>steep.ResistanceRaw(100_000));
+        var wall=steep with {JumpRaw=100_000};
+        Assert.Equal(1_200_000L,wall.ResistanceRaw(100_000));
+        Assert.Equal(wall.AscentRaw,wall.Reverse().DescentRaw);
+        Assert.Equal(wall.Reverse().Reverse(),wall);
+        Assert.Equal(wall.PathLengthMicro,wall.Reverse().PathLengthMicro);
+        var op=new FoundationNaturalLogisticsCostPreview(250_000,250_000,100_000,100_000,125_000,true)
+            {SampledCrossingRelief=true};
+        var capital=new FoundationMonetaryConstructionPolicy(100,200,100,1000,true){SampledLandRelief=true};
+        var a=SuefFaultLogisticsQuoteLab.Ground(op,capital,flat,100_000,0,1_000_000,0,1_000_000,0);
+        var b=SuefFaultLogisticsQuoteLab.Ground(op,capital,steep,100_000,0,1_000_000,0,1_000_000,0);
+        var c=SuefFaultLogisticsQuoteLab.Ground(op,capital,wall,100_000,0,1_000_000,0,1_000_000,0);
+        Assert.Equal(250_000UL,a.Rate);Assert.Equal(100UL,a.CapitalReference);
+        Assert.Equal(500_000UL,b.Rate);Assert.Equal(1100UL,b.CapitalReference);
+        Assert.Equal(550_000UL,c.Rate);Assert.Equal(1310UL,c.CapitalReference);
+        Assert.Equal(c,SuefFaultLogisticsQuoteLab.Ground(op,capital,wall.Reverse(),100_000,0,1_000_000,0,1_000_000,0));
+    }
+
+    [Fact]
     public void ActualPreparedFaultFanProducesAreaWeightedImmutableMetrics()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -77,6 +104,28 @@ public sealed class SuefGeometricTerrainTests
             digest.AppendData(bytes);
         }
         Console.WriteLine("GA_GEOMETRIC_ROCK_DIGEST "+Convert.ToHexString(digest.GetHashAndReset()));
+        using var paths=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        int crossings=0;
+        foreach(var edge in world.Topology.Edges)
+        {
+            var a=edge.IncidentCellIds[0];var b=edge.IncidentCellIds[1];
+            if(world.SurfaceAt(a)!=FoundationFineSurfaceKind.Land||world.SurfaceAt(b)!=FoundationFineSurfaceKind.Land)continue;
+            var p=SuefGeometricCrossing.Ground(world.Geometry,world.Relief,a,b,edge.Id,
+                edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],100_000);
+            var q=SuefGeometricCrossing.Ground(world.Geometry,world.Relief,b,a,edge.Id,
+                edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],100_000);
+            Assert.Equal(p.Reverse(),q);
+            crossings++;
+            foreach(long value in new[]{(long)p.Sample,p.First.RunMicro,p.First.DeltaRaw,p.JumpRaw,p.Second.RunMicro,p.Second.DeltaRaw,p.ResistanceRaw(100_000)})
+            {
+                var bytes=new byte[8];
+                System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(bytes,value);
+                paths.AppendData(bytes);
+            }
+        }
+        Assert.True(crossings>0);
+        Console.WriteLine($"GA_GEOMETRIC_CROSSING_DIGEST {Convert.ToHexString(paths.GetHashAndReset())} crossings={crossings}");
+
 
         Assert.Equal(world.Topology.Cells.Count,read.Count);
         Assert.All(read,t=>
