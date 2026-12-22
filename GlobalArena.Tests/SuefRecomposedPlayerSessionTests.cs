@@ -1,0 +1,78 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefRecomposedPlayerSessionTests
+{
+    [Fact]
+    public void HumanProjectionAndSubmissionUseOnlyAcceptedRecomposedState()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World,SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,config.Rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,config.Rules.Nutrition);
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        var none=Array.Empty<SuefFounderStep>();
+        var opening=SuefRecomposedFirstPublication.Publish(source,none,config.Rules.Time,provider,
+            config.Rules.Settlement,config.Rules.Cycle);
+        var owner=config.Human;
+        var policy=new SuefRecomposedCollectiveDiscoveryRequest(config.Roster.Civilizations.Where(o=>o!=owner)
+            .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,BigInteger.Pow(10,100),
+                SuefTileFinalistObjective.CashAndSurvivingCapital,4,EnableMigration:false,
+                EnableGrowth:false,EnableConversion:true)).ToArray(),4);
+        var host=new SuefRecomposedCivilianHost(opening,owner,policy);
+        var player=new SuefRecomposedPlayerSession(host);
+        var read=player.Read();
+        Assert.Same(read,player.Read());
+        Assert.Equal(opening.Hash,read.OpeningHash);
+        Assert.Equal(owner,read.Snapshot.Owner);
+        Assert.Equal(opening.State.Revision,read.Snapshot.Turn);
+        Assert.Equal(opening.State.Treasury.Get(owner).CashScaled,read.Snapshot.CashScaled);
+        var human=opening.State.Workers.Workers.Single(w=>w.Owner==owner);
+        var foreign=opening.State.Workers.Workers.First(w=>w.Owner!=owner);
+        Assert.Equal(human.Id,Assert.Single(read.Snapshot.Workers).Worker);
+        Assert.Empty(read.Snapshot.OwnCapital);
+        var visibility=SuefVisibilitySnapshot.BuildRecomposed(opening,world).For(owner);
+        var known=opening.Fork().Knowledge(owner).KnownTiles.ToHashSet();
+        Assert.Equal(known.Concat(visibility.UnitVisible).Concat(visibility.CommercialVisible)
+            .Distinct().OrderBy(t=>t.FineStrategicCellId.Value).ToArray(),
+            read.Snapshot.Tiles.Select(t=>t.Tile).ToArray());
+        Assert.All(read.Snapshot.Tiles,t=>
+        {
+            Assert.Equal(world.Soil[checked((int)t.Tile.FineStrategicCellId.Value-1)].Terrain,t.Terrain);
+            Assert.Equal(known.Contains(t.Tile),t.KnownByScouts);
+            if(t.Tile!=human.TacticalTileId)Assert.Null(t.LocalMinerals);
+        });
+        Assert.True(read.Snapshot.Tiles.Count<world.Topology.Cells.Count);
+        Assert.Equal(provider.PurchasedGrowth!.QuoteBatchWithinBudget(opening.State.PurchasedDemography.Get(owner),
+            1UL,BigInteger.Max(BigInteger.Zero,read.Snapshot.CashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro),
+            read.NextWorkerPriceMoneyMicro);
+        Assert.Empty(player.MoveChoices(foreign.Id));
+        Assert.Empty(player.ConversionChoices(foreign.Id));
+        foreach(var target in player.MoveChoices(human.Id))
+            Assert.True(opening.Fork().RequireKnownTimedEdge(new(owner,human.Id,human.TacticalTileId!.Value,target)).IsValid);
+        Assert.Throws<ArgumentException>(()=>player.Submit(read.OpeningHash,
+            new[]{new SuefFounderStep(owner,foreign.Id,foreign.TacticalTileId!.Value,foreign.TacticalTileId!.Value)}));
+        Assert.Same(read,player.Read());
+        var conversion=player.ConversionChoices(human.Id).First();
+        var orders=opening.PrepareCollectiveConversion(owner,conversion);
+        var next=player.Submit(read.OpeningHash,none,conversion:conversion);
+        Assert.Equal(opening.Advance(none,occupationOrders:orders).Hash,next.OpeningHash);
+        Assert.Equal(conversion.Commodity,Assert.Single(next.Snapshot.Workers).Commodity);
+        Assert.Equal(read.Snapshot.Turn+1UL,next.Snapshot.Turn);
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(read.OpeningHash,none));
+        Assert.Same(next,player.Read());
+        var prior=host.Current;
+        var after=player.Submit(next.OpeningHash,none);
+        Assert.Equal(prior.AdvanceWithCollectiveDiscovery(policy,none).Publication.Hash,after.OpeningHash);
+        Assert.Equal(next.Snapshot.Turn+1UL,after.Snapshot.Turn);
+        Assert.Same(source.Genesis,source.Current);
+        Console.WriteLine($"GA_FAULT_PLAYER revision={after.Snapshot.Turn} disclosed={after.Snapshot.Tiles.Count} workers={after.Snapshot.Workers.Count}");
+    }
+}
