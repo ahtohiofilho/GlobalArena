@@ -1,30 +1,19 @@
+using GlobalArena.World;
+
 namespace GlobalArena.Simulation.Foundation;
 
-// A provisional material criterion in normalized relief units, not a
-// geodetic angle or economic terrain classifier. Project globe-fixed
-// positions to the center tangent plane and measure the triangle's
-// steepest gradient from its unamplified heights. No camera dependency.
+// Keep the previous material API and interpolation while sharing the
+// geometric primitive and coverage law with the authoritative world.
 internal static class SuefExposedShoreMaterial
 {
-    internal const double RockGradient=0.25;
+    internal const double RockGradient=SuefGeometricTerrain.RockGradient;
     internal static bool IsRock(double ax,double ay,double az,double ah,
         double bx,double by,double bz,double bh,double cx,double cy,double cz,double ch)
-    {
-        var (horizontalSquared,vertical)=GradientParts(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch);
-        return horizontalSquared>RockGradient*RockGradient*vertical*vertical;
-    }
+        =>SuefGeometricTerrain.Measure(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch).Gradient>RockGradient;
 
-    // Continuous response around the previously tested 1/4 reference.
-    // Sand below 1/8, rock above 3/8, smooth mixture between.
     internal static double RockCoverage(double ax,double ay,double az,double ah,
         double bx,double by,double bz,double bh,double cx,double cy,double cz,double ch)
-    {
-        var (h,v)=GradientParts(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch);
-        if(h==0d)return 0d;
-        if(v==0d)return 1d;
-        double t=Math.Clamp((Math.Sqrt(h)/Math.Abs(v)-RockGradient*0.5)/(RockGradient),0d,1d);
-        return t*t*(3d-2d*t);
-    }
+        =>SuefGeometricTerrain.Measure(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch).RockCoverage;
 
     internal sealed class VertexBlend<TKey> where TKey:notnull
     {
@@ -42,25 +31,4 @@ internal static class SuefExposedShoreMaterial
         }
     }
 
-    private static (double HorizontalSquared,double Vertical) GradientParts(
-        double ax,double ay,double az,double ah,double bx,double by,double bz,double bh,
-        double cx,double cy,double cz,double ch)
-    {
-        double length=Math.Sqrt(ax*ax+ay*ay+az*az);
-        if(length<=0)throw new ArgumentException("Require nonzero globe position.");
-        double nx=ax/length,ny=ay/length,nz=az/length;
-        (double X,double Y,double Z) Leg(double x,double y,double z,double h)
-        {
-            x-=ax;y-=ay;z-=az;
-            double normal=x*nx+y*ny+z*nz;
-            return (x+(h-ah-normal)*nx,y+(h-ah-normal)*ny,z+(h-ah-normal)*nz);
-        }
-        var b=Leg(bx,by,bz,bh);var c=Leg(cx,cy,cz,ch);
-        double x=b.Y*c.Z-b.Z*c.Y,y=b.Z*c.X-b.X*c.Z,z=b.X*c.Y-b.Y*c.X;
-        double vertical=x*nx+y*ny+z*nz;
-        double horizontalSquared=Math.Max(0d,x*x+y*y+z*z-vertical*vertical);
-        // Degenerate faces are discarded by the renderer. Do not
-        // manufacture a rock cliff for a zero-area sample.
-        return (horizontalSquared,vertical);
-    }
 }
