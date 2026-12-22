@@ -53,7 +53,7 @@ public sealed class SuefTileSpecializationAdmissionTests
         candidate.Advance(commands,activityOrders:idle);
         candidate.Advance(commands);
         Assert.Equal(alternative,candidate.TileSpecialization!.Read(node)!.Item);
-        Assert.Empty(candidate.LatestAccepted!.Witness.Supply.Where(l=>l.Tile==node));
+        Assert.DoesNotContain(candidate.LatestAccepted!.Witness.Supply,l=>l.Tile==node);
         // No legacy archive can silently drop the persisted selection.
         using var archive=new MemoryStream();
         Assert.Throws<InvalidOperationException>(()=>SuefEconomicReplayArchive.Write(archive,candidate));
