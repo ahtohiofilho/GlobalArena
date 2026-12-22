@@ -101,6 +101,14 @@ internal static class SuefPurchasedGrowthAdmission
         return EligibleParentsCore(ending,geography.Surface.SurfaceAt,owner);
     }
 
+    internal static SuefGrowthParent[] EligibleParentsRecomposed(WorldState ending,
+        SuefPreparedFaultWorld world,CivilizationId owner)
+    {
+        if(ending.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world))
+            throw new ArgumentException("Foreign recomposed growth census.");
+        return EligibleParentsCore(ending,world.SurfaceAt,owner);
+    }
+
     private static SuefGrowthParent[] EligibleParentsCore(WorldState ending,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,CivilizationId owner)
     {
