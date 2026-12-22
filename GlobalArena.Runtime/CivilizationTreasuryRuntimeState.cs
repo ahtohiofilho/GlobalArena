@@ -534,7 +534,7 @@ public sealed class CivilizationTreasuryRuntimeState
         if (logisticsCargo is not null)
         {
             var rows = logisticsCargo.ToArray();
-            if (rows.Any(r => r is null || r.Kind < 1 || r.Kind > 5 || r.Primary == 0 ||
+            if (rows.Any(r => r is null || r.Kind < 1 || r.Kind > 6 || r.Primary == 0 ||
                     (r.Kind == 5 && r.Primary >= r.Secondary) ||
                     r.CargoMicro == 0 || (r.Kind == 1 ? r.Secondary != 0 : r.Secondary == 0)) ||
                 rows.Select(r => (r.Kind, r.Primary, r.Secondary)).Distinct().Count() != rows.Length)
@@ -554,7 +554,7 @@ public sealed class CivilizationTreasuryRuntimeState
             if (p.GroundMicro > 1_000_000 || p.PortMicro > 1_000_000 || p.RiverMicro > 1_000_000 ||
                 p.RiverReferenceFlowRaw <= 0 || p.RiverReferenceCargoMicro == 0 ||
                 p.RiverReferenceCargoMicro == ulong.MaxValue || p.SmoothingDenominator == 0 ||
-                rows.Any(r => r is null || r.Kind < 1 || r.Kind > 5 || r.Primary == 0 ||
+                rows.Any(r => r is null || r.Kind < 1 || r.Kind > 6 || r.Primary == 0 ||
                     (r.Kind == 5 && r.Primary >= r.Secondary) ||
                     (r.Kind == 1 ? r.Secondary != 0 : r.Secondary == 0) ||
                     (r.Forward == 0 && r.Reverse == 0) || (r.Kind != 4 && r.Forward != r.Reverse)) ||
