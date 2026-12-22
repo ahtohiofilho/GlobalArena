@@ -171,6 +171,43 @@ public sealed class SuefTileMultiOwnerPreviewTests
         Assert.Equal(explicitControl.Hash,explicitScheduled.Publication.Hash);
         Assert.Empty(explicitScheduled.SubmittedAutomaticOrders);
 
+        // Retention margin only for this diagnostic: test scheduling
+        // without changing the workforce/commodity fixture.
+        var retainMargin=BigInteger.Pow(10,50);
+        var collectiveRequest=new SuefCollectiveTileAutomationRequest(new[]{
+            new SuefTileAutomationOwner(foreign,retainMargin),
+            new SuefTileAutomationOwner(owner,retainMargin)},2,2L,int.MaxValue,100,1000L);
+        var collective=session.ForkForDiagnostics();
+        var reversed=session.ForkForDiagnostics();
+        var firstScheduled=collective.AdvanceWithCollectiveTileAutomation(collectiveRequest,commands);
+        var reversedFirst=reversed.AdvanceWithCollectiveTileAutomation(
+            collectiveRequest with {Owners=collectiveRequest.Owners.Reverse().ToArray()},commands);
+        Assert.Equal(owner,firstScheduled.AssessedOwner!.Value);
+        Assert.Equal(node,firstScheduled.AssessedTile!.Value);
+        Assert.Equal(firstScheduled.Publication.Hash,reversedFirst.Publication.Hash);
+        Assert.Equal(SuefTerritorialAutomationStatus.AwaitingRotation,
+            firstScheduled.Owners.Single(o=>o.Owner==foreign).Status);
+        Assert.Empty(firstScheduled.SubmittedAutomaticOrders);
+        var secondScheduled=collective.AdvanceWithCollectiveTileAutomation(collectiveRequest,commands);
+        Assert.Equal(foreign,secondScheduled.AssessedOwner!.Value);
+        Assert.Equal(source,secondScheduled.AssessedTile!.Value);
+        Assert.Equal(opening.Revision+2UL,secondScheduled.Publication.State.Revision);
+        var scoped=session.ForkForDiagnostics();
+        var foreignProvince=opening.Workers.Workers.Single(w=>w.Owner==foreign).CellId;
+        var scopedRequest=collectiveRequest with {Owners=new[]{
+            new SuefTileAutomationOwner(owner,retainMargin,EnabledProvinces:Array.Empty<StrategicCellId>()),
+            new SuefTileAutomationOwner(foreign,retainMargin,EnabledProvinces:new[]{foreignProvince})}};
+        var scopedClose=scoped.AdvanceWithCollectiveTileAutomation(scopedRequest,commands);
+        Assert.Equal(foreign,scopedClose.AssessedOwner!.Value);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,scopedClose.Owners.Single(o=>o.Owner==owner).Status);
+        var allManual=session.ForkForDiagnostics().AdvanceWithCollectiveTileAutomation(
+            scopedRequest with {Owners=scopedRequest.Owners.Select(o=>o with {EnabledProvinces=Array.Empty<StrategicCellId>()}).ToArray()},
+            commands);
+        Assert.Equal(SuefTerritorialAutomationStatus.DisabledScope,allManual.Status);
+        Assert.Null(allManual.AssessedOwner);
+        Assert.Equal(ordinary.Hash,allManual.Publication.Hash);
+        Assert.Same(opening,session.Current);
+
         var automaticClose=session.AdvanceWithTileNutritionHorizon(horizon,BigInteger.Zero,commands);
         Assert.False(automaticClose.DeferredForExplicitOrders);
         Assert.Equal(expectedOrders.ToArray(),automaticClose.SubmittedAutomaticOrders.ToArray());
