@@ -38,6 +38,19 @@ public sealed class SuefInteriorWaterTransitTests
         var loads=book.Project(new[]{ra,rb,rr});
         var shared=Assert.Single(loads,s=>s.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,3,4));
         Assert.Equal(33UL,shared.CargoMicro);Assert.Equal(10L,shared.WidthMicro);
+        var next=book.Next(new[]{ra,rb,rr},1_000_000UL,500_000U,25_000UL,1U);
+        var price=Assert.Single(next,q=>q.Resource==shared.Resource);
+        Assert.Equal(10UL,price.ReferenceCargoMicro);
+        Assert.Equal(33UL,price.ObservedCargoMicro);
+        Assert.Equal(FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(
+            25_000UL,33UL,10UL,500_000U)-25_000UL,price.NextSurchargeHalfMicro);
+        Assert.True(price.NextSurchargeHalfMicro>
+            FoundationCapitalSensitiveCongestionPreview.CalculateTargetRate(25_000UL,17UL,10UL,500_000U)-25_000UL);
+        var idle=book.Next(Array.Empty<SuefInteriorWaterTransit.Receipt>(),1_000_000UL,500_000U,25_000UL,2U,
+            next.ToDictionary(q=>q.Resource,q=>q.NextSurchargeHalfMicro));
+        Assert.All(idle,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+        Assert.True(Assert.Single(idle,q=>q.Resource==shared.Resource).NextSurchargeHalfMicro<price.NextSurchargeHalfMicro);
+
         var other=Assert.Single(loads,s=>s.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,7,8));
         Assert.Equal(11UL,other.CargoMicro);Assert.Equal(20L,other.WidthMicro);
         Assert.DoesNotContain(loads,s=>s.Resource==SuefInteriorWaterTransit.SeamKey.Of(cell,0,11));
