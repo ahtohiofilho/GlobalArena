@@ -20,6 +20,7 @@ internal sealed class SuefRecomposedFirstPublication
     internal FoundationTileSpecializationState Specialization {get;}
     internal SuefRealizedMaintenance.Reading? Maintenance {get;}
     internal SuefSustainabilityPressure.Reading? Sustainability {get;}
+    internal IReadOnlyList<SuefGrowthPurchaseReservation> GrowthReservations {get;}
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefRecomposedCalendarProvider _provider;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
@@ -32,17 +33,19 @@ internal sealed class SuefRecomposedFirstPublication
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
-        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
+        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null)
         =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction,
-            edgeFunding,edgeConstruction);
+            edgeFunding,edgeConstruction,growthOrders);
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
-        SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability)
+        SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability,
+        IReadOnlyList<SuefGrowthPurchaseReservation> growthReservations)
     {
         _accepted=accepted;Close=close;Nutrition=nutrition;Specialization=specialization;
-        Maintenance=maintenance;Sustainability=sustainability;
+        Maintenance=maintenance;Sustainability=sustainability;GrowthReservations=growthReservations;
         _time=time;_provider=provider;_settlement=settlement;_policy=policy;
         Hash=new CanonicalWorldStateHasher().Compute(State);
     }
@@ -59,15 +62,38 @@ internal sealed class SuefRecomposedFirstPublication
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
-        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null)
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
+        IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null)
     {
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
         var roads=edgeFunding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
         var roadWork=edgeConstruction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var purchases=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(provider.PurchasedGrowth is null&&(purchases.Length!=0||session.Current.PurchasedDemography.IsInitialized))
+            throw new InvalidOperationException("Purchased growth is not enabled.");
         var close=SuefRecomposedEconomicClose.Evaluate(session,commands,time,provider,settlement,policy,previous,funding,work,roads,roadWork);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
+        var reservations=Array.Empty<SuefGrowthPurchaseReservation>();
+        if(provider.PurchasedGrowth is { } price)
+        {
+            var beginning=close.Physical.Beginning;
+            var ledger=beginning.PurchasedDemography;
+            if(!ledger.IsInitialized)
+            {
+                if(beginning.Revision!=0UL)throw new InvalidOperationException("Missing purchased growth history.");
+                ledger=FoundationPurchasedDemographyRuntimeState.CreateOpening(beginning.Civilizations.Civilizations
+                    .Select(owner=>(owner,(ulong)beginning.Workers.Workers.Count(w=>w.Owner==owner))),
+                    price.InitialMoneyMicro,1UL);
+            }
+            if(ledger.InitialMoneyMicro!=price.InitialMoneyMicro)
+                throw new InvalidOperationException("Purchased growth price changed.");
+            reservations=SuefPurchasedGrowthAdmission.PlanRecomposed(close.Physical,provider.World,ledger,purchases)
+                .Reservations.ToArray();
+        }
+        var growthDebits=reservations.ToDictionary(row=>row.Owner,
+            row=>row.MoneyMicro*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         var priorSpecialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
             provider.Binding.SuefPhysicalParameters!.Value,close.Physical.Beginning.Workers.Workers);
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(priorSpecialization,close.Physical);
@@ -86,12 +112,17 @@ internal sealed class SuefRecomposedFirstPublication
         }
         var maintenance=close.Physical.InstalledDemand is null?null:SuefRealizedMaintenance.ReadRecomposed(close);
         var tracking=SuefRecomposedMaintenance.Advance(close,provider,maintenance);
-        var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance);
+        var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance,growthDebits);
         var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
-            provider,tracking,sustainability,roads,roadWork);
+            provider,tracking,sustainability,roads,roadWork,reservations);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking);
         if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
+        if(provider.PurchasedGrowth is { } growth)
+            state=state.PublishVerifiedSuefGrowthRecomposed(ending,provider.World,growth.InitialMoneyMicro,
+                reservations.ToDictionary(row=>row.Owner,row=>row.MoneyMicro),
+                reservations.ToDictionary(row=>row.Owner,row=>(IReadOnlyList<PhysicalWorkerId>)
+                    Array.AsReadOnly(row.Parents.Select(p=>p.Worker).ToArray())));
         if(provider.SettleMaintenance)
         {
             if(sustainability is null)throw new InvalidOperationException("Maintenance requires actual receipts.");
@@ -106,7 +137,9 @@ internal sealed class SuefRecomposedFirstPublication
             var prior=previous?.State.Treasury.Get(row.Key);
             var account=state.Treasury.Get(row.Key);
             var burden=provider.SettleMaintenance?sustainability!.Finances.Single(r=>r.Owner==row.Key).BurdenScaled:BigInteger.Zero;
-            if(account.CashScaled!=row.Value+(prior?.CashScaled??BigInteger.Zero)-debit-burden||
+            var growthDebit=growthDebits.GetValueOrDefault(row.Key);
+            if(account.CashScaled!=row.Value+(prior?.CashScaled??BigInteger.Zero)-debit-burden-growthDebit||
+                account.TotalDemographicPurchaseDebitsScaled!=(prior?.TotalDemographicPurchaseDebitsScaled??BigInteger.Zero)+growthDebit||
                 account.TotalSuefMaintenanceDebitsScaled!=(prior?.TotalSuefMaintenanceDebitsScaled??BigInteger.Zero)+burden||
                 account.TotalInfrastructureInvestmentScaled!=(prior?.TotalInfrastructureInvestmentScaled??BigInteger.Zero)+debit)
                 throw new InvalidOperationException("Published balance and investment must reconcile to actual receipts and funding.");
@@ -114,7 +147,7 @@ internal sealed class SuefRecomposedFirstPublication
         var accepted=close.Physical.ForkPublished(state);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
-        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy,maintenance,sustainability);
+        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy,maintenance,sustainability,Array.AsReadOnly(reservations));
     }
 
     // Distinct in-memory evidence domain. Not a signature or complete
@@ -125,12 +158,24 @@ internal sealed class SuefRecomposedFirstPublication
         FoundationTileSpecializationState specialization,IReadOnlyList<SuefProductiveFundingOrder> funding,
         IReadOnlyList<FoundationProductiveWorkerAssignment> work,SuefRecomposedCalendarProvider provider,
         SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability,
-        IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork)
+        IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork,
+        IReadOnlyList<SuefGrowthPurchaseReservation> growth)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V5");
+        w.Write(provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V5":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V6");
+        if(provider.PurchasedGrowth is { } price)
+        {
+            w.Write(price.InitialMoneyMicro);w.Write(growth.Count);
+            foreach(var row in growth)
+            {
+                w.Write(row.Owner.Value);w.Write(row.PreviousPurchases);Money(row.MoneyMicro);
+                w.Write(row.Parents.Count);
+                foreach(var parent in row.Parents)
+                {w.Write(parent.Worker.Value);w.Write(parent.Node.FineStrategicCellId.Value);}
+            }
+        }
         w.Write(roads.Count);
         foreach(var order in roads)
         {
