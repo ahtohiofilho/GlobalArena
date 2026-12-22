@@ -76,6 +76,8 @@ public partial class SuefLab
         internal bool CoastalBeach{get;private set;}=true;
         internal int ExposedSandFaces{get;private set;}
         internal int ExposedRockFaces{get;private set;}
+        internal int SlopeSuppressedTrees{get;private set;}
+        internal int SlopeTreeCandidates{get;private set;}
         internal void ToggleCoastalMaterial()
         {
             CoastalBeach=!CoastalBeach;
@@ -463,6 +465,7 @@ public partial class SuefLab
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             ExposedSandFaces=ExposedRockFaces=0;
+            SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
@@ -613,15 +616,9 @@ public partial class SuefLab
                         // Exact canonical positions, not the float UV anchors.
                         var center=row.Tile.Center;
                         var gu=canonicalVertices[u];var gv=canonicalVertices[v];
-                        SuefGeometricTerrain.TriangleReading PhysicalFace(int segment)
-                        {
-                            double f=segment/4d,g=(segment+1)/4d,r= SuefGeometricTerrain.PlanetRadius;
-                            return SuefGeometricTerrain.Measure(center.X*r,center.Y*r,center.Z*r,0d,
-                                (gu.X+(gv.X-gu.X)*f)*r,(gu.Y+(gv.Y-gu.Y)*f)*r,(gu.Z+(gv.Z-gu.Z)*f)*r,
-                                (p.At(segment)-Center(row.Tile))/(double)SuefGeometricTerrain.HeightRawPerUnit,
-                                (gu.X+(gv.X-gu.X)*g)*r,(gu.Y+(gv.Y-gu.Y)*g)*r,(gu.Z+(gv.Z-gu.Z)*g)*r,
-                                (p.At(segment+1)-Center(row.Tile))/(double)SuefGeometricTerrain.HeightRawPerUnit);
-                        }
+                        var rockWeights=new double[4];
+                        for(int k=0;k<4;k++)
+                            rockWeights[k]=SuefGeometricTerrain.Face(center,gu,gv,Center(row.Tile),p,k).RockCoverage;
                         var fs=fractions.ToArray();
                         for(int j=0;j+1<fs.Length;j++)
                         {
@@ -639,7 +636,7 @@ public partial class SuefLab
                                 // Use the unsplit quarter triangle for a
                                 // stable weight, independent of wall subdivisions.
                                 int segment=Math.Min(3,(int)((fs[j]+fs[j+1])*2d));
-                                double weight=PhysicalFace(segment).RockCoverage;
+                                double weight=rockWeights[segment];
                                 (ulong,ulong,double) Key(double f)=>f==0d?(u.Value,0UL,0d):
                                     f==1d?(v.Value,0UL,0d):(0UL,eid.Value,f);
                                 var ka=Key(fs[j]);var kb=Key(fs[j+1]);
@@ -691,13 +688,15 @@ public partial class SuefLab
                             double fraction=.25d+.5d*(.18f+.64f*variation);
                             int segment=Math.Min(3,(int)(fraction*4d));
                             var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
-                            double rock=PhysicalFace(segment).RockCoverage;
+                            double rock=rockWeights[segment];
                             if(Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a
                                 // separate rank from the same identity.
                                 double rank=((seed*37UL)%97UL+.5d)/97d;
+                                SlopeTreeCandidates++;
                                 if(rank>=rock)_trees.Add(tree);
+                                else SlopeSuppressedTrees++;
                             }
                         }
                     }
