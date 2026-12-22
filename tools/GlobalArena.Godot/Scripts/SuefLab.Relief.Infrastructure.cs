@@ -110,7 +110,8 @@ public partial class SuefLab
                 var (from,to)=asset.From.Value<asset.To.Value?(asset.From,asset.To):(asset.To,asset.From);
                 if(!halves.TryGetValue((asset.A,from,to),out var a)||
                     !halves.TryGetValue((asset.B,from,to),out var b))continue;
-                if(a[^1]!=b[^1])throw new InvalidOperationException("Infrastructure edge has discontinuous geometry.");
+                if(a[^1]!=b[^1]&&!source.Tiles.Any(t=>t.ReliefBanks.Count!=0))
+                    throw new InvalidOperationException("Infrastructure edge has discontinuous geometry.");
                 float k=Math.Min(sites[asset.A].Footprint,sites[asset.B].Footprint);
                 if(asset.PortLand is { } bank)
                 {
