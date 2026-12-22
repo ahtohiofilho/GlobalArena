@@ -9,6 +9,8 @@ internal sealed record SuefRecomposedPlayerView(WorldStateHash OpeningHash,SuefP
 
 internal sealed partial class SuefRecomposedFirstPublication
 {
+    internal SuefPlayerCartography CreatePlayerCartography()=>new(_provider.World);
+
     internal SuefRecomposedPlayerView ReadPlayer(CivilizationId owner)
     {
         var state=State;
