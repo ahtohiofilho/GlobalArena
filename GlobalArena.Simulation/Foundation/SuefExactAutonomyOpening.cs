@@ -1,4 +1,6 @@
 using GlobalArena.World;
+using GlobalArena.Runtime;
+using SuefAquaticHistory = GlobalArena.Simulation.Foundation.SuefAquaticResourceScope.SuefAquaticHistory;
 
 namespace GlobalArena.Simulation.Foundation;
 
