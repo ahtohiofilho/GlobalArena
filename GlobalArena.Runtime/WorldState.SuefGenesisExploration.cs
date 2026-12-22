@@ -23,7 +23,15 @@ public sealed partial class WorldState
         private readonly Dictionary<PhysicalWorkerId,(CivilizationId Owner,SuefMovementExplorationCandidate Scout)> _scouts=new();
         private readonly Dictionary<CivilizationId,SuefRevealedTerritoryCandidate> _territories=new();
         private readonly Lazy<SuefPreparedLandTopology> _land;
-        private readonly SuefPreparedWorldGeography _geography;
+        private readonly SuefPreparedWorldGeography? _nativeGeography;
+        private readonly SuefPreparedFaultWorld? _faultWorld;
+        // All still-native operational methods fail closed. Only the
+        // explicitly shared exploration transition may use recomposition.
+        private SuefPreparedWorldGeography _geography=>_nativeGeography??
+            throw new InvalidOperationException("This operation still requires the native geography.");
+        private StrategicTopology Topology=>_faultWorld?.Topology??_geography.Surface.Source.World.PhysicalTopology;
+        private IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> Boards=>
+            _faultWorld?.Donor.Boards??_geography.Boards;
         private readonly Lazy<Dictionary<StrategicCellId,StrategicCellId>> _primaryRegions;
         private readonly List<SuefFounderStep> _acceptedSteps=new();
         // Private current-turn evidence, never a second persistent title ledger.
@@ -35,20 +43,27 @@ public sealed partial class WorldState
 
         private SuefGenesisExploration(SuefPreparedWorldGeography geography,
             CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
+            :this(WorldState.CreateSuefBound(geography,civilizations,founders,nutrition),geography,null) { }
+
+        internal static SuefGenesisExploration CreateRecomposed(SuefPreparedFaultWorld world,
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
+            =>new(WorldState.CreateRecomposedSuefGenesis(world,civilizations,founders,nutrition),null,world);
+
+        private SuefGenesisExploration(WorldState genesis,SuefPreparedWorldGeography? native,SuefPreparedFaultWorld? fault)
         {
-            Genesis=WorldState.CreateSuefBound(geography,civilizations,founders,nutrition);
-            Current=Genesis;
-            _geography=geography;
+            if((native is null)==(fault is null))throw new ArgumentException("Exactly one prepared geography required.");
+            Genesis=genesis;Current=genesis;_nativeGeography=native;_faultWorld=fault;
             _primaryRegions=new(()=>{
                 var result=new Dictionary<StrategicCellId,StrategicCellId>();
-                foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
+                foreach(var board in Boards.OrderBy(p=>p.Key.Value))
                     foreach(var tile in board.Value) result.TryAdd(tile,board.Key);
                 return result;
             });
-            _land=new(()=>new SuefPreparedLandTopology(geography.Surface));
+            _land=new(()=>_faultWorld is { } recomposed?
+                SuefPreparedLandTopology.FromPreparedFault(recomposed):new SuefPreparedLandTopology(_geography.Surface));
             foreach(var worker in Genesis.Workers.Workers.OrderBy(w=>w.Id.Value))
             {
-                var scout=new SuefMovementExplorationCandidate(geography.Surface,worker.TacticalTileId!.Value);
+                var scout=CreateScout(worker.TacticalTileId!.Value);
                 _scouts.Add(worker.Id,(worker.Owner,scout));
                 if (_territories.TryGetValue(worker.Owner,out var territory)) territory.Observe(scout);
                 else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
@@ -80,7 +95,8 @@ public sealed partial class WorldState
             // reconstruct additional scouts at their authoritative natal node.
             var nutrition=Genesis.HumanEfficiency is { } h
                 ? new SuefNutritionPolicy(h.SubsistenceMicroPerWholeGood,h.BetaNumerator,h.BetaDenominator):null;
-            var fork=new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers,nutrition);
+            var fork=_faultWorld is { } fault?CreateRecomposed(fault,Genesis.Civilizations,Genesis.Workers,nutrition):
+                new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers,nutrition);
             foreach(var child in Current.Workers.Workers.Where(w=>!fork._scouts.ContainsKey(w.Id)))
                 fork.RegisterNewScout(child,child.NatalNode??throw new InvalidOperationException("Missing newborn origin."));
             foreach(var step in _acceptedSteps)
@@ -105,9 +121,13 @@ public sealed partial class WorldState
             return fork;
         }
 
+        private SuefMovementExplorationCandidate CreateScout(PhysicalTacticalTileId origin)
+            =>_faultWorld is { } fault?SuefMovementExplorationCandidate.FromPreparedFault(fault,origin):
+                new SuefMovementExplorationCandidate(_geography.Surface,origin);
+
         private void RegisterNewScout(PhysicalWorkerRuntimeRecord worker,PhysicalTacticalTileId origin)
         {
-            var scout=new SuefMovementExplorationCandidate(_geography.Surface,origin);
+            var scout=CreateScout(origin);
             _scouts.Add(worker.Id,(worker.Owner,scout));
             if(_territories.TryGetValue(worker.Owner,out var territory)) territory.Observe(scout);
             else _territories.Add(worker.Owner,new SuefRevealedTerritoryCandidate(scout));
@@ -811,7 +831,7 @@ public sealed partial class WorldState
                 worker.UniformCityDemography);
             var census=new PhysicalWorkerRuntimeState(Current.Workers.Workers.Select(w=>
                 w.Id==worker.Id?moved:w),true,true);
-            var knowledge=Current.SuefExploration!.AfterStep(_geography,step,scout.KnownStepEffort(step.Origin,step.Target)!.Value);
+            var knowledge=Current.SuefExploration!.AfterStep(Topology,step,scout.KnownStepEffort(step.Origin,step.Target)!.Value);
             var ledger=finishing is null?Current.EdgeTravels:PendingLedger(step.Worker,null);
             var next=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
                 Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,
@@ -837,7 +857,7 @@ public sealed partial class WorldState
         // Reuse the actual sticky regional presentation rule in advisory
         // route discovery. This is not a territorial claim or an access grant.
         internal StrategicCellId RegionAfterKnownStep(StrategicCellId from,StrategicCellId tile)
-            =>_geography.Boards[from].Contains(tile)?from:_primaryRegions.Value[tile];
+            =>Boards[from].Contains(tile)?from:_primaryRegions.Value[tile];
 
         // Pure admission, no categorical cost or new observation.
         internal PhysicalTacticalEdgeId RequireKnownTimedEdge(SuefFounderStep step)
@@ -860,6 +880,8 @@ public sealed partial class WorldState
         // pending progress can only be consumed, never replaced or requoted.
         internal uint SpendTimedCrossing(SuefFounderStep step,ulong duration,uint available)
         {
+            if(_faultWorld is not null)
+                throw new InvalidOperationException("Recomposed timed calendar is not integrated.");
             if (duration==0UL || available==0U)
                 throw new ArgumentException("Crossing needs positive duration and remaining time.");
             var edge=RequireKnownTimedEdge(step);

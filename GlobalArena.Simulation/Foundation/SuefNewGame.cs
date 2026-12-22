@@ -234,6 +234,16 @@ internal static class SuefNewGame
         return WorldState.CreateRecomposedSuefGenesis(consumers.World,roster,workers,nutrition);
     }
 
+    internal static WorldState.SuefGenesisExploration ComposeFaultExploration(SuefPreparedFaultConsumers consumers,
+        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        ArgumentNullException.ThrowIfNull(placement);
+        placement.Require(consumers);
+        return WorldState.SuefGenesisExploration.CreateRecomposed(consumers.World,roster,
+            new PhysicalWorkerRuntimeState(placement.Workers,true,true),nutrition);
+    }
+
     private static PhysicalWorkerRuntimeState PlaceFoundersCore(StrategicTopology topology,ulong seed,
         IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,IEnumerable<CommodityId> crops,
