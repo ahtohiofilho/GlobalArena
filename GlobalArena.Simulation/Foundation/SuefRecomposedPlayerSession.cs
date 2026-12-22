@@ -9,6 +9,10 @@ internal sealed class SuefRecomposedPlayerSession
 {
     private readonly SuefRecomposedCivilianHost _host;
     private SuefRecomposedPlayerView? _cached;
+    private SuefPlayerCartography? _cartography;
+    private SuefPlayerMap? _map;
+    private WorldStateHash? _mapOpening;
+    private long _mapCutoff;
     internal SuefRecomposedPlayerSession(SuefRecomposedCivilianHost host)
         =>_host=host??throw new ArgumentNullException(nameof(host));
     internal CivilizationId Owner=>_host.Human;
@@ -19,6 +23,19 @@ internal sealed class SuefRecomposedPlayerSession
         if(_cached is null||_cached.OpeningHash!=current.Hash)
             _cached=current.ReadPlayer(Owner);
         return _cached;
+    }
+
+    internal SuefPlayerMap Map(long riverCutoffRaw)
+    {
+        var current=_host.Current;
+        if(_map is null||_mapOpening!=current.Hash||_mapCutoff!=riverCutoffRaw)
+        {
+            _cartography??=current.CreatePlayerCartography();
+            _map=_cartography.ProjectRecomposed(current,Owner,riverCutoffRaw);
+            _mapOpening=current.Hash;
+            _mapCutoff=riverCutoffRaw;
+        }
+        return _map;
     }
 
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
