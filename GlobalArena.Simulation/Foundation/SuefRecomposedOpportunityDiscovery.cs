@@ -22,20 +22,31 @@ internal sealed partial class SuefRecomposedFirstPublication
     // cached monetary estimates or preselected lottery outcomes.
     private sealed record DiscoverySchedule(SuefRecomposedDiscoveryRequest Request,
         SuefFounderStep[] Migrations,SuefTileInvestmentNomination[] Investments,SuefTileLogisticsInvestmentNomination[] Logistics,SuefTileConversionNomination[] Conversions,bool GrowthPending,
-        bool Refresh,int LastFamily,SuefTileDiscoveryCapacity Capacity,SuefMarketSignals Signals);
+        bool Refresh,int LastFamily,SuefTileDiscoveryCapacity Capacity,SuefMarketSignals Signals,ulong Cycle);
     private DiscoverySchedule? _discoverySchedule;
 
-    internal SuefRecomposedDiscoveryReceipt AdvanceWithDiscoveredFinalists(SuefRecomposedDiscoveryRequest request)
+    private static void RequireDiscoveryRequest(WorldState opening,SuefRecomposedDiscoveryRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var opening=State;var owner=request.Owner;
-        if(!opening.Civilizations.Civilizations.Contains(owner)||request.Turns<2||
+        if(!opening.Civilizations.Civilizations.Contains(request.Owner)||request.Turns<2||
             request.MinimumCashScaled.Sign<0||request.MarginScaled.Sign<0||
             request.MaxNativeCloses<=0||!Enum.IsDefined(request.Objective))
             throw new ArgumentException("Require owner, horizon, reserve, margin and native close budget.");
+    }
+
+    internal SuefRecomposedDiscoveryReceipt AdvanceWithDiscoveredFinalists(SuefRecomposedDiscoveryRequest request)
+    {
+        RequireDiscoveryRequest(State,request);
+        return AdvanceWithDiscoveredFinalistsCore(request,_discoverySchedule);
+    }
+
+    private SuefRecomposedDiscoveryReceipt AdvanceWithDiscoveredFinalistsCore(
+        SuefRecomposedDiscoveryRequest request,DiscoverySchedule? previous)
+    {
+        RequireDiscoveryRequest(State,request);
+        var opening=State;var owner=request.Owner;
         var none=Array.Empty<SuefFounderStep>();
         var normalized=request with {PlanningInputsChanged=false};
-        var previous=_discoverySchedule;
         bool changed=previous is null||previous.Request!=normalized||request.PlanningInputsChanged;
         var capacity=changed?new SuefTileDiscoveryCapacity(5):previous!.Capacity;
         int last=changed?-1:previous!.LastFamily;
@@ -52,7 +63,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         {
             var next=decision?.Publication??Advance(none);
             next._discoverySchedule=new(normalized,migrations.ToArray(),investments.ToArray(),logistics.ToArray(),conversions.ToArray(),growthPending,
-                refresh,last,capacity,signals??GrowthSignals());
+                refresh,last,capacity,signals??GrowthSignals(),next.State.Revision);
             return new(next,status,decision,move,investment,birth,migrations.Count,investments.Count,
                 growthPending,capacity.FamilyLimit,logisticsPick,logistics.Count,conversionPick,conversions.Count);
         }
@@ -138,7 +149,10 @@ internal sealed partial class SuefRecomposedFirstPublication
         // after the finite pending tail has been drained.
         if(!changed)
         {
-            refresh=previous!.Refresh;
+            // An intervening owner's close may contain economic changes
+            // not visible in the immediately preceding close. Refresh
+            // after draining the reauthorized finite tail, not before.
+            refresh=previous!.Refresh||previous.Cycle!=opening.Revision;
             var market=threshold>0U?signals.ChangedNodes(previous.Signals,threshold):Array.Empty<PhysicalTacticalTileId>();
             var nodes=own.Select(g=>g.Key).ToHashSet();
             var before=prior.Workers.Workers.Where(w=>w.Owner==owner).ToArray();
@@ -159,7 +173,8 @@ internal sealed partial class SuefRecomposedFirstPublication
                     oldH.ReadProductionEfficiency(old,prior.Treasury.LastSettledEconomicCycleOrdinal),
                     newH.ReadProductionEfficiency(w,opening.Treasury.LastSettledEconomicCycleOrdinal),threshold));
             }
-            migrations.AddRange(previous.Migrations.Where(m=>orderedMoves.Contains(m)));
+            var liveMoveSet=orderedMoves.ToHashSet();
+            migrations.AddRange(previous.Migrations.Where(liveMoveSet.Contains));
             // Builder may change with nutrition; retain the pending site
             // and reauthorize its current least-cost resident.
             var remainingSites=previous.Investments.Select(i=>i.Funding.Target.Node).ToHashSet();
