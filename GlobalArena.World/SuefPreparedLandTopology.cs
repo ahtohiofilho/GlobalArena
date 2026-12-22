@@ -17,6 +17,7 @@ public sealed class SuefPreparedLandTopology
     public SuefPhysicalGeographyIdentity Identity => _nativeIdentity??
         throw new InvalidOperationException("Use the explicit recomposed geography binding, not native identity.");
     public SuefRecomposedGeographyBinding? RecomposedBinding {get;}
+    public GoldbergParameters PhysicalParameters=>_topology.Parameters;
     public int EdgeCount => _edges.Length;
     public int TileCount => _land.Length;
 

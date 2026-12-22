@@ -23,13 +23,31 @@ public sealed class SuefPreparedLandFreight
 
     public SuefPreparedLandFreight(SuefPreparedLandTopology topology,
         PhysicalTransportInfrastructureRuntimeState inventory)
+        :this(topology,inventory,false) { }
+
+    // Raw edge IDs cannot attest recomposed natural stock provenance.
+    internal static SuefPreparedLandFreight FromPreparedFault(SuefPreparedFaultConsumers consumers,
+        out PhysicalTransportInfrastructureRuntimeState inventory)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        var topology=SuefPreparedLandTopology.FromPreparedFault(consumers.World);
+        inventory=PhysicalTransportInfrastructureRuntimeState.CreateInitial(consumers.Logistics.Quotes.Select(q=>
+            new PhysicalTransportEdgeRuntimeRecord(new(topology.PhysicalParameters,q.Edge),
+                PhysicalTransportOwnershipKind.NoInfrastructure,null,q.Rate,q.Cargo,0UL,q.Capital)));
+        return new(topology,inventory,true);
+    }
+
+    private SuefPreparedLandFreight(SuefPreparedLandTopology topology,
+        PhysicalTransportInfrastructureRuntimeState inventory,bool recomposed)
     {
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(inventory);
+        if(recomposed!=(topology.RecomposedBinding is not null))
+            throw new ArgumentException("Recomposed land stock requires trusted prepared composition.",nameof(topology));
         if (!inventory.IsInitialized) throw new ArgumentException("Explicit stock required.", nameof(inventory));
         _topology = topology;
         _stock = inventory.Edges.ToDictionary(r => r.Edge);
-        if (_stock.Values.Any(r => r.Edge.FineGoldbergParameters != topology.Identity.PhysicalParameters ||
+        if (_stock.Values.Any(r => r.Edge.FineGoldbergParameters != topology.PhysicalParameters ||
             r.Edge.FineStrategicEdgeId.Value == 0 || r.Edge.FineStrategicEdgeId.Value > (ulong)topology.EdgeCount ||
             (r.ExternalTariffMicroPerWholeCargoUnit != 0 &&
                 topology.ContainsTerrestrialCrossing(r.Edge))))
@@ -157,7 +175,9 @@ public sealed class SuefPreparedLandFreight
                 InventoryEdge: edge.Edge, InfrastructureOwner: row.InfrastructureOwner, SellerTariffHalfMicro:toll));
             quoted++;
         }
-        return new(_topology.Identity, seller, territory.RiverCutoffRaw, known.Land, graph, quoted, mixedLinks,profiles);
+        var binding=_topology.RecomposedBinding;
+        return new(binding is null?_topology.Identity:null,seller,territory.RiverCutoffRaw,
+            known.Land,graph,quoted,mixedLinks,profiles,binding);
     }
 }
 
@@ -168,7 +188,12 @@ public sealed class SuefFrozenLandFreight
 {
     private readonly HashSet<PhysicalTacticalTileId> _known;
     private readonly Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> _graph;
-    public SuefPhysicalGeographyIdentity Identity { get; }
+    private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
+    public SuefPhysicalGeographyIdentity Identity=>_nativeIdentity??
+        throw new InvalidOperationException("Use the recomposed freight binding.");
+    public SuefRecomposedGeographyBinding? RecomposedBinding {get;}
+    private GoldbergParameters PhysicalParameters=>RecomposedBinding?.PhysicalParameters??Identity.PhysicalParameters;
+    private int TileCount=>_nativeIdentity?.TileCount??checked((int)PhysicalParameters.StrategicCellCount);
     public CivilizationId Seller { get; }
     public long RiverCutoffRaw { get; }
     public int KnownLandCount => _known.Count;
@@ -177,13 +202,15 @@ public sealed class SuefFrozenLandFreight
     internal IReadOnlyList<FoundationSpillMixedLink> MixedGroundLinks { get; }
     internal IReadOnlyList<FoundationLogisticsResourceProfile> GroundProfiles { get; }
 
-    internal SuefFrozenLandFreight(SuefPhysicalGeographyIdentity identity, CivilizationId seller,
+    internal SuefFrozenLandFreight(SuefPhysicalGeographyIdentity? identity, CivilizationId seller,
         long cutoff, IReadOnlyList<PhysicalTacticalTileId> known,
         Dictionary<ulong, List<FoundationPhysicalTradeRouteCandidatePlanner.GraphEdge>> graph, int quoted,
         IReadOnlyList<FoundationSpillMixedLink> mixedLinks,
-        IReadOnlyList<FoundationLogisticsResourceProfile> profiles)
+        IReadOnlyList<FoundationLogisticsResourceProfile> profiles,SuefRecomposedGeographyBinding? recomposedBinding=null)
     {
-        Identity = identity; Seller = seller; RiverCutoffRaw = cutoff;
+        if((identity is null)==(recomposedBinding is null))
+            throw new ArgumentException("Exactly one physical freight identity required.");
+        _nativeIdentity=identity;RecomposedBinding=recomposedBinding;Seller = seller; RiverCutoffRaw = cutoff;
         _known = known.ToHashSet(); _graph = graph; QuotedCrossingCount = quoted;
         KnownLand = Array.AsReadOnly(known.ToArray());
         MixedGroundLinks = Array.AsReadOnly(mixedLinks.ToArray());
@@ -216,7 +243,7 @@ public sealed class SuefFrozenLandFreight
             }
             Add(link.A,link.B); Add(link.B,link.A);
         }
-        return new(Identity,Seller,RiverCutoffRaw,KnownLand,graph,QuotedCrossingCount,links,GroundProfiles);
+        return new(_nativeIdentity,Seller,RiverCutoffRaw,KnownLand,graph,QuotedCrossingCount,links,GroundProfiles,RecomposedBinding);
     }
 
     public IReadOnlyDictionary<PhysicalTacticalTileId, SuefFrozenLandRoute?> FindRoutes(
@@ -225,11 +252,11 @@ public sealed class SuefFrozenLandFreight
         ArgumentNullException.ThrowIfNull(targets);
         if (!_known.Contains(source)) throw new ArgumentException("Unknown or non-land origin.", nameof(source));
         var ordered = targets.Distinct().OrderBy(t => t.FineStrategicCellId.Value).ToArray();
-        if (ordered.Any(t => !t.IsValid || t.FineGoldbergParameters != Identity.PhysicalParameters ||
-            t.FineStrategicCellId.Value > (ulong)Identity.TileCount))
+        if (ordered.Any(t => !t.IsValid || t.FineGoldbergParameters != PhysicalParameters ||
+            t.FineStrategicCellId.Value > (ulong)TileCount))
             throw new ArgumentException("Foreign target.", nameof(targets));
         var tree = FoundationPhysicalTradeRouteCandidatePlanner.RouteFrom(
-            source.FineStrategicCellId.Value, Seller, _graph, Identity.TileCount);
+            source.FineStrategicCellId.Value, Seller, _graph, TileCount);
         var result = new Dictionary<PhysicalTacticalTileId, SuefFrozenLandRoute?>();
         foreach (var target in ordered)
         {
