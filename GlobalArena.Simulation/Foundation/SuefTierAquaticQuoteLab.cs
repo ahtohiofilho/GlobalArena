@@ -24,7 +24,7 @@ internal sealed class SuefTierAquaticQuoteLab
     internal SuefTierAquaticQuoteLab(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
         SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
-        SuefNaturalOpeningPolicy policy)
+        SuefNaturalOpeningPolicy policy,SuefGeometricWater.Reading? geometric=null)
     {
         _topology=topology;_geography=geography;_soil=soil;_seaRate=policy.SeaRate;
         _lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
@@ -33,7 +33,9 @@ internal sealed class SuefTierAquaticQuoteLab
         // Preserve ordinary abstract links. A discontinuous boundary
         // cannot provide direct still-water passage over a dry wall or
         // between unequal levels; land access remains separately quoted.
-        DiscontinuousBorders=water.Where(w=>w.Split&&(!w.EqualDatum||!w.SharedWetContact)).Select(w=>w.Edge).ToHashSet();
+        DiscontinuousBorders=water.Where(w=>geometric is null?
+            w.Split&&(!w.EqualDatum||!w.SharedWetContact):
+            !geometric.Borders[w.Edge].DirectPassage).Select(w=>w.Edge).ToHashSet();
         WaterBorders=water.Where(w=>!DiscontinuousBorders.Contains(w.Edge)).Select(w=>w.Edge).ToHashSet();
         var reaches=new Dictionary<StrategicEdgeId,Reach>();var banks=new List<Bank>();var unsupported=new List<StrategicEdgeId>();
         foreach(var group in rivers.Rivers.GroupBy(r=>r.Edge!.Value))
