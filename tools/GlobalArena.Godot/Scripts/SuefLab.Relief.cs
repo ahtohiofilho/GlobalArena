@@ -41,7 +41,7 @@ public partial class SuefLab
         if(!ReliefActive||DisplayMap.FaultReview is null)return;
         EnsurePlayerRelief();
         _playerRelief!.ToggleCoastalMaterial();
-        _status.Text=_playerRelief.CoastalBeach?"C: experimental sand / rock on exposed aquatic tiles.":"C: original adjacent-land material.";
+        _status.Text=_playerRelief.CoastalBeach?"C: experimental sandy shores with 3D rocks.":"C: original adjacent-land material.";
         RequestMapRedraw();
     }
 
@@ -81,7 +81,7 @@ public partial class SuefLab
         }
         // A/B witness: all submitted geometry, normals, water/wall
         // flags, UVs and tile identities must remain identical.
-        internal string CoastalGeometryWitness()
+        internal string CoastalGeometryWitness(bool includeTint=false)
         {
             using var hash=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
             void Add(float x)=>hash.AppendData(BitConverter.GetBytes(x));
@@ -91,6 +91,8 @@ public partial class SuefLab
                 hash.AppendData(BitConverter.GetBytes(f.Tile.FineStrategicCellId.Value));
                 V3(f.A);V3(f.B);V3(f.C);V3(f.Normal);V3(f.TA);V3(f.TB);V3(f.TC);
                 Add(f.Water?1f:0f);Add(f.Wall?1f:0f);
+                if(includeTint)
+                    foreach(var tint in new[]{f.CA,f.CB,f.CC}){Add(tint.R);Add(tint.G);Add(tint.B);Add(tint.A);}
             }
             return Convert.ToHexString(hash.GetHashAndReset());
         }
@@ -153,6 +155,8 @@ public partial class SuefLab
         internal void Invalidate()
         {
             _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            ClearShoreRocks();
+            if(_shoreRockBatch is not null)_shoreRockBatch.Multimesh.InstanceCount=0;
             _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -374,6 +378,7 @@ public partial class SuefLab
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             ExposedSandFaces=ExposedRockFaces=0;
+            ClearShoreRocks();
             var fault=source.FaultReview;
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
@@ -486,11 +491,19 @@ public partial class SuefLab
                                     textureTop.X,textureTop.Y,textureTop.Z,Level(fault.Relief.Center(cid)),
                                     ta.X,ta.Y,ta.Z,Level(H(fs[j])),
                                     tb.X,tb.Y,tb.Z,Level(H(fs[j+1])));
-                                bedTint=new Color(rock?"#91877b":"#dbc68f");
+                                // Continuous sand underneath all exposed
+                                // parts. Slope now controls decoration,
+                                // never a triangular material boundary.
+                                bedTint=new Color("#dbc68f");
                                 float stage=(float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d)*ReliefAmplitude;
                                 if(Mathf.Max(bedTop.Y,Mathf.Max(a.Y,b.Y))>stage)
                                 {
-                                    if(rock)ExposedRockFaces++;else ExposedSandFaces++;
+                                    ExposedSandFaces++;
+                                    if(rock)
+                                    {
+                                        ExposedRockFaces++;
+                                        AddShoreRock(t.Tile,eid,j,bedTop,a,b,stage);
+                                    }
                                 }
                             }
                             Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false);
@@ -597,6 +610,7 @@ public partial class SuefLab
             using(perf.Measure(PerfPhase.ReliefAssets))
             {
                 UpdateTrees();
+                UploadShoreRocks();
                 BuildInfrastructure(source,sites,halves);
                 BuildMilitary(source,sites,positions);
             }
