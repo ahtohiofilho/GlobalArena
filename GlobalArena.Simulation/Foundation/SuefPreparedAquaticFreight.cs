@@ -83,7 +83,8 @@ public sealed class SuefPreparedAquaticFreight
     private SuefPreparedAquaticFreight(SuefPreparedFaultConsumers consumers)
     {
         _faultWorld=consumers.World;_faultQuotes=consumers.Aquatic;
-        _interior=new(()=>new SuefInteriorWaterTransit(consumers.World.WaterGeometry));
+        _interior=new(()=>new SuefInteriorWaterTransit(consumers.World.WaterGeometry,
+            consumers.World.CalibratedAquatic?.CargoPerGaWidth));
         _seaRate=_faultQuotes.SeaRate;RecomposedBinding=consumers.Binding;
     }
 
@@ -130,7 +131,10 @@ public sealed class SuefPreparedAquaticFreight
         if(edge.FineGoldbergParameters!=world.Topology.Parameters||
             !world.WaterGeometry.Borders.TryGetValue(edge.FineStrategicEdgeId,out var border)||!border.DirectPassage)
             throw new ArgumentException("Require a positive admitted geometric water border.");
-        ulong capacity=SuefAquaticWidthCapacity.ForWidth(border.Wet.WidthMicro,referenceCargo);
+        ulong capacity=world.CalibratedAquatic is { } calibration?
+            SuefAquaticWidthCapacity.ForSection(border.Wet,calibration.CargoPerGaWidth):
+            SuefAquaticWidthCapacity.ForWidth(border.Wet.WidthMicro,referenceCargo);
+        if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated border must not be admitted.");
         ulong rate=checked(2UL*_seaRate);
         return new(new(FoundationLogisticsResourceKind.OpenWaterBorder,
             Math.Min(border.First.Value,border.Second.Value),Math.Max(border.First.Value,border.Second.Value)),
@@ -178,6 +182,22 @@ public sealed class SuefPreparedAquaticFreight
         long flow=ResidualFlow(id);
         return new(id,from,to,flow,
             FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow,referenceFlow,referenceCargo),rate.Value);
+    }
+
+    // Commercial-only pilot: preserve the legacy nautical clock and
+    // individual military quote. The calibrated physical preparation
+    // binds both dimensions and the universal cargo-density reference.
+    internal SuefNauticalReach? QuoteCommercialReach(StrategicEdgeId id,long referenceFlow,ulong referenceCargo)
+    {
+        var old=QuoteNauticalReach(id,referenceFlow,referenceCargo);
+        if(old is null||_faultWorld?.CalibratedAquatic is not { } calibration)return old;
+        var geometry=_faultQuotes!.Reaches[id].Geometry
+            ??throw new InvalidOperationException("Missing physical river reach.");
+        if(!_faultWorld.RiverSections!.Reaches.TryGetValue(geometry.Link,out var section))
+            throw new InvalidOperationException("Missing calibrated commercial river section.");
+        ulong capacity=SuefAquaticWidthCapacity.ForSection(section.Limiting.Section,calibration.CargoPerGaWidth);
+        if(capacity==0UL)throw new InvalidOperationException("Unresolved calibrated river must not be admitted.");
+        return old with {ReferenceCargoMicro=capacity};
     }
 
     // Convert monetary physical resistance into time only as a ratio to
