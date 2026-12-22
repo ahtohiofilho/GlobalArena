@@ -13,7 +13,10 @@ public sealed record RuntimeWorldBinding
     public bool IsFineFirstWorld =>
         WorldSignatureFormatVersion is FineFirstSignatureFormatVersion or FineFirstMineralSignatureFormatVersion;
 
-    public bool IsSuefWorld => WorldSignatureFormatVersion == SuefPreparedWorldGeography.SignatureFormatVersion;
+    public bool IsRecomposedSuefWorld => WorldSignatureFormatVersion == SuefRecomposedGeographyBinding.SignatureFormatVersion;
+
+    public bool IsSuefWorld => WorldSignatureFormatVersion == SuefPreparedWorldGeography.SignatureFormatVersion ||
+        IsRecomposedSuefWorld;
 
     public bool HasMineralWorldIdentity =>
         WorldSignatureFormatVersion == FineFirstMineralSignatureFormatVersion;
@@ -131,6 +134,15 @@ public sealed record RuntimeWorldBinding
         return new RuntimeWorldBinding(SuefPreparedWorldGeography.SignatureFormatVersion,
             geography.Sha256Hex,geography.RegionalTopology.Parameters.StrategicCellCount,
             geography.PhysicalIdentity.PhysicalParameters);
+    }
+
+    // Construct only from the actual immutable prepared candidate, never
+    // from caller-supplied version/digest or its native donor's binding.
+    internal static RuntimeWorldBinding FromRecomposedSuef(SuefPreparedFaultWorld world)
+    {
+        var identity=SuefRecomposedGeographyBinding.FromPrepared(world);
+        return new RuntimeWorldBinding(identity.FormatVersion,identity.Sha256Hex,
+            identity.RegionalParameters.StrategicCellCount,identity.PhysicalParameters);
     }
 
     public bool Contains(

@@ -105,7 +105,27 @@ public sealed partial class WorldState
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(civilizations);
         ArgumentNullException.ThrowIfNull(founders);
-        var binding=RuntimeWorldBinding.FromSuef(geography);
+        return CreateSuefGenesisCore(RuntimeWorldBinding.FromSuef(geography),geography.Boards,
+            geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,civilizations,founders,nutrition);
+    }
+
+    // Only the trusted composition path can supply candidate founder
+    // records. This is an opening snapshot, not a playable session yet.
+    internal static WorldState CreateRecomposedSuefGenesis(SuefPreparedFaultWorld world,
+        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(civilizations);
+        ArgumentNullException.ThrowIfNull(founders);
+        return CreateSuefGenesisCore(RuntimeWorldBinding.FromRecomposedSuef(world),world.Donor.Boards,
+            world.Topology,world.SurfaceAt,civilizations,founders,nutrition);
+    }
+
+    private static WorldState CreateSuefGenesisCore(RuntimeWorldBinding binding,
+        IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
+        StrategicTopology topology,Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
+        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition)
+    {
         if (civilizations.Civilizations.Count==0 || !founders.IsInitialized ||
             !founders.HasAuthoritativeTacticalLocations || !founders.HasAuthoritativeOccupations ||
             !founders.Workers.Select(w=>w.Owner).ToHashSet().SetEquals(civilizations.Civilizations))
@@ -113,10 +133,10 @@ public sealed partial class WorldState
         foreach(var worker in founders.Workers)
         {
             var tile=worker.TacticalTileId!.Value;
-            if (tile.FineGoldbergParameters!=geography.PhysicalIdentity.PhysicalParameters ||
-                tile.FineStrategicCellId.Value>(ulong)geography.PhysicalIdentity.TileCount ||
-                geography.Surface.SurfaceAt(tile.FineStrategicCellId)!=FoundationFineSurfaceKind.Land ||
-                !geography.Boards.TryGetValue(worker.CellId,out var board) ||
+            if (tile.FineGoldbergParameters!=topology.Parameters ||
+                tile.FineStrategicCellId.Value>(ulong)topology.Cells.Count ||
+                surfaceAt(tile.FineStrategicCellId)!=FoundationFineSurfaceKind.Land ||
+                !boards.TryGetValue(worker.CellId,out var board) ||
                 !board.Contains(tile.FineStrategicCellId) ||
                 (worker.NatalNode.HasValue && worker.NatalNode!=tile) ||
                 worker.NatalCity.HasValue || worker.UniformCityDemography)
@@ -128,7 +148,7 @@ public sealed partial class WorldState
             humanEfficiency:nutrition is null?null:new FoundationHumanEfficiencyRuntimeState(
                 0UL,nutrition.Conversion,nutrition.BetaNumerator,nutrition.BetaDenominator,
                 Array.Empty<FoundationWorkerEfficiencyRecord>(),appliesToProduction:true,inheritsNewbornEfficiency:true),
-            suefExploration:SuefExplorationRuntimeState.Create(geography,founders));
+            suefExploration:SuefExplorationRuntimeState.Create(topology,founders));
     }
 
     public WorldState BindToWorld(
@@ -1056,6 +1076,14 @@ public sealed partial class WorldState
         if ((worldBinding?.IsSuefWorld==true) != (suefExploration is not null))
             throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
         suefExploration?.RequireMatches(workerState);
+        // Temporary integration boundary: the recomposed format may
+        // represent only a verified opening. No partial native settlement,
+        // revision advancement, movement or military authority.
+        if(worldBinding?.IsRecomposedSuefWorld==true &&
+            (revision!=0UL||treasuryState.IsInitialized||travelState.IsInitialized||
+             warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0||
+             suefExploration!.Observations.Any(r=>r.StepCount!=0||r.EffortSpent!=0)))
+            throw new InvalidOperationException("Recomposed runtime is restricted to genesis until its consumers are integrated.");
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         // Verified economic publication owns loss authority. Every state

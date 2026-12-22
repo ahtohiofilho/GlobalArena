@@ -74,15 +74,21 @@ public sealed class SuefExplorationRuntimeState
     private static IEnumerable<PhysicalTacticalTileId> Ring(SuefPreparedWorldGeography geography,
         PhysicalTacticalTileId tile)
     {
-        var topology=geography.Surface.Source.World.PhysicalTopology;
-        return topology.Cells[checked((int)tile.FineStrategicCellId.Value-1)].AdjacentCellIds
-            .Select(c=>new PhysicalTacticalTileId(topology.Parameters,c)).Append(tile);
+        return Ring(geography.Surface.Source.World.PhysicalTopology,tile);
     }
+
+    private static IEnumerable<PhysicalTacticalTileId> Ring(StrategicTopology topology,PhysicalTacticalTileId tile)
+        =>topology.Cells[checked((int)tile.FineStrategicCellId.Value-1)].AdjacentCellIds
+            .Select(c=>new PhysicalTacticalTileId(topology.Parameters,c)).Append(tile);
 
     internal static SuefExplorationRuntimeState Create(SuefPreparedWorldGeography geography,
         PhysicalWorkerRuntimeState founders)
+        =>Create(geography.Surface.Source.World.PhysicalTopology,founders);
+
+    internal static SuefExplorationRuntimeState Create(StrategicTopology topology,
+        PhysicalWorkerRuntimeState founders)
         => new(founders.Workers.Select(w=>new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,
-            0,0L,Ring(geography,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value})));
+            0,0L,Ring(topology,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value})));
 
     // Called only by the runtime capability after validating a known physical
     // crossing. No public restore/import or arbitrary observation setter.

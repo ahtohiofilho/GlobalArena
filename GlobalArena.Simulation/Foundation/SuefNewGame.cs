@@ -230,6 +230,19 @@ internal static class SuefNewGame
         return new SuefRecomposedFounderPlacement(consumers,records);
     }
 
+    // Trusted opening-only composition. Require the exact recomposed
+    // identity before turning the previously reviewed records into a
+    // canonical census. No native provider or session is attached here.
+    internal static WorldState ComposeFaultGenesis(SuefPreparedFaultConsumers consumers,
+        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null)
+    {
+        ArgumentNullException.ThrowIfNull(consumers);
+        ArgumentNullException.ThrowIfNull(placement);
+        placement.Require(consumers);
+        var workers=new PhysicalWorkerRuntimeState(placement.Workers,true,true);
+        return WorldState.CreateRecomposedSuefGenesis(consumers.World,roster,workers,nutrition);
+    }
+
     private static PhysicalWorkerRuntimeState PlaceFoundersCore(StrategicTopology topology,ulong seed,
         IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,IEnumerable<CommodityId> crops,
