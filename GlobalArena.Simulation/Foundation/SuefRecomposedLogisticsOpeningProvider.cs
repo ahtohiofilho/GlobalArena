@@ -79,6 +79,31 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
         return (local.Land,scope);
     }
 
+    // Actual revision-zero session capture: no caller-supplied knowledge,
+    // capital, work evidence or terminal licenses. A beach can serve as
+    // a stop, but no natural boarding without an actual preceding close.
+    internal Capture CaptureSessionOpening(WorldState.SuefGenesisExploration session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state=session.Current;
+        if(state.WorldBinding!=Binding||state.Revision!=0UL||state.Treasury.IsInitialized||
+            state.EdgeTravels.IsInitialized||state.Transport.IsInitialized)
+            throw new ArgumentException("Require matching untimed recomposed session.");
+        var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
+        var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
+        var active=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();
+        var banks=new Dictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Money)>();
+        var rates=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>();
+        foreach(var owner in state.Civilizations.Civilizations)
+        {
+            var local=CaptureKnownRights(session.Knowledge(owner),owner,1UL,null,null,active,banks,rates,rates);
+            land.Add(owner,local.Land);scopes.Add(owner,local.Scope);
+        }
+        if(!ReferenceEquals(state,session.Current))throw new InvalidOperationException("Session changed during capture.");
+        return new(new SuefAquaticResourceScope.Shared(scopes,land,_policy.Sensitivity.GroundMicro),
+            new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight>(land));
+    }
+
     internal Capture CaptureOpening(WorldState state,
         IReadOnlyDictionary<CivilizationId,IReadOnlySet<FoundationAquaticBankAccess>> eligible)
     {

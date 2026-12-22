@@ -94,12 +94,15 @@ public sealed class SuefExplorationRuntimeState
     // crossing. No public restore/import or arbitrary observation setter.
     internal SuefExplorationRuntimeState AfterStep(SuefPreparedWorldGeography geography,
         SuefFounderStep step,int effort)
+        =>AfterStep(geography.Surface.Source.World.PhysicalTopology,step,effort);
+
+    internal SuefExplorationRuntimeState AfterStep(StrategicTopology topology,SuefFounderStep step,int effort)
     {
         var prior=Observations.Single(r=>r.Worker==step.Worker);
         if (prior.Owner!=step.Owner || prior.Position!=step.Origin || effort<=0)
             throw new InvalidOperationException("Exploration command does not match canonical observation.");
         var next=new Observation(prior.Worker,prior.Owner,step.Target,checked(prior.StepCount+1),
-            checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(geography,step.Target)),
+            checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(topology,step.Target)),
             prior.VisitedTiles.Append(step.Target),prior.AcquisitionOwner);
         return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations);
     }

@@ -1076,14 +1076,13 @@ public sealed partial class WorldState
         if ((worldBinding?.IsSuefWorld==true) != (suefExploration is not null))
             throw new InvalidOperationException("SUEF exploration must be preserved by an explicit verified transition.");
         suefExploration?.RequireMatches(workerState);
-        // Temporary integration boundary: the recomposed format may
-        // represent only a verified opening. No partial native settlement,
-        // revision advancement, movement or military authority.
+        // Temporary integration boundary: verified untimed exploration
+        // at revision zero only. No native settlement, pending movement,
+        // military authority or calendar advancement.
         if(worldBinding?.IsRecomposedSuefWorld==true &&
             (revision!=0UL||treasuryState.IsInitialized||travelState.IsInitialized||
-             warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0||
-             suefExploration!.Observations.Any(r=>r.StepCount!=0||r.EffortSpent!=0)))
-            throw new InvalidOperationException("Recomposed runtime is restricted to genesis until its consumers are integrated.");
+             warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0))
+            throw new InvalidOperationException("Recomposed runtime is restricted to untimed opening exploration.");
         SuefExploration=suefExploration;
         SuefEconomicCloseDigest=suefEconomicCloseDigest;
         // Verified economic publication owns loss authority. Every state
