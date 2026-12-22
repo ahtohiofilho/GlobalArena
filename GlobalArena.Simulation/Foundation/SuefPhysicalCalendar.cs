@@ -145,7 +145,7 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
         IReadOnlyList<SuefMilitaryPurchaseOrder>? militaryPurchases=null,IReadOnlyList<SuefMilitaryMoveOrder>? militaryMoves=null,BaselineDiplomacyRuntimeState? declaredDiplomacy=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
-        SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null)
+        SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -436,7 +436,7 @@ internal sealed class SuefPhysicalCalendar
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:fundingProvider?.PrimaryProduction,
-            territorial:fundingProvider?.TerritorialProduction);
+            territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

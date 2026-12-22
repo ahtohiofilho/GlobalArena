@@ -45,6 +45,7 @@ internal sealed class SuefConsecutiveEconomicSession
     // Explicit manual laboratory opt-in; never present in existing recipes.
     // Versioned replay binds this state independently of legacy world hashes.
     private FoundationTileSpecializationState? _tileSpecialization;
+    internal bool TileProductivity {get;}
     private string? _openingSpecializationDigest;
     private readonly List<string> _specializationDigests=new();
     internal string? OpeningSpecializationDigest=>_openingSpecializationDigest;
@@ -654,7 +655,7 @@ internal sealed class SuefConsecutiveEconomicSession
 
     internal SuefConsecutiveEconomicSession(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefBoundNaturalLogistics provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
-        SuefEconomicCyclePolicy policy,bool specializeTiles=false)
+        SuefEconomicCyclePolicy policy,bool specializeTiles=false,bool tileProductivity=false)
     {
         ArgumentNullException.ThrowIfNull(genesis);
         ArgumentNullException.ThrowIfNull(time);
@@ -667,6 +668,10 @@ internal sealed class SuefConsecutiveEconomicSession
         policy.RequireValid();
         _opening=genesis.Fork(); _physical=_opening.Fork();
         _time=time; _openingProvider=provider; _provider=provider; _settlement=settlement; _policy=policy;
+        if(tileProductivity&&(!specializeTiles||provider.TerritorialProduction is not null||
+            provider.IndustrialEffects is not null))
+            throw new ArgumentException("Tile productivity requires manual specialization without the legacy territorial or industrial response.");
+        TileProductivity=tileProductivity;
         if(specializeTiles)
         {
             _tileSpecialization=SuefTileSpecializationAdmission.Open(genesis.Current,provider);
@@ -813,6 +818,7 @@ internal sealed class SuefConsecutiveEconomicSession
         _settlement=source._settlement;
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
+        TileProductivity=source.TileProductivity;
         _tileSpecialization=source._tileSpecialization;
         _openingSpecializationDigest=source._openingSpecializationDigest;
         _specializationDigests.AddRange(source._specializationDigests);
@@ -1461,7 +1467,7 @@ internal sealed class SuefConsecutiveEconomicSession
         if(!expected.HasValue)return Advance(commands);
         var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,
             _settlement,_policy,_previous,funding:funding,construction:construction,
-            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction);
+            productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,tileProductivity:TileProductivity);
         var reading=SuefFirstEconomicPublication.PublishVerified(proposal);
         if(reading.Hash!=expected.Value)
             throw new InvalidOperationException("Strategic first close diverged from selected native arm.");
@@ -2965,7 +2971,7 @@ internal sealed class SuefConsecutiveEconomicSession
         SuefExplorationReplayArchive.Write(destination,_opening);
 
     internal byte[] PolicyDigest() =>
-        SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy,_tileSpecialization is not null);
+        SuefEconomicReplayArchive.PolicyDigest(_time,_openingProvider,_settlement,_policy,_tileSpecialization is not null,TileProductivity);
 
     // Trusted two-market laboratory quote. Only the actual known crossing,
     // no route discovery, movement, or alternate maritime path forecast.
@@ -3877,7 +3883,7 @@ internal sealed class SuefConsecutiveEconomicSession
     {
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
-        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements,militaryHostility,militaryInfrastructure);
+        var proposal=SuefTimedEconomicClose.Evaluate(_physical,commands,_time,_provider,_settlement,_policy,_previous,funding,construction,serviceOrders,activityOrders,productiveFunding,productiveConstruction,occupationOrders,reassessActive,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,militaryPurchases,militaryMoves,militaryEngagements,militaryHostility,militaryInfrastructure,TileProductivity);
         return AdvanceVerifiedCore(proposal.Witness,MeasureTurnPhases?Sample(at,allocated):null);
     }
 
@@ -3888,7 +3894,7 @@ internal sealed class SuefConsecutiveEconomicSession
         long at=MeasureTurnPhases?Stopwatch.GetTimestamp():0L;
         long allocated=MeasureTurnPhases?GC.GetAllocatedBytesForCurrentThread():0L;
         ArgumentNullException.ThrowIfNull(expected);
-        if (expected.TimePolicy!=_time || !ReferenceEquals(expected.Settlement,_settlement) || expected.CyclePolicy!=_policy ||
+        if (expected.TileProductivity!=TileProductivity || expected.TimePolicy!=_time || !ReferenceEquals(expected.Settlement,_settlement) || expected.CyclePolicy!=_policy ||
             !SuefEconomicReplayArchive.PolicyDigest(_time,expected.Provider,_settlement,_policy).SequenceEqual(
                 SuefEconomicReplayArchive.PolicyDigest(_time,_provider,_settlement,_policy)))
             throw new ArgumentException("Economic session opening policy mismatch.");

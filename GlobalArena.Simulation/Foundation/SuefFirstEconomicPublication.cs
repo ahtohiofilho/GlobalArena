@@ -218,7 +218,7 @@ internal sealed class SuefFirstEconomicPublication
         // Commit both the resulting agreement policy (even if no route uses
         // it) and the accepted ordered changes to the canonical close.
         writer.Write(SuefEconomicReplayArchive.PolicyDigest(witness.TimePolicy,effectiveProvider,
-            witness.Settlement,witness.CyclePolicy));
+            witness.Settlement,witness.CyclePolicy,tileProductivity:witness.TileProductivity));
         writer.Write(witness.ServiceOrders.Count);
         foreach(var order in witness.ServiceOrders)
         { writer.Write((byte)order.Kind); writer.Write(order.Owner.Value); writer.Write(order.Seller.Value);

@@ -37,6 +37,20 @@ internal static class FoundationTileProductivityLaw
         return FoundationInfrastructureCapitalResponse.IntegerSquareRoot(num/den);
     }
 
+    // W is the sum of productive microturns times prior H in micro-units.
+    // N is physical occupation, not nutrition-weighted work. Compute
+    // floor(P(N,K,G)*W/u²) directly, without an intermediate quote floor.
+    internal static BigInteger EffectiveOutputMicro(ulong naturalOutputMicro,BigInteger effortMicro,
+        ulong survivingCapitalMoneyMicro,ulong capitalReferenceMoneyMicro,BigInteger workNumerator)
+    {
+        if(workNumerator.Sign<0||(effortMicro.IsZero&&!workNumerator.IsZero))
+            throw new ArgumentOutOfRangeException(nameof(workNumerator));
+        var (num,den)=AverageSquared(naturalOutputMicro,effortMicro,
+            survivingCapitalMoneyMicro,capitalReferenceMoneyMicro);
+        BigInteger u2=(BigInteger)Whole*Whole;
+        return FoundationInfrastructureCapitalResponse.IntegerSquareRoot(num*workNumerator*workNumerator/(den*u2*u2));
+    }
+
     // Neutral nutrition, homogeneous standard labor. Do not multiply the
     // already rounded average by N: aggregate output has its own final floor.
     // The result remains wide until an eventual runtime accounting boundary.
