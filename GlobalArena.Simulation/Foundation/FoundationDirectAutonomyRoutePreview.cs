@@ -16,10 +16,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
         FoundationCoastalRouteStep? GroundWitness);
     private sealed record Label(FoundationMixedLocation At, ulong Base, ulong Distance,
         ulong Capability, ulong Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale,
-        FoundationMixedLocation? Arrival);
+        FoundationMixedLocation? Arrival,ulong InteriorHalfMicro);
 
     private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
+    private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? _interiorPrice;
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
@@ -49,9 +50,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
         IReadOnlySet<FoundationAquaticBankAccess> allowed,bool includesRiverNavigation,
         ulong seaReference,Func<FoundationAquaticBankAccess,ulong> originCapability,
         Func<ulong,ulong,ulong> seaQuote,IEnumerable<SuefCoastalScaleQuote>? coastalScales=null,
-        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? interior=null)
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? interior=null,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null)
     {
-        _seaQuote=seaQuote;_interior=interior;
+        _seaQuote=seaQuote;_interior=interior;_interiorPrice=interiorPrice;
+        if(interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
         _adj=locations.ToDictionary(n=>n,_=>new List<Arc>());
         var stops=coastalScales?.ToArray() ?? Array.Empty<SuefCoastalScaleQuote>();
         if (stops.Any(p=>p is null || p.Access.Water.Kind!=FoundationAquaticLocationKind.SeaTile ||
@@ -150,7 +153,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
         // A lower base, shorter sea distance and at least equal capability
         // dominate for every common remaining aquatic path and arrival.
         void Insert(FoundationMixedLocation at, ulong b, ulong d, ulong f, Label? parent, Arc? via,
-            SuefCoastalScaleQuote? scale=null)
+            SuefCoastalScaleQuote? scale=null,ulong interiorHalfMicro=0UL)
         {
             // Only sea-to-sea arrival context is active in this increment.
             // Keep it across a stationary stop: a stop is not teleportation.
@@ -175,7 +178,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 }
             }
             ulong total = checked(b + Sea(d,f));
-            var label = new Label(at,b,d,f,total,parent,via,scale,arrival);
+            var label = new Label(at,b,d,f,total,parent,via,scale,arrival,interiorHalfMicro);
             if (set is null) ground[at] = label; else set.Add(label);
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
         }
@@ -216,8 +219,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 else if (land)
                     Insert(arc.To, checked(label.Total + arc.Additive), 0, arc.Capability, label, arc);
                 else
-                    Insert(arc.To, checked(label.Base + arc.Additive),
-                        checked(label.Distance + arc.SeaDistance), label.Capability, label, arc);
+                {
+                    ulong charge=_interiorPrice?.Invoke(label.Arrival,label.At,arc.To)??0UL;
+                    Insert(arc.To, checked(label.Base + arc.Additive+charge),
+                        checked(label.Distance + arc.SeaDistance), label.Capability, label, arc,interiorHalfMicro:charge);
+                }
             }
         }
         return results;
@@ -295,7 +301,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     totalDistance=checked(totalDistance+last.Via.SeaDistance);
                     ulong seaCharge = last.Via.SeaDistance == 2UL
                         ? last.Via.Additive : last.Via.Link.MouthSeaConsolidationHalfMicro;
-                    seaConsolidation = checked(seaConsolidation + seaCharge);
+                    seaConsolidation = checked(seaConsolidation + seaCharge + last.InteriorHalfMicro);
                     river = checked(river + last.Via.Additive - seaCharge);
                 }
                 seaPhysical=checked(seaPhysical+Sea(last.Distance,last.Capability));

@@ -217,6 +217,8 @@ public static class FoundationLogisticsResourceCongestionPreview
                 p.ForwardFreeHalfMicro != p.ReverseFreeHalfMicro) ||
             (p.Resource.Kind == FoundationLogisticsResourceKind.RiverHalfReach &&
                 p.ActivatedCapitalMoneyMicro != 0UL) ||
+            (p.Resource.Kind == FoundationLogisticsResourceKind.InteriorWaterSeam &&
+                (p.ActivatedCapitalMoneyMicro != 0UL || p.ReferenceConstructionMoneyMicro.HasValue)) ||
             (p.Resource.Kind == FoundationLogisticsResourceKind.OpenWaterBorder &&
                 (p.Resource.Primary >= p.Resource.Secondary || p.ActivatedCapitalMoneyMicro != 0UL || p.ReferenceConstructionMoneyMicro.HasValue)))
             throw new ArgumentException("Invalid finite resource profile.", nameof(p));

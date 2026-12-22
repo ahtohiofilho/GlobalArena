@@ -173,6 +173,53 @@ internal sealed class SuefInteriorWaterTransit
             .ThenBy(p=>p.Key.SecondFace).Select(p=>new Load(p.Key,p.Value,_seams[p.Key])).ToArray());
     }
 
+    // Stable seam identity: tile ID, then two one-based face indices
+    // packed into the two halves of the secondary ordinal.
+    internal static FoundationLogisticsResourceKey Resource(SeamKey seam)
+        =>new(FoundationLogisticsResourceKind.InteriorWaterSeam,seam.Cell.Value,
+            ((ulong)checked((uint)(seam.FirstFace+1))<<32)|checked((uint)(seam.SecondFace+1)));
+
+    internal FoundationLogisticsResourceProfile Profile(Load load,ulong referenceCargo,uint sensitivity,ulong seaHalfRate)
+    {
+        if(!_seams.TryGetValue(load.Resource,out long width)||width!=load.WidthMicro)
+            throw new ArgumentException("Foreign interior seam.",nameof(load));
+        return new(Resource(load.Resource),seaHalfRate,seaHalfRate,
+            FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(width,SuefGeometricCrossing.Scale,referenceCargo),
+            sensitivity);
+    }
+
+    // Quote a transit using the same width shares as the cargo receipt.
+    // Only lagged surcharges are added; no extra free-flow sea distance.
+    // A sparse price index makes all idle tiles free of max-flow work.
+    internal Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong> Price(
+        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+    {
+        var active=quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&
+            q.ForwardNextSurchargeHalfMicro!=0UL).ToDictionary(q=>q.Profile.Resource,q=>q.ForwardNextSurchargeHalfMicro);
+        var cells=active.Keys.Select(k=>k.Primary).ToHashSet();
+        var cache=new Dictionary<(ulong A,ulong B,ulong C),ulong>();
+        return (previous,at,next)=>
+        {
+            if(previous is not {Kind:FoundationMixedLocationKind.SeaTile} p||
+                at.Kind!=FoundationMixedLocationKind.SeaTile||next.Kind!=FoundationMixedLocationKind.SeaTile||
+                !cells.Contains(at.Ordinal))return 0UL;
+            var key=(Math.Min(p.Ordinal,next.Ordinal),at.Ordinal,Math.Max(p.Ordinal,next.Ordinal));
+            if(cache.TryGetValue(key,out ulong price))return price;
+            var passage=Quote(new(key.Item1),new(key.Item2),new(key.Item3))
+                ??throw new InvalidOperationException("Cannot price unavailable interior transit.");
+            System.Numerics.BigInteger weighted=0;
+            foreach(var channel in passage.Geometry.Channels)
+            {
+                System.Numerics.BigInteger sum=0;
+                for(int j=1;j<channel.Faces.Count;j++)
+                    sum+=active.GetValueOrDefault(Resource(SeamKey.Of(passage.Through,channel.Faces[j-1],channel.Faces[j])));
+                weighted+=sum*channel.WidthMicro;
+            }
+            price=checked((ulong)((weighted+passage.Geometry.WidthMicro/2)/passage.Geometry.WidthMicro));
+            cache.Add(key,price);return price;
+        };
+    }
+
     // Detached next-price witness. A single half-sea rate is a diagnostic
     // reference, NOT an extra free-flow charge for each triangle crossed.
     // Actual route quotation must allocate the existing sea distance

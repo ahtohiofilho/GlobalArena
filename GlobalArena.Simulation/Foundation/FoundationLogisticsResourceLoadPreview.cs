@@ -4,7 +4,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 public enum FoundationLogisticsResourceKind : byte
 {
-    GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3, RiverHalfReach = 4, OpenWaterBorder = 5
+    GroundCrossing = 1, MaritimeAccess = 2, RiverBankAccess = 3, RiverHalfReach = 4, OpenWaterBorder = 5, InteriorWaterSeam = 6
 }
 
 /// <summary>World-scoped, direction-independent physical resource identity.
