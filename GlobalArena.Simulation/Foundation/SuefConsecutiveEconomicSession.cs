@@ -39,6 +39,8 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly Dictionary<CivilizationId,SuefTileInvestmentSchedule> _tileInvestmentSchedules=new();
     private readonly Dictionary<CivilizationId,SuefTileGrowthSchedule> _tileGrowthSchedules=new();
     private readonly Dictionary<CivilizationId,SuefTileDiscoverySchedule> _tileDiscoverySchedules=new();
+    private CivilizationId? _previousDiscoveryOwner;
+    private readonly HashSet<CivilizationId> _pendingDiscoveryInputChanges=new();
     private CivilizationId? _previousTileOwner;
     private CivilizationId? _previousCollectiveFirst;
     private CivilizationId? _previousInvestmentFirst;
@@ -617,20 +619,12 @@ internal sealed class SuefConsecutiveEconomicSession
     // hosts to discover what they would have submitted.
     // Explicitly authorized, single-owner rotating discovery. Persist
     // candidate identities only; every forecast belongs to this opening.
-    internal SuefTileDiscoveryReceipt AdvanceWithDiscoveredTileOpportunities(
-        SuefTileDiscoveryRequest request,IEnumerable<SuefFounderStep> commands,
-        IEnumerable<SuefEdgeFundingOrder>? funding=null,
-        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
-        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
-        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
-        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
-        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
-        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
-        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    private (SuefTileDiscoveryRequest Request,SuefTerritorialProvinceScope Scope) CaptureTileDiscoveryRequest(
+        SuefTileDiscoveryRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Limits);ArgumentNullException.ThrowIfNull(request.InvestmentSizes);
-        var opening=Current;var accepted=_previous;var owner=request.Owner;var limits=request.Limits;
+        var opening=Current;var owner=request.Owner;var limits=request.Limits;
         if(!opening.Civilizations.Civilizations.Contains(owner)||request.Turns<2||
             request.MinimumCashScaled.Sign<0||request.MarginScaled.Sign<0||!Enum.IsDefined(request.Objective)||
             limits.MaxCandidates<=0||limits.MaxQuotes<=0||limits.MaxBuyerChecks<=0||limits.MaxOrigins<=0||
@@ -654,6 +648,106 @@ internal sealed class SuefConsecutiveEconomicSession
         }
         request=request with {EnabledProvinces=provinces is null?null:Array.AsReadOnly(provinces),
             InvestmentSizes=Array.AsReadOnly(sizes),InvestmentPolicy=investment};
+        return (request,scope);
+    }
+
+    // One owner receives the whole explicitly shared review budget per
+    // collective close. No independent owner can multiply the budget or
+    // publish an additional turn. Retain only noncanonical scheduling
+    // metadata, never forecast evidence from an earlier opening.
+    internal SuefCollectiveTileDiscoveryReceipt AdvanceWithCollectiveTileDiscovery(
+        SuefCollectiveTileDiscoveryRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(request);ArgumentNullException.ThrowIfNull(request.Owners);
+        ArgumentNullException.ThrowIfNull(commands);ArgumentNullException.ThrowIfNull(request.Limits);
+        var opening=Current;var accepted=_previous;
+        var owners=request.Owners.ToArray();
+        if(owners.Any(o=>o is null)||owners.Select(o=>o.Owner).Distinct().Count()!=owners.Length)
+            throw new ArgumentException("Require distinct explicit collective discovery owners.");
+        if(owners.Any(o=>o.Limits!=request.Limits))
+            throw new ArgumentException("All discovery owners must share the collective work limits.");
+        // Validate every authorization, including the owners not selected.
+        var roster=owners.Select(CaptureTileDiscoveryRequest).OrderBy(o=>o.Request.Owner.Value).ToArray();
+        var steps=commands.ToArray();
+        var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
+        var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        var services=serviceOrders?.ToArray()??Array.Empty<SuefPaidServiceOrder>();
+        var local=activityOrders?.ToArray()??Array.Empty<SuefLocalActivityOrder>();
+        var productive=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
+        var productiveWork=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
+        if(!ReferenceEquals(opening,Current)||!ReferenceEquals(accepted,_previous))
+            throw new InvalidOperationException("Opening changed during collective discovery capture.");
+        var pending=_pendingDiscoveryInputChanges.Where(id=>roster.Any(r=>r.Request.Owner==id)).ToHashSet();
+        foreach(var row in roster.Where(r=>r.Request.PlanningInputsChanged))pending.Add(row.Request.Owner);
+        var population=opening.Workers.Workers.Select(w=>w.Owner).ToHashSet();
+        bool Enabled((SuefTileDiscoveryRequest Request,SuefTerritorialProvinceScope Scope) row)
+        {
+            var r=row.Request;
+            return (r.EnableGrowth&&_provider.PurchasedGrowth is not null)||
+                (!row.Scope.Disabled&&(r.EnableSpecialization||r.EnableMigration||
+                    (r.InvestmentSizes.Count!=0&&r.InvestmentPolicy is {MaxMoneyMicro:>0UL} policy&&
+                        policy.Provinces.Any(p=>p.AllowProductive&&p.MaxMoneyMicro>0UL&&row.Scope.Includes(p.Province)))));
+        }
+        var eligible=roster.Where(r=>Enabled(r)&&population.Contains(r.Request.Owner))
+            .Select(r=>r.Request.Owner).ToHashSet();
+        var statuses=roster.ToDictionary(r=>r.Request.Owner,r=>!Enabled(r)?
+            SuefTerritorialAutomationStatus.DisabledScope:!eligible.Contains(r.Request.Owner)?
+                SuefTerritorialAutomationStatus.NoCandidates:SuefTerritorialAutomationStatus.AwaitingRotation);
+        SuefCollectiveTileDiscoveryReceipt Finish(SuefFirstEconomicPublication close,
+            SuefTerritorialAutomationStatus status,CivilizationId? assessed=null,SuefTileDiscoveryReceipt? review=null)
+        {
+            _pendingDiscoveryInputChanges.Clear();_pendingDiscoveryInputChanges.UnionWith(pending);
+            return new(close,status,assessed,review,Array.AsReadOnly(roster.Select(r=>
+                new SuefCollectiveTileDiscoveryOwnerReading(r.Request.Owner,statuses[r.Request.Owner])).ToArray()));
+        }
+        if(HasExplicitEconomicOrders(steps,ground,work,services,local,productive,productiveWork,occupations,growth,reassessActive))
+        {
+            foreach(var owner in eligible)statuses[owner]=SuefTerritorialAutomationStatus.ExplicitOrders;
+            return Finish(Advance(steps,ground,work,services,local,productive,productiveWork,occupations,reassessActive,growth),
+                SuefTerritorialAutomationStatus.ExplicitOrders);
+        }
+        if(eligible.Count==0)
+            return Finish(Advance(steps),statuses.Values.All(s=>s==SuefTerritorialAutomationStatus.DisabledScope)?
+                SuefTerritorialAutomationStatus.DisabledScope:SuefTerritorialAutomationStatus.NoCandidates);
+        var chosen=SuefTerritorialOwnerRotation.Order(eligible,_previousDiscoveryOwner)[0];
+        var selected=roster.Single(r=>r.Request.Owner==chosen).Request;
+        var result=AdvanceWithDiscoveredTileOpportunities(selected with {PlanningInputsChanged=pending.Contains(chosen)},steps);
+        statuses[chosen]=result.Status;
+        pending.Remove(chosen);
+        // Refused budget and quiet openings consume a scheduling slot;
+        // a globally busy/unsupported opening does not skip an owner.
+        if(result.Status is not (SuefTerritorialAutomationStatus.UnsupportedProfile or SuefTerritorialAutomationStatus.NoAcceptedOpening))
+            _previousDiscoveryOwner=chosen;
+        return Finish(result.Decision.Publication,result.Status,chosen,result);
+    }
+
+    internal SuefTileDiscoveryReceipt AdvanceWithDiscoveredTileOpportunities(
+        SuefTileDiscoveryRequest request,IEnumerable<SuefFounderStep> commands,
+        IEnumerable<SuefEdgeFundingOrder>? funding=null,
+        IEnumerable<FoundationConstructionWorkerAssignment>? construction=null,
+        IEnumerable<SuefPaidServiceOrder>? serviceOrders=null,
+        IEnumerable<SuefLocalActivityOrder>? activityOrders=null,
+        IEnumerable<SuefProductiveFundingOrder>? productiveFunding=null,
+        IEnumerable<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
+        IEnumerable<SuefLocalOccupationOrder>? occupationOrders=null,bool reassessActive=false,
+        IEnumerable<SuefGrowthPurchaseOrder>? growthOrders=null)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var opening=Current;var accepted=_previous;
+        var captured=CaptureTileDiscoveryRequest(request);
+        request=captured.Request;var scope=captured.Scope;
+        var owner=request.Owner;var limits=request.Limits;
+        var sizes=request.InvestmentSizes.ToArray();var investment=request.InvestmentPolicy;
         var steps=commands.ToArray();
         var ground=funding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();
         var work=construction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
@@ -1884,6 +1978,8 @@ internal sealed class SuefConsecutiveEconomicSession
         foreach(var entry in source._tileInvestmentSchedules)_tileInvestmentSchedules.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileGrowthSchedules)_tileGrowthSchedules.Add(entry.Key,entry.Value);
         foreach(var entry in source._tileDiscoverySchedules)_tileDiscoverySchedules.Add(entry.Key,entry.Value);
+        _previousDiscoveryOwner=source._previousDiscoveryOwner;
+        _pendingDiscoveryInputChanges.UnionWith(source._pendingDiscoveryInputChanges);
         _previousTileOwner=source._previousTileOwner;
         _previousCollectiveFirst=source._previousCollectiveFirst;
         _previousInvestmentFirst=source._previousInvestmentFirst;
