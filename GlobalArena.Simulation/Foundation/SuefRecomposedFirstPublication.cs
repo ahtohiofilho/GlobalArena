@@ -301,6 +301,16 @@ internal sealed partial class SuefRecomposedFirstPublication
             w.Write(p.ActivatedCapitalMoneyMicro);w.Write(p.ReferenceConstructionMoneyMicro.HasValue);
             if(p.ReferenceConstructionMoneyMicro.HasValue)w.Write(p.ReferenceConstructionMoneyMicro.Value);
         }
+        var fractional=history.Profiles.Where(p=>p.FractionalReference.HasValue).ToArray();
+        if(fractional.Length!=0)
+        {
+            w.Write("GA-SUEF-FRACTIONAL-CAPACITY-V1");w.Write(fractional.Length);
+            foreach(var p in fractional)
+            {
+                w.Write((byte)p.Resource.Kind);w.Write(p.Resource.Primary);w.Write(p.Resource.Secondary);
+                Money((BigInteger)p.FractionalReference!.Value.Numerator);w.Write(p.FractionalReference.Value.Denominator);
+            }
+        }
         w.Write(nutrition is not null);
         if(nutrition is not null)
         {
