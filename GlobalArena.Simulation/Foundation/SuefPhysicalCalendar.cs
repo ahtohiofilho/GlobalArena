@@ -235,7 +235,8 @@ internal sealed class SuefPhysicalCalendar
             !beginning.Workers.Workers.Where(w=>w.Activity==PhysicalWorkerActivity.Traveling).Select(w=>w.Id)
                 .ToHashSet().SetEquals(beginning.EdgeTravels.Pending.Select(p=>p.Worker)))
             throw new ArgumentException("Calendar requires bound SUEF with exact carried journeys and explicit speed.");
-        var installedReading=fundingProvider?.InventoryDemand is { } inventory
+        var installedReading=recomposed is { } actual?actual.ReadInstalled(beginning):
+            fundingProvider?.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(beginning,fundingProvider,inventory):null;
         var installed=installedReading?.Demand??Array.Empty<FoundationPhysicalPresenceDemand>();
         var industrialReading=fundingProvider?.IndustrialMaintenance?.Project(beginning.Treasury);

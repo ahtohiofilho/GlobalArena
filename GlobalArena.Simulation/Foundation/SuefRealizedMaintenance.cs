@@ -58,6 +58,47 @@ internal static class SuefRealizedMaintenance
         return shares;
     }
 
+    private static List<Bucket> ReadBuckets(
+        Dictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),Asset[]> contributions,
+        IReadOnlyList<FoundationPhysicalEconomicAccountingLine> lines,
+        IReadOnlyList<FoundationPhysicalCommodityDemandLine> demand)
+    {
+        var receipts=lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
+            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
+        var prices=lines.GroupBy(l=>(l.BuyerTile,l.Commodity)).ToDictionary(g=>g.Key,g=>
+            g.Select(l=>l.MarketPriceMicroPerWholeGood).Distinct().Single());
+        var buckets=new List<Bucket>();
+        foreach(var d in demand)
+        {
+            var key=(d.Owner,d.Tile,d.Commodity);
+            if(!contributions.Remove(key,out var assets))
+                throw new InvalidOperationException("Settled maintenance lacks actual demand provenance.");
+            receipts.Remove(key,out ulong received);
+            ulong? price=prices.TryGetValue((d.Tile,d.Commodity),out ulong observed)?observed:null;
+            var market=FoundationRealizedMaintenance.Evaluate(d.DemandMicro,received,price);
+            buckets.Add(new(d.Owner,d.Tile,d.Commodity,price,market,Array.AsReadOnly(Attribute(market,assets))));
+        }
+        if(contributions.Count!=0 || receipts.Count!=0)
+            throw new InvalidOperationException("Maintenance provenance or receipts outside settled market.");
+        return buckets;
+    }
+
+    internal static Reading ReadRecomposed(SuefRecomposedEconomicClose verified)
+    {
+        var physical=verified.Physical;
+        var workers=physical.Calendar.Presence.WorkerDemandContributions??
+            throw new InvalidOperationException("Missing worker demand provenance.");
+        var installed=physical.InstalledDemand??
+            throw new InvalidOperationException("Missing installed demand provenance.");
+        var contributions=workers.Where(w=>w.DemandMicro>0UL).Select(w=>
+            new Asset(w.Owner,w.Node,w.Commodity,w.Worker,null,null,null,w.DemandMicro))
+            .Concat(installed.Contributions.Where(a=>a.DemandMicro>0UL).Select(a=>
+                new Asset(a.Owner,a.Node,a.Commodity,null,a.Target,a.Edge,a.RiverBank,a.DemandMicro)))
+            .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
+        return new(verified.Economic.Ordinal,ReadBuckets(contributions,verified.Economic.Result.Accounting.Lines,
+            physical.Market.DemandByCivilization).AsReadOnly());
+    }
+
     internal static Reading Read(SuefTimedEconomicClose verified)
     {
         var physical=verified.Physical;
@@ -76,23 +117,7 @@ internal static class SuefRealizedMaintenance
             .Concat(PhysicalMilitaryClaims(physical.MilitaryProcurement).Where(a=>a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
-        var receipts=witness.Lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
-            .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
-        var prices=witness.Lines.GroupBy(l=>(l.BuyerTile,l.Commodity)).ToDictionary(g=>g.Key,g=>
-            g.Select(l=>l.MarketPriceMicroPerWholeGood).Distinct().Single());
-        var buckets=new List<Bucket>();
-        foreach(var d in witness.Demand)
-        {
-            var key=(d.Owner,d.Tile,d.Commodity);
-            if(!contributions.Remove(key,out var assets))
-                throw new InvalidOperationException("Settled maintenance lacks actual demand provenance.");
-            receipts.Remove(key,out ulong received);
-            ulong? price=prices.TryGetValue((d.Tile,d.Commodity),out ulong observed)?observed:null;
-            var market=FoundationRealizedMaintenance.Evaluate(d.DemandMicro,received,price);
-            buckets.Add(new(d.Owner,d.Tile,d.Commodity,price,market,Array.AsReadOnly(Attribute(market,assets))));
-        }
-        if(contributions.Count!=0 || receipts.Count!=0)
-            throw new InvalidOperationException("Maintenance provenance or receipts outside settled market.");
+        var buckets=ReadBuckets(contributions,witness.Lines,witness.Demand);
         var electricity=new List<Share>();
         if(physical.IndustrialDemand is { } industry)
         {

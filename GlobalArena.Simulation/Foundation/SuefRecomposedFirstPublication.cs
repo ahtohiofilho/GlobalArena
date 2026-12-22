@@ -18,6 +18,8 @@ internal sealed class SuefRecomposedFirstPublication
     internal SuefRecomposedEconomicClose Close {get;}
     internal SuefNutritionReading? Nutrition {get;}
     internal FoundationTileSpecializationState Specialization {get;}
+    internal SuefRealizedMaintenance.Reading? Maintenance {get;}
+    internal SuefSustainabilityPressure.Reading? Sustainability {get;}
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefRecomposedCalendarProvider _provider;
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
@@ -33,9 +35,11 @@ internal sealed class SuefRecomposedFirstPublication
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
-        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy)
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
+        SuefRealizedMaintenance.Reading? maintenance,SuefSustainabilityPressure.Reading? sustainability)
     {
         _accepted=accepted;Close=close;Nutrition=nutrition;Specialization=specialization;
+        Maintenance=maintenance;Sustainability=sustainability;
         _time=time;_provider=provider;_settlement=settlement;_policy=policy;
         Hash=new CanonicalWorldStateHasher().Compute(State);
     }
@@ -73,24 +77,35 @@ internal sealed class SuefRecomposedFirstPublication
                 provider.Primary,settlement.Demand,ordinal,efficiency.SubsistenceMicroPerWholeGood,
                 efficiency.BetaNumerator,efficiency.BetaDenominator,0);
         }
-        var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work);
-        var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest):
-            ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest);
+        var maintenance=close.Physical.InstalledDemand is null?null:SuefRealizedMaintenance.ReadRecomposed(close);
+        var tracking=SuefRecomposedMaintenance.Advance(close,provider,maintenance);
+        var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance);
+        var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
+            provider,tracking,sustainability);
+        var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
+            ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking);
         if(nutrition is not null)state=state.RecordAuditedHumanEfficiency(ordinal,nutrition.Records);
+        if(provider.SettleMaintenance)
+        {
+            if(sustainability is null)throw new InvalidOperationException("Maintenance requires actual receipts.");
+            state=state.PublishVerifiedSuefMaintenance(sustainability.Finances.ToDictionary(r=>r.Owner,r=>r.BurdenScaled));
+        }
         foreach(var row in close.Credits)
         {
             var debit=funding.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
                 (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro));
             var prior=previous?.State.Treasury.Get(row.Key);
             var account=state.Treasury.Get(row.Key);
-            if(account.CashScaled!=row.Value+(prior?.CashScaled??BigInteger.Zero)-debit||
+            var burden=provider.SettleMaintenance?sustainability!.Finances.Single(r=>r.Owner==row.Key).BurdenScaled:BigInteger.Zero;
+            if(account.CashScaled!=row.Value+(prior?.CashScaled??BigInteger.Zero)-debit-burden||
+                account.TotalSuefMaintenanceDebitsScaled!=(prior?.TotalSuefMaintenanceDebitsScaled??BigInteger.Zero)+burden||
                 account.TotalInfrastructureInvestmentScaled!=(prior?.TotalInfrastructureInvestmentScaled??BigInteger.Zero)+debit)
                 throw new InvalidOperationException("Published balance and investment must reconcile to actual receipts and funding.");
         }
         var accepted=close.Physical.ForkPublished(state);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
-        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy);
+        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy,maintenance,sustainability);
     }
 
     // Distinct in-memory evidence domain. Not a signature or complete
@@ -99,12 +114,39 @@ internal sealed class SuefRecomposedFirstPublication
     private static string EvidenceDigest(SuefRecomposedEconomicClose close,SuefPhysicalCalendarPolicy time,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,IReadOnlyList<SuefProductiveFundingOrder> funding,
-        IReadOnlyList<FoundationProductiveWorkerAssignment> work)
+        IReadOnlyList<FoundationProductiveWorkerAssignment> work,SuefRecomposedCalendarProvider provider,
+        SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V3");
+        w.Write("GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V4");
+        w.Write(provider.SettleMaintenance);
+        w.Write(provider.LossPolicy is not null);
+        if(provider.LossPolicy is { } loss)
+        {
+            w.Write(loss.ApplyExperimentalLoss);w.Write(loss.Inertia.Numerator);w.Write(loss.Inertia.Denominator);
+            w.Write(loss.Weights.Count);
+            foreach(var row in loss.Weights){w.Write((uint)row.Source);w.Write(row.Item.Value);w.Write(row.Value);}
+        }
+        w.Write(tracking is not null);
+        if(tracking is not null)
+        {
+            Money(tracking.ResidualDenominator);w.Write(tracking.SourceCycle);w.Write(tracking.Entries.Count);
+            foreach(var entry in tracking.Entries)
+            {
+                var target=entry.Asset.Target??throw new InvalidOperationException("Only productive losses admitted.");
+                w.Write(entry.Asset.Owner.Value);w.Write(target.Node.FineStrategicCellId.Value);
+                w.Write((uint)target.Activity);w.Write(target.Mineral.HasValue);
+                if(target.Mineral is { } mineral)w.Write((uint)mineral);
+                w.Write(entry.CumulativeLossMoneyMicro);Money(entry.ResidualNumerator);
+            }
+        }
+        w.Write(sustainability is not null);
+        if(sustainability is not null)
+            foreach(var finance in sustainability.Finances.OrderBy(r=>r.Owner.Value))
+            {w.Write(finance.Owner.Value);Money(finance.BurdenScaled);}
+
         w.Write(funding.Count);
         foreach(var order in funding)
         {

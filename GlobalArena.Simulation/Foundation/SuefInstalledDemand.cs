@@ -27,7 +27,8 @@ internal static class SuefInstalledDemand
         var primary=provider.PrimaryProduction;
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(geography) || primary?.Minerals is null)
             throw new InvalidOperationException("Installed demand requires bound twenty-item SUEF geography and policy.");
-        return ProjectCore(opening,geography,provider,policy,null,commissionedAddition,groundAddition);
+        return ProjectCore(opening,geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,
+            provider.PrimaryProduction,provider.HasNavigableRiverBank,policy,null,commissionedAddition,groundAddition);
     }
 
     // A full basket may be audited on the basic profile but cannot be
@@ -40,19 +41,29 @@ internal static class SuefInstalledDemand
         ArgumentNullException.ThrowIfNull(policy);
         if(opening.WorldBinding!=RuntimeWorldBinding.FromSuef(provider.Geography))
             throw new InvalidOperationException("Installed demand requires bound SUEF geography.");
-        return ProjectCore(opening,provider.Geography,provider,policy,detached);
+        return ProjectCore(opening,provider.Geography.Surface.Source.World.PhysicalTopology,provider.Geography.Surface.SurfaceAt,
+            provider.PrimaryProduction,provider.HasNavigableRiverBank,policy,detached);
     }
 
-    private static Reading ProjectCore(WorldState opening,SuefPreparedWorldGeography geography,
-        SuefBoundNaturalLogistics provider,FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached,
+    internal static Reading ProjectRecomposed(WorldState opening,SuefPreparedFaultWorld world,
+        SuefPrimaryProduction primary,FoundationInventoryDemandPolicy policy)
+    {
+        if(opening.WorldBinding!=primary.Binding||primary.Binding!=RuntimeWorldBinding.FromRecomposedSuef(world)||
+            primary.Minerals is null||opening.Constructions.IsInitialized)
+            throw new InvalidOperationException("Recomposed installed demand requires bound productive-only twenty-item opening.");
+        return ProjectCore(opening,world.Topology,world.SurfaceAt,primary,(_,_)=>false,policy,null);
+    }
+
+    private static Reading ProjectCore(WorldState opening,StrategicTopology topology,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,SuefPrimaryProduction? primary,
+        Func<PhysicalTacticalEdgeId,StrategicCellId,bool> navigableBank,
+        FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached,
         SuefProductiveFundingOrder? commissionedAddition=null,SuefEdgeFundingOrder? groundAddition=null)
     {
-        var surface=geography.Surface;
-        var topology=surface.Source.World.PhysicalTopology;
-        var owners=opening.Civilizations.Civilizations.ToHashSet();
+         var owners=opening.Civilizations.Civilizations.ToHashSet();
         var raw=new List<Contribution>();
         PhysicalTacticalTileId Node(StrategicCellId id)=>new(topology.Parameters,id);
-        bool Land(StrategicCellId id)=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land;
+        bool Land(StrategicCellId id)=>surfaceAt(id)==FoundationFineSurfaceKind.Land;
         void Add(CivilizationId owner,PhysicalTacticalTileId node,FoundationInventoryDemandSource source,
             ulong capital,uint halves,FoundationProductiveTarget? target=null,PhysicalTacticalEdgeId? edge=null,
             StrategicCellId? bank=null)
@@ -69,7 +80,7 @@ internal static class SuefInstalledDemand
         {
             var target=group.Key.Target;
             if(target.Node.FineGoldbergParameters!=topology.Parameters ||
-                provider.PrimaryProduction?.SupportsTarget(target)!=true)
+                primary?.SupportsTarget(target)!=true)
                 throw new InvalidOperationException("Invalid installed productive target.");
             Add(group.Key.Investor,target.Node,FoundationInventoryDemandProjector.Source(target),
                 SuefCapitalRead.Surviving(opening,new(group.Key.Investor,target,null,null),
@@ -79,7 +90,7 @@ internal static class SuefInstalledDemand
         if(commissionedAddition is { } addition)
         {
             if(addition.MoneyMicro==0UL || addition.Target.Node.FineGoldbergParameters!=topology.Parameters ||
-                provider.PrimaryProduction?.SupportsTarget(addition.Target)!=true ||
+                primary?.SupportsTarget(addition.Target)!=true ||
                 opening.ProductiveInfrastructure.Projects.Any(p=>p.Target==addition.Target))
                 throw new InvalidOperationException("Conditional installed demand requires a new viable productive target.");
             Add(addition.Investor,addition.Target.Node,FoundationInventoryDemandProjector.Source(addition.Target),
@@ -103,7 +114,7 @@ internal static class SuefInstalledDemand
                 group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached);
             if(key.SuefRiverBank is { } bank)
             {
-                if(!edge.IncidentCellIds.Contains(bank) || !provider.HasNavigableRiverBank(key.Edge,bank))
+                if(!edge.IncidentCellIds.Contains(bank) || !navigableBank(key.Edge,bank))
                     throw new InvalidOperationException("Invalid installed river bank.");
                 Add(key.Investor,Node(bank),FoundationInventoryDemandSource.PortLogistics,capital,2U,edge:key.Edge,bank:bank);
             }
@@ -112,8 +123,8 @@ internal static class SuefInstalledDemand
                 Add(key.Investor,Node(a),FoundationInventoryDemandSource.GroundLogistics,capital,1U,edge:key.Edge);
                 Add(key.Investor,Node(b),FoundationInventoryDemandSource.GroundLogistics,capital,1U,edge:key.Edge);
             }
-            else if((Land(a)&&surface.SurfaceAt(b)==FoundationFineSurfaceKind.OpenWater)||
-                (Land(b)&&surface.SurfaceAt(a)==FoundationFineSurfaceKind.OpenWater))
+            else if((Land(a)&&surfaceAt(b)==FoundationFineSurfaceKind.OpenWater)||
+                (Land(b)&&surfaceAt(a)==FoundationFineSurfaceKind.OpenWater))
                 Add(key.Investor,Node(Land(a)?a:b),FoundationInventoryDemandSource.PortLogistics,capital,2U,edge:key.Edge);
             else throw new InvalidOperationException("Invalid installed land/coastal crossing.");
         }
