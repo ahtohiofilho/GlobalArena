@@ -17,7 +17,7 @@ internal sealed class SuefShorelineTransit
     }
     private readonly record struct PassageKey(ulong River,ulong Water,ulong Other,FoundationMixedLocationKind OtherKind);
     private readonly SuefInteriorWaterTransit _book;
-    private readonly Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> _mouths;
+    private readonly Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.NaturalRiverContact> _mouths;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact> _ports;
     private readonly Dictionary<PassageKey,SuefMouthReceivingWater.Certificate?> _cache=new();
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationWideMoney> _surcharges;
@@ -26,9 +26,16 @@ internal sealed class SuefShorelineTransit
     internal SuefShorelineTransit(SuefInteriorWaterTransit book,
         IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> mouths,
         IEnumerable<FoundationLogisticsResourceQuote> quotes,
-        IReadOnlyDictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact>? ports=null)
+        IReadOnlyDictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact>? ports=null,
+        IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.NaturalRiverContact>? directWet=null)
     {
-        _book=book;_mouths=mouths.ToDictionary(p=>p.Key,p=>p.Value);
+        _book=book;
+        _mouths=mouths.ToDictionary(p=>p.Key,p=>new SuefPreparedAquaticFreight.NaturalRiverContact(
+            p.Value.LimitingWidthPico,p.Value.NaturalContacts));
+        if(directWet is not null)
+            foreach(var p in directWet)
+                if(!_mouths.TryAdd(p.Key,p.Value))
+                    throw new ArgumentException("Duplicate physical river contact.");
         _ports=ports?.ToDictionary(p=>p.Key,p=>p.Value)??new();
         _surcharges=quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.HasSurcharge)
             .ToDictionary(q=>q.Profile.Resource,q=>q.ForwardExact);
