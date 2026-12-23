@@ -191,6 +191,38 @@ internal sealed class SuefAquaticResourceScope
     private void ApplyShorelineResources(
         IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> shorelines)
     {
+        // The upstream half of the last river edge has the same corrected
+        // longitudinal gradient as its downstream half. Apply globally by
+        // resource identity, even in a seller graph lacking the mouth link.
+        // Retain its original transverse capacity and learning reference.
+        var corrected=new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile>();
+        foreach(var mouth in shorelines.Values)
+        {
+            if(mouth.UpstreamCorrection is not { } upstream)continue;
+            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+                upstream.Half.Edge.Value,upstream.Half.Endpoint.Value);
+            if(!_profiles.TryGetValue(resource,out var old))continue;
+            var profile=old with {ForwardFreeHalfMicro=upstream.Rate.DownstreamUnitCostMicro,
+                ReverseFreeHalfMicro=upstream.Rate.UpstreamUnitCostMicro};
+            if(corrected.TryGetValue(resource,out var existing)&&existing!=profile)
+                throw new InvalidOperationException("Conflicting corrected upstream gradient.");
+            corrected[resource]=profile;
+        }
+        foreach(var entry in corrected)_profiles[entry.Key]=entry.Value;
+        for(int index=0;index<_services.Count;index++)
+        {
+            var service=_services[index];
+            if(!service.Parts.Any(p=>p.Profile is { } profile&&corrected.ContainsKey(profile.Resource)))continue;
+            var parts=service.Parts.Select(p=>p.Profile is { } profile&&corrected.TryGetValue(profile.Resource,out var replacement)?
+                p with {Profile=replacement,FreeAB=p.ForwardAB?replacement.ForwardFreeHalfMicro:replacement.ReverseFreeHalfMicro,
+                    FreeBA=p.ForwardAB?replacement.ReverseFreeHalfMicro:replacement.ForwardFreeHalfMicro}:p).ToArray();
+            var link=service.Link with {AtoBHalfMicro=parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeAB)),
+                BtoAHalfMicro=parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeBA))};
+            var updated=new SuefAquaticQuotedService(link,parts);
+            _services[index]=updated;
+            _serviceIndex[(link.A,link.B)]=updated;
+            _serviceIndex[(link.B,link.A)]=updated;
+        }
         for(int serviceIndex=0;serviceIndex<_services.Count;serviceIndex++)
         {
             var service=_services[serviceIndex];var link=service.Link;
