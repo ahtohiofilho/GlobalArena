@@ -22,6 +22,10 @@ public static class ExperimentalRandomMoisturePatchGenerator
         double WarpA, double WarpB);
 
     public static IReadOnlyList<long> Generate(StrategicSphericalGeometry geometry, ulong seed)
+        => GenerateForAudit(geometry,seed,true);
+
+    // Diagnostic reference path preserves the original full patch traversal.
+    public static IReadOnlyList<long> GenerateForAudit(StrategicSphericalGeometry geometry, ulong seed,bool skipOutsideSupport)
     {
         ArgumentNullException.ThrowIfNull(geometry);
         var patches = BuildPatches(seed);
@@ -32,7 +36,7 @@ public static class ExperimentalRandomMoisturePatchGenerator
             var norm = Math.Sqrt(c.X * c.X + c.Y * c.Y + c.Z * c.Z);
             if (!double.IsFinite(norm) || norm <= 0.0)
                 throw new ArgumentException("Invalid spherical center.", nameof(geometry));
-            values[i] = SampleNormalized(c.X / norm, c.Y / norm, c.Z / norm, patches);
+            values[i] = SampleNormalized(c.X / norm, c.Y / norm, c.Z / norm, patches,skipOutsideSupport);
         }
         return Array.AsReadOnly(values);
     }
@@ -56,13 +60,19 @@ public static class ExperimentalRandomMoisturePatchGenerator
         return SampleNormalized(x / norm, y / norm, z / norm, BuildPatches(seed));
     }
 
-    private static long SampleNormalized(double x, double y, double z, Patch[] patches)
+    private static long SampleNormalized(double x, double y, double z, Patch[] patches,bool skipOutsideSupport=true)
     {
         double field = 0.50;
         foreach (var p in patches)
         {
             var cosine = Math.Clamp(x * p.X + y * p.Y + z * p.Z, -1.0, 1.0);
             var angle = Math.Acos(cosine);
+            // The warped radius is bounded by radius*(1+WarpA+WarpB),
+            // with WarpA<=0.18 and WarpB<=0.14. Twice the base radius
+            // is a deliberately conservative zero-support proof, not
+            // a new cutoff in the moisture law. Keep the original
+            // angle, order and arithmetic for every possible contributor.
+            if(skipOutsideSupport&&angle>=2.0*p.Radius)continue;
             var u = x * p.Ux + y * p.Uy + z * p.Uz;
             var v = x * p.Vx + y * p.Vy + z * p.Vz;
             var theta = Math.Atan2(v, u);
