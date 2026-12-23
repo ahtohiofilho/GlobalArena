@@ -31,9 +31,12 @@ internal sealed class SuefRecomposedCalendarProvider
             LossPolicy.RequireBasket(InventoryDemand);
             SettleMaintenance=consumers.SettleMaintenance;
         }
+        using(SuefPreparationProfiler.Measure("calendar.ground"))
         _ground=consumers.CreateGroundCoast();
         _constructionRate=consumers.LogisticsPolicy.ConstructionMoneyMicroPerWholeWork;
+        using(SuefPreparationProfiler.Measure("calendar.primary"))
         Primary=consumers.CreatePrimaryProduction();
+        using(SuefPreparationProfiler.Measure("calendar.logistics"))
         Logistics=consumers.CreateLogisticsOpening(_ground);
         if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
