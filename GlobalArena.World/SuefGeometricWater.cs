@@ -30,24 +30,31 @@ public static class SuefGeometricWater
     // Deterministic decimal logarithm for the analytic integral of the
     // depth response along a linear segment. Range reduction ensures
     // |t|<=1/3 in the atanh series, with no platform Math.Log dependency.
-    private static decimal LogSeries(decimal x)
+    private static decimal LogSeries(decimal x,bool optimize=false)
     {
         decimal t=(x-1m)/(x+1m),square=t*t,term=t,sum=t;
-        for(int i=3;i<=61;i+=2){term*=square;sum+=term/i;}
+        for(int i=3;i<=61;i+=2)
+        {
+            term*=square;
+            // Once the rounded decimal term is zero, all subsequent
+            // products are exactly zero in the original arithmetic.
+            if(optimize&&term==0m)break;
+            sum+=term/i;
+        }
         return 2m*sum;
     }
     private static readonly decimal Ln2=LogSeries(2m);
-    private static decimal LogRatio(decimal ratio)
+    private static decimal LogRatio(decimal ratio,bool optimize)
     {
         int powers=0;
         while(ratio>2m){ratio/=2m;powers++;}
-        return powers*Ln2+LogSeries(ratio);
+        return powers*Ln2+LogSeries(ratio,optimize);
     }
 
     // Average of d/(d+d0) on a linear wet interval. Depths and d0
     // use the same doubled raw units. For shallow sections use the
     // midpoint series to avoid subtracting nearly equal logarithms.
-    private static decimal MeanDepthResponse(decimal a,decimal b,decimal d0)
+    private static decimal MeanDepthResponse(decimal a,decimal b,decimal d0,bool optimize)
     {
         decimal lo=Math.Min(a,b),hi=Math.Max(a,b);
         if(lo==hi)return lo/(lo+d0);
@@ -56,10 +63,14 @@ public static class SuefGeometricWater
         if(t<=0.25m)
         {
             decimal square=t*t,term=square,excess=0m;
-            for(int i=3;i<=49;i+=2){excess+=term/i;term*=square;}
+            for(int i=3;i<=49;i+=2)
+            {
+                if(optimize&&term==0m)break;
+                excess+=term/i;term*=square;
+            }
             return Math.Clamp((mean-d0*excess)/(mean+d0),0m,1m);
         }
-        return Math.Clamp(1m-d0*LogRatio((hi+d0)/(lo+d0))/(hi-lo),0m,1m);
+        return Math.Clamp(1m-d0*LogRatio((hi+d0)/(lo+d0),optimize)/(hi-lo),0m,1m);
     }
 
     // Integrate the positive part of the lower envelope of the two
@@ -89,7 +100,7 @@ public static class SuefGeometricWater
         cuts[i]=root;count++;
     }
 
-    private static Section MeasureCore(long lengthMicro,long a0,long a1,long b0,long b1,long? depthReferenceMicro)
+    private static Section MeasureCore(long lengthMicro,long a0,long a1,long b0,long b1,long? depthReferenceMicro,bool optimize=true)
     {
         if(lengthMicro<=0)throw new ArgumentOutOfRangeException(nameof(lengthMicro));
         Span<decimal> fs=stackalloc decimal[5];
@@ -103,7 +114,7 @@ public static class SuefGeometricWater
             decimal f=fs[i],g=fs[i+1],l=D(f),h=D(g);
             if(D((f+g)/2m)<=0m)continue;
             width+=g-f;integral+=(g-f)*(l+h)/2m;
-            if(depthReferenceMicro is { } d0)effective+=(g-f)*MeanDepthResponse(l,h,2m*d0);
+            if(depthReferenceMicro is { } d0)effective+=(g-f)*MeanDepthResponse(l,h,2m*d0,optimize);
             maximum=Math.Max(maximum,Math.Max(l,h));
         }
         return new(checked((long)decimal.Floor(lengthMicro*width)),
@@ -260,10 +271,18 @@ public static class SuefGeometricWater
         SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
         SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
         long? depthReferenceMicro=null)
+        =>ReadForAudit(topology,geometry,relief,geography,retention,soil,depthReferenceMicro,true);
+
+    // Matched reference path: same fan and cuts, without reuse or
+    // termination of exactly zero decimal terms.
+    public static Reading ReadForAudit(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
+        SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
+        long? depthReferenceMicro,bool optimize)
     {
         if(depthReferenceMicro.HasValue&&depthReferenceMicro.Value<=0)throw new ArgumentOutOfRangeException(nameof(depthReferenceMicro));
-        Section Cut(long length,long a0,long a1,long b0,long b1)=>depthReferenceMicro is { } d0?
-            MeasureEffective(length,a0,a1,b0,b1,d0):Measure(length,a0,a1,b0,b1);
+        Section Cut(long length,long a0,long a1,long b0,long b1)=>
+            MeasureCore(length,a0,a1,b0,b1,depthReferenceMicro,optimize);
         Section OwnCut(long length,long a0,long a1)=>Cut(length,a0,a1,a0,a1);
         var lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).ToDictionary(r=>r.Cell);
         var levels=retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
@@ -280,6 +299,13 @@ public static class SuefGeometricWater
             widths.Add(id,length);return length;
         }
         long QuarterWidth(StrategicEdgeId id,int q)=>Width(id)*(q+1)/4-Width(id)*q/4;
+        static int FirstQuarter(Tile tile,StrategicEdgeId edge)
+        {
+            // Face order is canonical edge order followed by quarters 0..3.
+            for(int i=0;i<tile.Faces.Count;i+=4)
+                if(tile.Faces[i].Edge==edge)return i;
+            throw new InvalidOperationException("Missing water fan edge.");
+        }
         foreach(var c in topology.Cells)
         {
             var terrain=soil[I(c.Id.Value)].Terrain;
@@ -297,10 +323,20 @@ public static class SuefGeometricWater
                 var cuts=Enumerable.Range(0,5).Select(i=>OwnCut(
                     SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i])).ToArray();
                 (ulong,ulong,int) Key(int i)=>i==0?(u.Value,0UL,0):i==4?(v.Value,0UL,0):(0UL,eid.Value,i);
+                Tile? sharedTile=null;int sharedStart=0;
+                var other=e.IncidentCellIds[0]==c.Id?e.IncidentCellIds[1]:e.IncidentCellIds[0];
+                if(optimize&&!relief.IsSplit(eid)&&tiles.TryGetValue(other,out var previous)&&previous.LevelSumRaw==level)
+                {
+                    sharedTile=previous;sharedStart=FirstQuarter(previous,eid);
+                }
                 for(int q=0;q<4;q++)
                 {
                     int index=faces.Count;
-                    faces.Add(new(index,eid,q,OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1])));
+                    // Same physical quarter, same five bank samples and
+                    // same water datum: the integral is exactly identical.
+                    var outer=sharedTile is null?OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1]):
+                        sharedTile.Faces[sharedStart+q].Outer;
+                    faces.Add(new(index,eid,q,outer));
                     void Link(int i)
                     {
                         if(endpoints.Remove(Key(i),out var old))
@@ -331,9 +367,17 @@ public static class SuefGeometricWater
             var pa=relief.Bank(e.Id,a);var pb=relief.Bank(e.Id,b);
             long Depth(long level,long height)=>checked(level-2L*height);
             var parts=new Section[4];
-            for(int q=0;q<4;q++)
-                parts[q]=Cut(QuarterWidth(e.Id,q),Depth(ta.LevelSumRaw,pa.At(q)),Depth(ta.LevelSumRaw,pa.At(q+1)),
-                    Depth(tb.LevelSumRaw,pb.At(q)),Depth(tb.LevelSumRaw,pb.At(q+1)));
+            if(optimize&&ta.LevelSumRaw==tb.LevelSumRaw&&pa==pb)
+            {
+                // The lower envelope of identical profiles is that
+                // profile itself, including every original cut boundary.
+                int start=FirstQuarter(ta,e.Id);
+                for(int q=0;q<4;q++)parts[q]=ta.Faces[start+q].Outer;
+            }
+            else
+                for(int q=0;q<4;q++)
+                    parts[q]=Cut(QuarterWidth(e.Id,q),Depth(ta.LevelSumRaw,pa.At(q)),Depth(ta.LevelSumRaw,pa.At(q+1)),
+                        Depth(tb.LevelSumRaw,pb.At(q)),Depth(tb.LevelSumRaw,pb.At(q+1)));
             borders.Add(e.Id,new(e.Id,a,b,ta.LevelSumRaw==tb.LevelSumRaw,ta.Open&&tb.Open,Width(e.Id),Array.AsReadOnly(parts)));
         }
         return new(new ReadOnlyDictionary<StrategicCellId,Tile>(tiles),new ReadOnlyDictionary<StrategicEdgeId,Border>(borders));
