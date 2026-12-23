@@ -624,7 +624,10 @@ public partial class SuefLab
                         var gu=canonicalVertices[u];var gv=canonicalVertices[v];
                         var rockWeights=new double[4];
                         for(int k=0;k<4;k++)
-                            rockWeights[k]=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k).RockCoverage;
+                        {
+                            var face=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k);
+                            rockWeights[k]=water?SuefExposedShoreMaterial.Coverage(face.Gradient):face.RockCoverage;
+                        }
                         var fs=fractions.ToArray();
                         for(int j=0;j+1<fs.Length;j++)
                         {

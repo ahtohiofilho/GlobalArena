@@ -2,18 +2,24 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// Keep the previous material API and interpolation while sharing the
-// geometric primitive and coverage law with the authoritative world.
+// Keep the separately homologated aquatic bed material response while
+// sharing the canonical tangent-plane measurement with terrestrial slopes.
 internal static class SuefExposedShoreMaterial
 {
-    internal const double RockGradient=SuefGeometricTerrain.RockGradient;
+    internal const double RockGradient=0.25d;
+    internal static double Coverage(double gradient)
+    {
+        if(double.IsNaN(gradient)||gradient<0d)throw new ArgumentOutOfRangeException(nameof(gradient));
+        double t=Math.Clamp((gradient-RockGradient*0.5d)/RockGradient,0d,1d);
+        return t*t*(3d-2d*t);
+    }
     internal static bool IsRock(double ax,double ay,double az,double ah,
         double bx,double by,double bz,double bh,double cx,double cy,double cz,double ch)
         =>SuefGeometricTerrain.Measure(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch).Gradient>RockGradient;
 
     internal static double RockCoverage(double ax,double ay,double az,double ah,
         double bx,double by,double bz,double bh,double cx,double cy,double cz,double ch)
-        =>SuefGeometricTerrain.Measure(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch).RockCoverage;
+        =>Coverage(SuefGeometricTerrain.Measure(ax,ay,az,ah,bx,by,bz,bh,cx,cy,cz,ch).Gradient);
 
     internal sealed class VertexBlend<TKey> where TKey:notnull
     {

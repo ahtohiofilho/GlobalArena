@@ -4,7 +4,7 @@ namespace GlobalArena.World;
 
 // Integer counterpart of the tangent-plane fan metric. Quantize globe
 // coordinates once at 1e-9 radius, not the floating-point slope or angle.
-// The existing 1/8..3/8 smoothstep is evaluated in the economic micro scale.
+// The terrestrial 30..45 degree smoothstep shares canonical thresholds.
 public static class SuefGeometricProductiveArea
 {
     public const long CoordinateScale=1_000_000_000L;
@@ -23,8 +23,8 @@ public static class SuefGeometricProductiveArea
     public static int CoverageMicro(int gradientMicro)
     {
         if(gradientMicro<0)throw new ArgumentOutOfRangeException(nameof(gradientMicro));
-        const long width=250_000;
-        long d=Math.Clamp((long)gradientMicro-125_000,0L,width);
+        const long width=SuefGeometricTerrain.RockFullGradientMicro-SuefGeometricTerrain.RockOnsetGradientMicro;
+        long d=Math.Clamp((long)gradientMicro-SuefGeometricTerrain.RockOnsetGradientMicro,0L,width);
         return checked((int)((Int128)d*d*(3*width-2*d)*Scale/((Int128)width*width*width)));
     }
 
@@ -41,9 +41,13 @@ public static class SuefGeometricProductiveArea
         // Radius 480/11; raw units 1e6. No trigonometry or float rounding
         // enters the response after the input coordinate quantization.
         numerator*=NumeratorScale;
-        if(numerator*64<=denominator)return 0;
-        if(numerator*64>=denominator*9)return Scale;
-        long square=(long)(numerator*Scale*Scale/denominator);
+        // Exact 45-degree upper bound. Reuse scaled squared gradient
+        // for the lower gate and integer square root.
+        if(numerator>=denominator)return Scale;
+        var scaled=numerator*Scale*Scale;
+        const long onset=SuefGeometricTerrain.RockOnsetGradientMicro;
+        if(scaled<=denominator*(onset*onset))return 0;
+        long square=(long)(scaled/denominator);
         // Bounded exact integer square root; correction makes the
         // floating estimate immaterial to the integer result.
         long root=(long)Math.Sqrt(square);

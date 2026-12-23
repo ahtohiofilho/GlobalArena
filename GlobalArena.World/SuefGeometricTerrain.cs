@@ -7,7 +7,11 @@ public static class SuefGeometricTerrain
 {
     public const double PlanetRadius=480d/11d;
     public const long HeightRawPerUnit=1_000_000L;
-    public const double RockGradient=0.25d;
+    // Terrestrial rock begins at tan(30 degrees), quantized to micro
+    // gradient, and reaches full coverage at tan(45 degrees)=1.
+    // The integer productive-area evaluator consumes the same thresholds.
+    public const int RockOnsetGradientMicro=577_350;
+    public const int RockFullGradientMicro=1_000_000;
 
     public readonly record struct TriangleReading(double Gradient,double HorizontalArea,double SurfaceArea)
     {
@@ -24,7 +28,8 @@ public static class SuefGeometricTerrain
     public static double Coverage(double gradient)
     {
         if(double.IsNaN(gradient)||gradient<0d)throw new ArgumentOutOfRangeException(nameof(gradient));
-        double t=Math.Clamp((gradient-RockGradient*0.5d)/RockGradient,0d,1d);
+        double t=Math.Clamp((gradient*1_000_000d-RockOnsetGradientMicro)/
+            (RockFullGradientMicro-RockOnsetGradientMicro),0d,1d);
         return t*t*(3d-2d*t);
     }
 
