@@ -8,9 +8,10 @@ public sealed class SuefGeometricTerrainTests
 {
     [Theory]
     [InlineData(0d,0d)]
-    [InlineData(0.125d,0d)]
-    [InlineData(0.25d,0.5d)]
-    [InlineData(0.375d,1d)]
+    [InlineData(0.375d,0d)]
+    [InlineData(0.57735d,0d)]
+    [InlineData(0.788675d,0.5d)]
+    [InlineData(1d,1d)]
     [InlineData(1.7320508075688772d,1d)]
     public void MeasurePlaneInCommonLengthUnits(double slope,double rock)
     {
@@ -23,18 +24,21 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(rock,a.RockCoverage,12);
         Assert.Equal(a.Gradient,b.Gradient,12);
         Assert.Equal(a.HorizontalArea,b.HorizontalArea,12);
-        Assert.Equal(a.RockCoverage,SuefExposedShoreMaterial.RockCoverage(10,0,0,0,10,1,0,slope,10,0,1,0),12);
+        double shoreT=Math.Clamp((slope-0.125d)/0.25d,0d,1d);
+        Assert.Equal(shoreT*shoreT*(3d-2d*shoreT),
+            SuefExposedShoreMaterial.RockCoverage(10,0,0,0,10,1,0,slope,10,0,1,0),12);
         var smaller=SuefGeometricTerrain.Measure(10,0,0,0,10,0.5,0,slope,10,0,0.5,0);
         Assert.Equal(2*slope,smaller.Gradient,12);
     }
 
     [Theory]
     [InlineData(0,0)]
-    [InlineData(125000,0)]
-    [InlineData(250000,500000)]
-    [InlineData(375000,1000000)]
+    [InlineData(375000,0)]
+    [InlineData(577350,0)]
+    [InlineData(788675,500000)]
+    [InlineData(1000000,1000000)]
     [InlineData(1732050,1000000)]
-    public void FixedPointRockUsesExistingCoverageLaw(int gradient,int coverage)
+    public void FixedPointRockUsesCalibratedCoverageLaw(int gradient,int coverage)
         =>Assert.Equal(coverage,SuefGeometricProductiveArea.CoverageMicro(gradient));
 
     [Fact]
@@ -290,6 +294,48 @@ public sealed class SuefGeometricTerrainTests
             Assert.InRange(world.RockFractionMicro[i],0,SuefGeometricProductiveArea.Scale);
             Assert.InRange(Math.Abs(read[i].RockFraction-world.RockFractionMicro[i]/1_000_000d),0d,0.00002d);
         }
+        // Paired comparison on the same actual land fan and climate.
+        // Old rock response is reconstructed only for this audit, not a
+        // second selectable economic policy in the runtime.
+        var refs=new SuefPrimaryProductionReferences(1_000_000,1_000_000,1_000_000);
+        double oldCovered=0d,newCovered=0d,landArea=0d;
+        ulong oldCrops=0,newCrops=0,oldWood=0,newWood=0,oldStone=0,newStone=0;
+        int rockyBefore=0,rockyAfter=0,landTiles=0;
+        foreach(var cell in world.Topology.Cells)
+        {
+            if(world.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
+            int i=checked((int)cell.Id.Value-1);
+            double covered=0d,area=0d;
+            foreach(var edgeId in cell.IncidentEdgeIds)
+            {
+                var edge=world.Topology.Edges[checked((int)edgeId.Value-1)];
+                for(int segment=0;segment<4;segment++)
+                {
+                    var face=SuefGeometricTerrain.Face(world.Geometry,world.Relief,cell.Id,edgeId,
+                        edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],segment);
+                    covered+=face.HorizontalArea*SuefExposedShoreMaterial.Coverage(face.Gradient);
+                    area+=face.HorizontalArea;
+                }
+            }
+            int before=(int)Math.Round(1_000_000d*covered/area);
+            int after=world.RockFractionMicro[i];
+            Assert.True(after<=before+20);
+            landTiles++;
+            if(before>0)rockyBefore++;
+            if(after>0)rockyAfter++;
+            oldCovered+=covered;newCovered+=area*after/1_000_000d;landArea+=area;
+            var temperature=world.Geography.Tiles[i].TemperatureRaw;
+            var moisture=world.Soil[i].EffectiveMoistureRaw;
+            var oldTile=SuefTierPrimaryProductionLab.GeometricTile(refs,temperature,moisture,true,before);
+            var newTile=SuefTierPrimaryProductionLab.GeometricTile(refs,temperature,moisture,true,after);
+            oldCrops+=oldTile.Crops.Aggregate(0UL,(sum,q)=>sum+q);
+            newCrops+=newTile.Crops.Aggregate(0UL,(sum,q)=>sum+q);
+            oldWood+=oldTile.Wood;newWood+=newTile.Wood;
+            oldStone+=oldTile.Stone;newStone+=newTile.Stone;
+        }
+        Assert.True(rockyAfter>0&&rockyAfter<rockyBefore&&newCovered<oldCovered);
+        Assert.True(newCrops>oldCrops&&newWood>oldWood&&newStone<oldStone);
+        Console.WriteLine(FormattableString.Invariant($"GA_LAND_ROCK_AB land={landTiles} tiles_old={rockyBefore} tiles_new={rockyAfter} rock_old_pct={100*oldCovered/landArea:F6} rock_new_pct={100*newCovered/landArea:F6} crops_old={oldCrops} crops_new={newCrops} wood_old={oldWood} wood_new={newWood} stone_old={oldStone} stone_new={newStone}"));
         using var digest=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         foreach(int value in world.RockFractionMicro)
         {
