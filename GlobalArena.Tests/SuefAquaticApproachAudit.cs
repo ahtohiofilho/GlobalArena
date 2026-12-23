@@ -158,6 +158,28 @@ internal sealed class SuefAquaticApproachAudit
             Console.WriteLine($"GA_MOUTH_SECTION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} within_span={mouthSection.WithinApproachSpan} limiting_sample={limiting.Index} river_effective_pico={riverWidth} mouth_effective_pico={mouthWidth} shoreline_effective_pico={mouthSection.Samples[2].Section.EffectiveWidthPico} width_micro={limiting.Section.WidthMicro} depth_micro={limiting.DepthMicro} area_micro={limiting.Section.AreaMicro} river_capacity={riverCapacity.Numerator}/{riverCapacity.Denominator} mouth_capacity={mouthCapacity.Numerator}/{mouthCapacity.Denominator}");
             foreach(var s in mouthSection.Samples)
                 Console.WriteLine($"GA_MOUTH_SECTION_SAMPLE seed={seed} river={terminal.Edge.Value} sample={s.Index} left_run={s.First.RunMicro} left_rise={s.First.RiseRaw} right_run={s.Second.RunMicro} right_rise={s.Second.RiseRaw} left_width={s.FirstWidthMicro} right_width={s.SecondWidthMicro} within_span={s.WithinApproachSpan}");
+            var fullFan=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
+            Assert.Equal(3,fullFan.Count);
+            foreach(var station in fullFan)
+            {
+                var quarter=mouthSection.Samples[station.Index-1];
+                var left=station.Terrain.First;var right=station.Terrain.Second;
+                var spans=new[]{left[^1].RunMicro,right[^1].RunMicro}.OrderBy(x=>x).ToArray();
+                var oldSpans=new[]{quarter.First.RunMicro,quarter.Second.RunMicro}.OrderBy(x=>x).ToArray();
+                // The first quarter cannot be wider than the complete
+                // fan. Allow the existing one-micro length quantization.
+                Assert.True(spans[0]+1>=oldSpans[0]&&spans[1]+1>=oldSpans[1]);
+                if(station.Incision is { } incision)
+                {
+                    Assert.InRange(incision.FirstWidthMicro,0m,(decimal)left[^1].RunMicro);
+                    Assert.InRange(incision.SecondWidthMicro,0m,(decimal)right[^1].RunMicro);
+                    Assert.True(incision.Section.EffectiveWidthPico>0);
+                }
+                Console.WriteLine($"GA_MOUTH_FULL_FAN_STATION seed={seed} river={terminal.Edge.Value} sample={station.Index} first_points={left.Count} second_points={right.Count} first_span={left[^1].RunMicro} second_span={right[^1].RunMicro} quarter_fit={quarter.WithinApproachSpan} full_fit={station.Incision is not null} full_width={station.Incision?.Section.WidthMicro} full_depth={station.Incision?.DepthMicro} full_effective={station.Incision?.Section.EffectiveWidthPico}");
+            }
+            var fullLimiting=fullFan.All(s=>s.Incision is not null)?
+                fullFan.Min(s=>s.Incision!.Section.EffectiveWidthPico!.Value):(long?)null;
+            Console.WriteLine($"GA_MOUTH_FULL_FAN seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} quarter_fit={mouthSection.WithinApproachSpan} full_fit={fullLimiting.HasValue} river_effective_pico={riverWidth} quarter_effective_pico={mouthWidth} full_effective_pico={fullLimiting}");
             var work=SuefMouthDirectionalWork.Quote(p,terminal.Approach,original,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
             Assert.Equal(work.RadialRunMicro,checked(work.ExposedRunMicro+work.WetRunMicro));
             var riverLocation=FoundationAquaticLocation.River(terminal.Edge);
