@@ -1,0 +1,15 @@
+# WORLDGEN-17I8T — Aquatic approaches and terminal bottlenecks
+
+Base #1741 dd21419: 5/5 jobs green, 18 focused tests passed. Three fixed worker fixtures with exact/legacy accounting, nutrition, history and replay parity. All have no remote trade on turn one and positive aquatic trade on turns two and three.
+
+| Seed/model | Workers | Turn 2 aquatic / total goods micro | Turn 3 aquatic / total goods micro |
+|---|---:|---:|---:|
+| 104729 CurrentParent | 9 | 2481705 / 9827563 | 2354284 / 10853881 |
+| 65537 IslandChains | 9 | 2421843 / 9574668 | 2547139 / 10538811 |
+| 20261223 EllipticalMultiscale | 33 | 4246609 / 13210972 | 3847955 / 12713054 |
+
+On turn three the larger world actually uses an open-water border with capacity 469848166019/10000 cargo micro and observed load 3847955; its forward surcharge is 1 half-money-micro, versus peak terminal surcharge 28368570. CurrentParent turn three uses one maritime access, one river bank access, one river half reach and one open-water border; respective observed cargo 2354284, peak surcharges 3914809, 3988478, 38197 and 0. River half reference 507133659/400; border reference 608917367777/10000. No wide rates in these three ordinary workloads. The 33-worker warmed third close measured legacy/exact medians 6454/6337 us and 5727072/5715256 allocated thread bytes. Same small workload, non-interleaved runs; no meaningful new optimization bottleneck and no claim of general turn-scale performance. All three scenarios use the same provisional density and dimensions.
+
+Dominant observed congestion is at terminal handling, not necessarily the water channel. Do not calibrate global river/ocean density against a port bottleneck. Do not equate a loading service to the width of a water-to-water passage: real beaches can transfer cargo even when the boundary itself lies at or above water level. Likewise current mouth adjacency comes from actual tier-node contact; it is not yet a measured finite opening into the water fan.
+
+Add a read-only test diagnostic on the already prepared worlds: enumerate all real land/open-water coastal contacts and sum the water-side four outer cuts; enumerate existing operational river/open-water joins at physical vertex and tier node, check reversed join identity and unique river half, report corner depth from both touching faces and their common radial seam, separately from the limiting river section. The corner ray is a neighboring water-side cross-section, not the mouth aperture or a replacement for a navigability law. Report min/median/max and zero counts without reclassification or hard cutoffs. Trace actual accepted exact market steps to their existing terminal profiles and half-reach receipts, and require the previously observed mixed river/water voyage in CurrentParent turn three. No new quote, route, forced navigation, state or calibration. CI results pending; next gate is a procedural finite mouth/approach model and distinct terminal handling law if evidence warrants, followed by global density review with actual multi-tile routes. No runtime change, activation, military integration, merge or checkpoint movement.
