@@ -36,12 +36,14 @@ public static class SuefGeometricProductiveArea
         try
         {
             var w=u*h1-v*h2;
-            try{return (BigInteger)w.Dot(w);}
-            catch(OverflowException)
-            {
-                BigInteger x=(BigInteger)w.X,y=(BigInteger)w.Y,z=(BigInteger)w.Z;
-                return x*x+y*y+z*z;
-            }
+            // 3*(7e18)^2 fits signed Int128. Check first: ordinary
+            // physical slopes can exceed this bound, so never use
+            // exceptions as the normal squared-magnitude dispatch.
+            const long bound=7_000_000_000_000_000_000L;
+            if(w.X>=-bound&&w.X<=bound&&w.Y>=-bound&&w.Y<=bound&&w.Z>=-bound&&w.Z<=bound)
+                return (BigInteger)w.Dot(w);
+            BigInteger x=(BigInteger)w.X,y=(BigInteger)w.Y,z=(BigInteger)w.Z;
+            return x*x+y*y+z*z;
         }
         catch(OverflowException)
         {
