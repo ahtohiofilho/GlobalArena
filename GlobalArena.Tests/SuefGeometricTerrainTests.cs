@@ -657,4 +657,34 @@ public sealed class SuefGeometricTerrainTests
         Assert.Throws<ArgumentOutOfRangeException>(()=>SuefMouthTransverseGeometry.MeasureBank(
             center,corner,neighbor,0,1200,1200,1,1));
     }
+
+    [Fact]
+    public void MouthFullFanSectionReusesVClosureAcrossInternalSeams()
+    {
+        var reference=new SuefRiverTransverseGeometry.Reference(10_000,1_000,10_000);
+        long flow=FoundationSpillNavigation.NavigationReferenceFlowRaw;
+        var flat=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(20_000,0)};
+        var subdivided=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0),new(3_000,0),new(20_000,0)};
+        var plain=SuefMouthFullFanSection.Solve(new(flat,flat),flow,reference);
+        var split=SuefMouthFullFanSection.Solve(new(subdivided,flat),flow,reference);
+        Assert.NotNull(plain);Assert.NotNull(split);
+        Assert.InRange(plain!.DepthMicro,1_000m,1_000.000000001m);
+        Assert.InRange(plain.FirstWidthMicro,5_000m,5_000.000000001m);
+        Assert.InRange(Math.Abs(plain.DepthMicro-split!.DepthMicro),0m,0.000000001m);
+        Assert.InRange(Math.Abs(plain.FirstWidthMicro-split.FirstWidthMicro),0m,0.000000001m);
+        Assert.Equal(5m,plain.TargetAreaMicro);
+        var raised=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0),new(3_000,500),new(20_000,500)};
+        var constricted=SuefMouthFullFanSection.Solve(new(raised,flat),flow,reference);
+        var reversed=SuefMouthFullFanSection.Solve(new(flat,raised),flow,reference);
+        Assert.NotNull(constricted);Assert.NotNull(reversed);
+        Assert.True(constricted!.DepthMicro>plain.DepthMicro);
+        Assert.True(constricted.FirstWidthMicro<plain.FirstWidthMicro);
+        Assert.Equal(constricted.DepthMicro,reversed!.DepthMicro);
+        Assert.Equal(constricted.FirstWidthMicro,reversed.SecondWidthMicro);
+        Assert.Equal(constricted.Section,reversed.Section);
+        // The full domain can be insufficient; don't alter flow or
+        // fabricate a bank beyond the last physical profile point.
+        var narrow=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0)};
+        Assert.Null(SuefMouthFullFanSection.Solve(new(narrow,narrow),flow,reference));
+    }
 }
