@@ -18,6 +18,37 @@ internal sealed record SuefEconomicCloseResult(
 
 internal static class SuefEconomicClose
 {
+    // Exact civilian pilot: same allocation, taxes, financial bridge and
+    // shared physical history. No treasury publication or military route.
+    internal static SuefEconomicCloseResult EvaluateExact(
+        SuefAquaticResourceScope.Shared.ExactOpening opening,
+        FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes,IEnumerable<CivilizationId> civilizations,
+        ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation)
+    {
+        ArgumentNullException.ThrowIfNull(opening);ArgumentNullException.ThrowIfNull(market);
+        ArgumentNullException.ThrowIfNull(cargo);ArgumentNullException.ThrowIfNull(taxes);
+        ArgumentNullException.ThrowIfNull(civilizations);
+        var roster=civilizations.OrderBy(c=>c.Value).ToArray();
+        if(roster.Length==0||roster.Any(c=>!c.IsValid)||roster.Distinct().Count()!=roster.Length||
+            !roster.ToHashSet().SetEquals(taxes.Keys)||opening.Sellers.Keys.Any(c=>!taxes.ContainsKey(c))||
+            market.SupplyLots.Any(l=>!taxes.ContainsKey(l.Owner))||market.DemandByCivilization.Any(d=>!taxes.ContainsKey(d.Owner))||
+            expectedProductionMicro!=market.TotalActiveCapacityMicroPerTurn||congestionRelaxation==0U||
+            learningRelaxation==0U||learningRelaxation>uint.MaxValue/2)
+            throw new ArgumentException("Incomplete exact economic opening or invalid close parameters.");
+        var arm=FoundationRiverShadowMarket.EvaluateSuefExact(market,cargo,taxes,opening.Sellers);
+        var accounting=FoundationMixedTemporalFinancialBridge.Reconcile(market,arm,roster,expectedProductionMicro);
+        var sales=arm.Sales.ToLookup(s=>s.Seller);
+        var deliveries=opening.Sellers.Keys.ToDictionary(c=>c,c=>
+            (IReadOnlyList<FoundationExactAutonomyDeliveryEvidence>)sales[c].Select(s=>
+                new FoundationExactAutonomyDeliveryEvidence(s.Ordinal,s.Commodity,cargo.CargoMicro(s.Commodity,s.GoodsMicro),
+                    cargo.CargoUnitCode,FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),
+                    FoundationMixedLocation.Ground(s.Destination.FineStrategicCellId),
+                    s.ExactAutonomyRoute??throw new InvalidOperationException("Missing allocated exact witness."))).ToArray());
+        var history=opening.Owner.NextExact(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation);
+        return new(arm,accounting,history);
+    }
+
     internal static SuefEconomicCloseResult Evaluate(
         SuefAquaticResourceScope.Shared.Opening opening,
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
