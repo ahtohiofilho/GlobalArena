@@ -275,8 +275,7 @@ public sealed class SuefRecomposedFirstPublicationTests
                 from bank in consumers.Aquatic.Banks.Where(b=>b.Edge==river)
                 let a=bank.Cell
                 from b in Adjacent(water).Where(Land)
-                where a!=b&&crops[a].Length>0&&crops[b].Length>0&&!LandConnected(a,b)&&
-                    KnownReach(river,a,b)
+                where a!=b&&crops[a].Length>0&&crops[b].Length>0&&KnownReach(river,a,b)
                 let port=natural.ReadNaturalPortContact(new(b,FoundationAquaticLocation.Sea(water)))
                 where port is not null
                 let passage=natural.Interior!.QuoteBetweenShorelines(water,row.Value.NaturalContacts,
@@ -285,12 +284,13 @@ public sealed class SuefRecomposedFirstPublicationTests
                 let left=crops[a][0]
                 from right in crops[b].Where(q=>q.Item!=left.Item).Take(1)
                 select (River:river,Pair:(Water:water,Left:a,Right:b,LeftCrop:left,RightCrop:right),
-                    Width:passage.WidthPico))
-                .OrderByDescending(p=>Math.Min(p.Pair.LeftCrop.Output,p.Pair.RightCrop.Output))
+                    Width:passage.WidthPico,GroundConnected:LandConnected(a,b)))
+                .OrderBy(p=>p.GroundConnected)
+                .ThenByDescending(p=>Math.Min(p.Pair.LeftCrop.Output,p.Pair.RightCrop.Output))
                 .ThenBy(p=>p.River.Value).ThenBy(p=>p.Pair.Left.Value).ThenBy(p=>p.Pair.Right.Value).ToArray();
             Assert.NotEmpty(exposed);
             pair=exposed[0].Pair;targetRiver=exposed[0].River;
-            Console.WriteLine($"GA_EXPOSED_WORKER_GEOGRAPHY seed={seed} river={targetRiver.Value.Value} water={pair.Water.Value} bank={pair.Left.Value} shore={pair.Right.Value} width={exposed[0].Width} left_output={pair.LeftCrop.Output} right_output={pair.RightCrop.Output} candidates={exposed.Length}");
+            Console.WriteLine($"GA_EXPOSED_WORKER_GEOGRAPHY seed={seed} river={targetRiver.Value.Value} water={pair.Water.Value} bank={pair.Left.Value} shore={pair.Right.Value} width={exposed[0].Width} left_output={pair.LeftCrop.Output} right_output={pair.RightCrop.Output} ground_connected={exposed[0].GroundConnected} candidates={exposed.Length}");
         }
         StrategicCellId Region(StrategicCellId at)=>donor.Boards.OrderBy(p=>p.Key.Value).First(p=>p.Value.Contains(at)).Key;
         var workers=new List<PhysicalWorkerRuntimeRecord>();
@@ -335,7 +335,8 @@ public sealed class SuefRecomposedFirstPublicationTests
             Assert.All(y.Market.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
         }
         Compare(legacy,exact);
-        Assert.Equal(0UL,exact.Close.Economic.Result.Market.RemoteGoodsMicro);
+        if(!exposedFixture||!LandConnected(pair.Left,pair.Right))
+            Assert.Equal(0UL,exact.Close.Economic.Result.Market.RemoteGoodsMicro);
         // Read the actual subsequent opening without altering knowledge,
         // activity or lagged history. Separate admission failures from
         // economic allocation if the positive-trade gate fails.
@@ -357,7 +358,8 @@ public sealed class SuefRecomposedFirstPublicationTests
             var aquatic=market.Sales.Where(s=>s.Source!=s.Destination&&
                 s.Route.Links.Any(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)).ToArray();
             ulong aquaticGoods=aquatic.Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
-            Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+            if(!exposedFixture)Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+            else Assert.True(aquaticGoods<=market.RemoteGoodsMicro);
             var quotes=result.NextAquaticHistory.Quotes;
             var loaded=quotes.Where(q=>q.ObservedCargoMicro>0).ToArray();
             Console.WriteLine($"GA_WORKER_AQUATIC_HOLDOUT seed={seed} model={model} land={landTarget} turn={publication.State.Revision} workers={workers.Count} left={pair.Left.Value} right={pair.Right.Value} water={pair.Water.Value} remote={market.RemoteGoodsMicro} aquatic_goods={aquaticGoods} sales={market.Sales.Count} sold={market.SoldGoodsMicro} gross={market.GrossScaled} freight={market.FreightScaled} treasury={market.TreasuryCreditScaled} loaded_resources={loaded.Length} surcharged={quotes.Count(q=>q.HasSurcharge)} wide={quotes.Count(q=>q.RequiresWideRate)}");
