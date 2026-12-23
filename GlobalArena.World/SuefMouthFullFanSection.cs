@@ -23,11 +23,17 @@ public static class SuefMouthFullFanSection
     public sealed record Candidate(decimal DepthMicro,decimal FirstWidthMicro,decimal SecondWidthMicro,
         decimal TargetAreaMicro,SuefGeometricWater.Section Section);
     public sealed record Station(int Index,Profile Terrain,Candidate? Incision);
+    public sealed record FaceContact(int Face,long FootprintWidthPico,long NaturalOverlapWidthPico);
+    private readonly record struct FaceSlice(int Face,long First,long Last);
 
     // Intersect the transverse line with ALL radial seams and outer
     // quarter edges. Project exactly in the center tangent plane using
     // the same coordinate quantization and radius as existing geometry.
     public static Profile ReadProfile(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,int sample)
+        =>ReadProfileCore(world,terminal,sample,null);
+
+    private static Profile ReadProfileCore(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
+        int sample,List<FaceSlice>? slices)
     {
         if(sample is <1 or >3||!terminal.Approach.RequiresContinuation||!terminal.Approach.HasPositiveWater)
             throw new ArgumentException("Require an exposed terminal station.");
@@ -46,6 +52,7 @@ public static class SuefMouthFullFanSection
         BigInteger target=lambda*vv;
         var origin=new Point(0,0,centerRaw);
         var hits=new SortedDictionary<long,long>{{0,0}};
+        List<long>? faceHits=null;
         BigInteger scale=(BigInteger)480*SuefGeometricCrossing.Scale;
         BigInteger unit=(BigInteger)44*SuefGeometricProductiveArea.CoordinateScale;
         Point Project(V q,long h)=>new(Dot(v,q),c.Dot(v.Cross(q)),h);
@@ -72,6 +79,7 @@ public static class SuefMouthFullFanSection
             // Multiple faces share the exact same intersection. At
             // sub-micro coincidences retain the higher observed rise
             // conservatively; the ray origin is exactly zero.
+            faceHits?.Add(run);
             if(run==0)return;
             hits[run]=hits.TryGetValue(run,out long old)?Math.Max(old,rise):rise;
         }
@@ -83,8 +91,23 @@ public static class SuefMouthFullFanSection
             var w=V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position);
             var bank=world.Relief.Bank(id,terminal.Water);
             var points=Enumerable.Range(0,5).Select(i=>Project(u*(4-i)+w*i-c*4,bank.At(i))).ToArray();
-            for(int i=0;i<5;i++)Cut(origin,points[i]);
-            for(int i=0;i<4;i++)Cut(points[i],points[i+1]);
+            if(slices is null)
+            {
+                for(int i=0;i<5;i++)Cut(origin,points[i]);
+                for(int i=0;i<4;i++)Cut(points[i],points[i+1]);
+            }
+            else
+            {
+                var faces=world.WaterGeometry.Tiles[terminal.Water].Faces;
+                for(int i=0;i<4;i++)
+                {
+                    faceHits=new List<long>(3);
+                    Cut(origin,points[i]);Cut(origin,points[i+1]);Cut(points[i],points[i+1]);
+                    if(faceHits.Count>1&&faceHits.Min()<faceHits.Max())
+                        slices.Add(new(faces.Single(f=>f.Edge==id&&f.Quarter==i).Index,faceHits.Min(),faceHits.Max()));
+                }
+                faceHits=null;
+            }
         }
         var first=hits.Where(p=>p.Key<=0).Reverse().Select(p=>new BankPoint(-p.Key,p.Value)).ToArray();
         var second=hits.Where(p=>p.Key>=0).Select(p=>new BankPoint(p.Key,p.Value)).ToArray();
@@ -169,6 +192,69 @@ public static class SuefMouthFullFanSection
         var section=Section(a,d,reference.NavigationDepthMicro)+Section(b,d,reference.NavigationDepthMicro);
         if(section.EffectiveWidthPico is not >0)return null;
         return new(d,Wet(a,d).Width,Wet(b,d).Width,area/1_000_000m,section);
+    }
+
+    // Exact signed lateral footprint at the shoreline station, limited
+    // to the solved candidate channel rather than the whole two faces.
+    // Natural overlap is a separate diagnostic lower-envelope section;
+    // zero overlap here is NOT proof of non-navigability of a carved bed.
+    public static IReadOnlyList<FaceContact> ReadShorelineContacts(SuefPreparedFaultWorld world,
+        SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference)
+    {
+        var slices=new List<FaceSlice>();
+        var profile=ReadProfileCore(world,terminal,3,slices);
+        var reach=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link);
+        var candidate=Solve(profile,reach.Flow.Raw,reference);
+        if(candidate is null)return Array.Empty<FaceContact>();
+        decimal baseline=2m*reference.DepthMicro/reference.WidthMicro;
+        var first=Levels(profile.First,baseline);
+        var second=Levels(profile.Second,baseline);
+        (long Footprint,long Overlap) Side(IReadOnlyList<BankPoint> terrain,BankLevel[] bank,long lo,long hi,decimal width)
+        {
+            long endWidth=checked((long)decimal.Floor(width));
+            lo=Math.Max(lo,0);hi=Math.Min(hi,endWidth);
+            if(lo>=hi)return (0,0);
+            long footprint=0,overlap=0;
+            for(int i=1;i<bank.Length;i++)
+            {
+                var a=bank[i-1];var b=bank[i];
+                long start=Math.Max(lo,(long)a.Run),end=Math.Min(hi,(long)b.Run);
+                if(start>=end)continue;
+                long D(long run)=>checked((long)decimal.Floor(2m*Math.Max(0m,candidate.DepthMicro-
+                    (a.Height+(b.Height-a.Height)*(run-a.Run)/(b.Run-a.Run)))));
+                // At the shoreline origin, natural water stage equals
+                // terrain elevation. Positive lateral rise is dry.
+                long N(long run)=>checked((long)decimal.Floor(-2m*(terrain[i-1].RiseRaw+
+                    ((decimal)terrain[i].RiseRaw-terrain[i-1].RiseRaw)*(run-a.Run)/(b.Run-a.Run))));
+                long d0=D(start),d1=D(end);
+                footprint=checked(footprint+SuefGeometricWater.MeasureEffective(end-start,d0,d1,
+                    reference.NavigationDepthMicro).EffectiveWidthPico!.Value);
+                overlap=checked(overlap+SuefGeometricWater.MeasureEffective(end-start,d0,d1,N(start),N(end),
+                    reference.NavigationDepthMicro).EffectiveWidthPico!.Value);
+            }
+            return (footprint,overlap);
+        }
+        var result=new List<FaceContact>();
+        // At an exceptional collinear face boundary, assign a signed
+        // interval once, in canonical face order. Never duplicate the
+        // same geometric aperture into two independent source bounds.
+        var cuts=slices.SelectMany(s=>new[]{s.First,s.Last}).Append(0L).Distinct().OrderBy(x=>x).ToArray();
+        var totals=new Dictionary<int,(long Footprint,long Overlap)>();
+        for(int i=1;i<cuts.Length;i++)
+        {
+            long lo=cuts[i-1],hi=cuts[i];
+            var covering=slices.Where(s=>s.First<=lo&&s.Last>=hi).OrderBy(s=>s.Face).ToArray();
+            if(covering.Length==0)continue;
+            var part=hi<=0?Side(profile.First,first,-hi,-lo,candidate.FirstWidthMicro):
+                Side(profile.Second,second,lo,hi,candidate.SecondWidthMicro);
+            if(part.Footprint==0)continue;
+            int face=covering[0].Face;
+            var old=totals.GetValueOrDefault(face);
+            totals[face]=(checked(old.Footprint+part.Footprint),checked(old.Overlap+part.Overlap));
+        }
+        foreach(var row in totals.OrderBy(p=>p.Key))
+            result.Add(new(row.Key,row.Value.Footprint,row.Value.Overlap));
+        return result.AsReadOnly();
     }
 
     public static IReadOnlyList<Station> Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
