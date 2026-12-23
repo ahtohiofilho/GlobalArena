@@ -140,7 +140,7 @@ internal sealed class SuefAquaticApproachAudit
             var original=Quote(old.UnitLengthHeadSumRaw);
             Assert.Equal(active.Rate,original);
             var inheritedRate=Quote(p.TotalUnitHeadSumRaw);
-            var split= SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,inheritedRate,inheritedRate,consumers.Aquatic.SeaRate);
+            var split= SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,inheritedRate,consumers.Aquatic.SeaRate);
             Assert.Equal(terminal.Approach.CenterDepthSumRaw,split.OceanDistanceNumerator);
             Assert.Equal(checked(terminal.Approach.CenterDepthSumRaw+terminal.Approach.ExposedDropSumRaw),split.OceanDistanceDenominator);
             Assert.InRange(split.OceanHalfMicro,1UL,consumers.Aquatic.SeaRate);
