@@ -396,4 +396,88 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Console.WriteLine($"GA_INTERIOR_CLOSE tile={candidate.Middle.Value} seams={actual.Length} sellers={owners.Length} price={price} restored=true calibrated={calibrated}");
     }
 
+
+    [Fact]
+    public void PhysicalShorelineFractionRepricesAndAuditsDetachedMixedVoyage()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL));
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var policy=config.Rules.Cycle;
+        var provider=consumers.CreateAquaticAdmission().WaterFreight;
+        var splits=provider.ShorelineSplits();
+        Assert.NotEmpty(splits);
+        IEnumerable<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
+        // Explicit detached scope with only two nonadjacent land
+        // terminals and verified physical water joins. Not a fog or
+        // operating authorization, not simulated demand.
+        var choice=(from row in splits.OrderBy(p=>p.Key.River)
+            let river=new StrategicEdgeId(row.Key.River)
+            let water=new StrategicCellId(row.Key.Water)
+            from bank in consumers.Aquatic.Banks.Where(b=>b.Edge==river)
+            from exit in Adjacent(water).Prepend(water)
+            where world.SurfaceAt(exit)==FoundationFineSurfaceKind.OpenWater&&
+                (exit==water||provider.QuoteWaterLink(FoundationAquaticLocation.Sea(water),FoundationAquaticLocation.Sea(exit)) is not null)
+            from shore in Adjacent(exit)
+            where world.SurfaceAt(shore)==FoundationFineSurfaceKind.Land&&shore!=bank.Cell&&!Adjacent(bank.Cell).Contains(shore)
+            select (River:river,Water:water,Bank:bank,Exit:exit,Shore:shore,Split:row.Value)).First();
+        var seller=config.Roster.Civilizations.First();
+        var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
+            new[]{choice.Bank.Cell,choice.Shore,choice.Water,choice.Exit}.Distinct()
+                .Select(id=>new PhysicalTacticalTileId(world.Topology.Parameters,id)));
+        var local=consumers.CreateGroundCoast().CaptureKnown(known,seller);
+        Assert.Empty(local.Land.MixedGroundLinks);
+        var riverAt=FoundationAquaticLocation.River(choice.River);
+        var waterAt=FoundationAquaticLocation.Sea(choice.Water);
+        var exitAt=FoundationAquaticLocation.Sea(choice.Exit);
+        var bankPort=new FoundationAquaticPortQuote(new(choice.Bank.Cell,riverAt),choice.Bank.Rate,
+            config.Rules.Logistics.Construction.CoastBaseCostMoneyMicro,config.Rules.Logistics.CoastCargo);
+        var coastPort=local.Coasts.Single(p=>p.Quote.Access==new FoundationAquaticBankAccess(choice.Shore,exitAt)).Quote;
+        var links=new List<SuefAdmittedWaterLink>{new(riverAt,waterAt)};
+        if(choice.Exit!=choice.Water)links.Add(new(waterAt,exitAt));
+        var scope=new SuefAquaticResourceScope(provider,new[]{bankPort,coastPort},links,policy.Sensitivity,
+            policy.RiverReferenceFlowRaw,policy.RiverReferenceCargoMicro,policy.SeaLearningCargoMicro,seller:seller);
+        var opening=scope.FreezeExactOpening(local.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,
+            shorelineExperiment:true);
+        var ordinary=scope.FreezeExactOpening(local.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+        Assert.True(opening.UsesFractionalSea);
+        const ulong scale=FoundationMaritimeAutonomyPreview.DistanceScale;
+        var split=choice.Split;
+        ulong expected=checked((ulong)(((UInt128)(ulong)split.OceanDistanceNumerator*scale+
+            (ulong)split.OceanDistanceDenominator-1)/(ulong)split.OceanDistanceDenominator));
+        Assert.InRange(expected,1UL,scale);
+        const string unit="GA_SHORELINE_TEST";const ulong cargo=1_000_000UL;
+        foreach(bool down in new[]{true,false})
+        {
+            var from=down?choice.Bank.Cell:choice.Shore;var to=down?choice.Shore:choice.Bank.Cell;
+            var route=opening.CreateSearch().FindExactRoutes(from,new[]{to})[to]!;
+            Assert.NotNull(route);
+            var mixed=Assert.Single(route.Steps,s=>s.Link is { } l&&
+                FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
+            Assert.Equal(expected,mixed.SeaDistance);
+            Assert.Equal(new FoundationWideMoney(down?split.RiverDownHalfMicro:split.RiverUpHalfMicro),mixed.Additive);
+            Assert.All(route.Steps,s=>Assert.Equal(scale,s.SeaDistanceScale));
+            ulong distance=expected+(choice.Exit==choice.Water?0UL:2UL*scale);
+            ulong sea=FoundationMaritimeAutonomyPreview.QuoteFractional(opening.SeaReference,distance,
+                policy.ReferenceAutonomyHalfEdges,route.Steps[0].Capability,policy.AutonomyLaw);
+            Assert.Equal(route.Steps.Aggregate(new FoundationWideMoney(sea),(sum,s)=>sum+s.Additive+s.Interior),route.Cost);
+            var delivery=new FoundationExactAutonomyDeliveryEvidence(1,new CommodityId(1U),cargo,unit,
+                FoundationMixedLocation.Ground(from),FoundationMixedLocation.Ground(to),route);
+            var audited=FoundationMixedRouteAuditor.AuditSuefExact(opening,unit,new[]{delivery});
+            Assert.Equal(cargo,audited.DeliveredCargoMicro);
+            Assert.Equal(route.Cost,Assert.Single(audited.Deliveries).Steps.Aggregate(default(FoundationWideMoney),
+                (sum,s)=>sum+s.PhysicalExact+new FoundationWideMoney(s.TariffHalfMicro)));
+            var forged=route.Steps.ToArray();
+            int index=Array.IndexOf(forged,mixed);
+            forged[index]=forged[index] with {SeaDistance=mixed.SeaDistance+1};
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(opening,unit,
+                new[]{delivery with {Route=route with {Steps=forged}}}));
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(ordinary,unit,new[]{delivery}));
+            Console.WriteLine($"GA_SHORELINE_AUTONOMY river={choice.River.Value} water={choice.Water.Value} downstream={down} distance_q={distance} scale={scale} cost={route.Cost.Exact} cargo={cargo} audit=true");
+        }
+    }
 }

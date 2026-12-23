@@ -851,4 +851,24 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(1L,direct.OceanDistanceDenominator);
         Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,exposed,25_000));
     }
+
+    [Fact]
+    public void FractionalSeaDistancePreservesOriginalAutonomyLaw()
+    {
+        const ulong q=FoundationMaritimeAutonomyPreview.DistanceScale;
+        const ulong f=FoundationMaritimeAutonomyPreview.CapabilityScale;
+        var both=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy;
+        var rate=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly;
+        foreach(var law in new[]{both,rate})
+        foreach(ulong capability in new[]{f,2*f})
+        foreach(ulong d in new[]{0UL,1UL,2UL,17UL,100UL})
+            Assert.Equal(FoundationMaritimeAutonomyPreview.Quote(25_000,d,10,capability,law),
+                FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,d*q,10,capability,law));
+        Assert.Equal(13_125UL,FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,q/2,10,f,both));
+        Assert.Equal(6_407UL,FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,q/2,10,2*f,both));
+        Assert.Equal(6_563UL,FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,q/2,10,2*f,rate));
+        Assert.True(FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,3*q/2,10,f,both)>
+            FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,q/2,10,f,both)+
+            FoundationMaritimeAutonomyPreview.Quote(25_000,1,10,f,both));
+    }
 }

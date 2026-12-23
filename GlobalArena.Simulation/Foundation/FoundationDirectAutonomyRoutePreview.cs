@@ -10,7 +10,10 @@ public sealed record FoundationDirectAutonomySearchResult(FoundationCoastalRoute
 // This contract is not yet settlement evidence.
 internal sealed record FoundationExactAutonomyStep(FoundationMixedLocation From,FoundationMixedLocation To,
     FoundationSpillMixedLink? Link,SuefCoastalScaleQuote? Stop,FoundationWideMoney Additive,
-    FoundationWideMoney Interior,ulong SeaDistance,ulong Capability,FoundationWideMoney TotalAfter);
+    FoundationWideMoney Interior,ulong SeaDistance,ulong Capability,FoundationWideMoney TotalAfter)
+{
+    internal ulong SeaDistanceScale {get;init;}=1UL;
+}
 internal sealed record FoundationExactAutonomySearchResult(FoundationWideMoney Cost,
     IReadOnlyList<FoundationExactAutonomyStep> Steps,long ExpandedWaterLabels,long ExaminedPhysicalArcs,long AcceptedLabels);
 
@@ -32,6 +35,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
     private readonly bool _exactInputs;
+    private readonly ulong _seaDistanceScale;
+    internal readonly record struct SeaMeasure(ulong Distance,ulong FreeHalfMicro);
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
 
@@ -64,8 +69,13 @@ public sealed class FoundationDirectAutonomyRoutePreview
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? interior=null,
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null,
         Func<FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactRate=null,
-        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactInteriorPrice=null)
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactInteriorPrice=null,
+        Func<FoundationSpillMixedLink,SeaMeasure>? exactSeaMeasure=null,ulong seaDistanceScale=1UL)
     {
+        if((exactSeaMeasure is null&&seaDistanceScale!=1UL)||
+            (exactSeaMeasure is not null&&(exactRate is null||seaDistanceScale!=FoundationMaritimeAutonomyPreview.DistanceScale)))
+            throw new ArgumentException("Fractional sea measure requires the scaled exact opening.");
+        _seaDistanceScale=seaDistanceScale;
         _seaQuote=seaQuote;_interior=interior;_exactInputs=exactRate is not null||exactInteriorPrice is not null;
         _interiorPrice=exactInteriorPrice??(interiorPrice is null?null:(p,a,b)=>new FoundationWideMoney(interiorPrice(p,a,b)));
         if(_interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
@@ -92,7 +102,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
                     (to.Kind == FoundationMixedLocationKind.SeaTile ? 1UL : 0UL);
                 if (l.SellerTariffHalfMicro != 0UL)
                     throw new InvalidOperationException("Unexpected aquatic toll.");
-                additive = physical-new FoundationWideMoney(checked(d*seaReference));
+                var measure=exactSeaMeasure?.Invoke(l)??new SeaMeasure(d,checked(d*seaReference));
+                if(measure.Distance>checked(d*_seaDistanceScale)||((d==0)!=(measure.Distance==0))||
+                    measure.FreeHalfMicro>checked(d*seaReference)||((d==0)!=(measure.FreeHalfMicro==0)))
+                    throw new InvalidOperationException("Invalid frozen sea component.");
+                d=measure.Distance;
+                additive = physical-new FoundationWideMoney(measure.FreeHalfMicro);
             }
             else if (l.Kind == FoundationMixedFreightLinkKind.PortAccess &&
                 from.Kind == FoundationMixedLocationKind.GroundTile)
@@ -256,7 +271,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
             for(var at=winner;at.Parent is not null;at=at.Parent!)
                 steps.Add(new(at.Parent.At,at.At,at.Via?.Link,at.Scale,
                     at.Via?.Additive??new FoundationWideMoney(at.Scale!.TotalHalfMicro),
-                    at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total));
+                    at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total)
+                    {SeaDistanceScale=_seaDistanceScale});
             steps.Reverse();
             return new(winner.Total,steps.AsReadOnly(),expandedWater,arcs,accepted);
         }

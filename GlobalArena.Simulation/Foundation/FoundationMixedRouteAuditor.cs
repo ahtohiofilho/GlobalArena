@@ -225,9 +225,9 @@ public static class FoundationMixedRouteAuditor
                         if(at.Kind==FoundationMixedLocationKind.GroundTile||step.To.Kind==FoundationMixedLocationKind.GroundTile||
                             capability==0||step.TariffHalfMicro!=0)
                             throw new InvalidOperationException("Invalid exact aquatic segment.");
-                        delta=(at.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL)+
-                            (step.To.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL);
-                        additive=physical-new FoundationWideMoney(checked(delta*opening.SeaReference));
+                        var measure=opening.MeasureSea(link);
+                        delta=measure.Distance;
+                        additive=physical-new FoundationWideMoney(measure.FreeHalfMicro);
                         interior=opening.InteriorPrice(previous,at,step.To);
                         var arrival=opening.Interior is not null&&at.Kind==FoundationMixedLocationKind.SeaTile&&
                             step.To.Kind==FoundationMixedLocationKind.SeaTile?at:(FoundationMixedLocation?)null;
@@ -243,7 +243,8 @@ public static class FoundationMixedRouteAuditor
                 total+=physical+new FoundationWideMoney(step.TariffHalfMicro);
                 steps.Add(step with {PhysicalExact=physical});at=step.To;
             }
-            if(witness.Additive!=additive||witness.Interior!=interior||witness.SeaDistance!=delta||
+            if(witness.SeaDistanceScale!=opening.SeaDistanceScale||
+                witness.Additive!=additive||witness.Interior!=interior||witness.SeaDistance!=delta||
                 witness.Capability!=capability||witness.TotalAfter!=total)
                 throw new InvalidOperationException("Exact chronological price does not reconcile.");
         }
