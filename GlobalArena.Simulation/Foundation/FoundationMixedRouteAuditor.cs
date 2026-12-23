@@ -10,7 +10,13 @@ public sealed record FoundationMixedDirectedStep(
     FoundationMixedLocation From, FoundationMixedLocation To,
     FoundationMixedFreightLinkKind Kind, StrategicEdgeId? GroundEdge,
     FoundationAquaticBankAccess? PortAccess, PhysicalTacticalEdgeId? InventoryEdge,
-    CivilizationId? InfrastructureOwner, ulong PhysicalHalfMicro, ulong TariffHalfMicro);
+    CivilizationId? InfrastructureOwner, ulong PhysicalHalfMicro, ulong TariffHalfMicro)
+{
+    private FoundationWideMoney _physical=new(PhysicalHalfMicro);
+    public ulong PhysicalHalfMicro {get=>_physical.ToUInt64();init=>_physical=new(value);}
+    internal FoundationWideMoney PhysicalExact {get=>_physical;init=>_physical=value;}
+    public override string ToString()=>$"{From} -> {To}: {Kind} physical={_physical.Exact} tariff={TariffHalfMicro}";
+}
 
 public sealed record FoundationMixedDeliveryEvidence(ulong DeliveryOrdinal,
     CommodityId Commodity, ulong CargoMicro, string CargoUnitCode,
@@ -60,6 +66,10 @@ public sealed record FoundationAutonomyDeliveryEvidence(ulong DeliveryOrdinal,
     FoundationMixedLocation Origin, FoundationMixedLocation Destination,
     FoundationCoastalRouteResult Route);
 
+internal sealed record FoundationExactAutonomyDeliveryEvidence(ulong DeliveryOrdinal,
+    CommodityId Commodity,ulong CargoMicro,string CargoUnitCode,FoundationMixedLocation Origin,
+    FoundationMixedLocation Destination,FoundationExactAutonomySearchResult Route);
+
 /// <summary>Structural and monetary audit of frozen seller graphs. Both
 /// additive legacy routes and segmented autonomy routes use one receipt
 /// and load/toll aggregation. No authority to publish economic settlement.</summary>
@@ -67,7 +77,7 @@ public static class FoundationMixedRouteAuditor
 {
     private sealed record Input(ulong Ordinal, CommodityId Commodity, ulong Cargo,
         string Unit, FoundationMixedLocation Origin, FoundationMixedLocation Destination,
-        ulong Cost, Func<HashSet<FoundationSpillMixedLink>,List<FoundationCoastalScaleReceipt>, IReadOnlyList<FoundationMixedDirectedStep>> Build);
+        FoundationWideMoney Cost, Func<HashSet<FoundationSpillMixedLink>,List<FoundationCoastalScaleReceipt>, IReadOnlyList<FoundationMixedDirectedStep>> Build);
 
     public static FoundationMixedRouteAuditResult Audit(
         FoundationSpillMixedFreightPreview graph, string cargoUnitCode,
@@ -95,7 +105,7 @@ public static class FoundationMixedRouteAuditor
             if (d is null || d.Route?.Links is null)
                 throw new ArgumentException("Invalid legacy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
-                d.Origin, d.Destination, d.Route.CostHalfMicro, (known,_) => LegacySteps(d, known));
+                d.Origin, d.Destination, new FoundationWideMoney(d.Route.CostHalfMicro), (known,_) => LegacySteps(d, known));
         });
     }
 
@@ -134,6 +144,115 @@ public static class FoundationMixedRouteAuditor
         return WithInterior(result,book);
     }
 
+    // Independently replay an exact chronological witness against the
+    // immutable opening. The search's labels, totals and charges are
+    // assertions to check, never the authoritative monetary inputs.
+    internal static FoundationMixedRouteAuditResult AuditSuefExact(SuefExactAutonomyOpening opening,
+        string cargoUnitCode,IEnumerable<FoundationExactAutonomyDeliveryEvidence> deliveries)
+    {
+        ArgumentNullException.ThrowIfNull(opening);ArgumentNullException.ThrowIfNull(deliveries);
+        var graph=opening.Graph;
+        var inputs=deliveries.Select(d=>
+        {
+            if(d is null||d.Route?.Steps is null)throw new ArgumentException("Invalid exact delivery.");
+            return new Input(d.DeliveryOrdinal,d.Commodity,d.CargoMicro,d.CargoUnitCode,
+                d.Origin,d.Destination,d.Route.Cost,(known,scales)=>ExactSteps(opening,d,known,scales));
+        });
+        return WithInterior(AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
+            inputs,graph.HasRiverBankTitle,exactMoney:true),opening.Interior);
+    }
+
+    private static IReadOnlyList<FoundationMixedDirectedStep> ExactSteps(SuefExactAutonomyOpening opening,
+        FoundationExactAutonomyDeliveryEvidence delivery,HashSet<FoundationSpillMixedLink> known,
+        List<FoundationCoastalScaleReceipt> scales)
+    {
+        var at=delivery.Origin;
+        var visitedLand=new HashSet<FoundationMixedLocation>{at};
+        var visitedWater=new HashSet<(FoundationMixedLocation At,FoundationMixedLocation? Arrival)>();
+        FoundationMixedLocation? previous=null;
+        ulong distance=0,capability=0,sea=0;
+        FoundationWideMoney total=default;
+        var steps=new List<FoundationMixedDirectedStep>();
+        foreach(var witness in delivery.Route.Steps)
+        {
+            if(witness is null||witness.From!=at)throw new InvalidOperationException("Discontinuous exact witness.");
+            FoundationWideMoney additive,interior=default;
+            ulong delta=0;
+            if(witness.Stop is { } stop)
+            {
+                var quote=opening.Stop(stop.Access);
+                if(witness.Link is not null||quote is null||quote!=stop||at!=quote.At||witness.To!=at||
+                    at.Kind!=FoundationMixedLocationKind.SeaTile||distance==0)
+                    throw new InvalidOperationException("Invalid exact stationary stop.");
+                scales.Add(new(steps.Count,quote.Access,quote.InventoryEdge,quote.InfrastructureOwner,
+                    quote.PhysicalHalfMicro,quote.TariffHalfMicro));
+                additive=new(quote.TotalHalfMicro);
+                total+=additive;distance=0;sea=0;
+                visitedWater.Clear();visitedWater.Add((at,previous));
+            }
+            else
+            {
+                var link=witness.Link??throw new InvalidOperationException("Missing exact link.");
+                var step=Directed(link,at,known);
+                if(step.To!=witness.To||!opening.Allows(previous,at,step.To))
+                    throw new InvalidOperationException("Unavailable exact continuation.");
+                var physical=opening.Directed(at,step.To);
+                additive=physical+new FoundationWideMoney(step.TariffHalfMicro);
+                switch(step.Kind)
+                {
+                    case FoundationMixedFreightLinkKind.Ground:
+                        if(at.Kind!=FoundationMixedLocationKind.GroundTile||
+                            step.To.Kind!=FoundationMixedLocationKind.GroundTile||!visitedLand.Add(step.To))
+                            throw new InvalidOperationException("Invalid exact ground boundary.");
+                        previous=null;break;
+                    case FoundationMixedFreightLinkKind.PortAccess:
+                        var access=step.PortAccess??throw new InvalidOperationException("Missing exact terminal.");
+                        ulong originCapability=opening.Capability(access);
+                        if(at.Kind==FoundationMixedLocationKind.GroundTile&&
+                            at==FoundationMixedLocation.Ground(access.Land)&&step.To==FoundationMixedLocation.Water(access.Water))
+                        {
+                            capability=originCapability;distance=0;sea=0;previous=null;
+                            visitedWater.Clear();visitedWater.Add((step.To,null));
+                        }
+                        else if(at==FoundationMixedLocation.Water(access.Water)&&
+                            step.To==FoundationMixedLocation.Ground(access.Land)&&visitedLand.Add(step.To)&&capability!=0)
+                        {
+                            capability=0;distance=0;sea=0;previous=null;visitedWater.Clear();
+                        }
+                        else throw new InvalidOperationException("Invalid exact paid terminal.");
+                        break;
+                    case FoundationMixedFreightLinkKind.Aquatic:
+                        if(at.Kind==FoundationMixedLocationKind.GroundTile||step.To.Kind==FoundationMixedLocationKind.GroundTile||
+                            capability==0||step.TariffHalfMicro!=0)
+                            throw new InvalidOperationException("Invalid exact aquatic segment.");
+                        delta=(at.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL)+
+                            (step.To.Kind==FoundationMixedLocationKind.SeaTile?1UL:0UL);
+                        additive=physical-new FoundationWideMoney(checked(delta*opening.SeaReference));
+                        interior=opening.InteriorPrice(previous,at,step.To);
+                        var arrival=opening.Interior is not null&&at.Kind==FoundationMixedLocationKind.SeaTile&&
+                            step.To.Kind==FoundationMixedLocationKind.SeaTile?at:(FoundationMixedLocation?)null;
+                        if(!visitedWater.Add((step.To,arrival)))
+                            throw new InvalidOperationException("Repeated exact aquatic arrival.");
+                        previous=arrival;distance=checked(distance+delta);
+                        ulong nextSea=opening.SeaQuote(distance,capability);
+                        physical=additive+interior+new FoundationWideMoney(checked(nextSea-sea));
+                        sea=nextSea;
+                        break;
+                    default:throw new InvalidOperationException("Unknown exact resource kind.");
+                }
+                total+=physical+new FoundationWideMoney(step.TariffHalfMicro);
+                steps.Add(step with {PhysicalExact=physical});at=step.To;
+            }
+            if(witness.Additive!=additive||witness.Interior!=interior||witness.SeaDistance!=delta||
+                witness.Capability!=capability||witness.TotalAfter!=total)
+                throw new InvalidOperationException("Exact chronological price does not reconcile.");
+        }
+        if(at!=delivery.Destination||at.Kind!=FoundationMixedLocationKind.GroundTile||
+            total!=delivery.Route.Cost||capability!=0)
+            throw new InvalidOperationException("Exact delivery endpoints or total do not reconcile.");
+        return steps;
+    }
+
     private static FoundationMixedRouteAuditResult WithInterior(FoundationMixedRouteAuditResult result,SuefInteriorWaterTransit? book)
         =>book is null?result:result with {InteriorTransits=book.ReadReceipts(result.Deliveries)};
 
@@ -150,7 +269,7 @@ public static class FoundationMixedRouteAuditor
             if (d is null || d.Route?.Steps is null)
                 throw new ArgumentException("Invalid autonomy delivery.");
             return new Input(d.DeliveryOrdinal, d.Commodity, d.CargoMicro, d.CargoUnitCode,
-                d.Origin, d.Destination, d.Route.CostHalfMicro,
+                d.Origin, d.Destination, new FoundationWideMoney(d.Route.CostHalfMicro),
                 (known,scales) => AutonomySteps(d,known,terminal,originCapability,seaReference,seaQuote,includesRiverNavigation,scales,readScale,arrivalAware,interiorPrice));
         });
     }
@@ -320,7 +439,7 @@ public static class FoundationMixedRouteAuditor
     private static FoundationMixedRouteAuditResult AuditCore(CivilizationId seller,
         IReadOnlyList<FoundationMixedLocation> graphLocations, IReadOnlyList<FoundationSpillMixedLink> graphLinks,
         string cargoUnitCode, IEnumerable<Input> deliveries,
-        Func<FoundationMixedDirectedStep,bool>? detachedRiverTitle=null)
+        Func<FoundationMixedDirectedStep,bool>? detachedRiverTitle=null,bool exactMoney=false)
     {
         if (string.IsNullOrWhiteSpace(cargoUnitCode) || cargoUnitCode != cargoUnitCode.Trim())
             throw new ArgumentException("A snapshot seller and explicit common cargo unit are required.");
@@ -351,7 +470,7 @@ public static class FoundationMixedRouteAuditor
             scales.Clear();
             var steps = delivery.Build(known,scales);
             var at = delivery.Origin;
-            ulong physicalRate = 0, tollRate = 0;
+            FoundationWideMoney physicalRate=default,tollRate=default;
             foreach (var step in steps)
             {
                 if (step.From != at || !locations.Contains(step.To))
@@ -367,8 +486,8 @@ public static class FoundationMixedRouteAuditor
                         throw new InvalidOperationException("Toll requires real third-party title.");
                     owners[owner] = owners.GetValueOrDefault(owner) + factor * delivery.Cargo * toll;
                 }
-                physicalRate = checked(physicalRate + step.PhysicalHalfMicro);
-                tollRate = checked(tollRate + toll);
+                physicalRate+=step.PhysicalExact;
+                tollRate+=new FoundationWideMoney(toll);
                 var key = (step.From, step.To, step.Kind, delivery.Commodity);
                 loads[key] = checked(loads.GetValueOrDefault(key) + delivery.Cargo);
                 traversed = checked(traversed + delivery.Cargo);
@@ -386,16 +505,17 @@ public static class FoundationMixedRouteAuditor
                         throw new InvalidOperationException("Coastal stop toll requires foreign title.");
                     owners[owner]=owners.GetValueOrDefault(owner)+factor*delivery.Cargo*scale.TariffHalfMicro;
                 }
-                physicalRate=checked(physicalRate+scale.PhysicalHalfMicro);
-                tollRate=checked(tollRate+scale.TariffHalfMicro);
+                physicalRate+=new FoundationWideMoney(scale.PhysicalHalfMicro);
+                tollRate+=new FoundationWideMoney(scale.TariffHalfMicro);
                 var key=(scale.Access,delivery.Commodity);
                 scaleLoads[key]=checked(scaleLoads.GetValueOrDefault(key)+delivery.Cargo);
                 scaleCargo=checked(scaleCargo+delivery.Cargo);
             }
-            if (at != delivery.Destination || checked(physicalRate + tollRate) != delivery.Cost)
+            if(!exactMoney)_=(physicalRate+tollRate).ToUInt64();
+            if (at != delivery.Destination || physicalRate + tollRate != delivery.Cost)
                 throw new InvalidOperationException("Route endpoints or directed quote do not reconcile.");
-            var f = factor * delivery.Cargo * physicalRate;
-            var t = factor * delivery.Cargo * tollRate;
+            var f = factor * delivery.Cargo * physicalRate.Exact;
+            var t = factor * delivery.Cargo * tollRate.Exact;
             freight += f; tolls += t;
             delivered = checked(delivered + delivery.Cargo);
             receipts.Add(new(delivery.Ordinal, delivery.Commodity, delivery.Cargo,

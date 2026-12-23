@@ -1,0 +1,54 @@
+using GlobalArena.World;
+using GlobalArena.Runtime;
+using SuefAquaticHistory = GlobalArena.Simulation.Foundation.SuefAquaticResourceScope.SuefAquaticHistory;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// Only the scope can supply the prepared physical prices and terminal
+// admissions. This frozen read model is not a settlement authorization.
+internal sealed class SuefExactAutonomyOpening
+{
+    internal SuefAquaticResourceScope Scope {get;}
+    internal SuefAquaticHistory? Prior {get;}
+    internal uint Penalty {get;}
+    internal SuefFrozenMixedFreight Graph {get;}
+    internal ulong SeaReference {get;}
+    internal SuefInteriorWaterTransit? Interior {get;}
+    private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities;
+    private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _stops;
+    private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),FoundationWideMoney> _rates;
+    private readonly ulong _reference;
+    private readonly FoundationMaritimeAutonomyLaw _law;
+    private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
+
+    internal SuefExactAutonomyOpening(SuefAquaticResourceScope scope,SuefAquaticHistory? prior,uint penalty,
+        SuefFrozenMixedFreight graph,IReadOnlyDictionary<FoundationAquaticBankAccess,ulong> capabilities,
+        ulong seaReference,ulong reference,FoundationMaritimeAutonomyLaw law,
+        IEnumerable<SuefCoastalScaleQuote> stops,
+        IReadOnlyDictionary<(FoundationMixedLocation From,FoundationMixedLocation To),FoundationWideMoney> rates,
+        SuefInteriorWaterTransit? interior,
+        Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? interiorPrice)
+    {
+        Scope=scope;Prior=prior;Penalty=penalty;Graph=graph;SeaReference=seaReference;Interior=interior;
+        _reference=reference;_law=law;_capabilities=capabilities.ToDictionary(p=>p.Key,p=>p.Value);
+        _stops=stops.ToDictionary(s=>s.Access);_rates=rates.ToDictionary(p=>p.Key,p=>p.Value);
+        _interiorPrice=interiorPrice;
+    }
+
+    internal ulong Capability(FoundationAquaticBankAccess access)
+        =>_capabilities.TryGetValue(access,out ulong value)?value:
+            throw new InvalidOperationException("Unadmitted exact terminal.");
+    internal SuefCoastalScaleQuote? Stop(FoundationAquaticBankAccess access)=>_stops.GetValueOrDefault(access);
+    internal ulong SeaQuote(ulong distance,ulong capability)=>distance==0?0UL:
+        FoundationMaritimeAutonomyPreview.Quote(SeaReference,distance,_reference,capability,_law);
+    internal FoundationWideMoney Directed(FoundationMixedLocation from,FoundationMixedLocation to)
+        =>_rates.TryGetValue((from,to),out var value)?value:throw new InvalidOperationException("Unknown exact adjacency.");
+    internal bool Allows(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
+        =>Interior is null||Interior.Allows(previous,at,next);
+    internal FoundationWideMoney InteriorPrice(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
+        =>_interiorPrice?.Invoke(previous,at,next)??default;
+
+    internal FoundationDirectAutonomyRoutePreview CreateSearch()
+        =>new(Graph.Locations,Graph.Links,_capabilities.Keys.ToHashSet(),true,SeaReference,Capability,
+            SeaQuote,_stops.Values,Interior is null?null:Interior.Allows,exactRate:Directed,exactInteriorPrice:_interiorPrice);
+}

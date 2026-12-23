@@ -209,8 +209,9 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Assert.All(idleExact,q=>Assert.False(q.HasSurcharge));
             Assert.Throws<OverflowException>(()=>shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,
                 policy.AutonomyLaw,restored,0U));
-            var search=scopes[owners[0]].FreezeExactSearch(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
+            var exactOpening=scopes[owners[0]].FreezeExactOpening(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
                 policy.AutonomyLaw,restored.View(owners[0]),0U);
+            var search=exactOpening.CreateSearch();
             var route=search.FindExactRoutes(candidate.Left,new[]{candidate.Right})[candidate.Right]!;
             Assert.NotNull(route);
             Assert.True(route.Cost.Tier>0);
@@ -231,6 +232,39 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 capabilityMicro:route.Steps[0].Capability,
                 law:policy.AutonomyLaw);
             Assert.Equal(charges+new FoundationWideMoney(sea),route.Cost);
+            var delivery=new FoundationExactAutonomyDeliveryEvidence(1,new CommodityId(1U),cargo,unit,
+                FoundationMixedLocation.Ground(candidate.Left),FoundationMixedLocation.Ground(candidate.Right),route);
+            var exactAudit=FoundationMixedRouteAuditor.AuditSuefExact(exactOpening,unit,new[]{delivery});
+            var receipt=Assert.Single(exactAudit.Deliveries);
+            Assert.Equal(4,receipt.Steps.Count);
+            Assert.Equal(cargo,exactAudit.DeliveredCargoMicro);
+            Assert.Equal(checked(cargo*4UL),exactAudit.TraversalCargoMicro);
+            Assert.All(exactAudit.Loads,l=>Assert.Equal(cargo,l.CargoMicro));
+            Assert.Single(exactAudit.InteriorTransits);
+            Assert.Contains(receipt.Steps,s=>s.PhysicalExact.Tier>0);
+            Assert.Equal(route.Cost,receipt.Steps.Aggregate(default(FoundationWideMoney),
+                (sum,s)=>sum+s.PhysicalExact+new FoundationWideMoney(s.TariffHalfMicro)));
+            var factor=GlobalArenaMoneyScale.ExactScaledPerUnit/new System.Numerics.BigInteger(2_000_000_000_000UL);
+            Assert.Equal(route.Cost.Exact*cargo*factor,exactAudit.PhysicalFreightScaled+exactAudit.ExternalTollsScaled);
+            // Alter individual witnesses and totals independently: no
+            // mere agreement between forged search fields can authorize cargo.
+            var forged=route.Steps.ToArray();
+            int changed=Array.FindIndex(forged,s=>s.Interior.Tier>0);
+            forged[changed]=forged[changed] with {Interior=forged[changed].Interior+new FoundationWideMoney(1)};
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(
+                exactOpening,unit,new[]{delivery with {Route=route with {Steps=forged}}}));
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(
+                exactOpening,unit,new[]{delivery with {Route=route with {Cost=route.Cost+new FoundationWideMoney(1)}}}));
+            forged=route.Steps.ToArray();
+            forged[0]=forged[0] with {Capability=0UL};
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(
+                exactOpening,unit,new[]{delivery with {Route=route with {Steps=forged}}}));
+            Assert.Throws<ArgumentException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(
+                exactOpening,unit,new[]{delivery,delivery}));
+            var original= scopes[owners[0]].FreezeExactOpening(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
+                policy.AutonomyLaw);
+            Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(original,unit,new[]{delivery}));
+            Console.WriteLine($"GA_WIDE_ROUTE_AUDIT tile={candidate.Middle.Value} cost={route.Cost.Exact} freight_scaled={exactAudit.PhysicalFreightScaled} cargo={cargo} traversals={receipt.Steps.Count} interior={exactAudit.InteriorTransits.Count} tamper_rejected=true");
             Assert.Throws<InvalidOperationException>(()=>search.FindRoute(candidate.Left,candidate.Right));
             Console.WriteLine($"GA_WIDE_ROUTE tile={candidate.Middle.Value} cost={route.Cost.Exact} tier={route.Cost.Tier} steps={route.Steps.Count} restored=true");
 
@@ -239,9 +273,9 @@ public sealed class SuefRecomposedSharedLogisticsTests
         }
         var next=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
         var resultNext=next.Sellers[owners[0]].FindRoute(candidate.Left,candidate.Right)!;
-        var exactSearch=scopes[owners[0]].FreezeExactSearch(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
+        var ordinaryExactOpening=scopes[owners[0]].FreezeExactOpening(land[owners[0]],policy.ReferenceAutonomyHalfEdges,
             policy.AutonomyLaw,restored.View(owners[0]),0U);
-        var exactRoute=exactSearch.FindExactRoutes(candidate.Left,new[]{candidate.Right})[candidate.Right]!;
+        var exactRoute=ordinaryExactOpening.CreateSearch().FindExactRoutes(candidate.Left,new[]{candidate.Right})[candidate.Right]!;
         Assert.Equal(resultNext.Route.CostHalfMicro,exactRoute.Cost.ToUInt64());
         Assert.Equal(resultNext.Route.Steps.Single().MaritimeLeg!.AquaticWitness.Count,
             exactRoute.Steps.Count(s=>s.Link?.Kind==FoundationMixedFreightLinkKind.Aquatic));
@@ -249,6 +283,15 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var evidence=deliveries[owners[0]][0] with {Route=resultNext.Route};
         var audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(next.Sellers[owners[0]],unit,new[]{evidence});
         Assert.Single(audit.InteriorTransits);
+        var exactEvidence=new FoundationExactAutonomyDeliveryEvidence(evidence.DeliveryOrdinal,evidence.Commodity,
+            evidence.CargoMicro,evidence.CargoUnitCode,evidence.Origin,evidence.Destination,exactRoute);
+        var parity=FoundationMixedRouteAuditor.AuditSuefExact(ordinaryExactOpening,unit,new[]{exactEvidence});
+        Assert.Equal(audit.PhysicalFreightScaled,parity.PhysicalFreightScaled);
+        Assert.Equal(audit.ExternalTollsScaled,parity.ExternalTollsScaled);
+        Assert.Equal(audit.Loads.ToArray(),parity.Loads.ToArray());
+        Assert.Equal(audit.Deliveries[0].Steps.ToArray(),parity.Deliveries[0].Steps.ToArray());
+        Assert.Equal(audit.OwnerTolls.ToArray(),parity.OwnerTolls.ToArray());
+        Assert.Equal(book.Project(audit.InteriorTransits).ToArray(),book.Project(parity.InteriorTransits).ToArray());
         Assert.True(resultNext.Route.CostHalfMicro>deliveries[owners[0]][0].Route.CostHalfMicro);
         var price=next.Sellers[owners[0]].Autonomy.InteriorPrice!(
             FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(candidate.A)),
