@@ -199,11 +199,12 @@ public sealed class SuefRecomposedFirstPublicationTests
 
 
     [Theory]
-    [InlineData(104729UL,35,SuefPlanetMorphologyLab.Model.CurrentParent,3,5)]
-    [InlineData(65537UL,35,SuefPlanetMorphologyLab.Model.IslandChains,3,5)]
-    [InlineData(20261223UL,40,SuefPlanetMorphologyLab.Model.EllipticalMultiscale,12,20)]
+    [InlineData(104729UL,35,SuefPlanetMorphologyLab.Model.CurrentParent,3,5,false)]
+    [InlineData(65537UL,35,SuefPlanetMorphologyLab.Model.IslandChains,3,5,false)]
+    [InlineData(20261223UL,40,SuefPlanetMorphologyLab.Model.EllipticalMultiscale,12,20,false)]
+    [InlineData(104729UL,35,SuefPlanetMorphologyLab.Model.CurrentParent,3,5,true)]
     public void ActualWorkerShoreMarketsExerciseExactAquaticPublicationAndReplay(
-        ulong seed,int landTarget,SuefPlanetMorphologyLab.Model model,int leftWorkers,int rightWorkers)
+        ulong seed,int landTarget,SuefPlanetMorphologyLab.Model model,int leftWorkers,int rightWorkers,bool exposedFixture)
     {
         // Detached larger census: real land and natural crop quotes,
         // existing demand, nutrition, taxes, and prior-work port rules.
@@ -252,6 +253,45 @@ public sealed class SuefRecomposedFirstPublicationTests
             .ThenBy(p=>p.Water.Value).ThenBy(p=>p.Left.Value).ThenBy(p=>p.Right.Value).ToArray();
         Assert.NotEmpty(candidates);
         var pair=candidates[0];
+        StrategicEdgeId? targetRiver=null;
+        if(exposedFixture)
+        {
+            // Select only from real, resolved exposed mouths with a
+            // naturally connected coast, distinct crops and knowledge
+            // supplied by ordinary founder observation. Do not select
+            // by route price, subsequent sales or fabricated access.
+            var natural=consumers.CreateAquaticAdmission().WaterFreight;
+            var mouths=natural.ShorelineResources();
+            bool KnownReach(StrategicEdgeId river,StrategicCellId bank,StrategicCellId shore)
+            {
+                var known=Adjacent(bank).Append(bank).Concat(Adjacent(shore)).Append(shore).ToHashSet();
+                var edge=world.Topology.Edges[checked((int)river.Value-1)];
+                return edge.IncidentCellIds.All(known.Contains)&&edge.IncidentVertexIds.All(v=>
+                    world.Topology.Vertices[checked((int)v.Value-1)].IncidentCellIds.All(known.Contains));
+            }
+            var exposed=(from row in mouths.OrderBy(p=>p.Key.River)
+                let river=new StrategicEdgeId(row.Key.River)
+                let water=new StrategicCellId(row.Key.Water)
+                from bank in consumers.Aquatic.Banks.Where(b=>b.Edge==river)
+                let a=bank.Cell
+                from b in Adjacent(water).Where(Land)
+                where a!=b&&crops[a].Length>0&&crops[b].Length>0&&KnownReach(river,a,b)
+                let port=natural.ReadNaturalPortContact(new(b,FoundationAquaticLocation.Sea(water)))
+                where port is not null
+                let passage=natural.Interior!.QuoteBetweenShorelines(water,row.Value.NaturalContacts,
+                    row.Value.LimitingWidthPico,port.Faces,port.WidthPico)
+                where passage is not null&&passage.Channels.Any(ch=>ch.Faces.Count>1)
+                let left=crops[a][0]
+                from right in crops[b].Where(q=>q.Item!=left.Item).Take(1)
+                select (River:river,Pair:(Water:water,Left:a,Right:b,LeftCrop:left,RightCrop:right),
+                    Width:passage.WidthPico,GroundConnected:LandConnected(a,b)))
+                .OrderBy(p=>p.GroundConnected)
+                .ThenByDescending(p=>Math.Min(p.Pair.LeftCrop.Output,p.Pair.RightCrop.Output))
+                .ThenBy(p=>p.River.Value).ThenBy(p=>p.Pair.Left.Value).ThenBy(p=>p.Pair.Right.Value).ToArray();
+            Assert.NotEmpty(exposed);
+            pair=exposed[0].Pair;targetRiver=exposed[0].River;
+            Console.WriteLine($"GA_EXPOSED_WORKER_GEOGRAPHY seed={seed} river={targetRiver.Value.Value} water={pair.Water.Value} bank={pair.Left.Value} shore={pair.Right.Value} width={exposed[0].Width} left_output={pair.LeftCrop.Output} right_output={pair.RightCrop.Output} ground_connected={exposed[0].GroundConnected} candidates={exposed.Length}");
+        }
         StrategicCellId Region(StrategicCellId at)=>donor.Boards.OrderBy(p=>p.Key.Value).First(p=>p.Value.Contains(at)).Key;
         var workers=new List<PhysicalWorkerRuntimeRecord>();
         void Add(CivilizationId civilization,StrategicCellId at,CommodityId item,ulong output,int count)
@@ -295,7 +335,8 @@ public sealed class SuefRecomposedFirstPublicationTests
             Assert.All(y.Market.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
         }
         Compare(legacy,exact);
-        Assert.Equal(0UL,exact.Close.Economic.Result.Market.RemoteGoodsMicro);
+        if(!exposedFixture||!LandConnected(pair.Left,pair.Right))
+            Assert.Equal(0UL,exact.Close.Economic.Result.Market.RemoteGoodsMicro);
         // Read the actual subsequent opening without altering knowledge,
         // activity or lagged history. Separate admission failures from
         // economic allocation if the positive-trade gate fails.
@@ -317,7 +358,8 @@ public sealed class SuefRecomposedFirstPublicationTests
             var aquatic=market.Sales.Where(s=>s.Source!=s.Destination&&
                 s.Route.Links.Any(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)).ToArray();
             ulong aquaticGoods=aquatic.Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
-            Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+            if(!exposedFixture)Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+            else Assert.True(aquaticGoods<=market.RemoteGoodsMicro);
             var quotes=result.NextAquaticHistory.Quotes;
             var loaded=quotes.Where(q=>q.ObservedCargoMicro>0).ToArray();
             Console.WriteLine($"GA_WORKER_AQUATIC_HOLDOUT seed={seed} model={model} land={landTarget} turn={publication.State.Revision} workers={workers.Count} left={pair.Left.Value} right={pair.Right.Value} water={pair.Water.Value} remote={market.RemoteGoodsMicro} aquatic_goods={aquaticGoods} sales={market.Sales.Count} sold={market.SoldGoodsMicro} gross={market.GrossScaled} freight={market.FreightScaled} treasury={market.TreasuryCreditScaled} loaded_resources={loaded.Length} surcharged={quotes.Count(q=>q.HasSurcharge)} wide={quotes.Count(q=>q.RequiresWideRate)}");
@@ -327,7 +369,7 @@ public sealed class SuefRecomposedFirstPublicationTests
                 Console.WriteLine($"GA_WORKER_AQUATIC_LOAD seed={seed} model={model} turn={publication.State.Revision} kind={group.Key} resources={group.Count()} peak_load={peak.ObservedCargoMicro} peak_reference_ceil={peak.Profile.NaturalReferenceCargoMicro} exact_capacity={peak.Profile.FractionalReference?.Numerator}/{peak.Profile.FractionalReference?.Denominator} forward_surcharge={peak.ForwardExact.Exact} reverse_surcharge={peak.ReverseExact.Exact}");
             }
             int usedMouths=approachAudit.Trace(publication);
-            if(seed==104729UL&&publication.State.Revision==3)
+            if(!exposedFixture&&seed==104729UL&&publication.State.Revision==3)
                 Assert.True(usedMouths>0,"Preserve the observed worker-derived mixed river/open-water voyage.");
             return aquaticGoods;
         }
@@ -335,7 +377,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         // Preserve the original positive-trade regression. In a new
         // holdout an economically rejected voyage is a valid observation,
         // not a reason to alter the physical or monetary law.
-        if(seed==104729UL)Assert.True(secondGoods>0);
+        if(!exposedFixture&&seed==104729UL)Assert.True(secondGoods>0);
         Assert.Equal(next.Hash,exact.Advance(commands).Hash);
         var legacyThird=legacyNext.Advance(commands);
         var third=next.Advance(commands);
@@ -349,6 +391,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         // advances, so nutrition/production remain matched to control.
         var taxes=rules.Settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
         SuefAquaticResourceScope.Shared.Checkpoint? shadowCheckpoint=null;
+        int observedFractionalCandidates=0;
         foreach(var (publication,previous) in new (SuefRecomposedFirstPublication Current,SuefRecomposedFirstPublication? Prior)[]
             {(exact,null),(next,exact),(third,next)})
         {
@@ -369,7 +412,7 @@ public sealed class SuefRecomposedFirstPublicationTests
                     shadowGraph.Links.Select(l=>(l.A,l.B,l.Kind,l.PortAccess,l.InventoryEdge,l.InfrastructureOwner,l.SellerTariffHalfMicro)).ToArray());
                 Assert.Equal(controlGraph.Seller,shadowGraph.Seller);
             }
-            if(seed==104729UL&&publication.State.Revision==3UL)
+            if(!exposedFixture&&seed==104729UL&&publication.State.Revision==3UL)
             {
                 // Prior shadow rejected this actual control-market
                 // voyage merely because it was already wet at the
@@ -430,6 +473,23 @@ public sealed class SuefRecomposedFirstPublicationTests
                 step.SeaDistance==step.SeaDistanceScale)).ToArray();
             ulong wholeSeaMouthCargo=wholeSeaMouthSales.Aggregate(0UL,(sum,s)=>checked(sum+exactPolicy.Cargo.CargoMicro(s.Commodity,s.GoodsMicro)));
             Console.WriteLine($"GA_DIRECT_WET_WORKER_MARKET seed={seed} turn={publication.State.Revision} whole_sea_mouth_sales={wholeSeaMouthSales.Length} whole_sea_mouth_cargo={wholeSeaMouthCargo}");
+            observedFractionalCandidates=checked(observedFractionalCandidates+candidateLinks);
+            if(exposedFixture)
+            {
+                var exposedService=openingShadow.Sellers[owner];
+                var riverNode=FoundationMixedLocation.Water(FoundationAquaticLocation.River(targetRiver!.Value));
+                var waterNode=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(pair.Water));
+                var targetLink=Assert.Single(exposedService.Graph.Links,l=>
+                    (l.A==riverNode&&l.B==waterNode)||(l.B==riverNode&&l.A==waterNode));
+                var measure=exposedService.MeasureSea(targetLink);
+                Assert.InRange(measure.Distance,1UL,exposedService.SeaDistanceScale-1);
+                var forward=exposedService.FindKnownRoutes(exposedService.CreateSearch(),pair.Left,new[]{pair.Right})[pair.Right];
+                var reverse=exposedService.FindKnownRoutes(exposedService.CreateSearch(),pair.Right,new[]{pair.Left})[pair.Left];
+                bool Fractional(FoundationExactAutonomySearchResult? route)=>route is not null&&route.Steps.Any(s=>
+                    s.SeaDistance>0&&s.SeaDistance<s.SeaDistanceScale&&s.Link is { } l&&
+                    FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
+                Console.WriteLine($"GA_EXPOSED_WORKER_OPENING seed={seed} turn={publication.State.Revision} river={targetRiver.Value.Value} sea_fraction={measure.Distance}/{exposedService.SeaDistanceScale} forward_cost={forward?.Cost.Exact} reverse_cost={reverse?.Cost.Exact} forward_fractional={Fractional(forward)} reverse_fractional={Fractional(reverse)} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo}");
+            }
             var controlMarket=publication.Close.Economic.Result.Market;
             Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
             if(publication.State.Revision==1)
@@ -439,6 +499,7 @@ public sealed class SuefRecomposedFirstPublicationTests
             }
             shadowCheckpoint=nextMemory;
         }
+        if(exposedFixture)Assert.True(observedFractionalCandidates>0,"The selected real exposed mouth must occur in the verified graph.");
         if(leftWorkers==12)
         {
             // Measure the same actual congested worker-derived opening,
