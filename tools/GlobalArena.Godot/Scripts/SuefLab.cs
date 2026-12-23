@@ -2463,8 +2463,9 @@ public partial class SuefLab : Control
                         // Unknown terrain is available for navigation only.
                         if(_geographyReview)
                         {
+                            if(!RecomposedCivilianPreview)ClearLakeExpansion();
                             _reviewHydroTile=hit.Tile.State.Tile;
-                            if(!RecomposedCivilianPreview){ClearLakeExpansion();RefreshLakeReviewButtons();}
+                            if(!RecomposedCivilianPreview)RefreshLakeReviewButtons();
                             _status.Text=$"GEOGRAPHY REVIEW | {hit.Tile.State.Terrain} | tile {hit.Tile.State.Tile.FineStrategicCellId.Value} | "+(RecomposedCivilianPreview?"F8 player view":"F10 hydrology | F8 player view");
                             if(_atlas)RecenterAt(click.Position);
                             RequestMapRedraw();_canvas.AcceptEvent();return;
