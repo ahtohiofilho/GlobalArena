@@ -61,10 +61,10 @@ public static class SuefRetainedLakeFringe
         var result=new Dictionary<LakeFace,LakeStage>();
         var pending=new PriorityQueue<(LakeFace Face,LakeStage Stage,int Distance),(double Level,int Distance,ulong Source)>();
         bool Land(StrategicCellId id)=>SuefTerrainClassifier.Surface(Tiles[id].Terrain)==FoundationFineSurfaceKind.Land;
-        bool Anchored(SuefMapReliefBank b,LakeStage stage)=>
+        bool Anchored(BankRow b,LakeStage stage)=>
             (b.FromBasin==stage.Basin&&b.RelativeHeight.At(0)<stage.LevelRaw)||
             (b.ToBasin==stage.Basin&&b.RelativeHeight.At(4)<stage.LevelRaw);
-        bool InternalBank(SuefMapReliefBank b,LakeStage stage)=>
+        bool InternalBank(BankRow b,LakeStage stage)=>
             b.FromBasin==stage.Basin&&b.ToBasin==stage.Basin;
         void Push(LakeFace face,LakeStage stage,int distance)
         {
