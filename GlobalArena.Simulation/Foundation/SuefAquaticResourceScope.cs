@@ -31,6 +31,9 @@ internal sealed class SuefAquaticResourceScope
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities=new();
     private readonly HashSet<FoundationAquaticBankAccess> _ownActivatedPorts=new();
     private readonly SuefPreparedAquaticFreight _waterFreight;
+    private readonly bool _shorelineResources;
+    internal bool UsesShorelineResources=>_shorelineResources;
+    private readonly Dictionary<FoundationUseConsolidationKey,FoundationDirectAutonomyRoutePreview.SeaMeasure> _shorelineMeasures=new();
     internal SuefInteriorWaterTransit? Interior=>_waterFreight.Interior;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
@@ -39,9 +42,11 @@ internal sealed class SuefAquaticResourceScope
         FoundationLogisticsSensitivityReferences sensitivity, long referenceFlow, ulong referenceCargo, ulong seaLearningCargo,
         IReadOnlyDictionary<FoundationAquaticBankAccess,FoundationSpillMixedLink>? paidPorts=null,
         CivilizationId? seller=null, SuefRiverBankInventory? riverBanks=null,
-        IEnumerable<SuefCoastalScaleQuote>? coastalScales=null)
+        IEnumerable<SuefCoastalScaleQuote>? coastalScales=null,bool shorelineResources=false)
     {
+        _shorelineResources=shorelineResources;
         _waterFreight=provider;
+        var shorelines=shorelineResources?provider.ShorelineResources():null;
         _recomposedBinding=provider.RecomposedBinding;
         _identity=_recomposedBinding is null?provider.Identity:null;
          _seaReference=provider.SeaReference;
@@ -139,13 +144,40 @@ internal sealed class SuefAquaticResourceScope
             var link = provider.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted water adjacency.");
             var join = provider.ObserveJoin(pair.A,pair.B)!;
             var parts = new List<SuefAquaticRatePart>();
+            SuefPreparedAquaticFreight.ShorelineResource? shoreline=null;
+            if(shorelines is not null&&FoundationUniversalUseConsolidationPreview.Mouth(link.A,link.B))
+            {
+                var key=FoundationUniversalUseConsolidationPreview.MouthSea(link.A,link.B);
+                shorelines.TryGetValue((key.Primary,key.Secondary),out shoreline);
+                if(shoreline is { } resolved)
+                {
+                    bool riverFirst=link.A.Kind==FoundationMixedLocationKind.RiverEdge;
+                    link=link with {AtoBHalfMicro=riverFirst?resolved.Split.DownHalfMicro:resolved.Split.UpHalfMicro,
+                        BtoAHalfMicro=riverFirst?resolved.Split.UpHalfMicro:resolved.Split.DownHalfMicro};
+                    ulong d=checked((ulong)(((UInt128)(ulong)resolved.Split.OceanDistanceNumerator*
+                        FoundationMaritimeAutonomyPreview.DistanceScale+(ulong)resolved.Split.OceanDistanceDenominator-1)/
+                        (ulong)resolved.Split.OceanDistanceDenominator));
+                    _shorelineMeasures.Add(key,new(d,resolved.Split.OceanHalfMicro));
+                }
+            }
             foreach (var half in join.RiverHalves)
             {
                 var reach=provider.QuoteCommercialReach(half.Edge,referenceFlow,referenceCargo)
                     ?? throw new InvalidOperationException("Admitted water adjacency lacks an available reach.");
                 bool leaving = pair.A.Kind == FoundationAquaticLocationKind.RiverEdge && pair.A.Ordinal == half.Edge.Value;
                 bool forward = provider.DownstreamAt(half.Edge,half.Endpoint,leaving);
-                var part=Finite(reach.Profile(half,sensitivity.RiverMicro),forward);
+                var riverProfile=reach.Profile(half,sensitivity.RiverMicro);
+                if(shoreline is { } resolved)
+                {
+                    if(half!=resolved.Half)throw new InvalidOperationException("Unexpected terminal half.");
+                    var fraction=SuefAquaticWidthCapacity.ExactForQuanta(resolved.LimitingWidthPico,
+                        SuefGeometricWater.EffectiveScale,resolved.Density);
+                    riverProfile=riverProfile with {ForwardFreeHalfMicro=resolved.Split.RiverDownHalfMicro,
+                        ReverseFreeHalfMicro=resolved.Split.RiverUpHalfMicro,
+                        NaturalReferenceCargoMicro=SuefAquaticWidthCapacity.ForQuanta(resolved.LimitingWidthPico,
+                            SuefGeometricWater.EffectiveScale,resolved.Density),FractionalReference=fraction};
+                }
+                var part=Finite(riverProfile,forward);
                 // Geometry changes carrying scale, not familiarity.
                 _references[part.MemoryKey]=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
                     reach.FlowRaw,referenceFlow,referenceCargo);
@@ -292,7 +324,7 @@ internal sealed class SuefAquaticResourceScope
         SuefAquaticHistory? prior=null,uint penalty=0U,bool shorelineExperiment=false)
     {
         RequireHistory(prior);
-        if(shorelineExperiment&&(prior is not null||penalty!=0U))
+        if(shorelineExperiment&&(_shorelineResources||prior is not null||penalty!=0U))
             throw new ArgumentException("Detached shoreline experiment cannot use legacy resource history.");
         if(!Matches(land))throw new ArgumentException("Foreign exact search geography.");
         _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
@@ -321,7 +353,14 @@ internal sealed class SuefAquaticResourceScope
         var rates=graph.Links.SelectMany(l=>new[]{(From:l.A,To:l.B),(From:l.B,To:l.A)})
             .ToDictionary(p=>(p.From,p.To),p=>Directed(p.From,p.To));
         Dictionary<FoundationSpillMixedLink,FoundationDirectAutonomyRoutePreview.SeaMeasure>? measures=null;
-        if(shorelineExperiment)
+        if(_shorelineResources)
+        {
+            measures=graph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.Aquatic&&
+                FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B))
+                .Where(l=>_shorelineMeasures.ContainsKey(FoundationUniversalUseConsolidationPreview.MouthSea(l.A,l.B)))
+                .ToDictionary(l=>l,l=>_shorelineMeasures[FoundationUniversalUseConsolidationPreview.MouthSea(l.A,l.B)]);
+        }
+        else if(shorelineExperiment)
         {
             measures=new();
             var splits=_waterFreight.ShorelineSplits();
@@ -354,6 +393,7 @@ internal sealed class SuefAquaticResourceScope
     {
         _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
             FoundationMaritimeAutonomyPreview.CapabilityScale,law);
+        if(_shorelineResources)throw new InvalidOperationException("Shoreline resources require exact autonomy.");
         var graph=Freeze(land,prior,penalty);
         return new SuefAutonomyOpening(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law);
     }
@@ -422,6 +462,7 @@ internal sealed class SuefAquaticResourceScope
 
     private void RequireOpening(SuefFrozenMixedFreight graph,SuefAquaticHistory? prior,uint penalty)
     {
+        if(_shorelineResources)throw new InvalidOperationException("Shoreline resources require exact shared close.");
         if (!Matches(graph) || (_seller.HasValue && graph.Seller!=_seller.Value))
             throw new ArgumentException("Foreign graph or seller scope.");
         var quoted=Reprice(prior,penalty);
@@ -513,6 +554,7 @@ internal sealed class SuefAquaticResourceScope
 
         private readonly Dictionary<CivilizationId,SuefFrozenLandFreight>? _land;
         private readonly uint _groundSensitivity;
+        private bool ShorelineResources=>_scopes.Values.First()._shorelineResources;
 
         // Detached physical diagnostics; no new pricing or service rights.
         internal IReadOnlyList<FoundationLogisticsResourceProfile> ReadProfiles()=>Array.AsReadOnly(
@@ -531,6 +573,9 @@ internal sealed class SuefAquaticResourceScope
                 _scopes.Values.Select(p=>(p._identity,p._recomposedBinding)).Distinct().Count()!=1 ||
                 _scopes.Values.Select(p=>p._seaReference).Distinct().Count()!=1)
                 throw new ArgumentException("Shared aquatic history requires one geography and explicit distinct seller scopes.",nameof(scopes));
+            if(_scopes.Values.Select(s=>s._shorelineResources).Distinct().Count()!=1||
+                (ShorelineResources&&(militaryGroundProfiles is {Count:>0}||militaryCoastalProfiles is {Count:>0})))
+                throw new ArgumentException("Keep experimental shoreline history separate from legacy and military scopes.");
             foreach(var scope in _scopes.Values)
             {
                 foreach(var p in scope._profiles)
@@ -615,6 +660,7 @@ internal sealed class SuefAquaticResourceScope
             internal SuefRecomposedGeographyBinding? RecomposedBinding {get;}
             internal SuefPhysicalGeographyIdentity? NativeIdentity=>_nativeIdentity;
             internal ulong SeaReference { get; }
+            internal bool ShorelineResources {get;}
             private IReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)> Rows {get;}
             private IReadOnlyList<CivilizationUniversalResidual> Residuals { get; }
 
@@ -636,6 +682,7 @@ internal sealed class SuefAquaticResourceScope
                 var scope=history.Owner._scopes.Values.First();
                 _nativeIdentity=scope._identity;RecomposedBinding=scope._recomposedBinding;
                 SeaReference=scope._seaReference;
+                ShorelineResources=scope._shorelineResources;
                 Rows=new System.Collections.ObjectModel.ReadOnlyDictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>(
                     history.Quotes.Where(q=>q.HasSurcharge).OrderBy(q=>q.Profile.Resource.Kind)
                     .ThenBy(q=>q.Profile.Resource.Primary).ThenBy(q=>q.Profile.Resource.Secondary)
@@ -717,6 +764,7 @@ internal sealed class SuefAquaticResourceScope
         {
             ArgumentNullException.ThrowIfNull(previous);
             var oldScope=previous.Owner._scopes.Values.First();
+            if(oldScope._shorelineResources!=ShorelineResources)throw new ArgumentException("Incompatible shoreline history.");
             return RebasePhysical(oldScope._identity,oldScope._recomposedBinding,oldScope._seaReference,previous.Quotes,
                 previous.Memory,previous.References);
         }
@@ -729,6 +777,7 @@ internal sealed class SuefAquaticResourceScope
         internal History Restore(Checkpoint checkpoint)
         {
             ArgumentNullException.ThrowIfNull(checkpoint);
+            if(checkpoint.ShorelineResources!=ShorelineResources)throw new ArgumentException("Incompatible shoreline history.");
             var surcharge=checkpoint.ReadExactSurcharges();
             var memory=checkpoint.ReadResiduals();
             var old=checkpoint.Profiles.Select(p=>FoundationLogisticsResourceCongestionPreview.RebaseOpening(p)).Select(q=>
@@ -783,7 +832,7 @@ internal sealed class SuefAquaticResourceScope
         // including references for resources not yet discovered or used.
         internal void RequireCyclePolicy(SuefEconomicCyclePolicy policy)
         {
-            if (_land is null || _groundSensitivity!=policy.Sensitivity.GroundMicro ||
+            if (ShorelineResources || _land is null || _groundSensitivity!=policy.Sensitivity.GroundMicro ||
                 _scopes.Values.Any(s=>s._sensitivity!=policy.Sensitivity ||
                     s._referenceFlow!=policy.RiverReferenceFlowRaw ||
                     s._referenceCargo!=policy.RiverReferenceCargoMicro ||
@@ -854,13 +903,24 @@ internal sealed class SuefAquaticResourceScope
             foreach(var pair in _scopes.OrderBy(p=>p.Key.Value))
             {
                 var seller=pair.Key;var scope=pair.Value;var service=opening.Sellers[seller];
-                if(service.UsesFractionalSea||!ReferenceEquals(service.Scope,scope)||!ReferenceEquals(service.Prior,opening.Prior?.View(seller))||
+                if(service.UsesFractionalSea!=ShorelineResources||!ReferenceEquals(service.Scope,scope)||!ReferenceEquals(service.Prior,opening.Prior?.View(seller))||
                     service.Penalty!=opening.Penalty||service.Graph.Seller!=seller)
                     throw new ArgumentException("Foreign exact opening.");
                 var rows=deliveries[seller];
                 if(rows is null||rows.Any(row=>row is null||!ordinals.Add(row.DeliveryOrdinal)))
                     throw new ArgumentException("Duplicate or invalid global exact delivery ordinal.");
                 var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,rows);
+                if(ShorelineResources)
+                    foreach(var delivery in audit.Deliveries)
+                        for(int i=1;i<delivery.Steps.Count;i++)
+                        {
+                            var a=delivery.Steps[i-1];var b=delivery.Steps[i];
+                            if(a.Kind==FoundationMixedFreightLinkKind.Aquatic&&b.Kind==FoundationMixedFreightLinkKind.Aquatic&&
+                                a.To.Kind==FoundationMixedLocationKind.SeaTile&&
+                                (FoundationUniversalUseConsolidationPreview.Mouth(a.From,a.To)||
+                                 FoundationUniversalUseConsolidationPreview.Mouth(b.From,b.To)))
+                                throw new InvalidOperationException("Mixed interior ocean receipts are not yet integrated.");
+                        }
                 AccumulateCivilian(seller,scope,audit,loads,observed,interiorProfiles);
             }
             return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
