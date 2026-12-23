@@ -515,11 +515,23 @@ public sealed class SuefRecomposedFirstPublicationTests
                 bool Fractional(FoundationExactAutonomySearchResult? route)=>route is not null&&route.Steps.Any(s=>
                     s.SeaDistance>0&&s.SeaDistance<s.SeaDistanceScale&&s.Link is { } l&&
                     FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
-                Console.WriteLine($"GA_EXPOSED_WORKER_OPENING seed={seed} turn={publication.State.Revision} river={targetRiver.Value.Value} sea_fraction={measure.Distance}/{exposedService.SeaDistanceScale} forward_cost={forward?.Cost.Exact} reverse_cost={reverse?.Cost.Exact} forward_fractional={Fractional(forward)} reverse_fractional={Fractional(reverse)} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo}");
+                foreach(var sale in fractionalSales)
+                {
+                    var routeWitness=sale.ExactAutonomyRoute!;
+                    var evidence=new FoundationExactAutonomyDeliveryEvidence(sale.Ordinal,sale.Commodity,
+                        exactPolicy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro),exactPolicy.Cargo.CargoUnitCode,
+                        FoundationMixedLocation.Ground(sale.Source.FineStrategicCellId),
+                        FoundationMixedLocation.Ground(sale.Destination.FineStrategicCellId),routeWitness);
+                    var receipt=FoundationMixedRouteAuditor.AuditSuefExact(openingShadow.Sellers[sale.Seller],
+                        exactPolicy.Cargo.CargoUnitCode,new[]{evidence});
+                    foreach(var transit in receipt.ShorelineTransits)
+                        Console.WriteLine($"GA_EXPOSED_WORKER_SEAMS seed={seed} cross_water={crossWater} turn={publication.State.Revision} sale={sale.Ordinal} river={transit.River.Value} water={transit.Through.Value} cargo={transit.Allocation.CargoMicro} width={transit.Allocation.WidthPico} seams={transit.Allocation.OceanLoads.Count}");
+                }
+                Console.WriteLine($"GA_EXPOSED_WORKER_OPENING seed={seed} cross_water={crossWater} turn={publication.State.Revision} river={targetRiver.Value.Value} sea_fraction={measure.Distance}/{exposedService.SeaDistanceScale} forward_cost={forward?.Cost.Exact} reverse_cost={reverse?.Cost.Exact} forward_fractional={Fractional(forward)} reverse_fractional={Fractional(reverse)} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo}");
             }
             var controlMarket=publication.Close.Economic.Result.Market;
             Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
-            if(publication.State.Revision==1&&!crossWater)
+            if(publication.State.Revision==1)
             {
                 Assert.Equal(controlMarket.RemoteGoodsMicro,shadowMarket.RemoteGoodsMicro);
                 Assert.Equal(publication.Close.Economic.Result.Accounting.Lines.ToArray(),shadowClose.Accounting.Lines.ToArray());
