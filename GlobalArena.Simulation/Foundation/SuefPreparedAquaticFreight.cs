@@ -223,16 +223,18 @@ public sealed class SuefPreparedAquaticFreight
                     reach.ThermalAvailabilityMicro,_seaRate);
                 return new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
             }
-            var edgeRate=Rate(p.EdgeUnitHeadSumRaw);
+            // One average gradient over the existing last reach and
+            // exposed continuation. No independently incised river bed.
+            var edgeRate=Rate(p.TotalUnitHeadSumRaw);
             result.Add((terminal.Edge.Value,terminal.Water.Value),new(
-                SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,Rate(p.MouthUnitHeadSumRaw),_seaRate),
+                SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,edgeRate,_seaRate),
                 edgeRate));
         }
         return result;
     }
 
     internal sealed record ShorelineResource(SuefMouthDirectionalWork.ShorelineSplit Split,
-        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density,IReadOnlyDictionary<int,long> NaturalContacts)
+        FoundationRiverHalfReachKey Half,long LimitingWidthPico,IReadOnlyDictionary<int,long> NaturalContacts)
     {
         internal (FoundationRiverHalfReachKey Half,FoundationRiverDirectionalRate Rate)? UpstreamCorrection {get;init;}
     }
@@ -246,7 +248,7 @@ public sealed class SuefPreparedAquaticFreight
     private IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource> BuildShorelineResources()
     {
         var result=new Dictionary<(ulong,ulong),ShorelineResource>();
-        if(_faultWorld is not {CalibratedAquatic:{ } calibration} world||_faultQuotes is not { } fault)
+        if(_faultWorld is not {CalibratedAquatic:not null} world||_faultQuotes is not { } fault)
             return EmptyShorelineResources;
         var splits=ReadShorelineWork();
         foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
@@ -263,16 +265,12 @@ public sealed class SuefPreparedAquaticFreight
                 .Concat(vertex.IncidentCellIds.Select(FoundationAquaticLocation.Sea))
                 .Any(at=>at!=river&&at!=water&&fault.ObserveJoin(river,at) is { } j&&j.RiverHalves.Contains(half));
             if(other)continue;
-            var sections=world.RiverSections!;
-            var samples=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
-            if(samples.Any(s=>s.Incision is null))continue;
-            long width=Math.Min(sections.Reaches[terminal.Link].Limiting.Section.EffectiveWidthPico!.Value,
-                samples.Min(s=>s.Incision!.Section.EffectiveWidthPico!.Value));
-            if(width<=0)continue;
-            var contacts=SuefMouthFullFanSection.ReadShorelineContacts(world,terminal,sections.Calibration)
-                .ToDictionary(x=>x.Face,x=>x.NaturalOverlapWidthPico);
-            result.Add(key,new(split.Split,half,width,calibration.CargoPerGaWidth,
-                new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(contacts))
+            if(!world.WaterGeometry.Tiles.TryGetValue(terminal.Water,out var tile)||!tile.Open)continue;
+            // The last reach retains its existing transverse capacity.
+            // Only the ocean-side source gate uses the natural wet
+            // radial cut, exactly as for an already submerged corner.
+            var contact=ReadRadialContact(world,tile,terminal.Vertex,terminal.Link);
+            result.Add(key,new(split.Split,half,contact.LimitingWidthPico,contact.NaturalContacts)
                 {UpstreamCorrection=(new(terminal.Edge,reach.FromVertex),split.EdgeRate)});
         }
         return new System.Collections.ObjectModel.ReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource>(result);
@@ -295,6 +293,17 @@ public sealed class SuefPreparedAquaticFreight
             return null;
         var approach=SuefRiverMouthApproach.Read(world,water,vertex);
         if(approach.CornerDepthSumRaw<=0)return null;
+        var contact=ReadRadialContact(world,tile,vertex,geometry.Link);
+        return contact.NaturalContacts.Values.Any(w=>w>0)?contact:null;
+    }
+
+    // Same local ocean gate for direct and extended mouths. The cut
+    // measures naturally wet connectivity along the existing fan ray,
+    // not a newly reconstructed transverse fluvial section. Never
+    // add water or bypass a zero-width native seam.
+    private static NaturalRiverContact ReadRadialContact(SuefPreparedFaultWorld world,
+        SuefGeometricWater.Tile tile,StrategicVertexId vertex,int link)
+    {
         var touching=tile.Faces.Where(f=>
             (f.Quarter==0&&world.Topology.Edges[checked((int)f.Edge.Value-1)].IncidentVertexIds[0]==vertex)||
             (f.Quarter==3&&world.Topology.Edges[checked((int)f.Edge.Value-1)].IncidentVertexIds[1]==vertex))
@@ -302,10 +311,12 @@ public sealed class SuefPreparedAquaticFreight
         if(touching.Length!=2)throw new InvalidOperationException("Missing directly wet radial faces.");
         var radial=tile.Seams.Single(s=>(s.First==touching[0]&&s.Second==touching[1])||
             (s.First==touching[1]&&s.Second==touching[0]));
-        long width=Math.Min(radial.Cut.EffectiveWidthPico!.Value,
-            world.RiverSections!.Reaches[geometry.Link].Limiting.Section.EffectiveWidthPico!.Value);
-        if(width<=0)return null;
-        return new(width,new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(
+        long riverWidth=world.RiverSections!.Reaches[link].Limiting.Section.EffectiveWidthPico!.Value;
+        long width=Math.Min(radial.Cut.EffectiveWidthPico!.Value,riverWidth);
+        // A zero natural cut retains the rate correction but has no
+        // admissible ocean contacts. The positive source aperture is
+        // only a bound; zero face gates force zero possible passage.
+        return new(width>0?width:riverWidth,new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(
             touching.ToDictionary(i=>i,_=>width)));
     }
 
