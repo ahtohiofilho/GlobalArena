@@ -47,7 +47,6 @@ internal sealed class SuefAquaticResourceScope
     {
         _shorelineResources=shorelineResources;
         _waterFreight=provider;
-        var shorelines=shorelineResources?provider.ShorelineResources():null;
         _recomposedBinding=provider.RecomposedBinding;
         _identity=_recomposedBinding is null?provider.Identity:null;
          _seaReference=provider.SeaReference;
@@ -145,41 +144,13 @@ internal sealed class SuefAquaticResourceScope
             var link = provider.QuoteWaterLink(pair.A,pair.B) ?? throw new ArgumentException("Unquoted water adjacency.");
             var join = provider.ObserveJoin(pair.A,pair.B)!;
             var parts = new List<SuefAquaticRatePart>();
-            SuefPreparedAquaticFreight.ShorelineResource? shoreline=null;
-            if(shorelines is not null&&FoundationUniversalUseConsolidationPreview.Mouth(link.A,link.B))
-            {
-                var key=FoundationUniversalUseConsolidationPreview.MouthSea(link.A,link.B);
-                shorelines.TryGetValue((key.Primary,key.Secondary),out shoreline);
-                if(shoreline is { } resolved)
-                {
-                    bool riverFirst=link.A.Kind==FoundationMixedLocationKind.RiverEdge;
-                    link=link with {AtoBHalfMicro=riverFirst?resolved.Split.DownHalfMicro:resolved.Split.UpHalfMicro,
-                        BtoAHalfMicro=riverFirst?resolved.Split.UpHalfMicro:resolved.Split.DownHalfMicro};
-                    ulong d=checked((ulong)(((UInt128)(ulong)resolved.Split.OceanDistanceNumerator*
-                        FoundationMaritimeAutonomyPreview.DistanceScale+(ulong)resolved.Split.OceanDistanceDenominator-1)/
-                        (ulong)resolved.Split.OceanDistanceDenominator));
-                    _shorelineMeasures.Add(key,new(d,resolved.Split.OceanHalfMicro));
-                    _shorelineContacts.Add((key.Primary,key.Secondary),resolved);
-                }
-            }
             foreach (var half in join.RiverHalves)
             {
                 var reach=provider.QuoteCommercialReach(half.Edge,referenceFlow,referenceCargo)
                     ?? throw new InvalidOperationException("Admitted water adjacency lacks an available reach.");
                 bool leaving = pair.A.Kind == FoundationAquaticLocationKind.RiverEdge && pair.A.Ordinal == half.Edge.Value;
                 bool forward = provider.DownstreamAt(half.Edge,half.Endpoint,leaving);
-                var riverProfile=reach.Profile(half,sensitivity.RiverMicro);
-                if(shoreline is { } resolved)
-                {
-                    if(half!=resolved.Half)throw new InvalidOperationException("Unexpected terminal half.");
-                    var fraction=SuefAquaticWidthCapacity.ExactForQuanta(resolved.LimitingWidthPico,
-                        SuefGeometricWater.EffectiveScale,resolved.Density);
-                    riverProfile=riverProfile with {ForwardFreeHalfMicro=resolved.Split.RiverDownHalfMicro,
-                        ReverseFreeHalfMicro=resolved.Split.RiverUpHalfMicro,
-                        NaturalReferenceCargoMicro=SuefAquaticWidthCapacity.ForQuanta(resolved.LimitingWidthPico,
-                            SuefGeometricWater.EffectiveScale,resolved.Density),FractionalReference=fraction};
-                }
-                var part=Finite(riverProfile,forward);
+                var part=Finite(reach.Profile(half,sensitivity.RiverMicro),forward);
                 // Geometry changes carrying scale, not familiarity.
                 _references[part.MemoryKey]=FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(
                     reach.FlowRaw,referenceFlow,referenceCargo);
@@ -211,6 +182,85 @@ internal sealed class SuefAquaticResourceScope
             }
             Add(link,parts.ToArray());
         }
+        if(shorelineResources)ApplyShorelineResources(provider.ShorelineResources());
+    }
+
+    // Transform the existing verified natural service graph rather than
+    // recapturing rights, port prices, fog or capital. One implementation
+    // for explicit detached construction and the shadow market adapter.
+    private void ApplyShorelineResources(
+        IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> shorelines)
+    {
+        for(int serviceIndex=0;serviceIndex<_services.Count;serviceIndex++)
+        {
+            var service=_services[serviceIndex];var link=service.Link;
+            if(link.Kind!=FoundationMixedFreightLinkKind.Aquatic||
+                !FoundationUniversalUseConsolidationPreview.Mouth(link.A,link.B))continue;
+            var key=FoundationUniversalUseConsolidationPreview.MouthSea(link.A,link.B);
+            if(!shorelines.TryGetValue((key.Primary,key.Secondary),out var resolved))continue;
+            var half=resolved.Half;
+            var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+                half.Edge.Value,half.Endpoint.Value);
+            if(service.Parts.Length!=2||service.Parts.Count(p=>p.Profile?.Resource==resource)!=1||
+                service.Parts.Count(p=>p.Profile is null&&p.MemoryKey==key)!=1||
+                _services.Any(s=>!ReferenceEquals(s,service)&&s.Parts.Any(p=>p.Profile?.Resource==resource)))
+                throw new InvalidOperationException("Nonexclusive shoreline resource in verified graph.");
+            var profile=_profiles[resource] with
+            {
+                ForwardFreeHalfMicro=resolved.Split.RiverDownHalfMicro,
+                ReverseFreeHalfMicro=resolved.Split.RiverUpHalfMicro,
+                NaturalReferenceCargoMicro=SuefAquaticWidthCapacity.ForQuanta(resolved.LimitingWidthPico,
+                    SuefGeometricWater.EffectiveScale,resolved.Density),
+                FractionalReference=SuefAquaticWidthCapacity.ExactForQuanta(resolved.LimitingWidthPico,
+                    SuefGeometricWater.EffectiveScale,resolved.Density)
+            };
+            _profiles[resource]=profile;
+            // Keep the old flow-based learning reference and the same
+            // unbounded sea familiarity key; only physical work changes.
+            var parts=service.Parts.Select(p=>p.Profile is null?
+                p with {FreeAB=resolved.Split.OceanHalfMicro,FreeBA=resolved.Split.OceanHalfMicro}:
+                p with {Profile=profile,FreeAB=p.ForwardAB?profile.ForwardFreeHalfMicro:profile.ReverseFreeHalfMicro,
+                    FreeBA=p.ForwardAB?profile.ReverseFreeHalfMicro:profile.ForwardFreeHalfMicro}).ToArray();
+            bool riverFirst=link.A.Kind==FoundationMixedLocationKind.RiverEdge;
+            link=link with {AtoBHalfMicro=riverFirst?resolved.Split.DownHalfMicro:resolved.Split.UpHalfMicro,
+                BtoAHalfMicro=riverFirst?resolved.Split.UpHalfMicro:resolved.Split.DownHalfMicro};
+            if(parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeAB))!=link.AtoBHalfMicro||
+                parts.Aggregate(0UL,(sum,p)=>checked(sum+p.FreeBA))!=link.BtoAHalfMicro)
+                throw new InvalidOperationException("Shoreline physical split does not reconcile.");
+            ulong d=checked((ulong)(((UInt128)(ulong)resolved.Split.OceanDistanceNumerator*
+                FoundationMaritimeAutonomyPreview.DistanceScale+(ulong)resolved.Split.OceanDistanceDenominator-1)/
+                (ulong)resolved.Split.OceanDistanceDenominator));
+            _shorelineMeasures.Add(key,new(d,resolved.Split.OceanHalfMicro));
+            _shorelineContacts.Add((key.Primary,key.Secondary),resolved);
+            var replacement=new SuefAquaticQuotedService(link,parts);
+            _services[serviceIndex]=replacement;
+            _serviceIndex[(link.A,link.B)]=replacement;
+            _serviceIndex[(link.B,link.A)]=replacement;
+        }
+    }
+
+    private SuefAquaticResourceScope(SuefAquaticResourceScope source,
+        IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> shorelines)
+    {
+        if(source._shorelineResources||source._recomposedBinding is null)
+            throw new ArgumentException("Require ordinary recomposed scope.");
+        _shorelineResources=true;
+        _waterFreight=source._waterFreight;_identity=source._identity;_recomposedBinding=source._recomposedBinding;
+        _seller=source._seller;_riverBanks=source._riverBanks;_seaReference=source._seaReference;
+        _sensitivity=source._sensitivity;_referenceFlow=source._referenceFlow;
+        _referenceCargo=source._referenceCargo;_seaLearningCargo=source._seaLearningCargo;
+        foreach(var p in source._profiles)_profiles.Add(p.Key,p.Value);
+        foreach(var p in source._references)_references.Add(p.Key,p.Value);
+        foreach(var p in source._capabilities)_capabilities.Add(p.Key,p.Value);
+        foreach(var p in source._scales)_scales.Add(p.Key,p.Value);
+        _ownActivatedPorts.UnionWith(source._ownActivatedPorts);
+        foreach(var service in source._services)
+        {
+            _services.Add(service);
+            _serviceIndex.Add((service.Link.A,service.Link.B),service);
+            _serviceIndex.Add((service.Link.B,service.Link.A),service);
+        }
+        ApplyShorelineResources(shorelines);
     }
 
     // Apply only to a freshly prepared private scope, before sharing or
@@ -572,6 +622,24 @@ internal sealed class SuefAquaticResourceScope
         private readonly Dictionary<CivilizationId,SuefFrozenLandFreight>? _land;
         private readonly uint _groundSensitivity;
         private bool ShorelineResources=>_scopes.Values.First()._shorelineResources;
+
+        // Detached worker-market shadow. Only a verified civilian
+        // capture can supply the original scopes; no new access or work.
+        internal Shared ForShorelineShadow()
+        {
+            if(ShorelineResources||_land is null||
+                _scopes.Values.Any(s=>s._recomposedBinding is null||
+                    !ReferenceEquals(s._waterFreight,_scopes.Values.First()._waterFreight)))
+                throw new ArgumentException("Require a common prepared civilian land and water capture.");
+            var shorelines=_scopes.Values.First()._waterFreight.ShorelineResources();
+            var candidate=new Shared(_scopes.ToDictionary(p=>p.Key,
+                p=>new SuefAquaticResourceScope(p.Value,shorelines)),_land,_groundSensitivity);
+            if(!_profiles.Keys.ToHashSet().SetEquals(candidate._profiles.Keys)||
+                !_references.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary)
+                    .SequenceEqual(candidate._references.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary)))
+                throw new InvalidOperationException("Shadow must preserve verified resource inventory and learning references.");
+            return candidate;
+        }
 
         // Detached physical diagnostics; no new pricing or service rights.
         internal IReadOnlyList<FoundationLogisticsResourceProfile> ReadProfiles()=>Array.AsReadOnly(
