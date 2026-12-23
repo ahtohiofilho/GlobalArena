@@ -151,4 +151,54 @@ public sealed class FoundationExactLogisticsArithmeticTests
         Assert.Equal(0L,fresh.TotalOperations(1));
     }
 
+
+    [Fact]
+    public void CompactAdaptiveMagnitudeMatchesIndependentBigIntegerOracle()
+    {
+        var values=new List<BigInteger>{0,1,2,ulong.MaxValue-1UL,ulong.MaxValue,
+            BigInteger.One<<64,(BigInteger.One<<64)+1,(BigInteger.One<<127),
+            (BigInteger.One<<128)-1,BigInteger.One<<128,(BigInteger.One<<128)+1,
+            (BigInteger.One<<512)-1,BigInteger.One<<512};
+        var random=new Random(170819);
+        for(int i=0;i<180;i++)
+        {
+            var bytes=new byte[new[]{8,16,17,64}[i%4]];
+            random.NextBytes(bytes);values.Add(new BigInteger(bytes,isUnsigned:true));
+        }
+        byte Tier(BigInteger n)=>n<=ulong.MaxValue?(byte)0:n<=(BigInteger)UInt128.MaxValue?(byte)1:(byte)2;
+        void Check(FoundationWideMoney actual,BigInteger expected)
+        {
+            Assert.Equal(expected,actual.Exact);
+            Assert.Equal(Tier(expected),actual.Tier);
+            var imported=FoundationWideMoney.From(expected);
+            Assert.Equal(imported,actual);
+            Assert.Equal(imported.GetHashCode(),actual.GetHashCode());
+            if(expected<=ulong.MaxValue)Assert.Equal((ulong)expected,actual.ToUInt64());
+            else Assert.Throws<OverflowException>(()=>actual.ToUInt64());
+        }
+        foreach(var n in values)
+        {
+            var a=FoundationWideMoney.From(n);
+            Check(a,n);
+            foreach(var m in values.Take(13).Append(values[random.Next(values.Count)]))
+            {
+                var b=FoundationWideMoney.From(m);
+                Assert.Equal(Math.Sign(n.CompareTo(m)),Math.Sign(a.CompareTo(b)));
+                Check(a+b,n+m);
+                if(n>=m)Check(a-b,n-m);
+                else Assert.Throws<ArgumentOutOfRangeException>(()=>a-b);
+                uint divisor=(uint)random.Next(1,int.MaxValue);
+                Check(a.CeilingDivide(divisor),(n+divisor-1)/divisor);
+                BigInteger delta=BigInteger.Abs(m-n);
+                var expected=n+(m>=n?1:-1)*((delta+divisor-1)/divisor);
+                Check(FoundationWideMoney.Relax(a,b,divisor),expected);
+            }
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(()=>FoundationWideMoney.From(-BigInteger.One));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>default(FoundationWideMoney).CeilingDivide(0));
+        int bytesActual=System.Runtime.CompilerServices.Unsafe.SizeOf<FoundationWideMoney>();
+        Assert.True(bytesActual<=24);
+        Console.WriteLine($"GA_COMPACT_MONEY bytes={bytesActual} old_x64_bytes=48 values={values.Count} oracle=true");
+    }
+
 }
