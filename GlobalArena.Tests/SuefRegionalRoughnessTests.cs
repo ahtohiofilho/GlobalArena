@@ -10,7 +10,9 @@ public sealed class SuefRegionalRoughnessTests
     {
         const ulong seed=104729;
         var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(18,0));
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
+            WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
         var gain=SuefRegionalMaturityLab.CreateRoughnessGain(seed);
         var replay=SuefRegionalMaturityLab.CreateRoughnessGain(seed);
         var gains=geometry.Cells.Select(c=>gain(c.Center)).ToArray();
@@ -21,7 +23,7 @@ public sealed class SuefRegionalRoughnessTests
         foreach(var model in Enum.GetValues<SuefPlanetMorphologyLab.Model>())
         {
             var parent=SuefPlanetMorphologyLab.CreateSampler(seed,model);
-            var neutral=SuefPlanetMorphologyLab.CreateSampler(seed,model,null,_=>1d);
+            var neutral=SuefRegionalMaturityLab.CreateRoughnessSampler(seed,model,enabled:false);
             var candidate=SuefRegionalMaturityLab.CreateRoughnessSampler(seed,model);
             int changed=0;
             foreach(var cell in geometry.Cells)
