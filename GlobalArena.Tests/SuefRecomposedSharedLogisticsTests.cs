@@ -509,7 +509,14 @@ public sealed class SuefRecomposedSharedLogisticsTests
                     candidate.Value.LimitingWidthPico) is { } passage&&passage.Channels.Any(ch=>ch.Faces.Count>1))
             from shore in Adjacent(exit)
             where world.SurfaceAt(shore)==FoundationFineSurfaceKind.Land&&shore!=bank.Cell&&!Adjacent(bank.Cell).Contains(shore)
-            select (River:river,Water:water,Exit:exit,Bank:bank,Shore:shore,Resource:candidate.Value)).First();
+            let port=provider.ReadNaturalPortContact(new(shore,FoundationAquaticLocation.Sea(exit)))
+            let certificate=throughOcean?book.QuoteShoreline(water,exit,candidate.Value.NaturalContacts,
+                candidate.Value.LimitingWidthPico):port is null?null:
+                book.QuoteBetweenShorelines(water,candidate.Value.NaturalContacts,candidate.Value.LimitingWidthPico,
+                    port.Faces,port.WidthPico)
+            where certificate is not null&&certificate.Channels.Any(ch=>ch.Faces.Count>1)
+            select (River:river,Water:water,Exit:exit,Bank:bank,Shore:shore,Resource:candidate.Value,
+                Port:port,Certificate:certificate)).First();
         var owners=config.Roster.Civilizations.Take(2).ToArray();
         var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
             new[]{choice.Bank.Cell,choice.Shore,choice.Water,choice.Exit}.Distinct()
@@ -542,6 +549,23 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 Array.Empty<FoundationLogisticsResourceQuote>());
             Assert.False(dry.Allows(riverLocation,waterLocation,exitLocation));
             Assert.False(dry.Allows(exitLocation,waterLocation,riverLocation));
+        }
+        if(!throughOcean)
+        {
+            var riverLocation=FoundationMixedLocation.Water(riverAt);
+            var waterLocation=FoundationMixedLocation.Water(waterAt);
+            var landLocation=FoundationMixedLocation.Ground(choice.Shore);
+            var access=new FoundationAquaticBankAccess(choice.Shore,waterAt);
+            var mouths=new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>
+                {{(choice.River.Value,choice.Water.Value),choice.Resource}};
+            var naturalPorts=new Dictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact>
+                {{access,choice.Port!}};
+            var witness=new SuefShorelineTransit(book,mouths,Array.Empty<FoundationLogisticsResourceQuote>(),naturalPorts);
+            Assert.True(witness.Allows(riverLocation,waterLocation,landLocation));
+            Assert.True(witness.Allows(landLocation,waterLocation,riverLocation));
+            var absent=new SuefShorelineTransit(book,mouths,Array.Empty<FoundationLogisticsResourceQuote>());
+            Assert.False(absent.Allows(riverLocation,waterLocation,landLocation));
+            Assert.False(absent.Allows(landLocation,waterLocation,riverLocation));
         }
         var bankPort=new FoundationAquaticPortQuote(new(choice.Bank.Cell,riverAt),choice.Bank.Rate,
             config.Rules.Logistics.Construction.CoastBaseCostMoneyMicro,config.Rules.Logistics.CoastCargo);
@@ -592,25 +616,28 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 new CommodityId(1U),cargo,unit,FoundationMixedLocation.Ground(from),FoundationMixedLocation.Ground(to),route)});
         }
         var history=shared.NextExact(opening,unit,traffic,1U,1U);
-        var expectedOcean=throughOcean?book.AllocateShoreline(choice.Water,choice.Exit,choice.Resource.NaturalContacts,
-            choice.Resource.LimitingWidthPico,cargo,true):null;
+        var expectedOcean=book.AllocateShoreline(choice.Water,choice.Certificate!,cargo,true);
         var seaRows=history.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam).ToArray();
+        Assert.NotEmpty(expectedOcean.OceanLoads);
+        Assert.Equal(expectedOcean.OceanLoads.Count,seaRows.Length);
+        foreach(var load in expectedOcean.OceanLoads)
+        {
+            var seam=Assert.Single(seaRows,q=>q.Profile.Resource==SuefInteriorWaterTransit.Resource(load.Resource));
+            Assert.Equal(checked(2UL*load.CargoMicro),seam.ObservedCargoMicro);
+            Assert.Equal(book.Profile(load,policy.RiverReferenceCargoMicro,policy.Sensitivity.RiverMicro,provider.SeaReference),seam.Profile);
+            Assert.Equal(seam.ForwardExact,seam.ReverseExact);
+        }
         if(throughOcean)
         {
-            Assert.NotNull(expectedOcean);
-            Assert.NotEmpty(expectedOcean.OceanLoads);
-            Assert.Equal(expectedOcean.OceanLoads.Count,seaRows.Length);
-            foreach(var load in expectedOcean.OceanLoads)
-            {
-                var seam=Assert.Single(seaRows,q=>q.Profile.Resource==SuefInteriorWaterTransit.Resource(load.Resource));
-                Assert.Equal(checked(2UL*load.CargoMicro),seam.ObservedCargoMicro);
-                Assert.Equal(book.Profile(load,policy.RiverReferenceCargoMicro,policy.Sensitivity.RiverMicro,provider.SeaReference),seam.Profile);
-                Assert.Equal(seam.ForwardExact,seam.ReverseExact);
-            }
             var border=Assert.Single(history.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.OpenWaterBorder);
             Assert.Equal(checked(cargo*2),border.ObservedCargoMicro);
         }
-        else Assert.Empty(seaRows);
+        else
+        {
+            Assert.DoesNotContain(history.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.OpenWaterBorder);
+            var portLoad=Assert.Single(history.Quotes,q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess);
+            Assert.Equal(checked(cargo*2),portLoad.ObservedCargoMicro);
+        }
         var row=Assert.Single(history.Quotes,q=>q.Profile.Resource==resource);
         Assert.Equal(checked(cargo*2),row.ObservedCargoMicro);
         Assert.True(row.ForwardExact.CompareTo(default)>0);
@@ -632,17 +659,16 @@ public sealed class SuefRecomposedSharedLogisticsTests
             var route=service.CreateSearch().FindExactRoutes(from,new[]{to})[to]!;
             var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,new[]{evidence with {Route=route}});
             Assert.Equal(cargo,audit.DeliveredCargoMicro);
-            if(throughOcean)
             {
                 var transit=Assert.Single(audit.ShorelineTransits);
                 Assert.Equal(i==0,transit.TowardOcean);
                 Assert.Equal(choice.Water,transit.Through);
-                Assert.Equal(choice.Exit,transit.Other);
+                if(throughOcean)Assert.Equal(choice.Exit,transit.Other);
+                else Assert.Equal(choice.Shore,transit.OtherLand!.Value);
                 Assert.Equal(expectedOcean!.OceanLoads.ToArray(),transit.Allocation.OceanLoads.ToArray());
                 Assert.Empty(audit.InteriorTransits);
                 var priced=Assert.Single(route.Steps,s=>s.From==FoundationMixedLocation.Water(waterAt));
-                var geometry=book.QuoteShoreline(choice.Water,choice.Exit,choice.Resource.NaturalContacts,
-                    choice.Resource.LimitingWidthPico)!;
+                var geometry=choice.Certificate!;
                 System.Numerics.BigInteger weighted=0;
                 foreach(var channel in geometry.Channels)
                 {
@@ -663,7 +689,6 @@ public sealed class SuefRecomposedSharedLogisticsTests
                     new[]{evidence with {Route=route with {Steps=forged}}}));
                 Console.WriteLine($"GA_SHORELINE_TRANSIT river={choice.River.Value} water={choice.Water.Value} exit={choice.Exit.Value} downstream={i==0} width={geometry.WidthPico} seams={seaRows.Length} ocean_surcharge={priced.Interior.Exact}");
             }
-            else Assert.Empty(audit.ShorelineTransits);
             var mixed=Assert.Single(route.Steps,s=>s.Link is { } l&&FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B));
             ulong fluvial=i==0?split.RiverDownHalfMicro:split.RiverUpHalfMicro;
             ulong learnedRiver=FoundationUniversalUseConsolidationPreview.Quote(riverKey.Kind,fluvial,policy.PenaltyMicro,
