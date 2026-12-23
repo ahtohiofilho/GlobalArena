@@ -336,6 +336,39 @@ internal sealed class SuefAquaticApproachAudit
                     }
                     Console.WriteLine($"GA_MOUTH_DESCENT seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} status={descent.Status} target_depth_sum={submerged.TargetDepthSumRaw} center_depth_sum={submerged.CenterDepthSumRaw} edge={descent.Ray?.Edge.Value} sample={descent.Ray?.Sample} radial_run={descent.Ray?.RunMicro} boundary_depth_sum={descent.Ray?.DepthSumRaw} submerged_run={descent.SubmergedRunMicro} turn_effective={descent.TurnSection?.Section.EffectiveWidthPico} endpoint_effective={descent.EndSection?.Section.EffectiveWidthPico} overlap_sum={descent.EndContacts.Sum(x=>x.NaturalOverlapWidthPico)} best={descentBest} prior_overlap={bestOverlap}");
                 }
+                var strip= SuefMouthFullFanSection.ReadStraightStrip(world,terminal,sections.Calibration,submerged);
+                long? stripBest=null;
+                if(strip.Tile is { } overlay)
+                {
+                    Assert.Equal(SuefMouthFullFanSection.StripStatus.Resolved,strip.Status);
+                    Assert.Same(receivingTile.Faces,overlay.Faces);
+                    Assert.Equal(receivingTile.Seams.Count,overlay.Seams.Count);
+                    Assert.Equal(strip.AdditionalEffectivePico,overlay.Seams.Zip(receivingTile.Seams,
+                        (after,before)=>after.Cut.EffectiveWidthPico!.Value-before.Cut.EffectiveWidthPico!.Value).Sum());
+                    Assert.All(overlay.Seams.Zip(receivingTile.Seams),pair=>{
+                        Assert.Equal(pair.First.First,pair.Second.First);
+                        Assert.Equal(pair.First.Second,pair.Second.Second);
+                        Assert.True(pair.First.Cut.EffectiveWidthPico>=pair.Second.Cut.EffectiveWidthPico);
+                    });
+                    long gate=Math.Min(aperture,strip.CandidateWidthPico!.Value);
+                    stripBest=0;
+                    foreach(var outlet in receiving.Outlets)
+                    {
+                        var border=world.WaterGeometry.Borders[outlet.Edge];
+                        long improved=SuefMouthReceivingWater.Corridor(overlay,footprint,border,gate);
+                        long natural=SuefMouthReceivingWater.Corridor(receivingTile,footprint,border,gate);
+                        Assert.InRange(improved,natural,Math.Min(gate,outlet.NaturalBorderWidthPico));
+                        stripBest=Math.Max(stripBest.Value,improved);
+                        Console.WriteLine($"GA_MOUTH_STRIP_OUTLET seed={seed} river={terminal.Edge.Value} neighbor={outlet.Neighbor.Value} natural={natural} strip={improved}");
+                    }
+                }
+                else
+                {
+                    Assert.NotEqual(SuefMouthFullFanSection.StripStatus.Resolved,strip.Status);
+                    Assert.Null(strip.AdditionalEffectivePico);
+                    Assert.Equal(0,strip.ChangedSeams);
+                }
+                Console.WriteLine($"GA_MOUTH_STRIP seed={seed} model={model} river={terminal.Edge.Value} status={strip.Status} changed_seams={strip.ChangedSeams} gain_pico={strip.AdditionalEffectivePico} candidate_width={strip.CandidateWidthPico} best={stripBest}");
                 long best=receiving.Outlets.Select(o=>o.ConditionalCorridorWidthPico).DefaultIfEmpty(0L).Max();
                 Console.WriteLine($"GA_MOUTH_WET_CONTINUITY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} open={receiving.Open} positive_radial={receiving.PositiveRadialContact} candidate={aperture} outlets={receiving.Outlets.Count} positive_outlets={receiving.Outlets.Count(o=>o.ConditionalCorridorWidthPico>0)} best_width={best} river_width={riverWidth}");
             }
