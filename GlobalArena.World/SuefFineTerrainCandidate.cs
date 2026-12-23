@@ -63,9 +63,19 @@ public sealed class SuefFineTerrainCandidate
     {
         if(original.Volcanism is not null)throw new ArgumentException("Volcanic erosion is outside this audit.");
         var moisture=original.Tiles.Select(t=>t.MoistureRaw).ToArray();
+        return RecomposeForAudit(original.PhysicalTopology,original.Seed,geometry,elevation,moisture,
+            seaLevelRaw??original.SeaLevelRaw,extendedElevation,volcanism,calibratedRelief);
+    }
+
+    // The recomposition reads only seed moisture from the old control.
+    // Avoid computing and discarding its elevation, biomes and thermal field.
+    internal static SuefFineTerrainCandidate RecomposeForAudit(StrategicTopology physical,ulong seed,
+        StrategicSphericalGeometry geometry,IReadOnlyList<long> elevation,IReadOnlyList<long> moisture,
+        long seaLevelRaw,bool extendedElevation=false,FoundationVolcanicProjection? volcanism=null,bool calibratedRelief=false)
+    {
         var temperature=ExperimentalIceTemperatureComposer.Generate(geometry,elevation,moisture,extendedElevation,
-            calibratedRelief?(seaLevelRaw??original.SeaLevelRaw):null);
-        return FromFields(original.PhysicalTopology,original.Seed,seaLevelRaw??original.SeaLevelRaw,elevation,moisture,temperature,volcanism,calibratedRelief);
+            calibratedRelief?seaLevelRaw:null);
+        return FromFields(physical,seed,seaLevelRaw,elevation,moisture,temperature,volcanism,calibratedRelief);
     }
 
     internal SuefFineTerrainCandidate WithConnectedOcean()
