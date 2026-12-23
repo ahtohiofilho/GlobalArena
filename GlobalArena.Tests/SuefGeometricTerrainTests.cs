@@ -603,31 +603,22 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
-    public void MouthDirectionalWorkReplacesExposedFractionRatherThanAddingSeaDistance()
+    public void MouthDirectionalWorkInheritsOneGradientWithoutAddingSeaDistance()
     {
-        // Edge 0.6 GA, radial 0.6 GA, 1/3 of radial exposed.
         var approach=SuefRiverMouthApproach.Measure(600_000,-200_000,400_000);
         var partition=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,300_000,100_000,approach).Geometry!.Value;
-        var before=new FoundationRiverDirectionalRate(20_000,40_000);
-        var edge=new FoundationRiverDirectionalRate(24_000,30_000);
-        var mouth=new FoundationRiverDirectionalRate(22_000,34_000);
-        var work=SuefMouthDirectionalWork.Quote(partition,approach,before,edge,mouth,25_000);
-        Assert.Equal(new SuefMouthDirectionalWork.Direction(45_000,48_000,42_000,43_200),work.Downstream);
-        Assert.Equal(new SuefMouthDirectionalWork.Direction(65_000,58_000,54_000,51_600),work.Upstream);
-        Assert.Equal(work.RadialRunMicro,work.ExposedRunMicro+work.WetRunMicro);
-        // If all rates are equal, splitting the radial leg cannot
-        // introduce additional distance or work.
+        Assert.Equal(800_000L,partition.TotalRunMicro);
+        Assert.Equal(600_000L,partition.TotalHeadSumRaw);
+        Assert.Equal(750_000L,partition.TotalUnitHeadSumRaw);
         var uniform=new FoundationRiverDirectionalRate(25_000,25_000);
-        var flat=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,uniform,25_000);
-        Assert.Equal(flat.Downstream,flat.Upstream);
-        Assert.Equal(flat.Downstream.PreviousHalfMoneyMicro,flat.Downstream.ReclassifiedHalfMoneyMicro);
-        Assert.Equal(flat.Downstream.MetricPreviousHalfMoneyMicro,flat.Downstream.MetricReclassifiedHalfMoneyMicro);
-        // Nonintegral blend: exact 1/3, upward rounded once.
-        var fractional=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,new(25_001,25_002),25_000);
-        Assert.Equal(50_001UL,fractional.Downstream.ReclassifiedHalfMoneyMicro);
-        Assert.Equal(50_001UL,fractional.Upstream.ReclassifiedHalfMoneyMicro);
-        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.Quote(partition with {ExposedRunMicro=300_000},
-            approach,before,edge,mouth,25_000));
+        var flat=SuefMouthDirectionalWork.SplitAtShoreline(approach,uniform,25_000);
+        Assert.Equal(50_000UL,flat.DownHalfMicro);
+        Assert.Equal(flat.DownHalfMicro,flat.UpHalfMicro);
+        Assert.Equal(400_000L,flat.OceanDistanceNumerator);
+        Assert.Equal(600_000L,flat.OceanDistanceDenominator);
+        var fractional=SuefMouthDirectionalWork.SplitAtShoreline(approach,new(25_001,25_002),25_000);
+        Assert.Equal(50_002UL,fractional.DownHalfMicro);
+        Assert.Equal(50_003UL,fractional.UpHalfMicro);
     }
 
     [Fact]
@@ -707,22 +698,21 @@ public sealed class SuefGeometricTerrainTests
     public void MouthCommercialWorkStopsExactlyAtShoreline()
     {
         var edge=new FoundationRiverDirectionalRate(20_000,40_000);
-        var approach=new SuefRiverMouthApproach.Reading(100, -30, 70);
-        var exposed=new FoundationRiverDirectionalRate(10_000,50_000);
-        var split=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,exposed,25_000);
+        var approach=new SuefRiverMouthApproach.Reading(100,-30,70);
+        var split=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,25_000);
         Assert.Equal(70L,split.OceanDistanceNumerator);
         Assert.Equal(100L,split.OceanDistanceDenominator);
         Assert.Equal(17_500UL,split.OceanHalfMicro);
-        Assert.Equal(23_000UL,split.RiverDownHalfMicro);
-        Assert.Equal(55_000UL,split.RiverUpHalfMicro);
-        var other=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,new(1,1),25_000);
+        Assert.Equal(26_000UL,split.RiverDownHalfMicro);
+        Assert.Equal(52_000UL,split.RiverUpHalfMicro);
+        var other=SuefMouthDirectionalWork.SplitAtShoreline(approach,new(1,1),25_000);
         Assert.Equal(split.OceanHalfMicro,other.OceanHalfMicro);
-        var direct=SuefMouthDirectionalWork.SplitAtShoreline(new(100,1,70),edge,default,25_000);
+        var direct=SuefMouthDirectionalWork.SplitAtShoreline(new(100,1,70),edge,25_000);
         Assert.Equal(25_000UL,direct.OceanHalfMicro);
         Assert.Equal(edge.DownstreamUnitCostMicro,direct.RiverDownHalfMicro);
         Assert.Equal(1L,direct.OceanDistanceNumerator);
         Assert.Equal(1L,direct.OceanDistanceDenominator);
-        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,exposed,25_000));
+        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,25_000));
     }
 
     [Fact]
