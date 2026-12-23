@@ -200,8 +200,49 @@ internal sealed class SuefAquaticApproachAudit
                 foreach(var outlet in receiving.Outlets)
                 {
                     var border=world.WaterGeometry.Borders[outlet.Edge];
-                    long footprintWidth=SuefMouthReceivingWater.Corridor(receivingTile,footprint,border,aperture);
-                    long overlapWidth=SuefMouthReceivingWater.Corridor(receivingTile,overlap,border,aperture);
+                    var footprintCertificate=SuefMouthReceivingWater.Certify(receivingTile,footprint,border,aperture);
+                    var overlapCertificate=SuefMouthReceivingWater.Certify(receivingTile,overlap,border,aperture);
+                    long footprintWidth=footprintCertificate.WidthPico;
+                    long overlapWidth=overlapCertificate.WidthPico;
+                    Assert.Equal(SuefMouthReceivingWater.Corridor(receivingTile,footprint,border,aperture),footprintWidth);
+                    Assert.Equal(SuefMouthReceivingWater.Corridor(receivingTile,overlap,border,aperture),overlapWidth);
+                    foreach(var (mode,certificate) in new[]{("footprint",footprintCertificate),("overlap",overlapCertificate)})
+                    {
+                        Assert.Equal(certificate.WidthPico,certificate.Cut.Sum(p=>p.WidthPico));
+                        foreach(var cut in certificate.Cut)
+                        {
+                            long? depth=null,physicalWidth=null;
+                            if(cut.Kind==SuefMouthReceivingWater.CutKind.InteriorSeam)
+                            {
+                                var seam=receivingTile.Seams.Single(s=>Math.Min(s.First,s.Second)==cut.FirstFace&&Math.Max(s.First,s.Second)==cut.SecondFace);
+                                Assert.Equal(seam.Cut.EffectiveWidthPico!.Value,cut.WidthPico);
+                                depth=seam.Cut.MaximumDepthSumRaw;physicalWidth=seam.Cut.WidthMicro;
+                            }
+                            else if(cut.Kind==SuefMouthReceivingWater.CutKind.BorderQuarter)
+                            {
+                                var face=receivingTile.Faces[cut.FirstFace];
+                                var section=border.Quarters[cut.SecondFace];
+                                Assert.Equal(Math.Min(face.Outer.EffectiveWidthPico!.Value,section.EffectiveWidthPico!.Value),cut.WidthPico);
+                                depth=Math.Min(face.Outer.MaximumDepthSumRaw,section.MaximumDepthSumRaw);
+                                physicalWidth=Math.Min(face.Outer.WidthMicro,section.WidthMicro);
+                            }
+                            Console.WriteLine($"GA_MOUTH_MIN_CUT seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} mode={mode} kind={cut.Kind} first_face={cut.FirstFace} second_face_or_quarter={cut.SecondFace} width_pico={cut.WidthPico} wet_width_micro={physicalWidth} max_depth_sum_raw={depth}");
+                        }
+                        // Same exact cargo units and quartic law as the
+                        // existing calibration. Stress at one upstream
+                        // reference load (rounded up to a cargo quantum).
+                        // This is an aggregate cut-scale illustration,
+                        // NOT a resource profile or an allocated price.
+                        if(certificate.WidthPico>0)
+                        {
+                            var capacity=SuefAquaticWidthCapacity.ExactForQuanta(certificate.WidthPico,SuefGeometricWater.EffectiveScale,density);
+                            ulong load=SuefAquaticWidthCapacity.ForPreciseSection(riverSection,density);
+                            const uint alpha=500_000U;
+                            var target=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(consumers.Aquatic.SeaRate,load,capacity,alpha);
+                            var upstreamTarget=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(consumers.Aquatic.SeaRate,load,riverCapacity,alpha);
+                            Console.WriteLine($"GA_MOUTH_CUT_STRESS seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} mode={mode} reference_load={load} cut_capacity={capacity.Numerator}/{capacity.Denominator} alpha={alpha} control_free={consumers.Aquatic.SeaRate} river_target={upstreamTarget.Exact} cut_target={target.Exact} wide={target.Tier!=0}");
+                        }
+                    }
                     Assert.InRange(footprintWidth,0L,Math.Min(aperture,outlet.NaturalBorderWidthPico));
                     Assert.InRange(overlapWidth,0L,footprintWidth);
                     bestFootprint=Math.Max(bestFootprint,footprintWidth);
