@@ -657,8 +657,8 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 }
                 Assert.Equal(FoundationWideMoney.From((weighted+geometry.WidthPico/2)/geometry.WidthPico),priced.Interior);
                 var forged=route.Steps.ToArray();
-                int j=Array.IndexOf(forged,priced);
-                forged[j]=forged[j] with {Interior=priced.Interior+new FoundationWideMoney(1)};
+                int forgedStepIndex=Array.IndexOf(forged,priced);
+                forged[forgedStepIndex]=forged[forgedStepIndex] with {Interior=priced.Interior+new FoundationWideMoney(1)};
                 Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(service,unit,
                     new[]{evidence with {Route=route with {Steps=forged}}}));
                 Console.WriteLine($"GA_SHORELINE_TRANSIT river={choice.River.Value} water={choice.Water.Value} exit={choice.Exit.Value} downstream={i==0} width={geometry.WidthPico} seams={seaRows.Length} ocean_surcharge={priced.Interior.Exact}");
