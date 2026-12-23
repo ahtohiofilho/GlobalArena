@@ -496,13 +496,13 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var candidates=provider.ShorelineResources();
         Assert.NotEmpty(candidates);
         IEnumerable<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
-        var choice=(from row in candidates.OrderBy(p=>p.Key.River)
-            let river=new StrategicEdgeId(row.Key.River)
-            let water=new StrategicCellId(row.Key.Water)
+        var choice=(from candidate in candidates.OrderBy(p=>p.Key.River)
+            let river=new StrategicEdgeId(candidate.Key.River)
+            let water=new StrategicCellId(candidate.Key.Water)
             from bank in consumers.Aquatic.Banks.Where(b=>b.Edge==river)
             from shore in Adjacent(water)
             where world.SurfaceAt(shore)==FoundationFineSurfaceKind.Land&&shore!=bank.Cell&&!Adjacent(bank.Cell).Contains(shore)
-            select (River:river,Water:water,Bank:bank,Shore:shore,Resource:row.Value)).First();
+            select (River:river,Water:water,Bank:bank,Shore:shore,Resource:candidate.Value)).First();
         var owners=config.Roster.Civilizations.Take(2).ToArray();
         var known=SuefRevealedTerritorySnapshot.FromPreparedFault(world,
             new[]{choice.Bank.Cell,choice.Shore,choice.Water}.Distinct()
