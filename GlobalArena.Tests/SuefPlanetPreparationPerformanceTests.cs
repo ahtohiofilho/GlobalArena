@@ -45,8 +45,17 @@ public sealed class SuefPlanetPreparationPerformanceTests
                 _=consumers.CreateCalendarProvider();
             long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
             long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            int delta0=GC.CollectionCount(0)-g0,delta1=GC.CollectionCount(1)-g1,delta2=GC.CollectionCount(2)-g2;
+            if(profile&&calibrated)
+            {
+                // Phase and total measurements are already complete.
+                // Compare both rock readers on the same immutable world,
+                // independently of all preparation and other consumers.
+                diagnostic!.Dispose();
+                CompareRock(world);
+            }
             return new(donor.Sha256Hex,world.Sha256Hex,genesis,elapsed,allocated,
-                GC.CollectionCount(0)-g0,GC.CollectionCount(1)-g1,GC.CollectionCount(2)-g2,
+                delta0,delta1,delta2,
                 diagnostic?.Read()??Array.Empty<SuefPreparationProfiler.Sample>());
         }
         void Equivalent(Run expected,Run actual)
@@ -59,6 +68,8 @@ public sealed class SuefPlanetPreparationPerformanceTests
         // already warmed by the other mode. Process/JIT is warmed once.
         var ordinary=Prepare(false,false);var calibrated=Prepare(true,false);
         Assert.Equal(ordinary.Donor,calibrated.Donor);
+        Assert.Equal("154a4ae261a44b3dc3bbb7cdfd371b979e09209d87026122d87b5760255bd63a",ordinary.World);
+        Assert.Equal("8171204ec66007beec2294beee54846515cc45d0c11d8b8d94feeba6e36b23a0",calibrated.World);
         Assert.NotEqual(ordinary.World,calibrated.World);
         var samples=new[]{new List<Run>(),new List<Run>()};
         for(int i=0;i<3;i++)
@@ -85,4 +96,25 @@ public sealed class SuefPlanetPreparationPerformanceTests
             Console.WriteLine($"GA_PREPARATION_DIGEST mode={label} donor={profiled.Donor} world={profiled.World} genesis={profiled.Genesis.HexDigest} parity=true");
         }
     }
+
+    private static void CompareRock(SuefPreparedFaultWorld world)
+    {
+        var expected=HistoricalBigIntegerProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray();
+        Assert.Equal(expected,world.RockFractionMicro.ToArray());
+        Assert.Equal(expected,SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray());
+        var old=new List<(long Us,long Bytes)>();var current=new List<(long Us,long Bytes)>();
+        void Measure(bool historical)
+        {
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+            var result=historical?HistoricalBigIntegerProductiveArea.Read(world.Topology,world.Geometry,world.Relief):
+                SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief);
+            var sample=((long)Stopwatch.GetElapsedTime(start).TotalMicroseconds,GC.GetAllocatedBytesForCurrentThread()-bytes);
+            (historical?old:current).Add(sample);
+            Assert.Equal(expected,result.ToArray());
+        }
+        for(int i=0;i<3;i++){if(i%2==0){Measure(true);Measure(false);}else{Measure(false);Measure(true);}}
+        foreach(var (name,rows) in new[]{("historical",old),("inline",current)})
+            Console.WriteLine($"GA_ROCK_ALLOCATION mode={name} tiles={expected.Length} samples=3 median_us={rows.Select(s=>s.Us).OrderBy(x=>x).ElementAt(1)} median_thread_alloc_bytes={rows.Select(s=>s.Bytes).OrderBy(x=>x).ElementAt(1)} parity=true");
+    }
+
 }
