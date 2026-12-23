@@ -935,7 +935,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var expected=new FoundationRiverDirectionalRate(checked(rate.DownstreamUnitCostMicro+extra),
             checked(rate.UpstreamUnitCostMicro+extra));
         Assert.Equal(expected,resource.UpstreamCorrection!.Value.Rate);
-        Assert.Equal(SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,expected,expected,seaRate),resource.Split);
+        Assert.Equal(SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,expected,seaRate),resource.Split);
         long inherited=world.RiverSections!.Reaches[terminal.Link].Limiting.Section.EffectiveWidthPico!.Value;
         Assert.InRange(resource.LimitingWidthPico,1L,inherited);
         Assert.Equal(2,resource.NaturalContacts.Count);
