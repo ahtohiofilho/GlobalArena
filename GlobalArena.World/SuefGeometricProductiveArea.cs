@@ -4,7 +4,7 @@ namespace GlobalArena.World;
 
 // Integer counterpart of the tangent-plane fan metric. Quantize globe
 // coordinates once at 1e-9 radius, not the floating-point slope or angle.
-// The terrestrial 30..45 degree smoothstep shares canonical thresholds.
+// Economic loss is min(1, gradient^4); visual thresholds are unrelated.
 public static class SuefGeometricProductiveArea
 {
     public const long CoordinateScale=1_000_000_000L;
@@ -20,12 +20,12 @@ public static class SuefGeometricProductiveArea
         internal V Cross(V b)=>new(Y*b.Z-Z*b.Y,Z*b.X-X*b.Z,X*b.Y-Y*b.X);
     }
 
-    public static int CoverageMicro(int gradientMicro)
+    public static int LossMicro(int gradientMicro)
     {
         if(gradientMicro<0)throw new ArgumentOutOfRangeException(nameof(gradientMicro));
-        const long width=SuefGeometricTerrain.RockFullGradientMicro-SuefGeometricTerrain.RockOnsetGradientMicro;
-        long d=Math.Clamp((long)gradientMicro-SuefGeometricTerrain.RockOnsetGradientMicro,0L,width);
-        return checked((int)((Int128)d*d*(3*width-2*d)*Scale/((Int128)width*width*width)));
+        if(gradientMicro>=Scale)return Scale;
+        Int128 squared=(Int128)gradientMicro*gradientMicro;
+        return checked((int)(squared*squared/((Int128)Scale*Scale*Scale)));
     }
 
     private static readonly BigInteger NumeratorScale=(BigInteger)4*CoordinateScale*11*4*CoordinateScale*11;
@@ -41,19 +41,10 @@ public static class SuefGeometricProductiveArea
         // Radius 480/11; raw units 1e6. No trigonometry or float rounding
         // enters the response after the input coordinate quantization.
         numerator*=NumeratorScale;
-        // Exact 45-degree upper bound. Reuse scaled squared gradient
-        // for the lower gate and integer square root.
+        // The exact rational is the squared gradient. Square it again,
+        // with a bounded upper gate; no square root or angle calculation.
         if(numerator>=denominator)return Scale;
-        var scaled=numerator*Scale*Scale;
-        const long onset=SuefGeometricTerrain.RockOnsetGradientMicro;
-        if(scaled<=denominator*(onset*onset))return 0;
-        long square=(long)(scaled/denominator);
-        // Bounded exact integer square root; correction makes the
-        // floating estimate immaterial to the integer result.
-        long root=(long)Math.Sqrt(square);
-        while((root+1)*(root+1)<=square)root++;
-        while(root*root>square)root--;
-        return CoverageMicro((int)root);
+        return checked((int)(numerator*numerator*Scale/(denominator*denominator)));
     }
 
     public static IReadOnlyList<int> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
@@ -66,7 +57,7 @@ public static class SuefGeometricProductiveArea
             var a=V.From(geometry.GetCell(cell.Id).Center);
             var norm=a.Dot(a);
             long center=relief.Center(cell.Id);
-            BigInteger area=0,rock=0;
+            BigInteger area=0,loss=0;
             foreach(var eid in cell.IncidentEdgeIds)
             {
                 var e=topology.Edges[checked((int)eid.Value-1)];
@@ -81,16 +72,16 @@ public static class SuefGeometricProductiveArea
                 var weight=BigInteger.Abs(a.Dot(d.Cross(step)));
                 if(weight.IsZero)throw new InvalidOperationException("Degenerate quantized terrain fan.");
                 var denominator=weight*weight*Length*Length;
-                int covered=0;
+                int lost=0;
                 for(int i=0;i<4;i++)
                 {
                     var next=d+step;
-                    covered+=Face(a,norm,d,next,denominator,center,bank,i);
+                    lost+=Face(a,norm,d,next,denominator,center,bank,i);
                     d=next;
                 }
-                area+=weight*4;rock+=weight*covered;
+                area+=weight*4;loss+=weight*lost;
             }
-            result[checked((int)cell.Id.Value-1)]=checked((int)((rock+area/2)/area));
+            result[checked((int)cell.Id.Value-1)]=checked((int)((loss+area/2)/area));
         }
         return Array.AsReadOnly(result);
     }
