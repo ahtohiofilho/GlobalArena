@@ -22,6 +22,38 @@ public sealed class SuefRegionalRoughnessTests
     }
 
     [Fact]
+    public void GeometricLakeAreaAndStorageFollowSameTriangle()
+    {
+        var face=new SuefLakeFaceHypsometry.Face(0,100,200,1_000_000);
+        Assert.Equal(125_000L,face.AreaAt(50));
+        Assert.Equal(2L,face.StorageAt(50));
+        Assert.Equal(16L,face.StorageAt(100));
+        Assert.Equal(52L,face.StorageAt(150));
+        Assert.Equal(100L,face.StorageAt(200));
+        Assert.Equal(200L,face.StorageAt(300));
+        var flat=new SuefLakeFaceHypsometry.Face(50,50,50,1_000_000);
+        Assert.Equal(0L,flat.AreaAt(50));
+        Assert.Equal(10L,flat.StorageAt(60));
+        for(int level=0;level<300;level++)
+        {
+            Assert.True(face.AreaAt(level+1)>=face.AreaAt(level));
+            Assert.True(face.StorageAt(level+1)>=face.StorageAt(level));
+        }
+        var tiles=new[]{new SuefLakeFaceHypsometry.TileFaces(new StrategicCellId(1),1000,new[]{face})};
+        var below=SuefLakeFaceHypsometry.Solve(500,200,tiles);
+        Assert.Equal(100L,below.LevelSumRaw);
+        Assert.Equal(500L,below.LossRaw);
+        Assert.Equal(0L,below.OutletRaw);
+        var spill=SuefLakeFaceHypsometry.Solve(1500,200,tiles);
+        Assert.Equal(200L,spill.LevelSumRaw);
+        Assert.Equal(1000L,spill.LossRaw);
+        Assert.Equal(500L,spill.OutletRaw);
+        var empty=SuefLakeFaceHypsometry.Solve(0,200,tiles);
+        Assert.Equal(0L,empty.LevelSumRaw);
+        Assert.Equal(0L,empty.StorageSumRaw);
+    }
+
+    [Fact]
     public void AllMorphologiesKeepIdentityForNeutralGainAndUseSeededContinuousGain()
     {
         const ulong seed=104729;
@@ -106,11 +138,43 @@ public sealed class SuefRegionalRoughnessTests
             Console.WriteLine(FormattableString.Invariant($"GA_ROUGHNESS_WORLD seed={seed} model={model} arm={label} land={land.Length} ocean={world.Geography.Ocean.Count} rivers={world.Rivers.Rivers.Count} runoff={world.Retention.Balance.InputRaw} loss={world.Retention.Balance.LossRaw} gain_min={gains.Min():F4} gain_max={gains.Max():F4} height50={Q(land.Select(h),.5):F4} height95={Q(land.Select(h),.95):F4} height_max={land.Max(h):F4} angle_max={land.Max(t=>t.MaximumAngleDegrees):F4} steep30={land.Count(t=>t.MaximumAngleDegrees>30)} steep45={land.Count(t=>t.MaximumAngleDegrees>45)} steep60={land.Count(t=>t.MaximumAngleDegrees>60)} mean_gradient90={Q(land.Select(t=>t.MeanGradient),.9):F4} rock_pct={100*land.Sum(t=>t.HorizontalArea*t.RockFraction)/area:F4} slope_loss_pct={100*land.Sum(t=>t.HorizontalArea*t.SlopeLossFraction)/area:F4} flat_largest={largestFlat} crops={production.Sum(t=>(decimal)t.Crops.Aggregate(0UL,(s,q)=>s+q))} wood={production.Sum(t=>(decimal)t.Wood)} stone={production.Sum(t=>(decimal)t.Stone)} prepare_ms={ms}"));
             _=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedTierHydrology:true);
             AuditRetainedArea(world,label,seed,model);
+            AuditGeometricBalance(world,label,seed,model);
             if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
                 AuditReportedFrozenShore(world,label);
         }
         int flips=ordinary.Topology.Cells.Count(c=>ordinary.SurfaceAt(c.Id)!=varied.SurfaceAt(c.Id));
         Console.WriteLine($"GA_ROUGHNESS_COMPARE seed={seed} model={model} surface_changed={flips} cells={ordinary.Topology.Cells.Count}");
+    }
+
+    private static void AuditGeometricBalance(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var comparison=SuefLakeFaceHypsometry.Compare(world);
+        var previous=world.Retention.Balance;
+        var candidate=comparison.Candidate;
+        Assert.True(comparison.GeometricBasins>0);
+        Assert.Equal(previous.InputRaw,candidate.InputRaw);
+        Assert.Equal(candidate.InputRaw,candidate.LossRaw+candidate.CoastalRaw);
+        Assert.Equal(previous.Flows.Count,candidate.Flows.Count);
+        Assert.Equal(previous.Basins.Count,candidate.Basins.Count);
+        var prior=previous.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
+        var spill=world.Geography.Basins.Basins.ToDictionary(b=>b.Id,b=>b.LevelSumRaw);
+        foreach(var row in candidate.Basins)
+        {
+            var b=row.Balance;
+            Assert.True(b.LevelSumRaw<=spill[row.Basin]);
+            Assert.Equal(b.SupplyRaw,b.LossRaw+b.OutletRaw);
+            Assert.InRange(b.LossRaw,0,b.PotentialLossRaw);
+            Assert.True(b.AreaMicro>=0&&b.StorageSumRaw>=0);
+            if(b.OutletRaw>0)Assert.Equal(spill[row.Basin],b.LevelSumRaw);
+        }
+        Console.WriteLine($"GA_LAKE_HYPSOMETRY seed={seed} model={model} arm={arm} basins={comparison.GeometricBasins} fringe_faces={comparison.FringeFaces} fringe_cells={comparison.FringeCells} old_area={comparison.PriorAreaMicro} geometric_area_at_old={comparison.GeometricAreaAtOldLevelsMicro} old_storage={comparison.PriorStorage} geometric_storage_at_old={comparison.GeometricStorageAtOldLevels} old_potential_loss={comparison.PriorPotentialLossRaw} geometric_potential_loss_at_old={comparison.GeometricPotentialLossAtOldLevelsRaw} changed_levels={candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=prior[b.Basin].LevelSumRaw)} changed_outlets={candidate.Basins.Count(b=>b.Balance.OutletRaw!=prior[b.Basin].OutletRaw)} loss_old={previous.LossRaw} loss_candidate={candidate.LossRaw} coast_old={previous.CoastalRaw} coast_candidate={candidate.CoastalRaw} replay_ms={clock.ElapsedMilliseconds}");
+        if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        {
+            var basin=world.Retention.Retained.Single(r=>r.Cell==new StrategicCellId(20822)).Basin;
+            var before=prior[basin];var after=candidate.Basins.Single(b=>b.Basin==basin).Balance;
+            Console.WriteLine($"GA_LAKE_HYPSOMETRY_TARGET arm={arm} basin={basin} stage_old={before.LevelSumRaw} stage_candidate={after.LevelSumRaw} area_old={before.AreaMicro} area_candidate={after.AreaMicro} storage_old={before.StorageSumRaw} storage_candidate={after.StorageSumRaw} loss_old={before.LossRaw} loss_candidate={after.LossRaw}");
+        }
     }
 
     private static void AuditRetainedArea(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
