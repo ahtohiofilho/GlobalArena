@@ -716,6 +716,24 @@ public sealed class SuefGeometricTerrainTests
         var finite=new Dictionary<int,long>{{0,30},{1,40}};
         Assert.Equal(70L,SuefMouthReceivingWater.Corridor(tile,finite,exit,100));
         Assert.Equal(35L,SuefMouthReceivingWater.Corridor(narrowed,finite,exit,100));
+        var bottleneck=SuefMouthReceivingWater.Certify(narrowed,finite,exit,100);
+        Assert.Equal(35L,bottleneck.WidthPico);
+        Assert.Equal(new[]{20L,15L},bottleneck.Cut.Where(p=>p.WidthPico>0).Select(p=>p.WidthPico).ToArray());
+        Assert.All(bottleneck.Cut,p=>Assert.Equal(SuefMouthReceivingWater.CutKind.InteriorSeam,p.Kind));
+        var contactLimit=SuefMouthReceivingWater.Certify(tile,finite,exit,100);
+        Assert.Equal(70L,contactLimit.WidthPico);
+        Assert.All(contactLimit.Cut,p=>Assert.Equal(SuefMouthReceivingWater.CutKind.FaceContact,p.Kind));
+        var sourceLimit=SuefMouthReceivingWater.Certify(tile,finite,exit,25);
+        Assert.Equal(25L,sourceLimit.WidthPico);
+        Assert.Equal(SuefMouthReceivingWater.CutKind.Aperture,Assert.Single(sourceLimit.Cut).Kind);
+        var borderLimit=SuefMouthReceivingWater.Certify(tile,finite,exit with
+            {Quarters=new[]{Cut(10),Cut(12),Cut(0),Cut(0)}},100);
+        Assert.Equal(22L,borderLimit.WidthPico);
+        Assert.All(borderLimit.Cut,p=>Assert.Equal(SuefMouthReceivingWater.CutKind.BorderQuarter,p.Kind));
+        var opposite=tile with {Seams=tile.Seams.Reverse().Select(s=>s with
+            {First=s.Second,Second=s.First}).ToArray()};
+        var reversed=SuefMouthReceivingWater.Certify(opposite,finite,exit,100);
+        Assert.Equal(contactLimit.Cut.ToArray(),reversed.Cut.ToArray());
         Assert.Equal(25L,SuefMouthReceivingWater.Corridor(tile,finite,exit,25));
         Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile,new Dictionary<int,long>(),exit,100));
         // A finite aperture that physically reaches an additional face
