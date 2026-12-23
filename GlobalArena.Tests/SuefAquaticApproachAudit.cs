@@ -89,6 +89,21 @@ internal sealed class SuefAquaticApproachAudit
             }
         }
         Assert.NotEmpty(_coasts);
+        var terminals=SuefRiverMouthApproach.ReadTerminals(world);
+        Assert.Equal(terminals.Contacts.Count,terminals.Contacts.Select(t=>t.Link).Distinct().Count());
+        var actualRivers=world.Rivers.Rivers.ToDictionary(r=>r.Flow.Link);
+        foreach(var terminal in terminals.Contacts)
+        {
+            var river=actualRivers[terminal.Link];
+            Assert.Equal(river.Edge!.Value,terminal.Edge);
+            Assert.Equal(world.Geography.Graph.Nodes[river.Flow.To].Vertex,terminal.Vertex);
+            Assert.Equal(river.Flow.To,world.Geography.Graph.CornerNodes![(terminal.Vertex,terminal.Water)]);
+            Assert.Equal(SuefRiverMouthApproach.Read(world,terminal.Water,terminal.Vertex),terminal.Approach);
+        }
+        var exposedTerminals=terminals.Contacts.Where(t=>t.Approach.RequiresContinuation).ToArray();
+        if(seed==104729UL)
+            Assert.Contains(exposedTerminals,t=>t.Edge.Value==11073UL&&t.Water.Value==3705UL);
+        Console.WriteLine($"GA_MOUTH_TERMINALS seed={seed} model={model} contacts={terminals.Contacts.Count} exposed={exposedTerminals.Length} missing={terminals.MissingReceiver} ambiguous={terminals.AmbiguousReceiver} no_positive_water={terminals.NoPositiveWater}");
         static string Distribution(IEnumerable<long> values)
         {
             var a=values.OrderBy(v=>v).ToArray();
