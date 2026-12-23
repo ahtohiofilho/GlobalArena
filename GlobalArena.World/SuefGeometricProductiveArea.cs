@@ -144,6 +144,62 @@ public static class SuefGeometricProductiveArea
         return Array.AsReadOnly(result);
     }
 
+    // Detached candidate land budget. Wet area is taken verbatim from the
+    // conserved field, using its integer reference-tile face weights.
+    // Apply slope loss only to the remaining dry area. Preserve the
+    // accepted full-tile slope result on unaffected land.
+    public static IReadOnlyList<AreaReading> ReadCandidateArea(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate)
+    {
+        var topology=world.Topology;var geometry=world.Geometry;var relief=world.Relief;
+        var wet=candidate.Support.WetFaces;
+        var soil=candidate.Consumers.Soil;
+        var affected=wet.Where(p=>p.Value.AreaMicro>0).Select(p=>p.Key.Cell).ToHashSet();
+        var result=new AreaReading[topology.Cells.Count];
+        foreach(var cell in topology.Cells)
+        {
+            int i=checked((int)cell.Id.Value-1);
+            if(soil[i].Cell!=cell.Id)throw new InvalidOperationException("Mismatched candidate soil.");
+            // Nominal water tiles remain outside terrestrial production.
+            if(SuefTerrainClassifier.Surface(soil[i].Terrain)!=FoundationFineSurfaceKind.Land)continue;
+            if(!affected.Contains(cell.Id))
+            {
+                int slope=world.SlopeLossMicro[i];
+                result[i]=new(0,Scale,Scale-slope,slope);
+                continue;
+            }
+            var a=V.From(geometry.GetCell(cell.Id).Center);var norm=a.Dot(a);
+            var weights=FaceAreaWeights(topology,geometry,cell.Id);
+            long center=relief.Center(cell.Id),water=0,dry=0;
+            long dryLossNumerator=0;
+            foreach(var eid in cell.IncidentEdgeIds)
+            {
+                var e=topology.Edges[checked((int)eid.Value-1)];
+                var u=V.From(geometry.GetVertex(e.IncidentVertexIds[0]).Position);
+                var v=V.From(geometry.GetVertex(e.IncidentVertexIds[1]).Position);
+                var bank=relief.Bank(eid,cell.Id);
+                var d=u*4-a*4;var step=v-u;
+                var weight=BigInteger.Abs(a.Dot(d.Cross(step)));
+                if(weight.IsZero)throw new InvalidOperationException("Degenerate quantized terrain fan.");
+                var denominator=weight*weight*Length*Length;
+                for(int q=0;q<4;q++)
+                {
+                    var next=d+step;
+                    long submerged=wet.TryGetValue(new(cell.Id,eid,q),out var row)?row.AreaMicro:0;
+                    long remaining=weights[eid][q]-submerged;
+                    if(submerged<0||remaining<0)throw new InvalidOperationException("Invalid wet face budget.");
+                    water+=submerged;dry+=remaining;
+                    dryLossNumerator+=remaining*Face(a,norm,d,next,denominator,center,bank,q);
+                    d=next;
+                }
+            }
+            if(water+dry!=Scale)throw new InvalidOperationException("Unclosed candidate tile budget.");
+            int lost=checked((int)((dryLossNumerator+Scale/2)/Scale));
+            result[i]=new(checked((int)water),checked((int)dry),checked((int)dry)-lost,lost);
+        }
+        return Array.AsReadOnly(result);
+    }
+
     public static IReadOnlyList<int> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief)
     {

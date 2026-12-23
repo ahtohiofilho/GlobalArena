@@ -175,7 +175,7 @@ public sealed class SuefRegionalRoughnessTests
             Console.WriteLine(FormattableString.Invariant($"GA_ROUGHNESS_WORLD seed={seed} model={model} arm={label} land={land.Length} ocean={world.Geography.Ocean.Count} rivers={world.Rivers.Rivers.Count} runoff={world.Retention.Balance.InputRaw} loss={world.Retention.Balance.LossRaw} gain_min={gains.Min():F4} gain_max={gains.Max():F4} height50={Q(land.Select(h),.5):F4} height95={Q(land.Select(h),.95):F4} height_max={land.Max(h):F4} angle_max={land.Max(t=>t.MaximumAngleDegrees):F4} steep30={land.Count(t=>t.MaximumAngleDegrees>30)} steep45={land.Count(t=>t.MaximumAngleDegrees>45)} steep60={land.Count(t=>t.MaximumAngleDegrees>60)} mean_gradient90={Q(land.Select(t=>t.MeanGradient),.9):F4} rock_pct={100*land.Sum(t=>t.HorizontalArea*t.RockFraction)/area:F4} slope_loss_pct={100*land.Sum(t=>t.HorizontalArea*t.SlopeLossFraction)/area:F4} flat_largest={largestFlat} crops={production.Sum(t=>(decimal)t.Crops.Aggregate(0UL,(s,q)=>s+q))} wood={production.Sum(t=>(decimal)t.Wood)} stone={production.Sum(t=>(decimal)t.Stone)} prepare_ms={ms}"));
             _=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedTierHydrology:true);
             AuditRetainedArea(world,label,seed,model);
-            AuditGeometricBalance(world,label,seed,model);
+            AuditGeometricBalance(world,label,seed,model,config.Rules.Production);
             if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
                 AuditReportedFrozenShore(world,label);
         }
@@ -183,7 +183,7 @@ public sealed class SuefRegionalRoughnessTests
         Console.WriteLine($"GA_ROUGHNESS_COMPARE seed={seed} model={model} surface_changed={flips} cells={ordinary.Topology.Cells.Count}");
     }
 
-    private static void AuditGeometricBalance(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    private static void AuditGeometricBalance(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model,SuefPrimaryProductionReferences references)
     {
         var clock=System.Diagnostics.Stopwatch.StartNew();
         var comparison=SuefLakeFaceHypsometry.Compare(world);
@@ -206,7 +206,7 @@ public sealed class SuefRegionalRoughnessTests
             if(b.OutletRaw>0)Assert.Equal(spill[row.Basin],b.LevelSumRaw);
         }
         Console.WriteLine($"GA_LAKE_HYPSOMETRY seed={seed} model={model} arm={arm} basins={comparison.GeometricBasins} fringe_faces={comparison.FringeFaces} fringe_cells={comparison.FringeCells} old_area={comparison.PriorAreaMicro} geometric_area_at_old={comparison.GeometricAreaAtOldLevelsMicro} old_storage={comparison.PriorStorage} geometric_storage_at_old={comparison.GeometricStorageAtOldLevels} old_potential_loss={comparison.PriorPotentialLossRaw} geometric_potential_loss_at_old={comparison.GeometricPotentialLossAtOldLevelsRaw} changed_levels={candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=prior[b.Basin].LevelSumRaw)} changed_outlets={candidate.Basins.Count(b=>b.Balance.OutletRaw!=prior[b.Basin].OutletRaw)} loss_old={previous.LossRaw} loss_candidate={candidate.LossRaw} coast_old={previous.CoastalRaw} coast_candidate={candidate.CoastalRaw} replay_ms={clock.ElapsedMilliseconds}");
-        AuditExpandedSupport(world,comparison,arm,seed,model);
+        AuditExpandedSupport(world,comparison,arm,seed,model,references);
         var consumers=comparison.Consumers;
         Assert.Equal(comparison.Connectivity.Sum(r=>r.AtCandidate.AreaMicro),consumers.CandidateAreaMicro);
         Assert.Equal(consumers.CandidateAreaMicro,consumers.SharedAreaMicro+consumers.SupportOnlyAreaMicro);
@@ -243,7 +243,7 @@ public sealed class SuefRegionalRoughnessTests
     }
 
     private static void AuditExpandedSupport(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison baseline,
-        string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+        string arm,ulong seed,SuefPlanetMorphologyLab.Model model,SuefPrimaryProductionReferences references)
     {
         var clock=System.Diagnostics.Stopwatch.StartNew();
         var expanded=SuefLakeFaceHypsometry.Compare(world,expandWetlands:true);
@@ -270,8 +270,61 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Equal(b.SupplyRaw,b.LossRaw+b.OutletRaw);
             Assert.InRange(b.LossRaw,0,b.PotentialLossRaw);
         }
+        AuditCandidateProduction(world,expanded,references,arm,seed,model);
         var old=baseline.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
         Console.WriteLine($"GA_LAKE_SUPPORT_EXPANSION seed={seed} model={model} arm={arm} added_faces={support.AddedFaces} added_wet_faces={support.AddedWetFaces} added_area={support.AddedAreaMicro} added_storage={support.AddedStorageRaw} wet_faces={support.WetFaces.Count} area_old_support={baseline.Consumers.CandidateAreaMicro} area_expanded={expanded.Consumers.CandidateAreaMicro} omitted_before={baseline.Consumers.OmittedWetlandAreaMicro} omitted_after={expanded.Consumers.OmittedWetlandAreaMicro} support_only={expanded.Consumers.SupportOnlyAreaMicro} projection_only={expanded.Consumers.ProjectionOnlyAreaMicro} other_owner={expanded.Consumers.OtherOwnerFaces} split_basins={expanded.Connectivity.Count(r=>r.AtCandidate.SplitSpillComponents>0)} multi_spill={expanded.Connectivity.Count(r=>r.AtSpill.Components>1)} changed_levels={expanded.Candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=old[b.Basin].LevelSumRaw)} loss_before={baseline.Candidate.LossRaw} loss_after={expanded.Candidate.LossRaw} replay_ms={clock.ElapsedMilliseconds}");
+    }
+
+    private static void AuditCandidateProduction(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,SuefPrimaryProductionReferences references,
+        string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        const int scale=SuefGeometricProductiveArea.Scale;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var areas=SuefGeometricProductiveArea.ReadCandidateArea(world,candidate);
+        var output=SuefTierPrimaryProductionLab.ReadCandidate(world,references,candidate,areas);
+        var prior=SuefTierPrimaryProductionLab.Read(world,references);
+        var wet=candidate.Support.WetFaces.GroupBy(p=>p.Key.Cell)
+            .ToDictionary(g=>g.Key,g=>g.Sum(p=>p.Value.AreaMicro));
+        int affected=0;long wetLand=0,cultivable=0;decimal cropsClimate=0,woodClimate=0,stoneClimate=0;
+        for(int i=0;i<areas.Count;i++)
+        {
+            var t=world.Geography.Tiles[i];var soil=candidate.Consumers.Soil[i];var area=areas[i];
+            bool land=SuefTerrainClassifier.Surface(soil.Terrain)==FoundationFineSurfaceKind.Land;
+            var actual=output[i];
+            if(!land)
+            {
+                Assert.Equal(default(SuefGeometricProductiveArea.AreaReading),area);
+                Assert.All(actual.Crops,q=>Assert.Equal(0UL,q));
+                Assert.Equal(0UL,actual.Wood);Assert.Equal(0UL,actual.Stone);
+                continue;
+            }
+            Assert.Equal(wet.GetValueOrDefault(t.Cell), (long)area.WetMicro);
+            Assert.Equal(scale,area.WetMicro+area.DryMicro);
+            Assert.Equal(area.DryMicro,area.CultivableMicro+area.DrySlopeLossMicro);
+            Assert.InRange(area.CultivableMicro,0,area.DryMicro);
+            var climate=SuefTierPrimaryProductionLab.GeometricTile(references,t.TemperatureRaw,
+                soil.EffectiveMoistureRaw,true,world.SlopeLossMicro[i]);
+            cropsClimate+=climate.Crops.Sum(q=>(decimal)q);
+            woodClimate+=climate.Wood;stoneClimate+=climate.Stone;
+            if(area.WetMicro==0)
+            {
+                Assert.Equal(world.SlopeLossMicro[i],area.DrySlopeLossMicro);
+                Assert.Equal(climate.Crops.ToArray(),actual.Crops.ToArray());
+                Assert.Equal(climate.Wood,actual.Wood);
+                Assert.Equal(climate.Stone,actual.Stone);
+            }
+            else affected++;
+            wetLand+=area.WetMicro;cultivable+=area.CultivableMicro;
+        }
+        // The fully inundated land case must not create exposed stone.
+        var first=world.Geography.Tiles[0];
+        var flooded=SuefTierPrimaryProductionLab.GeometricTileWithArea(references,
+            first.TemperatureRaw,first.MoistureRaw,true,new(scale,0,0,0));
+        Assert.All(flooded.Crops,q=>Assert.Equal(0UL,q));
+        Assert.Equal(0UL,flooded.Wood);Assert.Equal(0UL,flooded.Stone);
+        decimal Crops(IReadOnlyList<SuefTierPrimaryProductionLab.Tile> rows)=>rows.Sum(t=>t.Crops.Sum(q=>(decimal)q));
+        Console.WriteLine(FormattableString.Invariant($"GA_LAKE_PRODUCTIVE_AREA seed={seed} model={model} arm={arm} affected={affected} wet_land={wetLand} cultivable={cultivable} crops_prior={Crops(prior)} crops_climate={cropsClimate} crops_candidate={Crops(output)} wood_prior={prior.Sum(t=>(decimal)t.Wood)} wood_climate={woodClimate} wood_candidate={output.Sum(t=>(decimal)t.Wood)} stone_prior={prior.Sum(t=>(decimal)t.Stone)} stone_climate={stoneClimate} stone_candidate={output.Sum(t=>(decimal)t.Stone)} area_production_ms={clock.ElapsedMilliseconds}"));
     }
 
     private static void AuditRetainedArea(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
