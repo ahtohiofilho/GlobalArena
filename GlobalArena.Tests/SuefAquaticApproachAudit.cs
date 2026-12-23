@@ -101,6 +101,50 @@ internal sealed class SuefAquaticApproachAudit
             Assert.Equal(SuefRiverMouthApproach.Read(world,terminal.Water,terminal.Vertex),terminal.Approach);
         }
         var exposedTerminals=terminals.Contacts.Where(t=>t.Approach.RequiresContinuation).ToArray();
+        int partitioned=0,unresolved=0;
+        foreach(var terminal in exposedTerminals)
+        {
+            var candidate=SuefRiverMouthHydraulicPartition.Read(world,terminal);
+            if(candidate.Geometry is not { } p)
+            {
+                unresolved++;
+                Console.WriteLine($"GA_MOUTH_PARTITION_UNRESOLVED seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} reason={candidate.Kind}");
+                continue;
+            }
+            partitioned++;
+            var old=world.RiverGeometry[terminal.Link];
+            Assert.Equal(old.HeadSumRaw,p.OldEdgeHeadSumRaw);
+            Assert.Equal(old.LengthMicro,p.EdgeRunMicro);
+            Assert.Equal(terminal.Approach.ExposedRunMicro!.Value,p.ExposedRunMicro);
+            Assert.Equal(terminal.Approach.ExposedDropSumRaw,p.MouthHeadSumRaw);
+            Assert.Equal(p.TotalHeadSumRaw,checked(p.EdgeHeadSumRaw+p.MouthHeadSumRaw));
+            Assert.True(p.EdgeHeadSumRaw<=old.HeadSumRaw);
+            // Compare the unchanged directional law at the new gradients.
+            // These are normalized unit rates, NOT allocated half-reach
+            // work or a new admissible mouth transit. Length weighting,
+            // aperture and thermal continuity need their own integration.
+            var active=consumers.Aquatic.Reaches.GetValueOrDefault(terminal.Edge);
+            if(active is null)
+            {
+                Console.WriteLine($"GA_MOUTH_PARTITION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} operational=false edge_run={p.EdgeRunMicro} mouth_run={p.ExposedRunMicro} old_head={p.OldEdgeHeadSumRaw} prior_terminal_head={p.ExistingTerminalHeadSumRaw} edge_head={p.EdgeHeadSumRaw} mouth_head={p.MouthHeadSumRaw}");
+                continue;
+            }
+            FoundationRiverDirectionalRate Quote(long normalizedHead)
+            {
+                var free=FoundationRiverDirectionalFreightPreview.Quote(consumers.Aquatic.SeaRate,normalizedHead);
+                ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(active.Flow,normalizedHead,
+                    active.ThermalAvailabilityMicro,consumers.Aquatic.SeaRate);
+                return new(checked(free.DownstreamUnitCostMicro+extra),checked(free.UpstreamUnitCostMicro+extra));
+            }
+            var original=Quote(old.UnitLengthHeadSumRaw);
+            Assert.Equal(active.Rate,original);
+            var edgeRate=Quote(p.EdgeUnitHeadSumRaw);
+            var mouthRate=Quote(p.MouthUnitHeadSumRaw);
+            Console.WriteLine($"GA_MOUTH_PARTITION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} operational=true edge_run={p.EdgeRunMicro} mouth_run={p.ExposedRunMicro} old_head={p.OldEdgeHeadSumRaw} prior_terminal_head={p.ExistingTerminalHeadSumRaw} edge_head={p.EdgeHeadSumRaw} mouth_head={p.MouthHeadSumRaw} old_gradient={old.UnitLengthHeadSumRaw} edge_gradient={p.EdgeUnitHeadSumRaw} mouth_gradient={p.MouthUnitHeadSumRaw} old_down={original.DownstreamUnitCostMicro} old_up={original.UpstreamUnitCostMicro} edge_down={edgeRate.DownstreamUnitCostMicro} edge_up={edgeRate.UpstreamUnitCostMicro} mouth_down={mouthRate.DownstreamUnitCostMicro} mouth_up={mouthRate.UpstreamUnitCostMicro}");
+        }
+        Assert.Equal(exposedTerminals.Length,partitioned+unresolved);
+        if(seed==104729UL)Assert.True(partitioned>0);
+        Console.WriteLine($"GA_MOUTH_PARTITION_TOTAL seed={seed} model={model} resolved={partitioned} unresolved={unresolved}");
         if(seed==104729UL)
             Assert.Contains(exposedTerminals,t=>t.Edge.Value==11073UL&&t.Water.Value==3705UL);
         Console.WriteLine($"GA_MOUTH_TERMINALS seed={seed} model={model} contacts={terminals.Contacts.Count} exposed={exposedTerminals.Length} missing={terminals.MissingReceiver} ambiguous={terminals.AmbiguousReceiver} no_positive_water={terminals.NoPositiveWater}");
