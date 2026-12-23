@@ -78,8 +78,8 @@ public static class SuefGeometricProductiveArea
             if(world.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
             if(!affected.Contains(cell.Id))
             {
-                int slope=world.SlopeLossMicro[index];
-                result[index]=new(0,Scale,Scale-slope,slope);
+                int priorSlope=world.SlopeLossMicro[index];
+                result[index]=new(0,Scale,Scale-priorSlope,priorSlope);
                 continue;
             }
             var a=V.From(geometry.GetCell(cell.Id).Center);var norm=a.Dot(a);
