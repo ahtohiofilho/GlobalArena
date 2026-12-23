@@ -196,14 +196,22 @@ internal sealed class SuefInteriorWaterTransit
     internal sealed record ShorelineReceipt(ulong CargoMicro,long WidthPico,
         IReadOnlyList<ChannelCargo> Channels,IReadOnlyList<Load> OceanLoads);
 
-    internal ShorelineReceipt? AllocateShoreline(StrategicCellId through,StrategicCellId to,
-        IReadOnlyDictionary<int,long> contacts,long interfaceWidthPico,ulong cargo,bool towardOcean)
+    internal SuefMouthReceivingWater.Certificate? QuoteShoreline(StrategicCellId through,StrategicCellId to,
+        IReadOnlyDictionary<int,long> contacts,long interfaceWidthPico)
     {
-        if(!_effective||cargo==0)throw new ArgumentException("Require calibrated natural geometry and positive cargo.");
+        if(!_effective)throw new ArgumentException("Require calibrated natural geometry.");
         if(!_world.Tiles.TryGetValue(through,out var tile)||!_borders.TryGetValue((through,to),out var border))
             return null;
         var transit=SuefMouthReceivingWater.Certify(tile,contacts,border,interfaceWidthPico);
-        if(transit.WidthPico<=0)return null;
+        return transit.WidthPico>0?transit:null;
+    }
+
+    internal ShorelineReceipt? AllocateShoreline(StrategicCellId through,StrategicCellId to,
+        IReadOnlyDictionary<int,long> contacts,long interfaceWidthPico,ulong cargo,bool towardOcean)
+    {
+        if(cargo==0)throw new ArgumentException("Require positive cargo.");
+        var transit=QuoteShoreline(through,to,contacts,interfaceWidthPico);
+        if(transit is null)return null;
         // Same width-proportional largest-remainder law as ordinary
         // open water; reverse the SAME canonical paths for counterflow.
         var amounts=new ulong[transit.Channels.Count];
