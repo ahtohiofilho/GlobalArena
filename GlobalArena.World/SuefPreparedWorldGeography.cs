@@ -32,7 +32,7 @@ public sealed class SuefPreparedWorldGeography
     {
         Surface=surface; PhysicalIdentity=physical; RegionalTopology=regions;
         Boards=boards; Sha256Hex=digest;
-        _physicalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(surface.Source.World.PhysicalTopology));
+        _physicalGeometry=new(()=>{using var timing=SuefPreparationProfiler.Measure("lazy.physical_geometry");return StrategicSphericalGeometryGenerator.Generate(surface.Source.World.PhysicalTopology);});
         _regionalGeometry=new(()=>StrategicSphericalGeometryGenerator.Generate(regions));
         _naturalEnergy=new(()=>SuefNaturalEnergyGeography.Generate(Surface,PhysicalGeometry));
     }
@@ -48,14 +48,20 @@ public sealed class SuefPreparedWorldGeography
         if (!regionalParameters.IsValid ||
             regionalParameters.StrategicCellCount>=fine.Parameters.StrategicCellCount)
             throw new ArgumentException("SUEF regions must be coarser than physical geography.",nameof(regionalParameters));
-        var physical=SuefPhysicalGeographySignature.Compute(surface);
-        var regions=GoldbergStrategicTopologyGenerator.Generate(regionalParameters);
-        var boards=SuefGeometricIncidenceProbe.BoardTiles(fine,regions,
-            regions.Cells.Select(c=>c.Id).ToArray());
+        SuefPhysicalGeographyIdentity physical;
+        using(SuefPreparationProfiler.Measure("donor.physical_signature"))
+            physical=SuefPhysicalGeographySignature.Compute(surface);
+        StrategicTopology regions;
+        using(SuefPreparationProfiler.Measure("donor.regional_topology"))
+            regions=GoldbergStrategicTopologyGenerator.Generate(regionalParameters);
+        IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards;
+        using(SuefPreparationProfiler.Measure("donor.regional_boards"))
+            boards=SuefGeometricIncidenceProbe.BoardTiles(fine,regions,regions.Cells.Select(c=>c.Id).ToArray());
         if (boards.Count!=regions.Cells.Count || boards.Values.Any(b=>b.Count==0) ||
             boards.Values.SelectMany(b=>b).Distinct().Count()!=fine.Cells.Count)
             throw new InvalidOperationException("Incomplete positive-area regional coverage.");
 
+        using var digestTiming=SuefPreparationProfiler.Measure("donor.regional_signature");
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void U(ulong value)
         {
