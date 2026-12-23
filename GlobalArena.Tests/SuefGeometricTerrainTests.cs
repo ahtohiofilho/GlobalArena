@@ -284,6 +284,7 @@ public sealed class SuefGeometricTerrainTests
         Assert.Same(read,world.GeometricTerrain);
         Assert.Equal(read.Count,world.RockFractionMicro.Count);
         Assert.Equal(world.RockFractionMicro.ToArray(),SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray());
+        Assert.Equal(HistoricalBigIntegerProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray(),world.RockFractionMicro.ToArray());
         for(int i=0;i<read.Count;i++)
         {
             Assert.InRange(world.RockFractionMicro[i],0,SuefGeometricProductiveArea.Scale);
