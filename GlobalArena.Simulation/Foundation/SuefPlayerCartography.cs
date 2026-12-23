@@ -90,6 +90,8 @@ internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     internal long? RelativeElevationRaw {get;init;}
     // Actual candidate water level, relative to sea. Null for land or legacy relief.
     internal double? RelativeWaterLevelRaw {get;init;}
+    // Retained inland water is distinct from the ocean datum.
+    internal bool RetainedLake {get;init;}
     internal SuefLandCoverReading? LandCover {get;init;}
     internal IReadOnlyList<SuefMapReliefBank> ReliefBanks {get;init;}=Array.Empty<SuefMapReliefBank>();
 }
@@ -311,7 +313,7 @@ internal sealed class SuefPlayerCartography
                 // the explicit review flag without fog; never fake scouting.
                 var state=new SuefPlayerTile(id,_recomposed is { } actual?
                     actual.Soil[checked((int)c.Id.Value-1)].Terrain:_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),LandCover=LandCover(c.Id),ReliefBanks=Banks(c.Id)};
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),RetainedLake=_recomposed is not null&&_retainedWaterLevels.ContainsKey(c.Id),LandCover=LandCover(c.Id),ReliefBanks=Banks(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
@@ -388,7 +390,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),LandCover=LandCover(id),ReliefBanks=Banks(id)};
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),RetainedLake=_recomposed is not null&&_retainedWaterLevels.ContainsKey(id),LandCover=LandCover(id),ReliefBanks=Banks(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{
