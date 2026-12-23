@@ -268,6 +268,12 @@ public sealed class SuefRecomposedPlayerSessionTests
         var two=review with {Tiles=Array.AsReadOnly(new[]{iceRow,landRow})};
         var localFringe=new SuefScopedRelief(two).LakeFringe;
         Assert.All(Enumerable.Range(0,4),q=>Assert.True(localFringe.ContainsKey(new(land,edge,q))));
+        // Same physical elevations, but no common hydraulic basin:
+        // sub-stage geometry alone must never admit the upstream stage.
+        var foreignLand=landRow with {ReliefBanks=Array.AsReadOnly(landRow.ReliefBanks
+            .Select(b=>b with {FromBasin=null,ToBasin=null}).ToArray())};
+        var foreign=two with {Tiles=Array.AsReadOnly(new[]{iceRow,foreignLand})};
+        Assert.Empty(new SuefScopedRelief(foreign).LakeFringe);
         Console.WriteLine($"GA_LAKE_FRINGE roughness={regionalRoughness} faces={scoped.LakeFringe.Count} land_cells={scoped.LakeFringe.Keys.Select(k=>k.Cell).Distinct().Count()} target_faces={scoped.LakeFringe.Keys.Count(k=>k.Cell==land)} stage={iceRow.RelativeWaterLevelRaw} scoped=true");
         Assert.Equal(normal.ProductiveAssets.ToArray(),review.ProductiveAssets.ToArray());
         Assert.Equal(normal.EdgeAssets.ToArray(),review.EdgeAssets.ToArray());
