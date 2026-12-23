@@ -67,6 +67,9 @@ public sealed class SuefRegionalRoughnessTests
         var faces=new[]{new SuefLakeFaceHypsometry.Face(0,100,100,500_000),
             new SuefLakeFaceHypsometry.Face(0,100,100,500_000)};
         var passages=new[]{new SuefLakeStageConnectivity.Passage(0,1,100,100,100,100)};
+        Assert.Equal(new[]{true,true},SuefLakeStageConnectivity.Reachable(faces,passages,new[]{0},150).ToArray());
+        Assert.Equal(new[]{true,false},SuefLakeStageConnectivity.Reachable(faces,passages,new[]{0},100).ToArray());
+        Assert.Equal(new[]{false,false},SuefLakeStageConnectivity.Reachable(faces,passages,new[]{0},0).ToArray());
         var full=SuefLakeStageConnectivity.Measure(faces,passages,150,150);
         Assert.Equal(1,full.Components);
         Assert.Equal(0,full.SplitSpillComponents);
@@ -203,6 +206,7 @@ public sealed class SuefRegionalRoughnessTests
             if(b.OutletRaw>0)Assert.Equal(spill[row.Basin],b.LevelSumRaw);
         }
         Console.WriteLine($"GA_LAKE_HYPSOMETRY seed={seed} model={model} arm={arm} basins={comparison.GeometricBasins} fringe_faces={comparison.FringeFaces} fringe_cells={comparison.FringeCells} old_area={comparison.PriorAreaMicro} geometric_area_at_old={comparison.GeometricAreaAtOldLevelsMicro} old_storage={comparison.PriorStorage} geometric_storage_at_old={comparison.GeometricStorageAtOldLevels} old_potential_loss={comparison.PriorPotentialLossRaw} geometric_potential_loss_at_old={comparison.GeometricPotentialLossAtOldLevelsRaw} changed_levels={candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=prior[b.Basin].LevelSumRaw)} changed_outlets={candidate.Basins.Count(b=>b.Balance.OutletRaw!=prior[b.Basin].OutletRaw)} loss_old={previous.LossRaw} loss_candidate={candidate.LossRaw} coast_old={previous.CoastalRaw} coast_candidate={candidate.CoastalRaw} replay_ms={clock.ElapsedMilliseconds}");
+        AuditExpandedSupport(world,comparison,arm,seed,model);
         var consumers=comparison.Consumers;
         Assert.Equal(comparison.Connectivity.Sum(r=>r.AtCandidate.AreaMicro),consumers.CandidateAreaMicro);
         Assert.Equal(consumers.CandidateAreaMicro,consumers.SharedAreaMicro+consumers.SupportOnlyAreaMicro);
@@ -236,6 +240,38 @@ public sealed class SuefRegionalRoughnessTests
             var before=prior[basin];var after=candidate.Basins.Single(b=>b.Basin==basin).Balance;
             Console.WriteLine($"GA_LAKE_HYPSOMETRY_TARGET arm={arm} basin={basin} stage_old={before.LevelSumRaw} stage_candidate={after.LevelSumRaw} area_old={before.AreaMicro} area_candidate={after.AreaMicro} storage_old={before.StorageSumRaw} storage_candidate={after.StorageSumRaw} loss_old={before.LossRaw} loss_candidate={after.LossRaw}");
         }
+    }
+
+    private static void AuditExpandedSupport(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison baseline,
+        string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var expanded=SuefLakeFaceHypsometry.Compare(world,expandWetlands:true);
+        var support=expanded.Support;
+        Assert.Equal(baseline.GeometricBasins,expanded.GeometricBasins);
+        Assert.Equal(baseline.Candidate.InputRaw,expanded.Candidate.InputRaw);
+        Assert.Equal(expanded.Candidate.InputRaw,expanded.Candidate.LossRaw+expanded.Candidate.CoastalRaw);
+        Assert.True(expanded.GeometricAreaAtOldLevelsMicro>=baseline.GeometricAreaAtOldLevelsMicro);
+        Assert.True(expanded.GeometricStorageAtOldLevels>=baseline.GeometricStorageAtOldLevels);
+        Assert.Equal(expanded.Connectivity.Sum(r=>r.AtCandidate.AreaMicro),support.WetFaces.Values.Sum(r=>r.AreaMicro));
+        Assert.Equal(expanded.Connectivity.Sum(r=>r.AtCandidate.StorageRaw),support.WetFaces.Values.Sum(r=>r.StorageSumRaw));
+        Assert.Equal(expanded.Connectivity.Sum(r=>r.AtCandidate.WetFaces),support.WetFaces.Count);
+        Assert.InRange(support.AddedWetFaces,0,support.AddedFaces);
+        Assert.InRange(support.AddedAreaMicro,0L,expanded.Consumers.CandidateAreaMicro);
+        var stages=expanded.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
+        foreach(var row in support.WetFaces)
+        {
+            Assert.False(world.Geography.Ocean.Contains(row.Key.Cell));
+            Assert.Equal(stages[row.Value.Basin].LevelSumRaw,row.Value.LevelSumRaw);
+        }
+        foreach(var row in expanded.Candidate.Basins)
+        {
+            var b=row.Balance;
+            Assert.Equal(b.SupplyRaw,b.LossRaw+b.OutletRaw);
+            Assert.InRange(b.LossRaw,0,b.PotentialLossRaw);
+        }
+        var old=baseline.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
+        Console.WriteLine($"GA_LAKE_SUPPORT_EXPANSION seed={seed} model={model} arm={arm} added_faces={support.AddedFaces} added_wet_faces={support.AddedWetFaces} added_area={support.AddedAreaMicro} added_storage={support.AddedStorageRaw} wet_faces={support.WetFaces.Count} area_old_support={baseline.Consumers.CandidateAreaMicro} area_expanded={expanded.Consumers.CandidateAreaMicro} omitted_before={baseline.Consumers.OmittedWetlandAreaMicro} omitted_after={expanded.Consumers.OmittedWetlandAreaMicro} support_only={expanded.Consumers.SupportOnlyAreaMicro} projection_only={expanded.Consumers.ProjectionOnlyAreaMicro} other_owner={expanded.Consumers.OtherOwnerFaces} split_basins={expanded.Connectivity.Count(r=>r.AtCandidate.SplitSpillComponents>0)} multi_spill={expanded.Connectivity.Count(r=>r.AtSpill.Components>1)} changed_levels={expanded.Candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=old[b.Basin].LevelSumRaw)} loss_before={baseline.Candidate.LossRaw} loss_after={expanded.Candidate.LossRaw} replay_ms={clock.ElapsedMilliseconds}");
     }
 
     private static void AuditRetainedArea(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
