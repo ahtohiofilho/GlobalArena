@@ -163,6 +163,59 @@ public sealed class SuefPlanetPreparationPerformanceTests
     }
 
     [Fact]
+    public void AquaticIntegrationReusePreservesAllSections()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var geometry=world.Geometry;
+        var topology=world.Topology;
+        var relief=world.Relief;
+        void Equivalent(SuefGeometricWater.Reading a,SuefGeometricWater.Reading b)
+        {
+            Assert.Equal(a.Tiles.Count,b.Tiles.Count);Assert.Equal(a.Borders.Count,b.Borders.Count);
+            foreach(var pair in a.Tiles)
+            {
+                var x=pair.Value;var y=b.Tiles[pair.Key];
+                Assert.Equal(x with {Faces=y.Faces,Seams=y.Seams},y);
+                Assert.Equal(x.Faces.ToArray(),y.Faces.ToArray());
+                Assert.Equal(x.Seams.ToArray(),y.Seams.ToArray());
+            }
+            foreach(var pair in a.Borders)
+            {
+                var x=pair.Value;var y=b.Borders[pair.Key];
+                Assert.Equal(x with {Quarters=y.Quarters},y);
+                Assert.Equal(x.Quarters.ToArray(),y.Quarters.ToArray());
+            }
+        }
+        SuefGeometricWater.Reading Read(long? d0,bool optimize)
+            =>SuefGeometricWater.ReadForAudit(topology,geometry,relief,world.Geography,world.Retention,world.Soil,d0,optimize);
+        // Both precisions retain every face, seam and border field.
+        // Same immutable donor and geometry; warm both paths before timing.
+        Equivalent(Read(null,false),Read(null,true));
+        const long reference=10_000;
+        Equivalent(Read(reference,false),Read(reference,true));
+        var oldTimes=new List<long>();var newTimes=new List<long>();
+        for(int i=0;i<3;i++)
+        {
+            SuefGeometricWater.Reading? first=null;
+            foreach(bool optimize in i%2==0?new[]{false,true}:new[]{true,false})
+            {
+                long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+                var reading=Read(reference,optimize);
+                long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                (optimize?newTimes:oldTimes).Add(elapsed);
+                Console.WriteLine($"GA_WATER_INTEGRATION sample={i+1} optimized={optimize} elapsed_us={elapsed} thread_alloc_bytes={allocated} tiles={reading.Tiles.Count} borders={reading.Borders.Count}");
+                if(first is null)first=reading;else Equivalent(first,reading);
+            }
+        }
+        Console.WriteLine($"GA_WATER_INTEGRATION_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} parity=true");
+    }
+
+    [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
         VerifyWaterPartitions();
