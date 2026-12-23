@@ -596,8 +596,12 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var split=choice.Resource.Split;
         Assert.Equal(split.RiverDownHalfMicro,profile.ForwardFreeHalfMicro);
         Assert.Equal(split.RiverUpHalfMicro,profile.ReverseFreeHalfMicro);
-        Assert.Equal(SuefAquaticWidthCapacity.ExactForQuanta(choice.Resource.LimitingWidthPico,
-            SuefGeometricWater.EffectiveScale,choice.Resource.Density),profile.FractionalReference!.Value);
+        var inherited=provider.QuoteCommercialReach(choice.River,policy.RiverReferenceFlowRaw,policy.RiverReferenceCargoMicro)!
+            .Profile(half,policy.Sensitivity.RiverMicro);
+        Assert.Equal(inherited.NaturalReferenceCargoMicro,profile.NaturalReferenceCargoMicro);
+        Assert.Equal(inherited.FractionalReference,profile.FractionalReference);
+        var capacity=profile.FractionalReference
+            ??throw new InvalidOperationException("Calibrated river profile must retain its fractional capacity.");
         var opening=shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
         const string unit="GA_SHORELINE_RESOURCE_TEST";
         ulong cargo=profile.NaturalReferenceCargoMicro;
@@ -697,7 +701,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 policy.PenaltyMicro,restored.Memory[seaKey]);
             Assert.Equal(new FoundationWideMoney(checked(learnedRiver+learnedSea-split.OceanHalfMicro))+
                 (i==0?row.ForwardExact:row.ReverseExact),mixed.Additive);
-            Console.WriteLine($"GA_SHORELINE_SHARED river={choice.River.Value} water={choice.Water.Value} sellers={owners.Length} downstream={i==0} cargo={cargo} shared_load={row.ObservedCargoMicro} capacity={profile.FractionalReference.Value.Numerator}/{profile.FractionalReference.Value.Denominator} river_memory={restored.Memory[riverKey]} sea_memory={restored.Memory[seaKey]} surcharge={(i==0?row.ForwardExact:row.ReverseExact).Exact} restored_cost={route.Cost.Exact}");
+            Console.WriteLine($"GA_SHORELINE_SHARED river={choice.River.Value} water={choice.Water.Value} sellers={owners.Length} downstream={i==0} cargo={cargo} shared_load={row.ObservedCargoMicro} capacity={capacity.Numerator}/{capacity.Denominator} river_memory={restored.Memory[riverKey]} sea_memory={restored.Memory[seaKey]} surcharge={(i==0?row.ForwardExact:row.ReverseExact).Exact} restored_cost={route.Cost.Exact}");
         }
     }
 
@@ -825,13 +829,6 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 var terminal=terminals.Contacts.SingleOrDefault(t=>t.Edge==reach.Edge&&t.Water==water);
                 var partition=terminal is null?"NoStrictTerminal":SuefRiverMouthHydraulicPartition.Read(world,terminal).Kind.ToString();
                 bool split=provider.ShorelineSplits().ContainsKey(key);
-                if(terminal is not null&&terminal.Approach.RequiresContinuation)
-                {
-                    var sections=world.RiverSections!;
-                    var samples=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
-                    foreach(var sample in samples)
-                        Console.WriteLine($"GA_SHORELINE_CATALOG_SECTION seed={seed} river={reach.Edge.Value} sample={sample.Index} flow={reach.Flow} first_span={sample.Terrain.First[^1].RunMicro} second_span={sample.Terrain.Second[^1].RunMicro} section_width={sample.Incision?.Section.EffectiveWidthPico} resolved={sample.Incision is not null}");
-                }
                 int otherJoins=world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentEdgeIds
                     .Select(FoundationAquaticLocation.River)
                     .Concat(world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds.Select(FoundationAquaticLocation.Sea))
@@ -857,7 +854,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
         }
         Assert.Equal(seen.Count,direct+exposed+uncovered);
         Assert.Equal(registered.Count,exposed);
-        AuditConnectedMouthBanks(world,seed,37102UL);
+        AuditInheritedMouth(world,consumers,seed,37102UL);
         Console.WriteLine($"GA_SHORELINE_CATALOG seed={seed} model={model} land={landTarget} rivers={consumers.Aquatic.Reaches.Count} admitted={seen.Count} direct={direct} exposed={exposed} uncovered={uncovered} datum={datum} positive_outlet={positiveOutlet}");
     }
 
@@ -922,50 +919,39 @@ public sealed class SuefRecomposedSharedLogisticsTests
         // Actually prepare the remaining supported geography and run
         // the same contact audit; no world replacement or fabricated join.
         _=new SuefAquaticApproachAudit(accepted,seed,model);
-        AuditConnectedMouthBanks(world,seed,32856UL);
+        AuditInheritedMouth(world,accepted,seed,32856UL);
+        AuditInheritedMouth(world,accepted,seed,5111UL);
     }
 
-    private static void AuditConnectedMouthBanks(SuefPreparedFaultWorld world,ulong seed,ulong river)
+    private static void AuditInheritedMouth(SuefPreparedFaultWorld world,SuefPreparedFaultConsumers consumers,ulong seed,ulong river)
     {
         var terminal=Assert.Single(SuefRiverMouthApproach.ReadTerminals(world).Contacts,t=>t.Edge.Value==river);
-        var reference=world.RiverSections!.Calibration;
-        var ordinary=SuefMouthFullFanSection.Read(world,terminal,reference);
-        Assert.Contains(ordinary,s=>s.Incision is null);
-        var extended=SuefMouthFullFanSection.ReadConnectedBanks(world,terminal,reference);
-        var replay=SuefMouthFullFanSection.ReadConnectedBanks(world,terminal,reference);
-        Assert.Equal(ordinary.Count,extended.Count);
-        int recovered=0;
-        for(int i=0;i<ordinary.Count;i++)
+        var partition=SuefRiverMouthHydraulicPartition.Read(world,terminal).Geometry!.Value;
+        var provider=consumers.CreateAquaticAdmission().WaterFreight;
+        var resource=provider.ShorelineResources()[(river,terminal.Water.Value)];
+        var reach=consumers.Aquatic.Reaches[terminal.Edge];
+        var seaRate=consumers.Aquatic.SeaRate;
+        var rate=FoundationRiverDirectionalFreightPreview.Quote(seaRate,partition.TotalUnitHeadSumRaw);
+        ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(reach.Flow,
+            partition.TotalUnitHeadSumRaw,reach.ThermalAvailabilityMicro,seaRate);
+        var expected=new FoundationRiverDirectionalRate(checked(rate.DownstreamUnitCostMicro+extra),
+            checked(rate.UpstreamUnitCostMicro+extra));
+        Assert.Equal(expected,resource.UpstreamCorrection!.Value.Rate);
+        Assert.Equal(SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,expected,seaRate),resource.Split);
+        long inherited=world.RiverSections!.Reaches[terminal.Link].Limiting.Section.EffectiveWidthPico!.Value;
+        Assert.InRange(resource.LimitingWidthPico,1L,inherited);
+        Assert.Equal(2,resource.NaturalContacts.Count);
+        Assert.All(resource.NaturalContacts.Values,w=>Assert.Equal(resource.LimitingWidthPico,w));
+        // Real geometry only: positive natural connectivity is a
+        // separate question from the existence of the fluvial profile.
+        var passages=world.Topology.Cells[checked((int)terminal.Water.Value-1)].AdjacentCellIds
+            .Select(exit=>provider.Interior!.QuoteShoreline(terminal.Water,exit,resource.NaturalContacts,resource.LimitingWidthPico))
+            .Where(c=>c is not null).ToArray();
+        foreach(var passage in passages)
         {
-            var before=ordinary[i];var after=extended[i];
-            Assert.Equal(before.Index,after.Index);
-            Assert.Equal(before.Terrain.First.ToArray(),after.Terrain.First.Take(before.Terrain.First.Count).ToArray());
-            Assert.Equal(before.Terrain.Second.ToArray(),after.Terrain.Second.Take(before.Terrain.Second.Count).ToArray());
-            Assert.Equal(after.Terrain.First.ToArray(),replay[i].Terrain.First.ToArray());
-            Assert.Equal(after.Terrain.Second.ToArray(),replay[i].Terrain.Second.ToArray());
-            Assert.Equal(after.Incision,replay[i].Incision);
-            if(before.Incision is not null)
-            {
-                Assert.Equal(before.Incision,after.Incision);
-                Assert.Equal(before.Terrain.First.Count,after.Terrain.First.Count);
-                Assert.Equal(before.Terrain.Second.Count,after.Terrain.Second.Count);
-            }
-            else if(after.Incision is { } incision)
-            {
-                recovered++;
-                Assert.True(incision.Section.EffectiveWidthPico>0);
-                Assert.InRange(incision.FirstWidthMicro,0m,(decimal)after.Terrain.First[^1].RunMicro);
-                Assert.InRange(incision.SecondWidthMicro,0m,(decimal)after.Terrain.Second[^1].RunMicro);
-                var flow=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link).Flow.Raw;
-                decimal expectedArea=(decimal)reference.WidthMicro*reference.DepthMicro*
-                    ((decimal)flow/FoundationSpillNavigation.NavigationReferenceFlowRaw)/2m/1_000_000m;
-                Assert.Equal(expectedArea,incision.TargetAreaMicro);
-            }
-            Console.WriteLine($"GA_MOUTH_CONNECTED_BANKS seed={seed} river={river} sample={before.Index} old_first={before.Terrain.First[^1].RunMicro} old_second={before.Terrain.Second[^1].RunMicro} new_first={after.Terrain.First[^1].RunMicro} new_second={after.Terrain.Second[^1].RunMicro} old_fit={before.Incision is not null} new_fit={after.Incision is not null} effective={after.Incision?.Section.EffectiveWidthPico}");
+            Assert.InRange(passage!.WidthPico,1L,resource.LimitingWidthPico);
+            Assert.Equal(passage.WidthPico,passage.Cut.Sum(c=>c.WidthPico));
         }
-        Console.WriteLine($"GA_MOUTH_CONNECTED_BANKS_TOTAL seed={seed} river={river} recovered={recovered} original_missing={ordinary.Count(s=>s.Incision is null)}");
-        // The detached geometric experiment must make measurable progress
-        // without claiming that unresolved ocean contacts became usable.
-        Assert.True(recovered>0,"Connected terrain must resolve at least one missing transverse station.");
+        Console.WriteLine($"GA_MOUTH_INHERITED_REGRESSION seed={seed} river={river} head={partition.TotalHeadSumRaw} run={partition.TotalRunMicro} gradient={partition.TotalUnitHeadSumRaw} river_width={inherited} gate_width={resource.LimitingWidthPico} positive_outlets={passages.Length}");
     }
 }

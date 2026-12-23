@@ -197,7 +197,7 @@ internal sealed partial class SuefRecomposedFirstPublication
             (provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V9":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V10"):
             (provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V7":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V8"));
         if(policy.ExperimentalShorelineMarket)
-            w.Write("GA-SUEF-EXPERIMENTAL-SHORELINE-PUBLICATION-V1");
+            w.Write("GA-SUEF-EXPERIMENTAL-SHORELINE-PUBLICATION-V2");
         if(provider.PurchasedGrowth is { } price)
         {
             w.Write(price.InitialMoneyMicro);w.Write(growth.Count);

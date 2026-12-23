@@ -603,90 +603,22 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
-    public void MouthDirectionalWorkReplacesExposedFractionRatherThanAddingSeaDistance()
+    public void MouthDirectionalWorkInheritsOneGradientWithoutAddingSeaDistance()
     {
-        // Edge 0.6 GA, radial 0.6 GA, 1/3 of radial exposed.
         var approach=SuefRiverMouthApproach.Measure(600_000,-200_000,400_000);
         var partition=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,300_000,100_000,approach).Geometry!.Value;
-        var before=new FoundationRiverDirectionalRate(20_000,40_000);
-        var edge=new FoundationRiverDirectionalRate(24_000,30_000);
-        var mouth=new FoundationRiverDirectionalRate(22_000,34_000);
-        var work=SuefMouthDirectionalWork.Quote(partition,approach,before,edge,mouth,25_000);
-        Assert.Equal(new SuefMouthDirectionalWork.Direction(45_000,48_000,42_000,43_200),work.Downstream);
-        Assert.Equal(new SuefMouthDirectionalWork.Direction(65_000,58_000,54_000,51_600),work.Upstream);
-        Assert.Equal(work.RadialRunMicro,work.ExposedRunMicro+work.WetRunMicro);
-        // If all rates are equal, splitting the radial leg cannot
-        // introduce additional distance or work.
+        Assert.Equal(800_000L,partition.TotalRunMicro);
+        Assert.Equal(600_000L,partition.TotalHeadSumRaw);
+        Assert.Equal(750_000L,partition.TotalUnitHeadSumRaw);
         var uniform=new FoundationRiverDirectionalRate(25_000,25_000);
-        var flat=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,uniform,25_000);
-        Assert.Equal(flat.Downstream,flat.Upstream);
-        Assert.Equal(flat.Downstream.PreviousHalfMoneyMicro,flat.Downstream.ReclassifiedHalfMoneyMicro);
-        Assert.Equal(flat.Downstream.MetricPreviousHalfMoneyMicro,flat.Downstream.MetricReclassifiedHalfMoneyMicro);
-        // Nonintegral blend: exact 1/3, upward rounded once.
-        var fractional=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,new(25_001,25_002),25_000);
-        Assert.Equal(50_001UL,fractional.Downstream.ReclassifiedHalfMoneyMicro);
-        Assert.Equal(50_001UL,fractional.Upstream.ReclassifiedHalfMoneyMicro);
-        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.Quote(partition with {ExposedRunMicro=300_000},
-            approach,before,edge,mouth,25_000));
-    }
-
-    [Fact]
-    public void MouthTransverseBankRemovesLongitudinalSlope()
-    {
-        // Orthogonal tangent axes, corner vector x, neighbor y.
-        // Quarter point is 3/4 x + 1/4 y. At lambda=1/2
-        // the perpendicular ray hits the center-neighbor quarter ray
-        // at barycentric t=2/3. Length=radius/6 exactly.
-        var center=new SphericalPoint3(0,0,1);
-        var corner=new SphericalPoint3(1,0,0);
-        var neighbor=new SphericalPoint3(0,1,0);
-        var flat=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,900,1,2);
-        Assert.Equal(7_272_727L,flat.RunMicro);
-        Assert.Equal(0L,flat.RiseRaw);
-        var raised=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,1200,1,2);
-        Assert.Equal(flat.RunMicro,raised.RunMicro);
-        Assert.Equal(200L,raised.RiseRaw);
-        var lowered=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,600,1,2);
-        Assert.Equal(-200L,lowered.RiseRaw);
-        var mirrored=SuefMouthTransverseGeometry.MeasureBank(center,corner,new(0,-1,0),0,1200,1200,1,2);
-        Assert.Equal(raised,mirrored);
-        // Near the original corner the limiting boundary switches to
-        // the outside edge instead of the other radial ray.
-        var near=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,1200,9,10);
-        Assert.Equal(4_363_636L,near.RunMicro);
-        Assert.Equal(120L,near.RiseRaw);
-        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefMouthTransverseGeometry.MeasureBank(
-            center,corner,neighbor,0,1200,1200,1,1));
-    }
-
-    [Fact]
-    public void MouthFullFanSectionReusesVClosureAcrossInternalSeams()
-    {
-        var reference=new SuefRiverTransverseGeometry.Reference(10_000,1_000,10_000);
-        long flow=FoundationSpillNavigation.NavigationReferenceFlowRaw;
-        var flat=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(20_000,0)};
-        var subdivided=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0),new(3_000,0),new(20_000,0)};
-        var plain=SuefMouthFullFanSection.Solve(new(flat,flat),flow,reference);
-        var split=SuefMouthFullFanSection.Solve(new(subdivided,flat),flow,reference);
-        Assert.NotNull(plain);Assert.NotNull(split);
-        Assert.InRange(plain!.DepthMicro,1_000m,1_000.000000001m);
-        Assert.InRange(plain.FirstWidthMicro,5_000m,5_000.000000001m);
-        Assert.InRange(Math.Abs(plain.DepthMicro-split!.DepthMicro),0m,0.000000001m);
-        Assert.InRange(Math.Abs(plain.FirstWidthMicro-split.FirstWidthMicro),0m,0.000000001m);
-        Assert.Equal(5m,plain.TargetAreaMicro);
-        var raised=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0),new(3_000,500),new(20_000,500)};
-        var constricted=SuefMouthFullFanSection.Solve(new(raised,flat),flow,reference);
-        var reversed=SuefMouthFullFanSection.Solve(new(flat,raised),flow,reference);
-        Assert.NotNull(constricted);Assert.NotNull(reversed);
-        Assert.True(constricted!.DepthMicro>plain.DepthMicro);
-        Assert.True(constricted.FirstWidthMicro<plain.FirstWidthMicro);
-        Assert.Equal(constricted.DepthMicro,reversed!.DepthMicro);
-        Assert.Equal(constricted.FirstWidthMicro,reversed.SecondWidthMicro);
-        Assert.Equal(constricted.Section,reversed.Section);
-        // The full domain can be insufficient; don't alter flow or
-        // fabricate a bank beyond the last physical profile point.
-        var narrow=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0)};
-        Assert.Null(SuefMouthFullFanSection.Solve(new(narrow,narrow),flow,reference));
+        var flat=SuefMouthDirectionalWork.SplitAtShoreline(approach,uniform,25_000);
+        Assert.Equal(50_000UL,flat.DownHalfMicro);
+        Assert.Equal(flat.DownHalfMicro,flat.UpHalfMicro);
+        Assert.Equal(400_000L,flat.OceanDistanceNumerator);
+        Assert.Equal(600_000L,flat.OceanDistanceDenominator);
+        var fractional=SuefMouthDirectionalWork.SplitAtShoreline(approach,new(25_001,25_002),25_000);
+        Assert.Equal(50_002UL,fractional.DownHalfMicro);
+        Assert.Equal(50_003UL,fractional.UpHalfMicro);
     }
 
     [Fact]
@@ -763,94 +695,24 @@ public sealed class SuefGeometricTerrainTests
     }
 
     [Fact]
-    public void MouthSubmergedDescentUsesSlopeNotDeepestOrProfitableOutlet()
-    {
-        var shallowSteep=new SuefMouthFullFanSection.DescentRay(new(3),2,100,300);
-        var deepGentle=new SuefMouthFullFanSection.DescentRay(new(1),0,1_000,1_000);
-        var tie=new SuefMouthFullFanSection.DescentRay(new(2),4,200,500);
-        var uphill=new SuefMouthFullFanSection.DescentRay(new(4),0,1,90);
-        var rows=new[]{shallowSteep,deepGentle,tie,uphill};
-        // 200/100 == 400/200, canonical physical edge wins.
-        Assert.Equal(tie,SuefMouthFullFanSection.SteepestDescent(100,rows)!.Value);
-        Assert.Equal(tie,SuefMouthFullFanSection.SteepestDescent(100,rows.Reverse())!.Value);
-        Assert.Null(SuefMouthFullFanSection.SteepestDescent(100,new[]{uphill}));
-        Assert.Throws<ArgumentException>(()=>SuefMouthFullFanSection.SteepestDescent(100,
-            new[]{shallowSteep with {RunMicro=0}}));
-    }
-
-    [Fact]
-    public void SubmergedStripAddsOnlyMissingDepthInsidePhysicalFootprint()
-    {
-        var strip=new SuefSubmergedChannelCut.Strip(100,300,new[]{
-            new SuefSubmergedChannelCut.Knot(-100,0),new(0,2000),new(100,0)});
-        const long reference=1000;
-        var a=new SuefSubmergedChannelCut.Point(200,-200,0);
-        var b=new SuefSubmergedChannelCut.Point(200,200,0);
-        var section=SuefSubmergedChannelCut.Measure(strip,a,b,400,reference);
-        long expected=2*SuefGeometricWater.MeasureEffective(100,0,2000,reference).EffectiveWidthPico!.Value;
-        Assert.True(section.IntersectsChannel);
-        Assert.Equal(expected,section.AdditionalEffectivePico);
-        Assert.Equal(section,SuefSubmergedChannelCut.Measure(strip,b,a,400,reference));
-        var deep=SuefSubmergedChannelCut.Measure(strip,a with {DepthSumRaw=3000},
-            b with {DepthSumRaw=3000},400,reference);
-        Assert.True(deep.IntersectsChannel);
-        Assert.Equal(0L,deep.AdditionalEffectivePico);
-        var shallow=SuefSubmergedChannelCut.Measure(strip,a with {DepthSumRaw=1000},
-            b with {DepthSumRaw=1000},400,reference);
-        Assert.InRange(shallow.AdditionalEffectivePico,1L,expected-1);
-        var outside=SuefSubmergedChannelCut.Measure(strip,a with {AlongMicro=400},
-            b with {AlongMicro=400},400,reference);
-        Assert.False(outside.IntersectsChannel);
-        Assert.Equal(0L,outside.AdditionalEffectivePico);
-        var longitudinal=SuefSubmergedChannelCut.Measure(strip,new(0,0,0),new(400,0,0),400,reference);
-        Assert.Equal(SuefGeometricWater.MeasureEffective(200,2000,2000,reference).EffectiveWidthPico!.Value,
-            longitudinal.AdditionalEffectivePico);
-    }
-
-    [Fact]
-    public void SubmergedStripUnionCountsOverlappingDepthOnce()
-    {
-        var strip=new SuefSubmergedChannelCut.Strip(0,400,new[]{
-            new SuefSubmergedChannelCut.Knot(-100,0),new(0,2000),new(100,0)});
-        var a=new SuefSubmergedChannelCut.Point(200,-100,0);
-        var b=new SuefSubmergedChannelCut.Point(200,100,0);
-        var first=new SuefSubmergedChannelCut.Projection(strip,a,b);
-        const long depthReference=1000;
-        var once=SuefSubmergedChannelCut.Measure(strip,a,b,200,depthReference);
-        Assert.Equal(once,SuefSubmergedChannelCut.MeasureUnion(new[]{first,first},200,depthReference));
-        var second=new SuefSubmergedChannelCut.Projection(strip,
-            new(200,-50,0),new(200,150,0));
-        var union=SuefSubmergedChannelCut.MeasureUnion(new[]{first,second},200,depthReference);
-        var alone=SuefSubmergedChannelCut.Measure(strip,second.First,second.Last,200,depthReference);
-        Assert.True(union.AdditionalEffectivePico>once.AdditionalEffectivePico);
-        Assert.True(union.AdditionalEffectivePico<once.AdditionalEffectivePico+alone.AdditionalEffectivePico);
-        Assert.Equal(union,SuefSubmergedChannelCut.MeasureUnion(new[]{second,first},200,depthReference));
-        var deepA=a with {DepthSumRaw=3000};var deepB=b with {DepthSumRaw=3000};
-        var deep=new SuefSubmergedChannelCut.Projection(strip,deepA,deepB);
-        Assert.Equal(0L,SuefSubmergedChannelCut.MeasureUnion(new[]{deep,deep},200,depthReference).AdditionalEffectivePico);
-        Assert.Throws<ArgumentException>(()=>SuefSubmergedChannelCut.MeasureUnion(new[]{first,deep},200,depthReference));
-    }
-
-    [Fact]
     public void MouthCommercialWorkStopsExactlyAtShoreline()
     {
         var edge=new FoundationRiverDirectionalRate(20_000,40_000);
-        var approach=new SuefRiverMouthApproach.Reading(100, -30, 70);
-        var exposed=new FoundationRiverDirectionalRate(10_000,50_000);
-        var split=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,exposed,25_000);
+        var approach=new SuefRiverMouthApproach.Reading(100,-30,70);
+        var split=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,25_000);
         Assert.Equal(70L,split.OceanDistanceNumerator);
         Assert.Equal(100L,split.OceanDistanceDenominator);
         Assert.Equal(17_500UL,split.OceanHalfMicro);
-        Assert.Equal(23_000UL,split.RiverDownHalfMicro);
-        Assert.Equal(55_000UL,split.RiverUpHalfMicro);
-        var other=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,new(1,1),25_000);
+        Assert.Equal(26_000UL,split.RiverDownHalfMicro);
+        Assert.Equal(52_000UL,split.RiverUpHalfMicro);
+        var other=SuefMouthDirectionalWork.SplitAtShoreline(approach,new(1,1),25_000);
         Assert.Equal(split.OceanHalfMicro,other.OceanHalfMicro);
-        var direct=SuefMouthDirectionalWork.SplitAtShoreline(new(100,1,70),edge,default,25_000);
+        var direct=SuefMouthDirectionalWork.SplitAtShoreline(new(100,1,70),edge,25_000);
         Assert.Equal(25_000UL,direct.OceanHalfMicro);
         Assert.Equal(edge.DownstreamUnitCostMicro,direct.RiverDownHalfMicro);
         Assert.Equal(1L,direct.OceanDistanceNumerator);
         Assert.Equal(1L,direct.OceanDistanceDenominator);
-        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,exposed,25_000));
+        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,25_000));
     }
 
     [Fact]
@@ -918,8 +780,8 @@ public sealed class SuefGeometricTerrainTests
             Assert.Equal(pair.First.Faces.ToArray(),pair.Second.Faces.Reverse().ToArray());
         var mouths=new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>
         {
-            {(firstRiver.Value,water.Value),new(new(10,20,5,1,2),new(firstRiver,new(1)),100,100_000_000UL,first)},
-            {(secondRiver.Value,water.Value),new(new(10,20,5,1,2),new(secondRiver,new(2)),100,100_000_000UL,second)}
+            {(firstRiver.Value,water.Value),new(new(10,20,5,1,2),new(firstRiver,new(1)),100,first)},
+            {(secondRiver.Value,water.Value),new(new(10,20,5,1,2),new(secondRiver,new(2)),100,second)}
         };
         var quotes=forward.OceanLoads.Select(load=>new FoundationLogisticsResourceQuote(
             book.Profile(load,1_000_000,500_000,25_000),1,load.CargoMicro,100,100)).ToArray();

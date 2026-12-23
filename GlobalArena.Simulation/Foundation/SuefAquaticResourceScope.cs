@@ -240,11 +240,9 @@ internal sealed class SuefAquaticResourceScope
             var profile=_profiles[resource] with
             {
                 ForwardFreeHalfMicro=resolved.Split.RiverDownHalfMicro,
-                ReverseFreeHalfMicro=resolved.Split.RiverUpHalfMicro,
-                NaturalReferenceCargoMicro=SuefAquaticWidthCapacity.ForQuanta(resolved.LimitingWidthPico,
-                    SuefGeometricWater.EffectiveScale,resolved.Density),
-                FractionalReference=SuefAquaticWidthCapacity.ExactForQuanta(resolved.LimitingWidthPico,
-                    SuefGeometricWater.EffectiveScale,resolved.Density)
+                ReverseFreeHalfMicro=resolved.Split.RiverUpHalfMicro
+                // Capacity and learning reference remain those of the
+                // actual last reach. The ocean gate is not a river section.
             };
             _profiles[resource]=profile;
             // Keep the old flow-based learning reference and the same
