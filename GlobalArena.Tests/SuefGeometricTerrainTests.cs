@@ -871,4 +871,83 @@ public sealed class SuefGeometricTerrainTests
             FoundationMaritimeAutonomyPreview.QuoteFractional(25_000,q/2,10,f,both)+
             FoundationMaritimeAutonomyPreview.Quote(25_000,1,10,f,both));
     }
+
+    [Fact]
+    public void TwoShorelineContactsUseOnlySharedNaturalOceanSeams()
+    {
+        SuefGeometricWater.Section Cut(long width)=>new(width,100,1)
+            {EffectiveWidthPico=width,EffectiveWidthMicro=width};
+        var water=new StrategicCellId(1);
+        var firstRiver=new StrategicEdgeId(7);
+        var secondRiver=new StrategicEdgeId(8);
+        var faces=new[]{
+            new SuefGeometricWater.Face(0,new(2),0,Cut(0)),
+            new SuefGeometricWater.Face(1,new(2),1,Cut(0)),
+            new SuefGeometricWater.Face(2,new(3),0,Cut(0)),
+            new SuefGeometricWater.Face(3,new(3),1,Cut(0))};
+        var tile=new SuefGeometricWater.Tile(water,0,true,faces,
+            new[]{new SuefGeometricWater.Seam(0,2,Cut(20)),new(1,3,Cut(15))});
+        var first=new Dictionary<int,long>{{0,30},{1,40}};
+        var second=new Dictionary<int,long>{{2,40},{3,30}};
+        var certificate=SuefMouthReceivingWater.CertifyBetween(tile,first,100,second,100);
+        Assert.Equal(35L,certificate.WidthPico);
+        Assert.Equal(35L,certificate.Cut.Sum(p=>p.WidthPico));
+        Assert.Equal(35L,certificate.Channels.Sum(p=>p.WidthQuanta));
+        Assert.Equal(12L,SuefMouthReceivingWater.CertifyBetween(tile,first,100,second,12).WidthPico);
+        Assert.Equal(SuefMouthReceivingWater.CutKind.DestinationAperture,
+            Assert.Single(SuefMouthReceivingWater.CertifyBetween(tile,first,100,second,12).Cut).Kind);
+        Assert.Equal(0L,SuefMouthReceivingWater.CertifyBetween(tile,first,100,new Dictionary<int,long>(),100).WidthPico);
+        Assert.Equal(0L,SuefMouthReceivingWater.CertifyBetween(tile with {Open=false},first,100,second,100).WidthPico);
+        Assert.Equal(0L,SuefMouthReceivingWater.CertifyBetween(tile with
+            {Seams=Array.Empty<SuefGeometricWater.Seam>()},first,100,second,100).WidthPico);
+        // Same-face contact does not fabricate a serial ocean seam.
+        var same= SuefMouthReceivingWater.CertifyBetween(tile,new Dictionary<int,long>{{0,10}},20,
+            new Dictionary<int,long>{{0,8}},20);
+        Assert.Equal(8L,same.WidthPico);
+        Assert.Single(Assert.Single(same.Channels).Faces);
+        var geometry=new SuefGeometricWater.Reading(
+            new Dictionary<StrategicCellId,SuefGeometricWater.Tile>{{water,tile}},
+            new Dictionary<StrategicEdgeId,SuefGeometricWater.Border>());
+        var book=new SuefInteriorWaterTransit(geometry,100_000_000UL);
+        var forward=book.AllocateShoreline(water,certificate,101,true);
+        var reverse=book.AllocateShoreline(water,certificate,101,false);
+        Assert.Equal(101UL,forward.Channels.Aggregate(0UL,(sum,ch)=>sum+ch.CargoMicro));
+        Assert.Equal(forward.OceanLoads.ToArray(),reverse.OceanLoads.ToArray());
+        foreach(var pair in forward.Channels.Zip(reverse.Channels))
+            Assert.Equal(pair.First.Faces.ToArray(),pair.Second.Faces.Reverse().ToArray());
+        var mouths=new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>
+        {
+            {(firstRiver.Value,water.Value),new(new(10,20,5,1,2),new(firstRiver,new(1)),100,100_000_000UL,first)},
+            {(secondRiver.Value,water.Value),new(new(10,20,5,1,2),new(secondRiver,new(2)),100,100_000_000UL,second)}
+        };
+        var quotes=forward.OceanLoads.Select(load=>new FoundationLogisticsResourceQuote(
+            book.Profile(load,1_000_000,500_000,25_000),1,load.CargoMicro,100,100)).ToArray();
+        var transit=new SuefShorelineTransit(book,mouths,quotes);
+        var a=FoundationMixedLocation.Water(FoundationAquaticLocation.River(firstRiver));
+        var b=FoundationMixedLocation.Water(FoundationAquaticLocation.River(secondRiver));
+        var at=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(water));
+        Assert.True(transit.Allows(a,at,b));
+        Assert.True(transit.Allows(b,at,a));
+        Assert.False(transit.Allows(a,at,a));
+        Assert.Equal(new FoundationWideMoney(100),transit.Price(a,at,b));
+        Assert.Equal(transit.Price(a,at,b),transit.Price(b,at,a));
+        FoundationMixedDirectedStep Step(FoundationMixedLocation from,FoundationMixedLocation to)=>
+            new(from,to,FoundationMixedFreightLinkKind.Aquatic,null,null,null,null,1,0);
+        FoundationMixedDeliveryReceipt Delivery(FoundationMixedLocation from,FoundationMixedLocation to)=>
+            new(1,new(1U),101,from,to,new[]{Step(from,at),Step(at,to)},0,0);
+        var downstream=Assert.Single(transit.ReadReceipts(new[]{Delivery(a,b)}));
+        var upstream=Assert.Single(transit.ReadReceipts(new[]{Delivery(b,a)}));
+        Assert.Equal(firstRiver,downstream.River);
+        Assert.Equal(secondRiver,downstream.OtherRiver!.Value);
+        Assert.False(downstream.Other.IsValid);
+        Assert.True(downstream.TowardOcean);
+        Assert.False(upstream.TowardOcean);
+        Assert.Equal(forward.OceanLoads.ToArray(),downstream.Allocation.OceanLoads.ToArray());
+        Assert.Equal(downstream.Allocation.OceanLoads.ToArray(),upstream.Allocation.OceanLoads.ToArray());
+        mouths.Remove((secondRiver.Value,water.Value));
+        var missing=new SuefShorelineTransit(book,mouths,quotes);
+        Assert.False(missing.Allows(a,at,b));
+        Assert.False(missing.Allows(b,at,a));
+        Assert.Throws<InvalidOperationException>(()=>missing.ReadReceipts(new[]{Delivery(a,b)}));
+    }
 }
