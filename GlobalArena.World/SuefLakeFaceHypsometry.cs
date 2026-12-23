@@ -45,7 +45,8 @@ public static class SuefLakeFaceHypsometry
     public sealed record Comparison(SuefTierWaterBalanceLab.Result Candidate,int GeometricBasins,
         int FringeFaces,int FringeCells,long GeometricAreaAtOldLevelsMicro,long GeometricStorageAtOldLevels,
         long PriorAreaMicro,long PriorStorage,long PriorPotentialLossRaw,long GeometricPotentialLossAtOldLevelsRaw,
-        IReadOnlyList<SuefLakeStageConnectivity.BasinReading> Connectivity,SuefLakeConsumerReplay.Reading Consumers);
+        IReadOnlyList<SuefLakeStageConnectivity.BasinReading> Connectivity,SuefLakeConsumerReplay.Reading Consumers,
+        SuefLakeSupportExpansion.Reading Support);
 
     public static SuefLakeBalance Solve(long supply,long spill,IReadOnlyList<TileFaces> tiles)
     {
@@ -71,7 +72,7 @@ public static class SuefLakeFaceHypsometry
             tiles.Sum(t=>t.Faces.Sum(f=>f.StorageAt(level))),potential);
     }
 
-    public static Comparison Compare(SuefPreparedFaultWorld world)
+    public static Comparison Compare(SuefPreparedFaultWorld world,bool expandWetlands=false)
     {
         var geo=world.Geography;var topology=world.Topology;
         var legacy=SuefTierRetentionFootprintLab.SpillBands(topology,world.Relief,geo,
@@ -83,6 +84,8 @@ public static class SuefLakeFaceHypsometry
             foreach(var eid in topology.Cells[checked((int)lake.Cell.Value-1)].IncidentEdgeIds)
                 for(int q=0;q<4;q++)support.Add(new(lake.Cell,eid,q),lake.Basin);
         foreach(var row in fringe)support.Add(row.Key,row.Value.Basin);
+        var added=expandWetlands?SuefLakeSupportExpansion.Extend(world,support):
+            new HashSet<SuefRetainedLakeFringe.LakeFace>();
         var byBasin=new Dictionary<int,List<TileFaces>>();
         var geometry=new Dictionary<SuefRetainedLakeFringe.LakeFace,Face>();
         foreach(var cell in support.GroupBy(p=>p.Key.Cell).OrderBy(g=>g.Key.Value))
@@ -126,6 +129,7 @@ public static class SuefLakeFaceHypsometry
         return new(candidate,byBasin.Count,fringe.Count,fringe.Keys.Select(k=>k.Cell).Distinct().Count(),
             area,storage,oldArea,oldStorage,oldLoss,newLoss,
             SuefLakeStageConnectivity.Read(world,support,geometry,candidate),
-            SuefLakeConsumerReplay.Read(world,support,geometry,candidate));
+            SuefLakeConsumerReplay.Read(world,support,geometry,candidate),
+            SuefLakeSupportExpansion.Project(support,geometry,added,candidate));
     }
 }
