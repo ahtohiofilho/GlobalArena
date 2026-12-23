@@ -45,7 +45,7 @@ public static class SuefLakeFaceHypsometry
     public sealed record Comparison(SuefTierWaterBalanceLab.Result Candidate,int GeometricBasins,
         int FringeFaces,int FringeCells,long GeometricAreaAtOldLevelsMicro,long GeometricStorageAtOldLevels,
         long PriorAreaMicro,long PriorStorage,long PriorPotentialLossRaw,long GeometricPotentialLossAtOldLevelsRaw,
-        IReadOnlyList<SuefLakeStageConnectivity.BasinReading> Connectivity);
+        IReadOnlyList<SuefLakeStageConnectivity.BasinReading> Connectivity,SuefLakeConsumerReplay.Reading Consumers);
 
     public static SuefLakeBalance Solve(long supply,long spill,IReadOnlyList<TileFaces> tiles)
     {
@@ -125,6 +125,7 @@ public static class SuefLakeFaceHypsometry
         }
         return new(candidate,byBasin.Count,fringe.Count,fringe.Keys.Select(k=>k.Cell).Distinct().Count(),
             area,storage,oldArea,oldStorage,oldLoss,newLoss,
-            SuefLakeStageConnectivity.Read(world,support,geometry,candidate));
+            SuefLakeStageConnectivity.Read(world,support,geometry,candidate),
+            SuefLakeConsumerReplay.Read(world,support,geometry,candidate));
     }
 }
