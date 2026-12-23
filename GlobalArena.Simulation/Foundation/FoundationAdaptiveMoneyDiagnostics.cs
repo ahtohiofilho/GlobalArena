@@ -6,6 +6,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed class FoundationAdaptiveMoneyDiagnostics : IDisposable
 {
     [ThreadStatic] private static FoundationAdaptiveMoneyDiagnostics? _current;
+    internal static bool Enabled=>_current is not null;
     internal enum Operation { Add, Subtract, Compare, Divide, Import }
     private readonly long[,] _ops=new long[5,3];
     private readonly long[] _labels=new long[3];
