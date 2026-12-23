@@ -47,7 +47,7 @@ internal sealed class SuefScopedRelief
     // actual retained lake; the fringe is a presentation, not a new lake
     // tile, port, productive-area correction or hydrological source.
     internal readonly record struct LakeFace(StrategicCellId Cell,StrategicEdgeId Edge,int Quarter);
-    internal readonly record struct LakeStage(StrategicCellId Source,double LevelRaw,bool Frozen);
+    internal readonly record struct LakeStage(StrategicCellId Source,int Basin,double LevelRaw,bool Frozen);
     private IReadOnlyDictionary<LakeFace,LakeStage>? _lakeFringe;
     internal IReadOnlyDictionary<LakeFace,LakeStage> LakeFringe=>_lakeFringe??=ReadLakeFringe();
 
@@ -70,22 +70,37 @@ internal sealed class SuefScopedRelief
     private IReadOnlyDictionary<LakeFace,LakeStage> ReadLakeFringe()
     {
         var result=new Dictionary<LakeFace,LakeStage>();
-        var pending=new PriorityQueue<(LakeFace Face,LakeStage Stage),(double Level,ulong Source)>();
+        var pending=new PriorityQueue<(LakeFace Face,LakeStage Stage,int Distance),(double Level,int Distance,ulong Source)>();
         bool Land(StrategicCellId id)=>SuefTerrainClassifier.Surface(Tiles[id].State.Terrain)==FoundationFineSurfaceKind.Land;
-        void Push(LakeFace face,LakeStage stage)
+        bool Anchored(SuefMapReliefBank b,LakeStage stage)=>
+            (b.FromBasin==stage.Basin&&b.RelativeHeight.At(0)<stage.LevelRaw)||
+            (b.ToBasin==stage.Basin&&b.RelativeHeight.At(4)<stage.LevelRaw);
+        bool InternalBank(SuefMapReliefBank b,LakeStage stage)=>
+            b.FromBasin==stage.Basin&&b.ToBasin==stage.Basin;
+        void Push(LakeFace face,LakeStage stage,int distance)
         {
-            if(!result.ContainsKey(face))pending.Enqueue((face,stage),(-stage.LevelRaw,stage.Source.Value));
+            // A submerged face is not enough: it must have an anchor
+            // in this actual basin. Do not flood lower downstream terrain
+            // from a higher reservoir that is already spilling.
+            if(!result.ContainsKey(face)&&Anchored(Bank(face.Cell,face.Edge),stage))
+                pending.Enqueue((face,stage,distance),(-stage.LevelRaw,distance,stage.Source.Value));
         }
-        void Across(LakeFace face,LakeStage stage)
+        void Across(LakeFace face,LakeStage stage,int distance)
         {
-            var a=Bank(face.Cell,face.Edge).RelativeHeight;
+            var source=Bank(face.Cell,face.Edge);
+            // Conservative full bank identity. An edge crossing a basin
+            // boundary cannot certify a horizontal retained surface.
+            if(!InternalBank(source,stage))return;
+            var a=source.RelativeHeight;
             foreach(var other in Incident(face.Edge))
             {
                 if(other==face.Cell||!Land(other))continue;
-                var b=Bank(other,face.Edge).RelativeHeight;
+                var target=Bank(other,face.Edge);
+                if(!InternalBank(target,stage))continue;
+                var b=target.RelativeHeight;
                 int q=face.Quarter;
                 if(WetBankOverlap(stage.LevelRaw,a.At(q),a.At(q+1),b.At(q),b.At(q+1)))
-                    Push(new(other,face.Edge,q),stage);
+                    Push(new(other,face.Edge,q),stage,distance);
             }
         }
         // Seed only from disclosed retained lakes, never from a sea-level
@@ -94,15 +109,15 @@ internal sealed class SuefScopedRelief
         foreach(var row in Tiles.OrderBy(p=>p.Key.Value))
         {
             var t=row.Value;
-            if(!t.RetainedLake||t.RelativeWaterLevelRaw is not double level||
+            if(t.RetainedBasin is not int basin||t.RelativeWaterLevelRaw is not double level||
                 t.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater))continue;
-            var stage=new LakeStage(row.Key,level,t.State.Terrain==SuefTerrainKind.FrozenWater);
+            var stage=new LakeStage(row.Key,basin,level,t.State.Terrain==SuefTerrainKind.FrozenWater);
             foreach(var bank in t.ReliefBanks)
-                for(int q=0;q<4;q++)Across(new(row.Key,bank.Edge.FineStrategicEdgeId,q),stage);
+                for(int q=0;q<4;q++)Across(new(row.Key,bank.Edge.FineStrategicEdgeId,q),stage,1);
         }
         while(pending.TryDequeue(out var item,out _))
         {
-            var (face,stage)=item;
+            var (face,stage,distance)=item;
             if(!result.TryAdd(face,stage))continue;
             var tile=Tiles[face.Cell];
             var bank=Bank(face.Cell,face.Edge);
@@ -113,16 +128,17 @@ internal sealed class SuefScopedRelief
                 if(!WetRadial(sample))return;
                 if(nextQuarter is >=0 and <4)
                 {
-                    Push(face with {Quarter=nextQuarter},stage);
+                    Push(face with {Quarter=nextQuarter},stage,distance+1);
                     return;
                 }
+                if((vertex==bank.From?bank.FromBasin:bank.ToBasin)!=stage.Basin)return;
                 var next=tile.ReliefBanks.Single(b=>b.Edge.FineStrategicEdgeId!=face.Edge&&
                     (b.From==vertex||b.To==vertex));
-                Push(new(face.Cell,next.Edge.FineStrategicEdgeId,next.From==vertex?0:3),stage);
+                Push(new(face.Cell,next.Edge.FineStrategicEdgeId,next.From==vertex?0:3),stage,distance+1);
             }
             Around(face.Quarter,face.Quarter-1,bank.From);
             Around(face.Quarter+1,face.Quarter+1,bank.To);
-            Across(face,stage);
+            Across(face,stage,distance+1);
         }
         return new System.Collections.ObjectModel.ReadOnlyDictionary<LakeFace,LakeStage>(result);
     }
