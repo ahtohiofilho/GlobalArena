@@ -215,12 +215,18 @@ public static class FoundationMixedRouteAuditor
                         if(at.Kind==FoundationMixedLocationKind.GroundTile&&
                             at==FoundationMixedLocation.Ground(access.Land)&&step.To==FoundationMixedLocation.Water(access.Water))
                         {
-                            capability=originCapability;distance=0;sea=0;previous=null;
-                            visitedWater.Clear();visitedWater.Add((step.To,null));
+                            capability=originCapability;distance=0;sea=0;
+                            previous=opening.TracksRiverArrival&&step.To.Kind==FoundationMixedLocationKind.SeaTile?at:null;
+                            visitedWater.Clear();visitedWater.Add((step.To,previous));
                         }
                         else if(at==FoundationMixedLocation.Water(access.Water)&&
                             step.To==FoundationMixedLocation.Ground(access.Land)&&visitedLand.Add(step.To)&&capability!=0)
                         {
+                            if(opening.TracksRiverArrival)
+                            {
+                                interior=opening.InteriorPrice(previous,at,step.To);
+                                physical+=interior;
+                            }
                             capability=0;distance=0;sea=0;previous=null;visitedWater.Clear();
                         }
                         else throw new InvalidOperationException("Invalid exact paid terminal.");
