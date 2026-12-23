@@ -13,6 +13,10 @@ public static class SuefMouthReceivingWater
     public sealed record Reading(bool Open,bool PositiveRadialContact,
         IReadOnlyList<int> SourceFaces,IReadOnlyList<Outlet> Outlets);
 
+    public enum CutKind { Aperture,FaceContact,InteriorSeam,BorderQuarter }
+    public sealed record CutPart(CutKind Kind,int FirstFace,int SecondFace,long WidthPico);
+    public sealed record Certificate(long WidthPico,IReadOnlyList<CutPart> Cut);
+
     private static long Width(SuefGeometricWater.Section s)=>
         s.EffectiveWidthPico??throw new ArgumentException("Require calibrated wet cuts.");
 
@@ -30,12 +34,20 @@ public static class SuefMouthReceivingWater
     // limiting mouth aperture. Empty positive overlap is zero contact.
     public static long Corridor(SuefGeometricWater.Tile tile,IReadOnlyDictionary<int,long> sourceWidths,
         SuefGeometricWater.Border exit,long mouthWidthPico)
+        =>Solve(tile,sourceWidths,exit,mouthWidthPico,false).WidthPico;
+
+    public static Certificate Certify(SuefGeometricWater.Tile tile,IReadOnlyDictionary<int,long> sourceWidths,
+        SuefGeometricWater.Border exit,long mouthWidthPico)
+        =>Solve(tile,sourceWidths,exit,mouthWidthPico,true);
+
+    private static Certificate Solve(SuefGeometricWater.Tile tile,IReadOnlyDictionary<int,long> sourceWidths,
+        SuefGeometricWater.Border exit,long mouthWidthPico,bool certify)
     {
         if(mouthWidthPico<=0||sourceWidths.Any(p=>p.Key<0||p.Key>=tile.Faces.Count||p.Value<0)||
             (exit.First!=tile.Cell&&exit.Second!=tile.Cell)||exit.Quarters.Count!=4||
             !tile.Faces.Any(f=>f.Edge==exit.Edge))
             throw new ArgumentException("Require a finite source and incident exit.");
-        if(!tile.Open||!exit.DirectPassage)return 0;
+        if(!tile.Open||!exit.DirectPassage)return new(0,Array.Empty<CutPart>());
         // Separate source gate: two adjacent wet faces must not double
         // the width of the same proposed physical mouth.
         int n=tile.Faces.Count+3,source=n-3,gate=n-2,sink=n-1;
@@ -46,6 +58,7 @@ public static class SuefMouthReceivingWater
             residual[s.First,s.Second]=residual[s.Second,s.First]=Width(s.Cut);
         foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge))
             residual[f.Index,sink]=Math.Min(Width(f.Outer),Width(exit.Quarters[f.Quarter]));
+        var initial=certify?(long[,])residual.Clone():null;
         var parent=new int[n];
         long total=0;
         while(total<mouthWidthPico)
@@ -66,7 +79,36 @@ public static class SuefMouthReceivingWater
             }
             total=checked(total+flow);
         }
-        return total;
+        if(!certify)return new(total,Array.Empty<CutPart>());
+        // Canonical residual reachability gives a minimum cut. Audit
+        // the original capacity of EACH crossing once, including zero
+        // naturally dry cuts in the diagnostic only. No new resources.
+        var reached=new bool[n];reached[source]=true;
+        var remaining=new Queue<int>();remaining.Enqueue(source);
+        while(remaining.TryDequeue(out int u))
+            for(int v=0;v<n;v++)
+                if(!reached[v]&&residual[u,v]>0)
+                {reached[v]=true;remaining.Enqueue(v);}
+        if(reached[sink])throw new InvalidOperationException("Incomplete maximum flow.");
+        var parts=new List<CutPart>();
+        void Crossing(int a,int b,CutKind kind,int first,int second)
+        {
+            if(!reached[a]||reached[b])return;
+            parts.Add(new(kind,first,second,initial![a,b]));
+        }
+        Crossing(source,gate,CutKind.Aperture,-1,-1);
+        foreach(var p in sourceWidths.OrderBy(p=>p.Key))
+            Crossing(gate,p.Key,CutKind.FaceContact,p.Key,-1);
+        foreach(var s in tile.Seams.OrderBy(s=>Math.Min(s.First,s.Second)).ThenBy(s=>Math.Max(s.First,s.Second)))
+        {
+            Crossing(s.First,s.Second,CutKind.InteriorSeam,Math.Min(s.First,s.Second),Math.Max(s.First,s.Second));
+            Crossing(s.Second,s.First,CutKind.InteriorSeam,Math.Min(s.First,s.Second),Math.Max(s.First,s.Second));
+        }
+        foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge).OrderBy(f=>f.Quarter))
+            Crossing(f.Index,sink,CutKind.BorderQuarter,f.Index,f.Quarter);
+        if(parts.Aggregate(0L,(sum,p)=>checked(sum+p.WidthPico))!=total)
+            throw new InvalidOperationException("Minimum cut does not reconcile with maximum flow.");
+        return new(total,parts.AsReadOnly());
     }
 
     public static Reading Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
