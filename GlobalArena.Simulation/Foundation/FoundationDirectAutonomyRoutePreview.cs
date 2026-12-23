@@ -36,6 +36,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
     private readonly bool _exactInputs;
     private readonly ulong _seaDistanceScale;
+    private readonly bool _trackRiverArrival;
     internal readonly record struct SeaMeasure(ulong Distance,ulong FreeHalfMicro);
     private readonly Dictionary<FoundationMixedLocation, List<Arc>> _adj;
     private readonly Dictionary<FoundationMixedLocation,SuefCoastalScaleQuote[]> _scales;
@@ -70,12 +71,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,ulong>? interiorPrice=null,
         Func<FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactRate=null,
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? exactInteriorPrice=null,
-        Func<FoundationSpillMixedLink,SeaMeasure>? exactSeaMeasure=null,ulong seaDistanceScale=1UL)
+        Func<FoundationSpillMixedLink,SeaMeasure>? exactSeaMeasure=null,ulong seaDistanceScale=1UL,bool trackRiverArrival=false)
     {
         if((exactSeaMeasure is null&&seaDistanceScale!=1UL)||
             (exactSeaMeasure is not null&&(exactRate is null||seaDistanceScale!=FoundationMaritimeAutonomyPreview.DistanceScale)))
             throw new ArgumentException("Fractional sea measure requires the scaled exact opening.");
-        _seaDistanceScale=seaDistanceScale;
+        _seaDistanceScale=seaDistanceScale;_trackRiverArrival=trackRiverArrival;
         _seaQuote=seaQuote;_interior=interior;_exactInputs=exactRate is not null||exactInteriorPrice is not null;
         _interiorPrice=exactInteriorPrice??(interiorPrice is null?null:(p,a,b)=>new FoundationWideMoney(interiorPrice(p,a,b)));
         if(_interiorPrice is not null&&interior is null)throw new ArgumentException("Interior price requires continuity.");
@@ -190,11 +191,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
         void Insert(FoundationMixedLocation at, FoundationWideMoney b, ulong d, ulong f, Label? parent, Arc? via,
             SuefCoastalScaleQuote? scale=null,FoundationWideMoney interiorHalfMicro=default)
         {
-            // Only sea-to-sea arrival context is active in this increment.
-            // Keep it across a stationary stop: a stop is not teleportation.
+            // In the shoreline mode distinguish river arrivals from
+            // sea arrivals. Keep physical arrival across stationary stops.
             FoundationMixedLocation? arrival=_interior is null||at.Kind!=FoundationMixedLocationKind.SeaTile?null:
                 scale is not null?parent?.Arrival:
-                parent?.At.Kind==FoundationMixedLocationKind.SeaTile?parent.At:null;
+                parent is not null&&(parent.At.Kind==FoundationMixedLocationKind.SeaTile||
+                    (_trackRiverArrival&&parent.At.Kind==FoundationMixedLocationKind.RiverEdge))?parent.At:null;
             List<Label>? set = null;
             if (at.Kind == FoundationMixedLocationKind.GroundTile)
             {
