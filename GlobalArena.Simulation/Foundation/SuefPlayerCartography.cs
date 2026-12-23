@@ -95,10 +95,14 @@ internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
 }
 internal sealed record SuefMapRegion(StrategicCellId Id,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<PhysicalTacticalTileId> DisclosedTiles);
+// Only a resolved continuation on disclosed receiving terrain. No
+// world reference, hidden bank, hydraulic tier or authority in this row.
+internal sealed record SuefMapMouth(StrategicCellId Water,decimal ShoreFraction);
 internal sealed record SuefMapRiver(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
     StrategicVertexId To,long FlowRaw,SuefRetentionEdgeRole Role)
 {
     internal StrategicCellId? Bank {get;init;}
+    internal SuefMapMouth? Mouth {get;init;}
 }
 internal enum SuefInfrastructurePhase { Draft, Funded, Active }
 internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,SuefInfrastructurePhase Phase);
@@ -149,6 +153,7 @@ internal sealed class SuefPlayerCartography
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
     private readonly SuefPreparedFaultWorld? _recomposed;
     private readonly Dictionary<StrategicEdgeId,SuefMapRiver> _recomposedRivers=new();
+    private readonly Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal> _mouths=new();
     private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
 
     private long? CenterElevation(StrategicCellId id)
@@ -206,6 +211,8 @@ internal sealed class SuefPlayerCartography
                     recomposed.Geography.Graph.Nodes[r.Flow.From].Vertex,
                     recomposed.Geography.Graph.Nodes[r.Flow.To].Vertex,r.Flow.Raw,r.Role)
                     {Bank=recomposed.Geography.Graph.Links[r.Flow.Link].Bank});
+            _mouths=SuefRiverMouthApproach.ReadTerminals(recomposed).Contacts
+                .Where(t=>t.Approach.RequiresContinuation).ToDictionary(t=>t.Edge);
             return;
         }
         var world=geography.Surface.Source.World;
@@ -341,6 +348,19 @@ internal sealed class SuefPlayerCartography
             }).ToArray());
     }
 
+    // Trusted projection boundary: all three participating tiles must
+    // already be disclosed. Never emit an unresolved/hidden recipient.
+    internal SuefMapRiver ProjectMouth(SuefMapRiver river,IReadOnlySet<StrategicCellId> disclosed)
+    {
+        if(_recomposed is null||!_mouths.TryGetValue(river.Edge.FineStrategicEdgeId,out var terminal))
+            return river with {Mouth=null};
+        var edge=_recomposed.Topology.Edges[checked((int)terminal.Edge.Value-1)];
+        if(river.From!=_recomposedRivers[terminal.Edge].From||river.To!=terminal.Vertex||
+            !edge.IncidentCellIds.All(disclosed.Contains)||!disclosed.Contains(terminal.Water))
+            return river with {Mouth=null};
+        return river with {Mouth=new(terminal.Water,terminal.Approach.ShoreFraction!.Value)};
+    }
+
     private SuefPlayerMap ProjectCore(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefEconomicCycle? close)
     {
         riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
@@ -366,7 +386,7 @@ internal sealed class SuefPlayerCartography
             .Distinct().OrderBy(id=>id.Value)
             .Where(id=>topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(disclosed.Contains));
         var rivers=_recomposed is not null?incident.Where(id=>_recomposedRivers.TryGetValue(id,out var row)&&row.FlowRaw>=riverCutoffRaw)
-            .Select(id=>_recomposedRivers[id]).ToArray():incident
+            .Select(id=>ProjectMouth(_recomposedRivers[id],disclosed)).ToArray():incident
             .Distinct().OrderBy(id=>id.Value)
             .Where(id=>_rivers.TryGetValue(id,out var row) && row.Residual.FlowRaw>=riverCutoffRaw &&
                 topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(disclosed.Contains))
