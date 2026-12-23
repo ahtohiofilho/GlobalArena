@@ -29,7 +29,11 @@ public static class SuefMouthFullFanSection
     public enum SubmergedStatus { ResolvedStation,ShorelineUnresolved,NoDeeperPointInRay,BoundaryUnresolved }
     public sealed record SubmergedReading(SubmergedStatus Status,long TargetDepthSumRaw,
         long CenterDepthSumRaw,long? BoundaryDepthSumRaw,long? SubmergedRunMicro,
-        Candidate? CenterSection,Candidate? EndSection,IReadOnlyList<FaceContact> EndContacts);
+        Candidate? CenterSection,Candidate? EndSection,IReadOnlyList<FaceContact> EndContacts)
+    {
+        internal BigInteger EndLambda {get;init;}
+        internal BigInteger EndDenominator {get;init;}
+    }
 
     // Intersect the transverse line with ALL radial seams and outer
     // quarter edges. Project exactly in the center tangent plane using
@@ -353,7 +357,7 @@ public static class SuefMouthFullFanSection
         var contacts=ReadContacts(profile,slices,end,reference,target);
         BigInteger run=(BigInteger)approach.RadialRunMicro*(centerDepth*den-lambda*radialDen)/(radialDen*den);
         return new(SubmergedStatus.ResolvedStation,target,centerDepth,boundaryDepth,checked((long)run),
-            centerSection,end,contacts);
+            centerSection,end,contacts){EndLambda=lambda,EndDenominator=den};
     }
 
     public readonly record struct DescentRay(StrategicEdgeId Edge,int Sample,long RunMicro,long DepthSumRaw);
@@ -430,20 +434,25 @@ public static class SuefMouthFullFanSection
     public sealed record StripReading(StripStatus Status,SuefGeometricWater.Tile? Tile,
         long? AdditionalEffectivePico,int ChangedSeams,long? CandidateWidthPico);
 
-    // First continuous-bed pilot: straight shoreline-to-depth segment
-    // ending at or before the receiving center. Freeze the solved
-    // shoreline cross section along that segment, and excavate only
-    // the difference from the natural bed. Other paths stay unresolved
-    // rather than extrapolating the strip around a bend or across tiles.
+    // Extend the constant shoreline profile over the already resolved
+    // natural path. Straight segments may cross the center; a turn uses
+    // two intersecting strips whose depth union is measured once.
+    // This is a conditional overlay, not a certified bend aperture.
     public static StripReading ReadStraightStrip(SuefPreparedFaultWorld world,
         SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference,
         SubmergedReading submerged)
+        =>ReadChannelStrip(world,terminal,reference,submerged,null);
+
+    public static StripReading ReadChannelStrip(SuefPreparedFaultWorld world,
+        SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference,
+        SubmergedReading submerged,DescentReading? descent)
     {
         StripReading Missing(StripStatus status,long? width=null)=>new(status,null,null,0,width);
         var approach=terminal.Approach;
-        if(submerged.Status!=SubmergedStatus.ResolvedStation||
-            submerged.TargetDepthSumRaw>approach.CenterDepthSumRaw||
-            submerged.SubmergedRunMicro is not >0)
+        bool turning=submerged.Status==SubmergedStatus.NoDeeperPointInRay&&
+            descent?.Status==DescentStatus.ResolvedStation;
+        if(!turning&&(submerged.Status!=SubmergedStatus.ResolvedStation||
+            submerged.SubmergedRunMicro is not >0))
             return Missing(StripStatus.OutsidePilot);
         var tile=world.WaterGeometry.Tiles[terminal.Water];
         if(!tile.Open)return Missing(StripStatus.OutsidePilot);
@@ -472,27 +481,67 @@ public static class SuefMouthFullFanSection
             return Missing(StripStatus.SectionUnresolved);
         BigInteger dry=-(BigInteger)approach.CornerDepthSumRaw;
         BigInteger den=dry+approach.CenterDepthSumRaw;
-        BigInteger lambda=approach.CenterDepthSumRaw-submerged.TargetDepthSumRaw;
         long stage=tile.LevelSumRaw;
-        var endpoint=ReadProfileCore(world,terminal,3,null,
-            new RayStation(2*lambda,2*den,(stage-(BigInteger)submerged.TargetDepthSumRaw)*den));
-        decimal start=(decimal)approach.RadialRunMicro*(decimal)lambda/(decimal)den;
-        decimal end=(decimal)approach.RadialRunMicro*approach.CenterDepthSumRaw/(decimal)den;
-        var strip=new SuefSubmergedChannelCut.Strip(start,end,Array.AsReadOnly(ordered));
-        strip.Validate();
+        var c=V.From(world.Geometry.GetCell(terminal.Water).Center);
+        var v=(V.From(world.Geometry.GetVertex(terminal.Vertex).Position)-c)*4;
+        // Ratio is bounded in a single tile; fixed-point division
+        // avoids overflow converting the unbounded rational operands.
+        static decimal Ratio(BigInteger n,BigInteger d)
+        {
+            BigInteger precision=1_000_000_000;
+            return (decimal)(n*precision/d)/(decimal)precision;
+        }
+        decimal shore=(decimal)approach.RadialRunMicro*approach.CenterDepthSumRaw/(decimal)den;
+        var segments=new List<(V Axis,long Run,SuefSubmergedChannelCut.Strip Strip)>();
+        Profile endpoint;
+        SuefSubmergedChannelCut.Strip endpointStrip;
+        if(turning)
+        {
+            var ray=descent!.Ray!.Value;
+            var edge=world.Topology.Edges[checked((int)ray.Edge.Value-1)];
+            var outgoing=V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position)*(4-ray.Sample)+
+                V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position)*ray.Sample-c*4;
+            BigInteger n=(BigInteger)submerged.TargetDepthSumRaw-approach.CenterDepthSumRaw;
+            BigInteger d=(BigInteger)ray.DepthSumRaw-approach.CenterDepthSumRaw;
+            if(n<=0||n>=d||descent.TurnSection is null||submerged.CenterSection is null)
+                return Missing(StripStatus.SectionUnresolved);
+            // The incoming axis points upstream, the outgoing axis
+            // downstream. Reflect offsets to preserve the same banks
+            // relative to direction of flow.
+            var reflected=ordered.Reverse().Select(k=>k with {OffsetMicro=-k.OffsetMicro}).ToArray();
+            endpoint=ReadProfileCore(world,terminal,3,null,
+                new RayStation(2*n,2*d,(stage-(BigInteger)submerged.TargetDepthSumRaw)*d),outgoing);
+            endpointStrip=new(0,Ratio((BigInteger)ray.RunMicro*n,d),Array.AsReadOnly(reflected));
+            segments.Add((v,approach.RadialRunMicro,new(0,shore,Array.AsReadOnly(ordered))));
+            segments.Add((outgoing,ray.RunMicro,endpointStrip));
+        }
+        else
+        {
+            BigInteger n=submerged.EndLambda,d=submerged.EndDenominator;
+            if(d<=0||(n<0&&submerged.CenterSection is null))return Missing(StripStatus.SectionUnresolved);
+            endpoint=ReadProfileCore(world,terminal,3,null,
+                new RayStation(2*n,2*d,(stage-(BigInteger)submerged.TargetDepthSumRaw)*d));
+            // Retain exact original first-leg decimal convention.
+            decimal start=n>=0?(decimal)approach.RadialRunMicro*(decimal)n/(decimal)d:
+                Ratio((BigInteger)approach.RadialRunMicro*n,d);
+            endpointStrip=new(start,shore,Array.AsReadOnly(ordered));
+            segments.Add((v,approach.RadialRunMicro,endpointStrip));
+        }
+        foreach(var segment in segments)segment.Strip.Validate();
+        var endKnots=endpointStrip.Profile;
         // At the downstream end the *same* strip must fit the natural
         // water pointwise, not merely have an equal integrated width.
         bool Merges(IReadOnlyList<BankPoint> terrain,long width,int sign)
         {
             if(terrain[^1].RunMicro<width)return false;
-            var checks=terrain.Select(p=>p.RunMicro).Concat(ordered.Select(k=>sign*k.OffsetMicro))
+            var checks=terrain.Select(p=>p.RunMicro).Concat(endKnots.Select(k=>sign*k.OffsetMicro))
                 .Where(x=>x>=0&&x<=width).Append(width).Distinct();
             foreach(long x in checks)
             {
                 int i=1;while(terrain[i].RunMicro<x)i++;
                 var a=terrain[i-1];var b=terrain[i];
                 decimal rise=a.RiseRaw+((decimal)b.RiseRaw-a.RiseRaw)*(x-a.RunMicro)/(b.RunMicro-a.RunMicro);
-                if(submerged.TargetDepthSumRaw-2m*rise<strip.Depth(sign*x))return false;
+                if(submerged.TargetDepthSumRaw-2m*rise<endpointStrip.Depth(sign*x))return false;
             }
             return true;
         }
@@ -503,31 +552,35 @@ public static class SuefMouthFullFanSection
                 ordered[i].DepthSumRaw,reference.NavigationDepthMicro).EffectiveWidthPico!.Value);
         long widthPico=Math.Min(stripWidth,candidate.Section.EffectiveWidthPico!.Value);
         if(widthPico<=0)return Missing(StripStatus.SectionUnresolved);
-        if(!Merges(endpoint.First,-ordered[0].OffsetMicro,-1)||
-            !Merges(endpoint.Second,ordered[^1].OffsetMicro,1))
+        if(!Merges(endpoint.First,-endKnots[0].OffsetMicro,-1)||
+            !Merges(endpoint.Second,endKnots[^1].OffsetMicro,1))
             return Missing(StripStatus.EndpointNotMerged,widthPico);
 
-        var c=V.From(world.Geometry.GetCell(terminal.Water).Center);
-        var v=(V.From(world.Geometry.GetVertex(terminal.Vertex).Position)-c)*4;
+        if(submerged.CenterSection is { } incoming)
+            widthPico=Math.Min(widthPico,incoming.Section.EffectiveWidthPico!.Value);
+        if(turning)
+            widthPico=Math.Min(widthPico,descent!.TurnSection!.Section.EffectiveWidthPico!.Value);
         BigInteger norm=c.Dot(c);
         BigInteger Dot(V a,V b)=>a.Dot(b)*norm-a.Dot(c)*b.Dot(c);
-        BigInteger vv=Dot(v,v);
         BigInteger scale=(BigInteger)480*SuefGeometricCrossing.Scale;
         BigInteger unit=(BigInteger)44*SuefGeometricProductiveArea.CoordinateScale;
-        SuefSubmergedChannelCut.Point Project(V q,long height)
+        SuefSubmergedChannelCut.Point Project(V q,long height,V axis,long run)
         {
-            BigInteger y=c.Dot(v.Cross(q));
+            BigInteger vv=Dot(axis,axis);
+            BigInteger y=c.Dot(axis.Cross(q));
             BigInteger square=y*y*scale*scale/(vv*unit*unit);
             long offset=checked((long)Math.Sqrt((double)square));
             while((BigInteger)(offset+1)*(offset+1)<=square)offset++;
             while((BigInteger)offset*offset>square)offset--;
-            // Ratio is bounded in a single tile; decimal conversion
-            // after fixed-point division avoids overflowing decimal.
-            BigInteger precision=1_000_000_000;
-            decimal along=(decimal)(Dot(v,q)*approach.RadialRunMicro*precision/vv)/(decimal)precision;
+            decimal along=Ratio(Dot(axis,q)*run,vv);
             return new(along,offset*y.Sign,checked(stage-2L*height));
         }
-        var center=new SuefSubmergedChannelCut.Point(0,0,approach.CenterDepthSumRaw);
+        SuefSubmergedChannelCut.Reading Measure(V a,long ha,V b,long hb,long run)
+        {
+            var projections=segments.Select(s=>new SuefSubmergedChannelCut.Projection(s.Strip,
+                Project(a,ha,s.Axis,s.Run),Project(b,hb,s.Axis,s.Run))).ToArray();
+            return SuefSubmergedChannelCut.MeasureUnion(projections,run,reference.NavigationDepthMicro);
+        }
         var byFaces=new Dictionary<(int,int),long>();
         var pending=new Dictionary<(ulong,ulong,int),(int Face,long Gain)>();
         var geometry=world.Topology.Cells[checked((int)terminal.Water.Value-1)];
@@ -538,20 +591,18 @@ public static class SuefMouthFullFanSection
             var w=world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
             var qu=V.From(u);var qw=V.From(w);
             var bank=world.Relief.Bank(id,terminal.Water);
-            var points=Enumerable.Range(0,5).Select(i=>Project(qu*(4-i)+qw*i-c*4,bank.At(i))).ToArray();
+            var points=Enumerable.Range(0,5).Select(i=>qu*(4-i)+qw*i-c*4).ToArray();
             long chord=SuefGeometricCrossing.EdgeChordMicro(u,w);
             var gains=new long[5];
             for(int i=0;i<5;i++)
-                gains[i]=SuefSubmergedChannelCut.Measure(strip,center,points[i],
-                    SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(terminal.Water).Center,u,w,i),
-                    reference.NavigationDepthMicro).AdditionalEffectivePico;
+                gains[i]=Measure(c-c,world.Relief.Center(terminal.Water),points[i],bank.At(i),
+                    SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(terminal.Water).Center,u,w,i)).AdditionalEffectivePico;
             for(int i=0;i<4;i++)
             {
                 // This pilot cannot modify an outer edge, even where
                 // it is already wet; no unpaired cross-tile incision.
                 long quarter=chord*(i+1)/4-chord*i/4;
-                if(SuefSubmergedChannelCut.Measure(strip,points[i],points[i+1],quarter,
-                    reference.NavigationDepthMicro).IntersectsChannel)
+                if(Measure(points[i],bank.At(i),points[i+1],bank.At(i+1),quarter).IntersectsChannel)
                     return Missing(StripStatus.BoundaryContact,widthPico);
                 int face=tile.Faces.Single(f=>f.Edge==id&&f.Quarter==i).Index;
                 void Link(int j)
