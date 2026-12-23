@@ -24,6 +24,10 @@ public sealed record FoundationSpillMixedLink(
 
 public sealed record FoundationSpillMixedRoute(ulong CostHalfMicro, IReadOnlyList<FoundationSpillMixedLink> Links)
 {
+    private FoundationWideMoney _cost=new(CostHalfMicro);
+    public ulong CostHalfMicro {get=>_cost.ToUInt64();init=>_cost=new(value);}
+    internal FoundationWideMoney ExactCost {get=>_cost;init=>_cost=value;}
+    public override string ToString()=>$"Route cost={_cost.Exact} links={Links.Count}";
     public ulong ExternalTariffHalfMicro => Links.Aggregate(0UL, (sum, l) => checked(sum + l.SellerTariffHalfMicro));
     public ulong PhysicalHalfMicro => checked(CostHalfMicro - ExternalTariffHalfMicro);
 }

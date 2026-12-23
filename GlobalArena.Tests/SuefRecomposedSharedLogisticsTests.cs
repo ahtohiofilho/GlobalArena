@@ -187,6 +187,50 @@ public sealed class SuefRecomposedSharedLogisticsTests
         }
         var restored=shared.Restore(history.CaptureCheckpoint());
         Assert.Equal(history.CaptureCheckpoint().Profiles.ToArray(),restored.CaptureCheckpoint().Profiles.ToArray());
+        // Controlled market inputs on the actual admitted shores. Unlike
+        // the prior forced voyage, the allocator chooses every delivery.
+        var item=policy.Cargo.Commodities.First();
+        const ulong goods=1_000_000UL;
+        var demand=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(candidate.Left),owners[0],item,1,goods),
+            new FoundationPhysicalCommodityDemandLine(Tile(candidate.Right),owners[1],item,1,100UL*goods)};
+        var lots=new[]{
+            new FoundationPhysicalSupplyLot(Tile(candidate.Left),owners[0],PhysicalWorkerOccupation.Agriculture,item,1,goods),
+            new FoundationPhysicalSupplyLot(Tile(candidate.Right),owners[1],PhysicalWorkerOccupation.Agriculture,item,1,goods)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demand,demand.Select(d=>
+            new FoundationPhysicalCommodityMarketDemand(d.Tile,d.Commodity,d.WorkerCount,d.DemandMicro)).ToArray(),
+            lots,policy.Cargo.Commodities,2,101UL*goods,2UL*goods);
+        var taxes=owners.ToDictionary(o=>o,_=>0U);
+        var marketOpening=shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
+        var close=SuefEconomicClose.EvaluateExact(marketOpening,market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
+        Assert.Equal(2UL*goods,close.Market.SoldGoodsMicro);
+        Assert.Equal(close.Market.GrossScaled,close.Market.FreightScaled+close.Market.TreasuryCreditScaled);
+        Assert.All(close.Accounting.Lines,l=>Assert.True(l.SellerNetScaled.Sign>=0));
+        Assert.All(close.Market.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
+        if(extreme)
+        {
+            Assert.Equal(0UL,close.Market.RemoteGoodsMicro);
+            Assert.All(close.Market.Sales,s=>Assert.Equal(s.Source,s.Destination));
+            Assert.All(close.Market.RouteAudits,a=>Assert.Empty(a.InteriorTransits));
+            Assert.All(close.NextAquaticHistory.Quotes,q=>Assert.Equal(0UL,q.ObservedCargoMicro));
+            Assert.All(close.NextAquaticHistory.Quotes,q=>Assert.False(q.HasSurcharge));
+            var recovered=shared.Restore(close.NextAquaticHistory.CaptureCheckpoint());
+            var reopened=shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,recovered,0U);
+            var recovery=SuefEconomicClose.EvaluateExact(reopened,market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
+            Assert.Equal(2UL*goods,recovery.Market.SoldGoodsMicro);
+            Assert.True(recovery.Market.RemoteGoodsMicro>0);
+            Console.WriteLine($"GA_WIDE_MARKET_CLOSE tile={candidate.Middle.Value} sold={close.Market.SoldGoodsMicro} remote={close.Market.RemoteGoodsMicro} recovered_remote={recovery.Market.RemoteGoodsMicro} credits={close.Market.TreasuryCreditScaled} idle=true");
+        }
+        else
+        {
+            var conventional=shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
+            var oldClose=SuefEconomicClose.Evaluate(conventional,market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
+            Assert.Equal(oldClose.Accounting.Lines.ToArray(),close.Accounting.Lines.ToArray());
+            Assert.Equal(oldClose.Accounting.Accounts.ToArray(),close.Accounting.Accounts.ToArray());
+            Assert.Equal(oldClose.Market.MarketTotals.ToArray(),close.Market.MarketTotals.ToArray());
+            Assert.Equal(oldClose.NextAquaticHistory.Quotes.ToArray(),close.NextAquaticHistory.Quotes.ToArray());
+            Console.WriteLine($"GA_EXACT_MARKET_PARITY calibrated={calibrated} sold={close.Market.SoldGoodsMicro} remote={close.Market.RemoteGoodsMicro} parity=true");
+        }
         if(extreme)
         {
             // Same actual audited voyages as the ordinary calibrated
