@@ -65,7 +65,13 @@ internal sealed class SuefPreparedFaultConsumers
         }
         if(Logistics.UnresolvedCoasts.Count!=0||Logistics.ParallelRivers.Count!=0||Aquatic.Unsupported.Count!=0||
             world.Rivers.VerticalWitnesses.Count!=0)
-            throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities.");
+            throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities. "+
+                $"unresolved_coasts={Logistics.UnresolvedCoasts.Count} parallel_rivers={Logistics.ParallelRivers.Count} "+
+                $"unsupported_aquatic={Aquatic.Unsupported.Count} vertical_witnesses={world.Rivers.VerticalWitnesses.Count}; "+
+                $"coast_edges={string.Join(",",Logistics.UnresolvedCoasts.Select(e=>e.Value))}; "+
+                $"parallel_edges={string.Join(",",Logistics.ParallelRivers.Select(e=>e.Value))}; "+
+                $"unsupported_edges={string.Join(",",Aquatic.Unsupported.Select(e=>e.Value))}; "+
+                $"vertical_links={string.Join(",",world.Rivers.VerticalWitnesses.Select(r=>r.Flow.Link))}");
     }
 }
 
