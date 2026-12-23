@@ -369,6 +369,34 @@ public sealed class SuefRecomposedFirstPublicationTests
                     shadowGraph.Links.Select(l=>(l.A,l.B,l.Kind,l.PortAccess,l.InventoryEdge,l.InfrastructureOwner,l.SellerTariffHalfMicro)).ToArray());
                 Assert.Equal(controlGraph.Seller,shadowGraph.Seller);
             }
+            if(seed==104729UL&&publication.State.Revision==3UL)
+            {
+                // Prior shadow rejected this actual control-market
+                // voyage merely because it was already wet at the
+                // junction, rather than an exposed river continuation.
+                var directRiver=new StrategicEdgeId(67920);
+                var receivingWater=new StrategicCellId(22609);
+                var exitingWater=new StrategicCellId(22637);
+                var freight=consumers.CreateAquaticAdmission().WaterFreight;
+                var contact=freight.ReadDirectWetRiverContact(directRiver,receivingWater);
+                Assert.NotNull(contact);
+                Assert.Equal(2,contact.NaturalContacts.Count);
+                Assert.All(contact.NaturalContacts.Values,w=>Assert.Equal(contact.LimitingWidthPico,w));
+                var directPassage=freight.Interior!.QuoteShoreline(receivingWater,exitingWater,
+                    contact.NaturalContacts,contact.LimitingWidthPico);
+                Assert.NotNull(directPassage);
+                var riverLocation=FoundationMixedLocation.Water(FoundationAquaticLocation.River(directRiver));
+                var receivingLocation=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(receivingWater));
+                var exitingLocation=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(exitingWater));
+                var directService=openingShadow.Sellers[owner];
+                var directLink=Assert.Single(directService.Graph.Links,l=>
+                    (l.A==riverLocation&&l.B==receivingLocation)||(l.B==riverLocation&&l.A==receivingLocation));
+                Assert.Equal(FoundationMaritimeAutonomyPreview.DistanceScale,directService.MeasureSea(directLink).Distance);
+                Assert.Equal(directService.SeaReference,directService.MeasureSea(directLink).FreeHalfMicro);
+                Assert.True(directService.Shoreline!.Allows(riverLocation,receivingLocation,exitingLocation));
+                Assert.True(directService.Shoreline.Allows(exitingLocation,receivingLocation,riverLocation));
+                Console.WriteLine($"GA_DIRECT_WET_WORKER_PASSAGE seed={seed} river={directRiver.Value} water={receivingWater.Value} exit={exitingWater.Value} source_width={contact.LimitingWidthPico} corridor_width={directPassage.WidthPico} channels={directPassage.Channels.Count}");
+            }
             SuefEconomicCloseResult EvaluateShadow(SuefAquaticResourceScope.Shared.ExactOpening opened)=>
                 SuefEconomicClose.EvaluateExact(opened,physical.Market,exactPolicy.Cargo,taxes,owners,
                     physical.Calendar.TotalProductionMicro,exactPolicy.CongestionRelaxation,exactPolicy.LearningRelaxation);
@@ -397,6 +425,11 @@ public sealed class SuefRecomposedFirstPublicationTests
             int candidateLinks=openingShadow.Sellers.Values.Sum(s=>s.Graph.Links.Count(l=>
                 l.Kind==FoundationMixedFreightLinkKind.Aquatic&&s.MeasureSea(l).Distance>0&&
                 s.MeasureSea(l).Distance<s.SeaDistanceScale));
+            var wholeSeaMouthSales=shadowMarket.Sales.Where(s=>s.ExactAutonomyRoute!.Steps.Any(step=>
+                step.Link is { } l&&FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B)&&
+                step.SeaDistance==step.SeaDistanceScale)).ToArray();
+            ulong wholeSeaMouthCargo=wholeSeaMouthSales.Aggregate(0UL,(sum,s)=>checked(sum+exactPolicy.Cargo.CargoMicro(s.Commodity,s.GoodsMicro)));
+            Console.WriteLine($"GA_DIRECT_WET_WORKER_MARKET seed={seed} turn={publication.State.Revision} whole_sea_mouth_sales={wholeSeaMouthSales.Length} whole_sea_mouth_cargo={wholeSeaMouthCargo}");
             var controlMarket=publication.Close.Economic.Result.Market;
             Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
             if(publication.State.Revision==1)
