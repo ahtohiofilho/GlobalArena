@@ -785,6 +785,114 @@ internal sealed class SuefAquaticResourceScope
                 referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
         }
 
+        // Explicit civilian-only pilot, not a new default economic cycle.
+        internal sealed class ExactOpening
+        {
+            internal Shared Owner {get;}
+            internal History? Prior {get;}
+            internal uint Penalty {get;}
+            internal IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> Sellers {get;}
+            internal ExactOpening(Shared owner,History? prior,uint penalty,
+                Dictionary<CivilizationId,SuefExactAutonomyOpening> sellers)
+            {
+                Owner=owner;Prior=prior;Penalty=penalty;
+                Sellers=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>(sellers);
+            }
+        }
+
+        internal ExactOpening FreezeExact(IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
+            ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,History? prior=null,uint penalty=0U)
+        {
+            ArgumentNullException.ThrowIfNull(land);
+            if(!_scopes.Keys.ToHashSet().SetEquals(land.Keys)||(prior is not null&&!ReferenceEquals(prior.Owner,this))||
+                (_land is not null&&_land.Any(p=>!ReferenceEquals(p.Value,land[p.Key]))))
+                throw new ArgumentException("Exact shared opening requires its registered roster and prior.");
+            var groundQuotes=prior?.Quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing)
+                .ToDictionary(q=>q.Profile.Resource)??new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceQuote>();
+            var groundMemory=prior?.Memory??new Dictionary<FoundationUseConsolidationKey,uint>();
+            return new(this,prior,penalty,_scopes.ToDictionary(p=>p.Key,p=>p.Value.FreezeExactOpening(
+                _land is null?land[p.Key]:land[p.Key].RepriceGround(groundQuotes,groundMemory,penalty),
+                referenceAutonomyHalfEdges,law,prior?.View(p.Key),penalty)));
+        }
+
+        // Re-audit accepted sales rather than treating all candidate
+        // quotations as traffic. Idle and rejected routes contribute zero.
+        internal History NextExact(ExactOpening opening,string unit,
+            IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationExactAutonomyDeliveryEvidence>> deliveries,
+            uint congestionRelaxation,uint learningRelaxation)
+        {
+            if(!ReferenceEquals(opening.Owner,this)||(opening.Prior is not null&&!ReferenceEquals(opening.Prior.Owner,this))||
+                !_scopes.Keys.ToHashSet().SetEquals(deliveries.Keys)||!_scopes.Keys.ToHashSet().SetEquals(opening.Sellers.Keys))
+                throw new ArgumentException("Exact shared close requires every registered seller.");
+            var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+            var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+            var interiorProfiles=new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile>();
+            var ordinals=new HashSet<ulong>();
+            foreach(var pair in _scopes.OrderBy(p=>p.Key.Value))
+            {
+                var seller=pair.Key;var scope=pair.Value;var service=opening.Sellers[seller];
+                if(!ReferenceEquals(service.Scope,scope)||!ReferenceEquals(service.Prior,opening.Prior?.View(seller))||
+                    service.Penalty!=opening.Penalty||service.Graph.Seller!=seller)
+                    throw new ArgumentException("Foreign exact opening.");
+                var rows=deliveries[seller];
+                if(rows is null||rows.Any(row=>row is null||!ordinals.Add(row.DeliveryOrdinal)))
+                    throw new ArgumentException("Duplicate or invalid global exact delivery ordinal.");
+                var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,rows);
+                AccumulateCivilian(seller,scope,audit,loads,observed,interiorProfiles);
+            }
+            return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
+        }
+
+        private void AccumulateCivilian(CivilizationId seller,SuefAquaticResourceScope scope,
+            FoundationMixedRouteAuditResult audit,Dictionary<FoundationLogisticsResourceKey,ulong> loads,
+            Dictionary<FoundationUseConsolidationKey,ulong> observed,
+            Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> interiorProfiles)
+        {
+            scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
+            scope.AccumulateInterior(audit.InteriorTransits,interiorProfiles,loads);
+            if(_land is null)return;
+            var index=_groundIndex[seller];
+            foreach(var row in audit.Loads.Where(r=>r.Kind==FoundationMixedFreightLinkKind.Ground))
+            {
+                if(!index.TryGetValue((row.From,row.To),out var resource))
+                    throw new InvalidOperationException("Audited ground traversal absent from registered opening.");
+                loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
+                var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
+                observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
+            }
+        }
+
+        private Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> ClosingProfiles(
+            History? prior,Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> interiorProfiles)
+        {
+            var profiles=_profiles.Values.Concat(prior?.Quotes
+                .Where(q=>!_profiles.ContainsKey(q.Profile.Resource)).Select(q=>q.Profile)??
+                Enumerable.Empty<FoundationLogisticsResourceProfile>()).ToDictionary(p=>p.Resource);
+            foreach(var p in interiorProfiles)
+            {
+                if(profiles.TryGetValue(p.Key,out var old)&&old!=p.Value)
+                    throw new InvalidOperationException("Interior profile changed across openings.");
+                profiles[p.Key]=p.Value;
+            }
+            return profiles;
+        }
+
+        private History FinishCivilian(History? prior,Dictionary<FoundationLogisticsResourceKey,ulong> loads,
+            Dictionary<FoundationUseConsolidationKey,ulong> observed,
+            Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> interiorProfiles,
+            uint congestionRelaxation,uint learningRelaxation)
+        {
+            var profiles=ClosingProfiles(prior,interiorProfiles);
+            var references=prior?.References??_references;
+            var next=FoundationLogisticsResourceCongestionPreview.NextSparseExact(profiles.Values,
+                loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
+                prior?.CaptureCheckpoint().ReadExactSurcharges()??
+                    new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>());
+            var memory=FoundationUniversalUseConsolidationPreview.Next(references,observed,
+                prior?.Memory??new Dictionary<FoundationUseConsolidationKey,uint>(),learningRelaxation);
+            return new(this,next,memory,references);
+        }
+
         // Finalize only the resources touched by successful deferred arrivals.
         // Use opening memory and the provisional observed cargo, never relax
         // from the already-relaxed provisional quote.
@@ -884,20 +992,7 @@ internal sealed class SuefAquaticResourceScope
                 FoundationMixedRouteAuditResult audit;
                 using(FoundationTurnProfiler.Measure("suef_history_route_audit"))
                     audit=FoundationMixedRouteAuditor.AuditSuefCoastalScales(service,cargoUnitCode,rows);
-                scope.Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
-                scope.AccumulateInterior(audit.InteriorTransits,interiorProfiles,loads);
-                if (_land is not null)
-                {
-                    var index=_groundIndex[seller];
-                    foreach(var row in audit.Loads.Where(r=>r.Kind==FoundationMixedFreightLinkKind.Ground))
-                    {
-                        if (!index.TryGetValue((row.From,row.To),out var resource))
-                            throw new InvalidOperationException("Audited ground traversal absent from registered opening.");
-                        loads[resource]=checked(loads.GetValueOrDefault(resource)+row.CargoMicro);
-                        var key=FoundationUniversalUseConsolidationPreview.Finite(resource);
-                        observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
-                    }
-                }
+                AccumulateCivilian(seller,scope,audit,loads,observed,interiorProfiles);
             }
             // Remote military receipts use the same finite port and
             // open-sea learning keys, once per actual cargo traversal.
@@ -991,26 +1086,13 @@ internal sealed class SuefAquaticResourceScope
                     observed[key]=checked(observed.GetValueOrDefault(key)+row.CargoMicro);
                 }
             }
-            // The inactive part of prior history has no admissible load,
-            // but must decay once using the last known profile. New active
-            // rows were already rebased to zero before opening.
-            var profiles=_profiles.Values.Concat(opening.Prior?.Quotes
-                .Where(q=>!_profiles.ContainsKey(q.Profile.Resource)).Select(q=>q.Profile) ??
-                Enumerable.Empty<FoundationLogisticsResourceProfile>()).ToDictionary(p=>p.Resource);
-            foreach(var p in interiorProfiles)
-            {
-                if(profiles.TryGetValue(p.Key,out var old)&&old!=p.Value)
-                    throw new InvalidOperationException("Interior profile changed across openings.");
-                profiles[p.Key]=p.Value;
-            }
-            var references=opening.Prior?.References ?? _references;
-            IReadOnlyList<FoundationLogisticsResourceQuote> next;
+            // Identical finalizer for legacy and exact civilian history.
+            // The existing military alternate-opening merge stays separate.
             if(ReferenceEquals(supplyOpening,opening))
-                next=FoundationLogisticsResourceCongestionPreview.NextSparseExact(profiles.Values,
-                    loads.Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)),congestionRelaxation,
-                    opening.Prior?.CaptureCheckpoint().ReadExactSurcharges()??
-                        new Dictionary<FoundationLogisticsResourceKey,(FoundationWideMoney Forward,FoundationWideMoney Reverse)>());
-            else
+                return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
+            var profiles=ClosingProfiles(opening.Prior,interiorProfiles);
+            var references=opening.Prior?.References??_references;
+            IReadOnlyList<FoundationLogisticsResourceQuote> next;
             {
                 // Current stock sets the next capacity where it exists.
                 // A used, now absent resource keeps its last verified
