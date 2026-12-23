@@ -64,7 +64,7 @@ public static class TacticalIndependentScaleGenerator
     public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier)
         =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed);
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
@@ -128,6 +128,7 @@ public static class TacticalIndependentScaleGenerator
             if(!p.IsValid)throw new ArgumentException("Elevation sample requires a unit sphere point.",nameof(p));
             double first = -0.08, second = 0.0;
             double retention=fineRetention?.Invoke(p)??1;
+            double roughness=detailGain?.Invoke(p)??1;
             foreach (int i in index is null?full:index[Slab(p.Z)])
             {
                 var impulse=all[i];
@@ -153,6 +154,7 @@ public static class TacticalIndependentScaleGenerator
                 double weightMultiplier = impulse.Band == 0 ? macroWeight : impulse.Band == 1 ? mediumWeight : microWeight;
                 double contribution = weightMultiplier * norm * intensity * impulse.Amplitude * kernel;
                 if(impulse.Band==2&&retention!=1)contribution*=retention;
+                if(impulse.Band>0&&roughness!=1)contribution*=roughness;
                 if (impulse.Phase == 0) first += contribution; else second += contribution;
             }
             return first;
