@@ -34,7 +34,7 @@ internal sealed class SuefExactAutonomyOpening
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? interiorPrice,
         IReadOnlyDictionary<FoundationSpillMixedLink,FoundationDirectAutonomyRoutePreview.SeaMeasure>? seaMeasures=null)
     {
-        if(seaMeasures is not null&&(prior is not null||penalty!=0U))
+        if(seaMeasures is not null&&!scope.UsesShorelineResources&&(prior is not null||penalty!=0U))
             throw new ArgumentException("Fractional shoreline experiment requires an unpriced opening.");
         _seaMeasures=seaMeasures?.ToDictionary(p=>p.Key,p=>p.Value);
         Scope=scope;Prior=prior;Penalty=penalty;Graph=graph;SeaReference=seaReference;Interior=interior;
