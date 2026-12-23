@@ -120,6 +120,29 @@ public sealed class SuefPlanetPreparationPerformanceTests
                 Console.WriteLine($"GA_MOISTURE_SUPPORT seed={seed} fast={fast} cells={result.Length} elapsed_us={elapsed}");
             }
         }
+        // Same G48 geometry and original impulse accumulation order.
+        // Compare raw double bits, not only rounded elevation.
+        var points=geometry.Cells.Select(c=>c.Center)
+            .Concat(geometry.Vertices.Where((_,i)=>i%11==0).Select(v=>v.Position))
+            .Concat(new[]{new SphericalPoint3(0,0,1),new SphericalPoint3(0,0,-1),
+                new SphericalPoint3(1,0,0),new SphericalPoint3(0,1,0)}).ToArray();
+        foreach(var sample in new[]{(Seed:104729UL,Broad:true,Macro:false,Diffuse:true,Multiplier:2),
+            (Seed:20261013UL,Broad:true,Macro:true,Diffuse:false,Multiplier:1),
+            (Seed:20261014UL,Broad:false,Macro:true,Diffuse:true,Multiplier:2)})
+        {
+            long[]? expected=null;
+            foreach(bool indexed in sample.Seed==20261013UL?new[]{true,false}:new[]{false,true})
+            {
+                var sampler=TacticalIndependentScaleGenerator.CreateRawSamplerForAudit(sample.Seed,indexed,
+                    sample.Broad,sample.Macro,sample.Diffuse,sample.Multiplier);
+                _=sampler(points[0]);
+                long start=Stopwatch.GetTimestamp();
+                var bits=points.Select(p=>BitConverter.DoubleToInt64Bits(sampler(p))).ToArray();
+                long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                if(expected is null)expected=bits;else Assert.Equal(expected,bits);
+                Console.WriteLine($"GA_RELIEF_SUPPORT seed={sample.Seed} indexed={indexed} points={points.Length} elapsed_us={elapsed}");
+            }
+        }
         foreach(var mode in new[]{SuefHistoricalTerrainAudit.Mode.HistoricalRadial,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean})
