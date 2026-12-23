@@ -125,4 +125,30 @@ public sealed class FoundationExactLogisticsArithmeticTests
         Assert.Equal(50_007UL,legacy.ForwardNextRateHalfMicro);
     }
 
+
+    [Fact]
+    public void DiagnosticScopeCountsTiersAndPromotionWithoutChangingValues()
+    {
+        var small=new FoundationWideMoney(ulong.MaxValue);
+        using var diagnostic=FoundationAdaptiveMoneyDiagnostics.Begin();
+        var medium=small+new FoundationWideMoney(1UL);
+        var large=FoundationWideMoney.From(BigInteger.One<<128);
+        var larger=large+medium;
+        var back=medium-new FoundationWideMoney(1UL);
+        Assert.Equal((byte)1,medium.Tier);
+        Assert.Equal((byte)2,larger.Tier);
+        Assert.Equal(small,back);
+        Assert.Equal(1L,diagnostic.Ops(FoundationAdaptiveMoneyDiagnostics.Operation.Add,1));
+        Assert.Equal(1L,diagnostic.Ops(FoundationAdaptiveMoneyDiagnostics.Operation.Add,2));
+        Assert.Equal(1L,diagnostic.Ops(FoundationAdaptiveMoneyDiagnostics.Operation.Subtract,1));
+        Assert.Equal(1L,diagnostic.Ops(FoundationAdaptiveMoneyDiagnostics.Operation.Import,2));
+        Assert.Equal(1L,diagnostic.Promotions);
+        Assert.Equal(1L,diagnostic.Demotions);
+        diagnostic.Dispose();
+        _=small+new FoundationWideMoney(1UL);
+        Assert.Equal(1L,diagnostic.Promotions);
+        using var fresh=FoundationAdaptiveMoneyDiagnostics.Begin();
+        Assert.Equal(0L,fresh.TotalOperations(1));
+    }
+
 }
