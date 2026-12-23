@@ -26,6 +26,46 @@ internal static class SuefTierPrimaryProductionLab
         return Array.AsReadOnly(result);
     }
 
+    // Audit only: evaluate existing climate and yield rules at the
+    // candidate moisture and terrestrial area, without publishing output.
+    internal static IReadOnlyList<Tile> ReadCandidate(SuefPreparedFaultWorld world,
+        SuefPrimaryProductionReferences references,SuefLakeFaceHypsometry.Comparison candidate,
+        IReadOnlyList<SuefGeometricProductiveArea.AreaReading> areas)
+    {
+        if(!references.SampledLocalRelief||areas.Count!=world.Soil.Count)
+            throw new ArgumentException("Require matching geometric production inputs.");
+        var result=new Tile[areas.Count];
+        for(int i=0;i<result.Length;i++)
+        {
+            var t=world.Geography.Tiles[i];var s=candidate.Consumers.Soil[i];
+            if(t.Cell!=s.Cell)throw new InvalidOperationException("Mismatched candidate tile.");
+            result[i]=GeometricTileWithArea(references,t.TemperatureRaw,s.EffectiveMoistureRaw,
+                SuefTerrainClassifier.Surface(s.Terrain)==FoundationFineSurfaceKind.Land,areas[i]);
+        }
+        return Array.AsReadOnly(result);
+    }
+
+    internal static Tile GeometricTileWithArea(SuefPrimaryProductionReferences references,long temperature,
+        long moisture,bool land,SuefGeometricProductiveArea.AreaReading area)
+    {
+        const int scale=SuefGeometricProductiveArea.Scale;
+        if(!land)return GeometricTile(references,temperature,moisture,false,scale);
+        if(area.WetMicro<0||area.DryMicro<0||area.CultivableMicro<0||area.DrySlopeLossMicro<0||
+            (long)area.WetMicro+area.DryMicro!=scale||
+            (long)area.CultivableMicro+area.DrySlopeLossMicro!=area.DryMicro)
+            throw new ArgumentException("Invalid candidate productive area.");
+        // Crop and wood availability is wet loss plus dry slope loss,
+        // never two independently applied whole-tile penalties.
+        var output=GeometricTile(references,temperature,moisture,true,scale-area.CultivableMicro);
+        // Stone is not agricultural output. Use the old stone response
+        // to mean slope loss on dry land only, scaled by available dry area.
+        // In particular water must not masquerade as steep exposed rock.
+        int drySlope=area.DryMicro==0?0:checked((int)((long)area.DrySlopeLossMicro*scale/area.DryMicro));
+        ulong stone=area.DryMicro==0?0UL:checked((ulong)((UInt128)FoundationLandClimateResponse.LimitStoneOutput(
+            references.StoneYieldMicro,drySlope,drySlope,temperature)*(uint)area.DryMicro/scale));
+        return output with {Stone=stone};
+    }
+
     internal static Tile GeometricTile(SuefPrimaryProductionReferences references,long temperature,long moisture,bool land,int slopeLoss)
     {
         const int scale=SuefGeometricProductiveArea.Scale;
