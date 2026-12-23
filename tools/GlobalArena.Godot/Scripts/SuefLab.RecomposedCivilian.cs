@@ -40,6 +40,7 @@ public partial class SuefLab
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,true,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
+        bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
         if(shoreline&&System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is { } landText)
         {
             int land=int.Parse(landText,System.Globalization.CultureInfo.InvariantCulture);
@@ -53,19 +54,20 @@ public partial class SuefLab
             .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
                 budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
                 EnableConversion:true)).ToArray();
-        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline);
+        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,regionalRoughness:roughness);
         if(shoreline&&(!host.Current.Close.Economic.Policy.ExperimentalShorelineMarket||
             !host.Current.Close.Economic.History.ShorelineResources))
             throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
         _civilian=new(host);
         long kernelMs=clock.ElapsedMilliseconds;
-        GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}";
+        GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"");
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
         _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
+        if(roughness)GD.Print($"GA_SUEF_REGIONAL_ROUGHNESS_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn}");
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
     }
 

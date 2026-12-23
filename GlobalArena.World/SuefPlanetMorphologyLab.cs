@@ -9,7 +9,7 @@ public static class SuefPlanetMorphologyLab
 {
     public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains, EllipticalMultiscale }
 
-    private readonly record struct Focus(SphericalPoint3 Center,double Radius,double CosRadius,double Amplitude,bool Fine);
+    private readonly record struct Focus(SphericalPoint3 Center,double Radius,double CosRadius,double Amplitude,bool Fine,bool Detail);
 
     internal static double Next(ref ulong state)
     {
@@ -42,20 +42,20 @@ public static class SuefPlanetMorphologyLab
         =>CreateSampler(seed,model,null);
 
     // Fine-band attenuation is opt-in and preserves the original accumulation order.
-    internal static Func<SphericalPoint3,double> CreateSampler(ulong seed,Model model,Func<SphericalPoint3,double>? fineRetention)
+    internal static Func<SphericalPoint3,double> CreateSampler(ulong seed,Model model,Func<SphericalPoint3,double>? fineRetention,Func<SphericalPoint3,double>? detailGain=null)
     {
         if(!Enum.IsDefined(model))throw new ArgumentOutOfRangeException(nameof(model));
         if(model==Model.CurrentParent)
         {
             var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:true);
             var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,
-                includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,fineRetention:fineRetention);
+                includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,fineRetention:fineRetention,detailGain:detailGain);
             return p=>radial(p)+detail(p)+0.08;
         }
         var foci=new List<Focus>();
         var ellipses=new List<(SuefSphericalEllipse Shape,double Amplitude)>();
         ulong shapeState=seed^0xF1357AEA2E62A9C5UL;
-        void AddPair(SphericalPoint3 uplift,SphericalPoint3 subsidence,double radius,double strength,bool elliptical=false,bool fine=false)
+        void AddPair(SphericalPoint3 uplift,SphericalPoint3 subsidence,double radius,double strength,bool elliptical=false,bool fine=false,bool detail=false)
         {
             if(elliptical)
             {
@@ -69,8 +69,8 @@ public static class SuefPlanetMorphologyLab
                 return;
             }
             double cos=Math.Cos(radius);
-            foci.Add(new(uplift,radius,cos,strength,fine));
-            foci.Add(new(subsidence,radius,cos,-strength,fine));
+            foci.Add(new(uplift,radius,cos,strength,fine,detail));
+            foci.Add(new(subsidence,radius,cos,-strength,fine,detail));
         }
         // Additional experiment: weak broad shelf relief lets regional
         // foci and island chains compete with the continental skeleton.
@@ -111,7 +111,7 @@ public static class SuefPlanetMorphologyLab
                 // widely between pairs. Not a zero-height quota per tile.
                 double strength=weight*intensity*(0.45+0.55*Next(ref state));
                 AddPair(Point(ref state),Point(ref state),radius,strength,
-                    model==Model.EllipticalMultiscale&&band<2,fine:band==3);
+                    model==Model.EllipticalMultiscale&&band<2,fine:band==3,detail:band>=2);
             }
         }
         if(model is Model.ArcBelts or Model.IslandChains)
@@ -146,6 +146,7 @@ public static class SuefPlanetMorphologyLab
         {
             double raw=0;
             double retention=fineRetention?.Invoke(p)??1;
+            double roughness=detailGain?.Invoke(p)??1;
             foreach(var f in frozen)
             {
                 double dot=p.X*f.Center.X+p.Y*f.Center.Y+p.Z*f.Center.Z;
@@ -154,6 +155,7 @@ public static class SuefPlanetMorphologyLab
                 double t=Math.Max(0,1-ratio*ratio);
                 double contribution=f.Amplitude*t*t*(3-2*t);
                 if(f.Fine&&retention!=1)contribution*=retention;
+                if(f.Detail&&roughness!=1)contribution*=roughness;
                 raw+=contribution;
             }
             foreach(var e in frozenEllipses)raw+=e.Amplitude*e.Shape.Weight(p);

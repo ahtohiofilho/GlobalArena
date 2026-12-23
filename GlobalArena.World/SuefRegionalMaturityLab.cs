@@ -70,6 +70,35 @@ public sealed class SuefRegionalMaturityLab
         return (parentHeight+maturity*(residual/sum),maturity);
     }
 
+    // Signed regional activity over the existing smooth compact envelopes.
+    // A separate seed domain chooses polarity without moving the foci.
+    // The amplitude is a bounded reciprocal gain, not additive elevation
+    // or noise per tile. Overlap cannot multiply gains without bound.
+    public static Func<SphericalPoint3,double> CreateRoughnessGain(ulong seed)
+    {
+        var mask=Create(seed,_=>0d);
+        ulong state=seed^0x1CC7E4A39DB825F1UL;
+        var signs=new double[mask._regions.Length];
+        for(int i=0;i<signs.Length;i++)signs[i]=SuefPlanetMorphologyLab.Next(ref state)<0.5d?-1d:1d;
+        return p=>
+        {
+            double sum=0d,signed=0d,remaining=1d;
+            for(int i=0;i<signs.Length;i++)
+            {
+                double w=Weight(mask._regions[i],p);
+                sum+=w;signed+=w*signs[i];remaining*=1d-w;
+            }
+            if(sum==0d)return 1d;
+            double contrast=Math.Clamp((1d-remaining)*(signed/sum),-1d,1d);
+            return Math.Pow(4d,contrast);
+        };
+    }
+
+    // Neutral arm exercises the same detail-gain path, without exposing
+    // the internal morphology sampler or allowing arbitrary gain callbacks.
+    public static Func<SphericalPoint3,double> CreateRoughnessSampler(ulong seed,SuefPlanetMorphologyLab.Model model,bool enabled=true)
+        =>SuefPlanetMorphologyLab.CreateSampler(seed,model,null,enabled?CreateRoughnessGain(seed):_=>1d);
+
     // Same regional envelopes as the original experiment; only the
     // shortest native detail band is attenuated, never the arc chains.
     public static Func<SphericalPoint3,double> CreateScaleSelectiveSampler(ulong seed,

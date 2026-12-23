@@ -171,8 +171,10 @@ public sealed class SuefRecomposedPlayerSessionTests
         Console.WriteLine($"GA_FAULT_PLAYER revision={after.Snapshot.Turn} disclosed={after.Snapshot.Tiles.Count} workers={after.Snapshot.Workers.Count}");
     }
 
-    [Fact]
-    public void CalibratedShorelineStartupUsesAcceptedCivilianHostAndPlayerOrders()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CalibratedShorelineStartupUsesAcceptedCivilianHostAndPlayerOrders(bool regionalRoughness)
     {
         // Same startup path as the Godot civilian preview, including
         // real founders, maintenance, growth and collective discovery.
@@ -184,7 +186,7 @@ public sealed class SuefRecomposedPlayerSessionTests
                 budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
                 EnableConversion:true)).ToArray();
         var host=config.StartRecomposedCivilian(SuefPlanetMorphologyLab.Model.CurrentParent,true,100_000,
-            new(requests,budget),calibratedShoreline:true);
+            new(requests,budget),calibratedShoreline:true,regionalRoughness:regionalRoughness);
         var player=new SuefRecomposedPlayerSession(host);
         var none=Array.Empty<SuefFounderStep>();
         void Check(ulong turn)
@@ -203,7 +205,7 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.Equal(turn,player.Map(1).Turn);
             Assert.False(player.Map(1).GeographyReview);
             Assert.Null(player.Map(1).FaultReview);
-            Console.WriteLine($"GA_SHORELINE_PLAYER turn={turn} workers={current.State.Workers.Workers.Count} production={market.SoldGoodsMicro} remote={market.RemoteGoodsMicro} treasury={market.TreasuryCreditScaled} disclosed={player.Read().Snapshot.Tiles.Count} exact=true shoreline=true");
+            Console.WriteLine($"GA_SHORELINE_PLAYER turn={turn} workers={current.State.Workers.Workers.Count} production={market.SoldGoodsMicro} remote={market.RemoteGoodsMicro} treasury={market.TreasuryCreditScaled} disclosed={player.Read().Snapshot.Tiles.Count} exact=true shoreline=true roughness={regionalRoughness}");
         }
         Check(1UL);
         var before=player.Read();
