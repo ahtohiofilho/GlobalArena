@@ -156,11 +156,12 @@ public static class SuefMouthFullFanSection
             bool Extend(ref StrategicCellId at,HashSet<StrategicCellId> visited,bool negative)
             {
                 var boundary=negative?hits.First():hits.Last();
+                var current=at;
                 var candidates=new List<(StrategicCellId Cell,SortedDictionary<long,long> Profile)>();
-                foreach(var id in Cell(at).IncidentEdgeIds)
+                foreach(var id in Cell(current).IncidentEdgeIds)
                 {
                     if(world.Relief.IsSplit(id))continue;
-                    var next=Edge(id).IncidentCellIds.Single(cell=>cell!=at);
+                    var next=Edge(id).IncidentCellIds.Single(cell=>cell!=current);
                     if(visited.Contains(next))continue;
                     activeHits=new();
                     var shared=Points(id,at);
