@@ -724,8 +724,8 @@ public sealed class SuefRecomposedSharedLogisticsTests
             from id in world.Topology.Vertices[checked((int)correction.Half.Endpoint.Value-1)].IncidentEdgeIds
             where id!=correction.Half.Edge
             let other=FoundationAquaticLocation.River(id)
-            let join=provider.ObserveJoin(river,other)
-            where join is not null&&join.RiverHalves.Contains(correction.Half)
+            let observedJoin=provider.ObserveJoin(river,other)
+            where observedJoin is not null&&observedJoin.RiverHalves.Contains(correction.Half)
             select (River:river,Other:other,Water:FoundationAquaticLocation.Sea(new StrategicCellId(pair.Key.Water)),
                 Resource:pair.Value,Correction:correction)).ToArray();
         Assert.NotEmpty(candidates);
