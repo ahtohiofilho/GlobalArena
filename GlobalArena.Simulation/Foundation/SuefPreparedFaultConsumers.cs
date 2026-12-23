@@ -35,7 +35,10 @@ internal sealed class SuefPreparedFaultConsumers
         =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?
             SuefMineralProduction.FromPreparedFault(World,yield):null);
 
-    internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference)
+    // Explicit calibrated pilot only: retain verified vertical transfers
+    // in hydrology without inventing a navigable horizontal edge.
+    internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference,
+        bool allowVerifiedVerticalHydrology=false)
     {
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
@@ -63,8 +66,12 @@ internal sealed class SuefPreparedFaultConsumers
                 throw new InvalidOperationException("Calibrated aquatic preparation has unresolved effective border or river sections.");
             _=SuefAquaticWidthCapacity.ForWidth(SuefGeometricCrossing.Scale,calibration.CargoPerGaWidth);
         }
+        if(allowVerifiedVerticalHydrology&&world.CalibratedAquatic is null)
+            throw new ArgumentException("Vertical hydrology pilot requires calibrated geometry.");
+        bool verticalResolved=world.Rivers.VerticalWitnesses.Count==0||
+            (allowVerifiedVerticalHydrology&&world.Rivers.VerticalWitnesses.All(VerifiedVerticalTransfer));
         if(Logistics.UnresolvedCoasts.Count!=0||Logistics.ParallelRivers.Count!=0||Aquatic.Unsupported.Count!=0||
-            world.Rivers.VerticalWitnesses.Count!=0)
+            !verticalResolved)
             throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities. "+
                 $"unresolved_coasts={Logistics.UnresolvedCoasts.Count} parallel_rivers={Logistics.ParallelRivers.Count} "+
                 $"unsupported_aquatic={Aquatic.Unsupported.Count} vertical_witnesses={world.Rivers.VerticalWitnesses.Count}; "+
@@ -72,6 +79,25 @@ internal sealed class SuefPreparedFaultConsumers
                 $"parallel_edges={string.Join(",",Logistics.ParallelRivers.Select(e=>e.Value))}; "+
                 $"unsupported_edges={string.Join(",",Aquatic.Unsupported.Select(e=>e.Value))}; "+
                 $"vertical_links={string.Join(",",world.Rivers.VerticalWitnesses.Select(r=>r.Flow.Link))}");
+
+        bool VerifiedVerticalTransfer(SuefTierRiverMaterializationLab.Reach witness)
+        {
+            var flow=witness.Flow;
+            var graph=world.Geography.Graph;
+            var link=graph.Links[flow.Link];
+            var from=graph.Nodes[flow.From];var to=graph.Nodes[flow.To];
+            var levels=world.Geography.Drainage.EscapeLevels;
+            // Different physical bank tiers at the same vertex, no
+            // horizontal reach identity, actual solved positive flow.
+            // Equal spill stages do not prove a waterfall; no direct
+            // navigation is certified at either equal or unequal stage.
+            return witness.Edge is null&&link.Vertical&&
+                ((link.A==flow.From&&link.B==flow.To)||(link.B==flow.From&&link.A==flow.To))&&
+                from.Vertex.IsValid&&from.Vertex==to.Vertex&&from.Index!=to.Index&&
+                from.FloorSumRaw!=to.FloorSumRaw&&flow.Raw>0&&
+                levels[flow.From]>=levels[flow.To]&&link.SillSumRaw<=levels[flow.From]&&
+                world.Retention.Balance.Flows.Contains(flow);
+        }
     }
 }
 

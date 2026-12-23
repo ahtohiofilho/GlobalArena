@@ -825,6 +825,13 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 var terminal=terminals.Contacts.SingleOrDefault(t=>t.Edge==reach.Edge&&t.Water==water);
                 var partition=terminal is null?"NoStrictTerminal":SuefRiverMouthHydraulicPartition.Read(world,terminal).Kind.ToString();
                 bool split=provider.ShorelineSplits().ContainsKey(key);
+                if(terminal is not null&&terminal.Approach.RequiresContinuation)
+                {
+                    var sections=world.RiverSections!;
+                    var samples=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
+                    foreach(var sample in samples)
+                        Console.WriteLine($"GA_SHORELINE_CATALOG_SECTION seed={seed} river={reach.Edge.Value} sample={sample.Index} flow={reach.Flow} first_span={sample.Terrain.First[^1].RunMicro} second_span={sample.Terrain.Second[^1].RunMicro} section_width={sample.Incision?.Section.EffectiveWidthPico} resolved={sample.Incision is not null}");
+                }
                 int otherJoins=world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentEdgeIds
                     .Select(FoundationAquaticLocation.River)
                     .Concat(world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds.Select(FoundationAquaticLocation.Sea))
@@ -872,5 +879,48 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var rejection=Assert.Throws<InvalidOperationException>(()=>new SuefPreparedFaultConsumers(world,config.Rules,100_000));
         Assert.StartsWith("Experimental consumer composition has unresolved physical identities.",rejection.Message);
         Console.WriteLine($"GA_SHORELINE_CATALOG_BLOCKED seed={seed} model={model} land={landTarget} {rejection.Message}");
+        if(model==SuefPlanetMorphologyLab.Model.BalancedMultiscale)
+        {
+            // Separate fault-bank navigation is still unresolved. The
+            // vertical-only exception cannot conceal this other blocker.
+            var stillBlocked=Assert.Throws<InvalidOperationException>(()=>
+                new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedVerticalHydrology:true));
+            Assert.Contains("unsupported_aquatic=18",stillBlocked.Message);
+            return;
+        }
+        var accepted=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedVerticalHydrology:true);
+        Assert.Empty(accepted.Aquatic.Unsupported);
+        Assert.Empty(accepted.Logistics.ParallelRivers);
+        Assert.Empty(accepted.Logistics.UnresolvedCoasts);
+        Assert.Same(world,accepted.World);
+        var transfer=Assert.Single(world.Rivers.VerticalWitnesses);
+        var flow=transfer.Flow;
+        var graph=world.Geography.Graph;
+        var from=graph.Nodes[flow.From];var to=graph.Nodes[flow.To];
+        Assert.True(graph.Links[flow.Link].Vertical);
+        Assert.Equal(from.Vertex,to.Vertex);
+        Assert.NotEqual(from.FloorSumRaw,to.FloorSumRaw);
+        Assert.Contains(flow,world.Retention.Balance.Flows);
+        Assert.Equal(world.Retention.Balance.InputRaw,checked(world.Retention.Balance.CoastalRaw+world.Retention.Balance.LossRaw));
+        // No fictitious river edge, section, direct join or port across
+        // the vertical transfer. All actual other joins stay available.
+        Assert.DoesNotContain(world.RiverGeometry.Keys,key=>key==flow.Link);
+        Assert.DoesNotContain(world.RiverSections!.Reaches.Keys,key=>key==flow.Link);
+        var left=accepted.Aquatic.Reaches.Values.Where(r=>r.From==flow.From||r.To==flow.From).ToArray();
+        var right=accepted.Aquatic.Reaches.Values.Where(r=>r.From==flow.To||r.To==flow.To).ToArray();
+        int disjointPairs=0;
+        foreach(var l in left)
+        foreach(var r in right)
+        {
+            if(l.From==r.From||l.From==r.To||l.To==r.From||l.To==r.To)continue;
+            Assert.Null(accepted.Aquatic.ObserveJoin(FoundationAquaticLocation.River(l.Edge),FoundationAquaticLocation.River(r.Edge)));
+            disjointPairs++;
+        }
+        var natural=accepted.CreateAquaticAdmission().WaterFreight;
+        Console.WriteLine($"GA_VERTICAL_HYDROLOGY_PILOT seed={seed} link={flow.Link} vertex={from.Vertex.Value} flow={flow.Raw} floor_from={from.FloorSumRaw} floor_to={to.FloorSumRaw} stage_from={world.Geography.Drainage.EscapeLevels[flow.From]} stage_to={world.Geography.Drainage.EscapeLevels[flow.To]} free_drop={world.Retention.Balance.FreeDrops.Any(d=>d.Link==flow.Link)} disjoint_pairs={disjointPairs} navigable_reaches={accepted.Aquatic.Reaches.Count} resolved_mouths={natural.ShorelineResources().Count}");
+        // Actually prepare the remaining supported geography and run
+        // the same contact audit; no world replacement or fabricated join.
+        _=new SuefAquaticApproachAudit(accepted,seed,model);
+
     }
 }
