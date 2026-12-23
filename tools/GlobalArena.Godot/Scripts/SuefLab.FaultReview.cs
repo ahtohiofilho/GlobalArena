@@ -274,6 +274,49 @@ public partial class SuefLab
             if(single.Tiles.Count!=1||renderer.FaultWallFaces!=0)
                 throw new InvalidOperationException("Scoped renderer exposed an unknown opposite bank.");
             ScopedFrame(scoped);renderer.VerifyFaultWallMaterial();
+            // Same real mouth as the full review, with only the three
+            // actual participant rows. Exercise trusted projection and
+            // drawing without providing the renderer a prepared world.
+            var mouthBankIds=prepared.Topology.Edges[checked((int)terminal.Edge.Value-1)].IncidentCellIds.ToHashSet();
+            var mouthIds=mouthBankIds.Append(terminal.Water).ToHashSet();
+            var mouthRows=on.Tiles.Where(t=>mouthIds.Contains(t.State.Tile.FineStrategicCellId)).Select(t=>
+            {
+                var id=t.State.Tile.FineStrategicCellId;
+                var banks=prepared.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Select(eid=>
+                {
+                    var edge=prepared.Topology.Edges[checked((int)eid.Value-1)];
+                    var p=prepared.Relief.Bank(eid,id);long sea=prepared.Geography.SeaLevelRaw;
+                    return new SuefMapReliefBank(new(prepared.Topology.Parameters,eid),edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
+                        new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea));
+                }).ToArray();
+                return t with {State=t.State with {KnownByScouts=true,UnitVisible=true},ReliefBanks=banks};
+            }).ToArray();
+            var mouthCartography=new SuefPlayerCartography(prepared);
+            var mouthRiver=on.Rivers.Single(r=>r.Edge.FineStrategicEdgeId==terminal.Edge) with
+                {Bank=prepared.Geography.Graph.Links[terminal.Link].Bank};
+            SuefPlayerMap MouthMap(IReadOnlySet<StrategicCellId> disclosed)
+            {
+                var tiles=mouthRows.Where(t=>disclosed.Contains(t.State.Tile.FineStrategicCellId)).ToArray();
+                var ids=tiles.SelectMany(t=>t.Boundary).ToHashSet();
+                return scoped with {Tiles=tiles,PhysicalVertices=on.PhysicalVertices.Where(v=>ids.Contains(v.Id)).ToArray(),
+                    Rivers=mouthBankIds.All(disclosed.Contains)?
+                        new[]{mouthCartography.ProjectMouth(mouthRiver,disclosed)}:Array.Empty<SuefMapRiver>()};
+            }
+            nav.SetCenter(V(prepared.Geometry.GetCell(terminal.Water).Center),NorthAxis);
+            ScopedFrame(MouthMap(mouthIds));
+            if(!renderer.SubmittedMouthEdges.Contains(terminal.Edge))
+                throw new InvalidOperationException("Disclosed mouth continuation missing.");
+            var scopedMouthLines=renderer.FaultRiverLines.ToArray();
+            foreach(var hidden in mouthIds)
+            {
+                ScopedFrame(MouthMap(mouthIds.Where(id=>id!=hidden).ToHashSet()));
+                if(renderer.SubmittedMouthEdges.Count!=0)
+                    throw new InvalidOperationException("Scoped mouth revealed undisclosed participant.");
+            }
+            ScopedFrame(MouthMap(mouthIds));
+            if(!renderer.SubmittedMouthEdges.Contains(terminal.Edge)||!renderer.FaultRiverLines.SequenceEqual(scopedMouthLines))
+                throw new InvalidOperationException("Scoped mouth not restored.");
+            GD.Print($"GA_SUEF_SCOPED_MOUTH_PASS edge={terminal.Edge.Value} receiver={terminal.Water.Value} disclosed=true each_hidden=false restored=true");
             ReliefPresentation();
             GD.Print("GA_SUEF_SCOPED_RELIEF_PASS pair=true hidden_bank=false restored=true");
             GetTree().Quit();
