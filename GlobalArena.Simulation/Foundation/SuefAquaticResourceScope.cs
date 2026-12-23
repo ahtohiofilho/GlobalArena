@@ -382,8 +382,11 @@ internal sealed class SuefAquaticResourceScope
                 rates[(link.B,link.A)]=new(riverFirst?split.UpHalfMicro:split.DownHalfMicro);
             }
         }
+        var ports=_shorelineResources?_capabilities.Keys.Where(k=>k.Water.Kind==FoundationAquaticLocationKind.SeaTile)
+            .Select(k=>(Access:k,Contact:_waterFreight.ReadNaturalPortContact(k)))
+            .Where(p=>p.Contact is not null).ToDictionary(p=>p.Access,p=>p.Contact!):null;
         var shoreline=_shorelineResources&&book is not null?new SuefShorelineTransit(book,_shorelineContacts,
-            prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>()):null;
+            prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>(),ports):null;
         return new(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law,
             RepriceScales(prior,penalty),rates,book,interior,measures,shoreline);
     }
