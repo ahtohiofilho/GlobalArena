@@ -47,6 +47,71 @@ public static class SuefGeometricProductiveArea
         return checked((int)(numerator*numerator*Scale/(denominator*denominator)));
     }
 
+    // Exact area ratio of the positive-depth polygon of a linear face.
+    // Doubled height units preserve the existing half-unit lake stages.
+    // Equal-stage vertices contribute no wet area by themselves.
+    public static int WetAreaMicro(long a,long b,long c,long stage)
+    {
+        var heights=new[]{a,b,c};Array.Sort(heights);
+        if(stage<=heights[0])return 0;
+        if(stage>=heights[2])return Scale;
+        BigInteger lo=heights[0],mid=heights[1],hi=heights[2],s=stage;
+        if(s<=mid)return checked((int)((s-lo)*(s-lo)*Scale/((mid-lo)*(hi-lo))));
+        return Scale-checked((int)(((hi-s)*(hi-s)*Scale+(hi-lo)*(hi-mid)-1)/((hi-lo)*(hi-mid))));
+    }
+
+    public readonly record struct AreaReading(int WetMicro,int DryMicro,int CultivableMicro,int DrySlopeLossMicro);
+
+    // Diagnostic only: the accepted equilibrium and land classification
+    // remain unchanged. All fractions share the full horizontal tile area.
+    // Use exactly the existing deterministic slope and area weights.
+    public static IReadOnlyList<AreaReading> ReadRetainedArea(SuefPreparedFaultWorld world,
+        IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefRetainedLakeFringe.LakeStage> fringe)
+    {
+        var topology=world.Topology;var geometry=world.Geometry;var relief=world.Relief;
+        var vertices=geometry.Vertices.Select(v=>V.From(v.Position)).ToArray();
+        var result=new AreaReading[topology.Cells.Count];
+        foreach(var cell in topology.Cells)
+        {
+            int index=checked((int)cell.Id.Value-1);
+            if(world.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
+            var a=V.From(geometry.GetCell(cell.Id).Center);var norm=a.Dot(a);
+            long center=relief.Center(cell.Id);
+            BigInteger area=0,wet=0,drySlope=0;
+            foreach(var eid in cell.IncidentEdgeIds)
+            {
+                var e=topology.Edges[checked((int)eid.Value-1)];
+                var u=vertices[checked((int)e.IncidentVertexIds[0].Value-1)];
+                var v=vertices[checked((int)e.IncidentVertexIds[1].Value-1)];
+                var bank=relief.Bank(eid,cell.Id);
+                var d=u*4-a*4;var step=v-u;
+                var weight=BigInteger.Abs(a.Dot(d.Cross(step)));
+                if(weight.IsZero)throw new InvalidOperationException("Degenerate quantized terrain fan.");
+                var denominator=weight*weight*Length*Length;
+                for(int q=0;q<4;q++)
+                {
+                    var next=d+step;int submerged=0;
+                    if(fringe.TryGetValue(new(cell.Id,eid,q),out var stage))
+                    {
+                        long level=checked((long)(2d*stage.LevelRaw)+2L*world.Geography.SeaLevelRaw);
+                        submerged=WetAreaMicro(checked(2L*center),checked(2L*bank.At(q)),
+                            checked(2L*bank.At(q+1)),level);
+                    }
+                    int lost=Face(a,norm,d,next,denominator,center,bank,q);
+                    area+=weight;wet+=weight*submerged;
+                    drySlope+=weight*(Scale-submerged)*lost;
+                    d=next;
+                }
+            }
+            int water=checked((int)((wet+area/2)/area));
+            int dry=Scale-water;
+            BigInteger divisor=area*Scale;
+            int slope=Math.Min(dry,checked((int)((drySlope+divisor/2)/divisor)));
+            result[index]=new(water,dry,dry-slope,slope);
+        }
+        return Array.AsReadOnly(result);
+    }
+
     public static IReadOnlyList<int> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief)
     {
