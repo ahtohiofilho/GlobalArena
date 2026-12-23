@@ -456,13 +456,13 @@ public static class SuefMouthFullFanSection
         long D(decimal height)=>checked((long)decimal.Floor(2m*Math.Max(0m,candidate.DepthMicro-height)));
         void Side(IReadOnlyList<BankPoint> terrain,decimal width,int sign)
         {
-            long end=checked((long)decimal.Floor(width));
-            if(end<=0)return;
+            long limit=checked((long)decimal.Floor(width));
+            if(limit<=0)return;
             foreach(var p in Levels(terrain,baseline))
-                if(p.Run>0&&p.Run<end)
+                if(p.Run>0&&p.Run<limit)
                     knots.Add(new(sign*(long)p.Run,D(p.Height)));
             // Inward quantization by less than one existing width unit.
-            knots.Add(new(sign*end,0));
+            knots.Add(new(sign*limit,0));
         }
         Side(profile.First,candidate.FirstWidthMicro,-1);
         Side(profile.Second,candidate.SecondWidthMicro,1);
@@ -496,7 +496,13 @@ public static class SuefMouthFullFanSection
             }
             return true;
         }
-        long widthPico=candidate.Section.EffectiveWidthPico!.Value;
+        long stripWidth=0;
+        for(int i=1;i<ordered.Length;i++)
+            stripWidth=checked(stripWidth+SuefGeometricWater.MeasureEffective(
+                ordered[i].OffsetMicro-ordered[i-1].OffsetMicro,ordered[i-1].DepthSumRaw,
+                ordered[i].DepthSumRaw,reference.NavigationDepthMicro).EffectiveWidthPico!.Value);
+        long widthPico=Math.Min(stripWidth,candidate.Section.EffectiveWidthPico!.Value);
+        if(widthPico<=0)return Missing(StripStatus.SectionUnresolved);
         if(!Merges(endpoint.First,-ordered[0].OffsetMicro,-1)||
             !Merges(endpoint.Second,ordered[^1].OffsetMicro,1))
             return Missing(StripStatus.EndpointNotMerged,widthPico);
