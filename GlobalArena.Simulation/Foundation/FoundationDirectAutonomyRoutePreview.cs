@@ -152,7 +152,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
         if (!_adj.ContainsKey(start) || targets.Keys.Any(d => !_adj.ContainsKey(d)))
             throw new ArgumentException("Unknown ground endpoint.");
         var results = targets.Values.ToDictionary(d => d, _ => (Outcome?)null);
-        if (targets.Count == 0) return results;
+        if (targets.Count == 0) {FoundationAdaptiveMoneyDiagnostics.Search(0,0,0,0);return results;}
         var ground = new Dictionary<FoundationMixedLocation, Label>();
         var water = new Dictionary<(FoundationMixedLocation At,FoundationMixedLocation? Arrival), List<Label>>();
         var prices = new Dictionary<(ulong Distance, ulong Capability), ulong>();
@@ -198,6 +198,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 }
             }
             var total=b+new FoundationWideMoney(Sea(d,f));
+            FoundationAdaptiveMoneyDiagnostics.Label(total.Tier);
             var label = new Label(at,b,d,f,total,parent,via,scale,arrival,interiorHalfMicro);
             if (set is null) ground[at] = label; else set.Add(label);
             queue.Enqueue(label, (total,(byte)at.Kind,at.Ordinal,checked(++accepted)));
@@ -246,6 +247,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 }
             }
         }
+        FoundationAdaptiveMoneyDiagnostics.Search(expandedGround,expandedWater,arcs,prices.Count);
         return results;
 
         FoundationExactAutonomySearchResult BuildExact(Label winner)
