@@ -81,14 +81,23 @@ public static class SuefRiverTransverseGeometry
     {
         ArgumentNullException.ThrowIfNull(world);Validate(reference);
         var reaches=new Dictionary<int,Reach>();var unsupported=new List<int>();
+        var selected=world.Rivers.Rivers.ToLookup(r=>r.Edge!.Value);
         foreach(var r in world.Rivers.Rivers.OrderBy(r=>r.Flow.Link))
         {
             var id=r.Edge!.Value;var edge=world.Topology.Edges[checked((int)id.Value-1)];
-            // Do not conflate separate fault banks or submerged/lake
-            // inlet geometry into one two-sided land incision.
-            if(world.Relief.IsSplit(id)||!edge.IncidentCellIds.All(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land))
+            if(!edge.IncidentCellIds.All(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land)||
+                selected[id].Count()!=1)
             {unsupported.Add(r.Flow.Link);continue;}
             var first=edge.IncidentCellIds[0];var second=edge.IncidentCellIds[1];
+            if(world.Relief.IsSplit(id))
+            {
+                var own=SuefTierRiverMaterializationLab.VerifiedOwnBank(edge,r,world.Geography.Graph);
+                if(own is null){unsupported.Add(r.Flow.Link);continue;}
+                // Minimal symmetric section proxy based on the occupied
+                // bank alone. Do not infer a second channel or access
+                // across the fault; no transverse terrain reconstruction.
+                first=second=own.Value;
+            }
             var u=world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position;
             var v=world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
             Bank Approach(StrategicCellId cell,int i)=>new(
