@@ -211,7 +211,25 @@ internal sealed class SuefInteriorWaterTransit
     {
         if(cargo==0)throw new ArgumentException("Require positive cargo.");
         var transit=QuoteShoreline(through,to,contacts,interfaceWidthPico);
-        if(transit is null)return null;
+        return transit is null?null:AllocateShoreline(through,transit,cargo,towardOcean);
+    }
+
+    internal SuefMouthReceivingWater.Certificate? QuoteBetweenShorelines(StrategicCellId through,
+        IReadOnlyDictionary<int,long> first,long firstAperture,
+        IReadOnlyDictionary<int,long> second,long secondAperture)
+    {
+        if(!_effective)throw new ArgumentException("Require calibrated natural geometry.");
+        if(!_world.Tiles.TryGetValue(through,out var tile))return null;
+        var transit=SuefMouthReceivingWater.CertifyBetween(tile,first,firstAperture,second,secondAperture);
+        return transit.WidthPico>0?transit:null;
+    }
+
+    // Trusted certificate from the frozen natural geometry book. Only
+    // the internal transit adapter may reuse it, never delivery input.
+    internal ShorelineReceipt AllocateShoreline(StrategicCellId through,
+        SuefMouthReceivingWater.Certificate transit,ulong cargo,bool towardOcean)
+    {
+        if(cargo==0||transit.WidthPico<=0)throw new ArgumentException("Require positive cargo and certified passage.");
         // Same width-proportional largest-remainder law as ordinary
         // open water; reverse the SAME canonical paths for counterflow.
         var amounts=new ulong[transit.Channels.Count];
