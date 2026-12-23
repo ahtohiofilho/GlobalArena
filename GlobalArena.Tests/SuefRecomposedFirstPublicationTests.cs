@@ -682,6 +682,19 @@ public sealed class SuefRecomposedFirstPublicationTests
                     Assert.Equal(baseline.Nutrition!.Records.ToArray(),coupled.Nutrition.Records.ToArray());
                 }
                 if(turn==1)Assert.NotEqual(baseline.Hash,coupled.Hash); // distinct evidence domain, even before first trade
+                if(turn==4)
+                {
+                    // Same natural geometry and commands, each branch's
+                    // own actual preceding state. Compare warmed costs;
+                    // results may differ, deterministic replay may not.
+                    var coupledThird=previousCoupled!;
+                    var coupledHash=coupled.Hash;
+                    SuefAdaptivePerformanceAudit.Run("shoreline_coupled_fourth",()=>coupledThird.Advance(commands),
+                        x=>Assert.Equal(coupledHash,x.Hash),x=>x.Close.Economic.Result.NextAquaticHistory.Quotes);
+                    var ordinaryThird=closes[2].Current;
+                    SuefAdaptivePerformanceAudit.Run("shoreline_control_fourth",()=>ordinaryThird.Advance(commands),
+                        x=>Assert.Equal(baseline.Hash,x.Hash),x=>x.Close.Economic.Result.NextAquaticHistory.Quotes);
+                }
                 Console.WriteLine($"GA_COUPLED_SHORELINE seed={seed} turn={turn} fractional_sales={actualFractional.Length} fractional_cargo={actualCargo} production={result.Market.SoldGoodsMicro} control_production={baseline.Close.Economic.Result.Market.SoldGoodsMicro} remote={result.Market.RemoteGoodsMicro} freight={result.Market.FreightScaled} treasury={result.Market.TreasuryCreditScaled} cash={coupled.State.Treasury.Accounts.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.CashScaled)} nutrition_equal={baseline.Nutrition!.Records.SequenceEqual(coupled.Nutrition.Records)} loaded_seams={result.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)}");
                 if(turn<6)
                 {

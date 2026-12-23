@@ -52,6 +52,10 @@ public sealed class SuefPreparedAquaticFreight
     private readonly Dictionary<StrategicEdgeId, FoundationSpillEdgeReading>? _original;
     private readonly SuefPreparedFaultWorld? _faultWorld;
     private readonly Lazy<SuefInteriorWaterTransit>? _interior;
+    private readonly Lazy<IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource>>? _shorelineResources;
+    private static readonly IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource> EmptyShorelineResources=
+        new System.Collections.ObjectModel.ReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource>(
+            new Dictionary<(ulong River,ulong Water),ShorelineResource>());
     internal SuefInteriorWaterTransit? Interior=>_interior?.Value;
     private readonly SuefTierAquaticQuoteLab? _faultQuotes;
     private readonly SuefPhysicalGeographyIdentity? _nativeIdentity;
@@ -88,6 +92,10 @@ public sealed class SuefPreparedAquaticFreight
         _interior=new(()=>new SuefInteriorWaterTransit(consumers.World.WaterGeometry,
             consumers.World.CalibratedAquatic?.CargoPerGaWidth));
         _seaRate=_faultQuotes.SeaRate;RecomposedBinding=consumers.Binding;
+        // Immutable physical geometry, not the seller's revealed graph,
+        // current traffic or temporal monetary state. Prepare only when
+        // a calibrated shoreline scope actually asks for the resources.
+        if(_faultWorld.CalibratedAquatic is not null)_shorelineResources=new(BuildShorelineResources);
     }
 
     // Commercial water can include lakes. Keep the current military
@@ -233,10 +241,13 @@ public sealed class SuefPreparedAquaticFreight
     // join using that half is this one physical mouth. This is a global
     // physical check, independent of a seller's revealed graph.
     internal IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource> ShorelineResources()
+        =>_shorelineResources?.Value??EmptyShorelineResources;
+
+    private IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource> BuildShorelineResources()
     {
         var result=new Dictionary<(ulong,ulong),ShorelineResource>();
         if(_faultWorld is not {CalibratedAquatic:{ } calibration} world||_faultQuotes is not { } fault)
-            return result;
+            return EmptyShorelineResources;
         var splits=ReadShorelineWork();
         foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
         {
@@ -264,7 +275,7 @@ public sealed class SuefPreparedAquaticFreight
                 new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(contacts))
                 {UpstreamCorrection=(new(terminal.Edge,reach.FromVertex),split.EdgeRate)});
         }
-        return result;
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource>(result);
     }
 
     internal sealed record NaturalRiverContact(long LimitingWidthPico,IReadOnlyDictionary<int,long> NaturalContacts);

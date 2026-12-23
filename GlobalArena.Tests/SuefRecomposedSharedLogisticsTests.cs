@@ -761,4 +761,116 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Assert.Equal(old.ReadProfiles().Select(p=>p.Resource).ToArray(),localShared.ReadProfiles().Select(p=>p.Resource).ToArray());
         Console.WriteLine($"GA_TERMINAL_EDGE_CONSISTENCY river={half.Edge.Value} upstream={half.Endpoint.Value} old_down={previous.ForwardFreeHalfMicro} old_up={previous.ReverseFreeHalfMicro} corrected_down={updated.ForwardFreeHalfMicro} corrected_up={updated.ReverseFreeHalfMicro} terminal_down={terminal.ForwardFreeHalfMicro} terminal_up={terminal.ReverseFreeHalfMicro} unchanged_capacity={updated.NaturalReferenceCargoMicro}");
     }
+
+    [Theory]
+    [InlineData(271828UL,SuefPlanetMorphologyLab.Model.RiftedMultiscale)]
+    public void ShorelineContactCoverageAcrossRemainingMorphologyCatalog(
+        ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        // One distinct additional world for each previously untested
+        // morphology, with its own procedural land target. Measure
+        // uncovered contacts rather than invent geometry to close gaps.
+        int landTarget=SuefPlanetMorphologyLab.VariedLandPercent(seed);
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=landTarget},model);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL));
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var provider=consumers.CreateAquaticAdmission().WaterFreight;
+        var registered=provider.ShorelineResources();
+        Assert.Same(registered,provider.ShorelineResources());
+        var independent=consumers.CreateAquaticAdmission().WaterFreight.ShorelineResources();
+        Assert.Equal(registered.Keys.OrderBy(k=>k.River).ThenBy(k=>k.Water).ToArray(),
+            independent.Keys.OrderBy(k=>k.River).ThenBy(k=>k.Water).ToArray());
+        foreach(var pair in registered)
+        {
+            var other=independent[pair.Key];
+            Assert.Equal(pair.Value.Split,other.Split);
+            Assert.Equal(pair.Value.Half,other.Half);
+            Assert.Equal(pair.Value.LimitingWidthPico,other.LimitingWidthPico);
+            Assert.Equal(pair.Value.UpstreamCorrection,other.UpstreamCorrection);
+            Assert.Equal(pair.Value.NaturalContacts.OrderBy(p=>p.Key).ToArray(),
+                other.NaturalContacts.OrderBy(p=>p.Key).ToArray());
+        }
+        var seen=new HashSet<(ulong River,ulong Water)>();
+        int direct=0,exposed=0,uncovered=0,datum=0,positiveOutlet=0;
+        foreach(var reach in consumers.Aquatic.Reaches.Values.OrderBy(r=>r.Edge.Value))
+        foreach(var vertex in new[]{reach.FromVertex,reach.ToVertex})
+        foreach(var water in world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds)
+        {
+            if(!world.WaterGeometry.Tiles.TryGetValue(water,out var tile)||!tile.Open)continue;
+            if(provider.ObserveJoin(FoundationAquaticLocation.River(reach.Edge),FoundationAquaticLocation.Sea(water))
+                is not { } admitted||admitted.Junction!=vertex)continue;
+            var key=(reach.Edge.Value,water.Value);
+            Assert.True(seen.Add(key));
+            var approach=SuefRiverMouthApproach.Read(world,water,vertex);
+            SuefPreparedAquaticFreight.NaturalRiverContact? contact=null;
+            if(registered.TryGetValue(key,out var resource))
+            {
+                Assert.True(approach.RequiresContinuation);
+                exposed++;
+                contact=new(resource.LimitingWidthPico,resource.NaturalContacts);
+            }
+            else if(provider.ReadDirectWetRiverContact(reach.Edge,water) is { } wet)
+            {
+                Assert.True(approach.CornerDepthSumRaw>0);
+                direct++;contact=wet;
+            }
+            else
+            {
+                uncovered++;
+                if(approach.CornerDepthSumRaw==0)datum++;
+                var terminals=SuefRiverMouthApproach.ReadTerminals(world);
+                var terminal=terminals.Contacts.SingleOrDefault(t=>t.Edge==reach.Edge&&t.Water==water);
+                var partition=terminal is null?"NoStrictTerminal":SuefRiverMouthHydraulicPartition.Read(world,terminal).Kind.ToString();
+                bool split=provider.ShorelineSplits().ContainsKey(key);
+                int otherJoins=world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentEdgeIds
+                    .Select(FoundationAquaticLocation.River)
+                    .Concat(world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds.Select(FoundationAquaticLocation.Sea))
+                    .Count(at=>at!=FoundationAquaticLocation.River(reach.Edge)&&at!=FoundationAquaticLocation.Sea(water)&&
+                        provider.ObserveJoin(FoundationAquaticLocation.River(reach.Edge),at) is { } j&&
+                        j.RiverHalves.Contains(new FoundationRiverHalfReachKey(reach.Edge,vertex)));
+                Console.WriteLine($"GA_SHORELINE_CATALOG_GAP seed={seed} model={model} river={reach.Edge.Value} water={water.Value} corner={approach.CornerDepthSumRaw} ocean={world.Geography.Ocean.Contains(water)} partition={partition} split={split} other_joins={otherJoins} missing_receiver={terminals.MissingReceiver} ambiguous_receiver={terminals.AmbiguousReceiver}");
+            }
+            if(contact is null)continue;
+            Assert.True(contact.LimitingWidthPico>0);
+            Assert.All(contact.NaturalContacts.Values,width=>Assert.True(width>=0));
+            bool any=false;
+            foreach(var exit in world.Topology.Cells[checked((int)water.Value-1)].AdjacentCellIds)
+            {
+                var certificate=provider.Interior!.QuoteShoreline(water,exit,contact.NaturalContacts,contact.LimitingWidthPico);
+                if(certificate is null)continue;
+                any=true;
+                Assert.InRange(certificate.WidthPico,1L,contact.LimitingWidthPico);
+                Assert.Equal(certificate.WidthPico,certificate.Channels.Sum(ch=>ch.WidthQuanta));
+                Assert.Equal(certificate.WidthPico,certificate.Cut.Sum(part=>part.WidthPico));
+            }
+            if(any)positiveOutlet++;
+        }
+        Assert.Equal(seen.Count,direct+exposed+uncovered);
+        Assert.Equal(registered.Count,exposed);
+        Console.WriteLine($"GA_SHORELINE_CATALOG seed={seed} model={model} land={landTarget} rivers={consumers.Aquatic.Reaches.Count} admitted={seen.Count} direct={direct} exposed={exposed} uncovered={uncovered} datum={datum} positive_outlet={positiveOutlet}");
+    }
+
+    // These exact samples were rejected by the preexisting physical
+    // identity gate, before the shoreline cache or market was reached.
+    // Verify fail-closed admission separately from successful contact
+    // census; do not substitute seeds or publish incomplete consumers.
+    [Theory]
+    [InlineData(314159UL,SuefPlanetMorphologyLab.Model.BalancedMultiscale)]
+    [InlineData(161803UL,SuefPlanetMorphologyLab.Model.ArcBelts)]
+    public void CatalogIdentityGapsPreventConsumerPublication(
+        ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        int landTarget=SuefPlanetMorphologyLab.VariedLandPercent(seed);
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=landTarget},model);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL));
+        var rejection=Assert.Throws<InvalidOperationException>(()=>new SuefPreparedFaultConsumers(world,config.Rules,100_000));
+        Assert.StartsWith("Experimental consumer composition has unresolved physical identities.",rejection.Message);
+        Console.WriteLine($"GA_SHORELINE_CATALOG_BLOCKED seed={seed} model={model} land={landTarget} {rejection.Message}");
+    }
 }
