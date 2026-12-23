@@ -183,7 +183,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var bytes=n.ToByteArray();w.Write(bytes.Length);w.Write(bytes);}
-        w.Write(provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V7":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V8");
+        w.Write(policy.ExactCivilianMarket?
+            (provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V9":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V10"):
+            (provider.PurchasedGrowth is null?"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V7":"GA-SUEF-RECOMPOSED-CIVILIAN-CLOSE-V8"));
         if(provider.PurchasedGrowth is { } price)
         {
             w.Write(price.InitialMoneyMicro);w.Write(growth.Count);
@@ -282,6 +284,45 @@ internal sealed partial class SuefRecomposedFirstPublication
             w.Write(row.Commodity.Value);w.Write(row.GoodsMicro);w.Write(row.MarketPriceMicroPerWholeGood);
             Money(row.GrossScaled);Money(row.PhysicalFreightScaled);Money(row.ExternalTollsScaled);
             Money(row.SellerTaxScaled);Money(row.SellerNetScaled);
+        }
+        if(policy.ExactCivilianMarket)
+        {
+            // Bind the accepted directed chronological witness, not the
+            // baseline geometry link's narrow price. Canonical integer
+            // bytes are independent of the adaptive arithmetic tier.
+            var sales=close.Economic.Result.Market.Sales.OrderBy(s=>s.Ordinal).ToArray();
+            w.Write(sales.Length);
+            foreach(var sale in sales)
+            {
+                var route=sale.ExactAutonomyRoute??throw new InvalidOperationException("Missing verified exact sale.");
+                w.Write(sale.Ordinal);Money(route.Cost.Exact);w.Write(route.Steps.Count);
+                foreach(var step in route.Steps)
+                {
+                    w.Write((byte)step.From.Kind);w.Write(step.From.Ordinal);
+                    w.Write((byte)step.To.Kind);w.Write(step.To.Ordinal);
+                    w.Write(step.Link is not null);
+                    if(step.Link is { } link)
+                    {
+                        w.Write((byte)link.Kind);
+                        w.Write(link.GroundEdge?.Value??0UL);
+                        w.Write(link.InventoryEdge?.FineStrategicEdgeId.Value??0UL);
+                        w.Write(link.InfrastructureOwner?.Value??0UL);
+                        w.Write(link.SellerTariffHalfMicro);
+                        w.Write(link.PortAccess.HasValue);
+                        if(link.PortAccess is { } port)
+                        {w.Write(port.Land.Value);w.Write((byte)port.Water.Kind);w.Write(port.Water.Ordinal);}
+                    }
+                    w.Write(step.Stop is not null);
+                    if(step.Stop is { } stop)
+                    {
+                        w.Write(stop.Access.Land.Value);w.Write((byte)stop.Access.Water.Kind);w.Write(stop.Access.Water.Ordinal);
+                        w.Write(stop.InventoryEdge.FineStrategicEdgeId.Value);w.Write(stop.InfrastructureOwner?.Value??0UL);
+                        w.Write(stop.PhysicalHalfMicro);w.Write(stop.TariffHalfMicro);
+                    }
+                    Money(step.Additive.Exact);Money(step.Interior.Exact);w.Write(step.SeaDistance);
+                    w.Write(step.Capability);Money(step.TotalAfter.Exact);
+                }
+            }
         }
         w.Write(close.Credits.Count);
         foreach(var row in close.Credits.OrderBy(p=>p.Key.Value)){w.Write(row.Key.Value);Money(row.Value);}
