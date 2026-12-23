@@ -129,6 +129,7 @@ try {
                     $env:GA_SUEF_DIFFERENTIATED_CARGO = "1"
                     $env:GA_SUEF_MORPHOLOGY_LAND = "35"
                     $env:GA_SUEF_MORPHOLOGY_FAULTS = "1"
+                    $env:GA_SUEF_RELIEF_PLAYER_CAPTURE_DIR = (New-Item -ItemType Directory -Path (Join-Path $Logs "capture-$Name-$i")).FullName
                     $ScenePath = "res://Scenes/SuefMilitaryPreview.tscn"
                     $Marker = 'GA_SUEF_FAULT_REVIEW_READY digest=([a-f0-9]+).*?prepare_ms=(\d+)'
                 }
