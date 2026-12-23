@@ -191,8 +191,14 @@ public sealed class SuefPreparedAquaticFreight
     // label. Only strict actual downstream ocean contacts with an
     // exposed continuation and conserved hydraulic partition qualify.
     internal IReadOnlyDictionary<(ulong River,ulong Water),SuefMouthDirectionalWork.ShorelineSplit> ShorelineSplits()
+        =>ReadShorelineWork().ToDictionary(p=>p.Key,p=>p.Value.Split);
+
+    private sealed record ShorelineWork(SuefMouthDirectionalWork.ShorelineSplit Split,
+        FoundationRiverDirectionalRate EdgeRate);
+
+    private IReadOnlyDictionary<(ulong River,ulong Water),ShorelineWork> ReadShorelineWork()
     {
-        var result=new Dictionary<(ulong,ulong),SuefMouthDirectionalWork.ShorelineSplit>();
+        var result=new Dictionary<(ulong,ulong),ShorelineWork>();
         if(_faultWorld is not {CalibratedAquatic:not null} world||_faultQuotes is not { } fault)
             return result;
         foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
@@ -209,14 +215,19 @@ public sealed class SuefPreparedAquaticFreight
                     reach.ThermalAvailabilityMicro,_seaRate);
                 return new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
             }
-            result.Add((terminal.Edge.Value,terminal.Water.Value),SuefMouthDirectionalWork.SplitAtShoreline(
-                terminal.Approach,Rate(p.EdgeUnitHeadSumRaw),Rate(p.MouthUnitHeadSumRaw),_seaRate));
+            var edgeRate=Rate(p.EdgeUnitHeadSumRaw);
+            result.Add((terminal.Edge.Value,terminal.Water.Value),new(
+                SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,Rate(p.MouthUnitHeadSumRaw),_seaRate),
+                edgeRate));
         }
         return result;
     }
 
     internal sealed record ShorelineResource(SuefMouthDirectionalWork.ShorelineSplit Split,
-        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density,IReadOnlyDictionary<int,long> NaturalContacts);
+        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density,IReadOnlyDictionary<int,long> NaturalContacts)
+    {
+        internal (FoundationRiverHalfReachKey Half,FoundationRiverDirectionalRate Rate)? UpstreamCorrection {get;init;}
+    }
 
     // Reuse the existing terminal half identity only when every possible
     // join using that half is this one physical mouth. This is a global
@@ -226,7 +237,7 @@ public sealed class SuefPreparedAquaticFreight
         var result=new Dictionary<(ulong,ulong),ShorelineResource>();
         if(_faultWorld is not {CalibratedAquatic:{ } calibration} world||_faultQuotes is not { } fault)
             return result;
-        var splits=ShorelineSplits();
+        var splits=ReadShorelineWork();
         foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
         {
             var key=(terminal.Edge.Value,terminal.Water.Value);
@@ -249,8 +260,9 @@ public sealed class SuefPreparedAquaticFreight
             if(width<=0)continue;
             var contacts=SuefMouthFullFanSection.ReadShorelineContacts(world,terminal,sections.Calibration)
                 .ToDictionary(x=>x.Face,x=>x.NaturalOverlapWidthPico);
-            result.Add(key,new(split,half,width,calibration.CargoPerGaWidth,
-                new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(contacts)));
+            result.Add(key,new(split.Split,half,width,calibration.CargoPerGaWidth,
+                new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(contacts))
+                {UpstreamCorrection=(new(terminal.Edge,reach.FromVertex),split.EdgeRate)});
         }
         return result;
     }
