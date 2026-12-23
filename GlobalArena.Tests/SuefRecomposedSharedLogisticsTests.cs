@@ -600,6 +600,8 @@ public sealed class SuefRecomposedSharedLogisticsTests
             .Profile(half,policy.Sensitivity.RiverMicro);
         Assert.Equal(inherited.NaturalReferenceCargoMicro,profile.NaturalReferenceCargoMicro);
         Assert.Equal(inherited.FractionalReference,profile.FractionalReference);
+        var capacity=profile.FractionalReference
+            ??throw new InvalidOperationException("Calibrated river profile must retain its fractional capacity.");
         var opening=shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
         const string unit="GA_SHORELINE_RESOURCE_TEST";
         ulong cargo=profile.NaturalReferenceCargoMicro;
@@ -699,7 +701,7 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 policy.PenaltyMicro,restored.Memory[seaKey]);
             Assert.Equal(new FoundationWideMoney(checked(learnedRiver+learnedSea-split.OceanHalfMicro))+
                 (i==0?row.ForwardExact:row.ReverseExact),mixed.Additive);
-            Console.WriteLine($"GA_SHORELINE_SHARED river={choice.River.Value} water={choice.Water.Value} sellers={owners.Length} downstream={i==0} cargo={cargo} shared_load={row.ObservedCargoMicro} capacity={profile.FractionalReference.Value.Numerator}/{profile.FractionalReference.Value.Denominator} river_memory={restored.Memory[riverKey]} sea_memory={restored.Memory[seaKey]} surcharge={(i==0?row.ForwardExact:row.ReverseExact).Exact} restored_cost={route.Cost.Exact}");
+            Console.WriteLine($"GA_SHORELINE_SHARED river={choice.River.Value} water={choice.Water.Value} sellers={owners.Length} downstream={i==0} cargo={cargo} shared_load={row.ObservedCargoMicro} capacity={capacity.Numerator}/{capacity.Denominator} river_memory={restored.Memory[riverKey]} sea_memory={restored.Memory[seaKey]} surcharge={(i==0?row.ForwardExact:row.ReverseExact).Exact} restored_cost={route.Cost.Exact}");
         }
     }
 
