@@ -19,6 +19,27 @@ public static class FoundationMaritimeAutonomyPreview
         FoundationInfrastructureCapitalResponse.ProjectProductiveOutput(
             CapabilityScale, activatedCapital, constructionReference);
 
+    // Distance in existing geometric micro units of a nominal half-edge.
+    // Integer routes are bit-identical to the original autonomy law.
+    // No intermediate monetary rounding or floating-point accumulation.
+    internal const ulong DistanceScale=1_000_000UL;
+    internal static ulong QuoteFractional(ulong seaReferenceUnitCostMicro,ulong distanceQuanta,
+        ulong referenceAutonomyHalfEdges,ulong capabilityMicro,FoundationMaritimeAutonomyLaw law)
+    {
+        if(seaReferenceUnitCostMicro==0||referenceAutonomyHalfEdges==0||
+            capabilityMicro<CapabilityScale||!Enum.IsDefined(law))
+            throw new ArgumentOutOfRangeException(nameof(referenceAutonomyHalfEdges));
+        if(distanceQuanta%DistanceScale==0)
+            return Quote(seaReferenceUnitCostMicro,distanceQuanta/DistanceScale,
+                referenceAutonomyHalfEdges,capabilityMicro,law);
+        BigInteger c=seaReferenceUnitCostMicro,d=distanceQuanta,q=DistanceScale;
+        BigInteger a=referenceAutonomyHalfEdges,f=capabilityMicro,s=CapabilityScale;
+        BigInteger g=law==FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy?f:s;
+        BigInteger divisor=a*f*g*q*q;
+        BigInteger numerator=c*d*s*(a*g*q+d*s);
+        return checked((ulong)((numerator+divisor-1)/divisor));
+    }
+
     public static ulong Quote(ulong seaReferenceUnitCostMicro, ulong distanceHalfEdges,
         ulong referenceAutonomyHalfEdges, ulong capabilityMicro, FoundationMaritimeAutonomyLaw law)
     {
