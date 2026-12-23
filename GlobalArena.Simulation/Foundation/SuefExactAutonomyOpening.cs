@@ -14,6 +14,8 @@ internal sealed class SuefExactAutonomyOpening
     internal SuefFrozenMixedFreight Graph {get;}
     internal ulong SeaReference {get;}
     internal SuefInteriorWaterTransit? Interior {get;}
+    internal SuefShorelineTransit? Shoreline {get;}
+    internal bool TracksRiverArrival=>Shoreline is not null;
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _stops;
     private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),FoundationWideMoney> _rates;
@@ -32,7 +34,8 @@ internal sealed class SuefExactAutonomyOpening
         IReadOnlyDictionary<(FoundationMixedLocation From,FoundationMixedLocation To),FoundationWideMoney> rates,
         SuefInteriorWaterTransit? interior,
         Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? interiorPrice,
-        IReadOnlyDictionary<FoundationSpillMixedLink,FoundationDirectAutonomyRoutePreview.SeaMeasure>? seaMeasures=null)
+        IReadOnlyDictionary<FoundationSpillMixedLink,FoundationDirectAutonomyRoutePreview.SeaMeasure>? seaMeasures=null,
+        SuefShorelineTransit? shoreline=null)
     {
         if(seaMeasures is not null&&!scope.UsesShorelineResources&&(prior is not null||penalty!=0U))
             throw new ArgumentException("Fractional shoreline experiment requires an unpriced opening.");
@@ -40,7 +43,7 @@ internal sealed class SuefExactAutonomyOpening
         Scope=scope;Prior=prior;Penalty=penalty;Graph=graph;SeaReference=seaReference;Interior=interior;
         _reference=reference;_law=law;_capabilities=capabilities.ToDictionary(p=>p.Key,p=>p.Value);
         _stops=stops.ToDictionary(s=>s.Access);_rates=rates.ToDictionary(p=>p.Key,p=>p.Value);
-        _interiorPrice=interiorPrice;
+        _interiorPrice=interiorPrice;Shoreline=shoreline;
         _ground=graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
             .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
     }
@@ -65,9 +68,10 @@ internal sealed class SuefExactAutonomyOpening
     internal FoundationWideMoney Directed(FoundationMixedLocation from,FoundationMixedLocation to)
         =>_rates.TryGetValue((from,to),out var value)?value:throw new InvalidOperationException("Unknown exact adjacency.");
     internal bool Allows(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
-        =>Interior is null||Interior.Allows(previous,at,next);
+        =>Shoreline is not null?Shoreline.Allows(previous,at,next):
+            Interior is null||Interior.Allows(previous,at,next);
     internal FoundationWideMoney InteriorPrice(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
-        =>_interiorPrice?.Invoke(previous,at,next)??default;
+        =>(_interiorPrice?.Invoke(previous,at,next)??default)+(Shoreline?.Price(previous,at,next)??default);
 
     // Same knowledge boundary as SuefAutonomyOpening.FindKnownRoutes.
     // Global demand can name markets outside this seller's revealed graph.
@@ -87,6 +91,8 @@ internal sealed class SuefExactAutonomyOpening
 
     internal FoundationDirectAutonomyRoutePreview CreateSearch()
         =>new(Graph.Locations,Graph.Links,_capabilities.Keys.ToHashSet(),true,SeaReference,Capability,
-            SeaQuote,_stops.Values,Interior is null?null:Interior.Allows,exactRate:Directed,exactInteriorPrice:_interiorPrice,
-            exactSeaMeasure:UsesFractionalSea?MeasureSea:null,seaDistanceScale:SeaDistanceScale);
+            SeaQuote,_stops.Values,Interior is null?null:Allows,exactRate:Directed,
+            exactInteriorPrice:Interior is null?null:InteriorPrice,
+            exactSeaMeasure:UsesFractionalSea?MeasureSea:null,seaDistanceScale:SeaDistanceScale,
+            trackRiverArrival:TracksRiverArrival);
 }
