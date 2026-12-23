@@ -13,7 +13,7 @@ public static class SuefMouthReceivingWater
     public sealed record Reading(bool Open,bool PositiveRadialContact,
         IReadOnlyList<int> SourceFaces,IReadOnlyList<Outlet> Outlets);
 
-    public enum CutKind { Aperture,FaceContact,InteriorSeam,BorderQuarter }
+    public enum CutKind { Aperture,FaceContact,InteriorSeam,BorderQuarter,DestinationContact,DestinationAperture }
     public sealed record CutPart(CutKind Kind,int FirstFace,int SecondFace,long WidthPico);
     public sealed record Certificate(long WidthPico,IReadOnlyList<CutPart> Cut)
     {
@@ -63,6 +63,36 @@ public static class SuefMouthReceivingWater
             residual[s.First,s.Second]=residual[s.Second,s.First]=Width(s.Cut);
         foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge))
             residual[f.Index,sink]=Math.Min(Width(f.Outer),Width(exit.Quarters[f.Quarter]));
+        return SolveNetwork(tile,sourceWidths,exit,null,residual,source,gate,sink,sink,mouthWidthPico,certify);
+    }
+
+    // Two independent physical apertures on the same natural receiving
+    // water tile. Caller fixes canonical mouth order before solving.
+    public static Certificate CertifyBetween(SuefGeometricWater.Tile tile,
+        IReadOnlyDictionary<int,long> sourceWidths,long sourceAperture,
+        IReadOnlyDictionary<int,long> destinationWidths,long destinationAperture)
+    {
+        bool Invalid(IReadOnlyDictionary<int,long> widths)=>widths.Any(p=>p.Key<0||p.Key>=tile.Faces.Count||p.Value<0);
+        if(sourceAperture<=0||destinationAperture<=0||Invalid(sourceWidths)||Invalid(destinationWidths))
+            throw new ArgumentException("Require two finite physical apertures.");
+        if(!tile.Open)return new(0,Array.Empty<CutPart>());
+        int n=tile.Faces.Count+4,source=n-4,gate=n-3,destinationGate=n-2,sink=n-1;
+        var residual=new long[n,n];
+        residual[source,gate]=sourceAperture;
+        residual[destinationGate,sink]=destinationAperture;
+        foreach(var p in sourceWidths)residual[gate,p.Key]=Math.Min(p.Value,sourceAperture);
+        foreach(var p in destinationWidths)residual[p.Key,destinationGate]=Math.Min(p.Value,destinationAperture);
+        foreach(var seam in tile.Seams)
+            residual[seam.First,seam.Second]=residual[seam.Second,seam.First]=Width(seam.Cut);
+        return SolveNetwork(tile,sourceWidths,null,destinationWidths,residual,source,gate,destinationGate,sink,
+            Math.Min(sourceAperture,destinationAperture),true);
+    }
+
+    private static Certificate SolveNetwork(SuefGeometricWater.Tile tile,IReadOnlyDictionary<int,long> sourceWidths,
+        SuefGeometricWater.Border? exit,IReadOnlyDictionary<int,long>? destinationWidths,long[,] residual,
+        int source,int gate,int destinationGate,int sink,long mouthWidthPico,bool certify)
+    {
+        int n=residual.GetLength(0);
         var initial=certify?(long[,])residual.Clone():null;
         var parent=new int[n];
         long total=0;
@@ -109,8 +139,15 @@ public static class SuefMouthReceivingWater
             Crossing(s.First,s.Second,CutKind.InteriorSeam,Math.Min(s.First,s.Second),Math.Max(s.First,s.Second));
             Crossing(s.Second,s.First,CutKind.InteriorSeam,Math.Min(s.First,s.Second),Math.Max(s.First,s.Second));
         }
-        foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge).OrderBy(f=>f.Quarter))
-            Crossing(f.Index,sink,CutKind.BorderQuarter,f.Index,f.Quarter);
+        if(exit is not null)
+            foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge).OrderBy(f=>f.Quarter))
+                Crossing(f.Index,sink,CutKind.BorderQuarter,f.Index,f.Quarter);
+        if(destinationWidths is not null)
+        {
+            foreach(var p in destinationWidths.OrderBy(p=>p.Key))
+                Crossing(p.Key,destinationGate,CutKind.DestinationContact,p.Key,-1);
+            Crossing(destinationGate,sink,CutKind.DestinationAperture,-1,-1);
+        }
         if(parts.Aggregate(0L,(sum,p)=>checked(sum+p.WidthPico))!=total)
             throw new InvalidOperationException("Minimum cut does not reconcile with maximum flow.");
         // Decompose only net flow; cancel opposite directions before
