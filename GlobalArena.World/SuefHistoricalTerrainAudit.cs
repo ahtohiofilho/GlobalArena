@@ -9,7 +9,7 @@ public static class SuefHistoricalTerrainAudit
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true,
-        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false)
+        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false,bool reuseControlMoisture=true)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
@@ -50,12 +50,23 @@ public static class SuefHistoricalTerrainAudit
         // is applied to the new sampled field below, not to this donor.
         if(morphology.HasValue&&landTargetPercent is (<20 or >55))
             throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
-        var control=Phase("terrain.control",()=>SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
-            morphology.HasValue?35:landTargetPercent,smoothRange:true,broadMacro:true));
+        int controlTarget=morphology.HasValue?35:landTargetPercent;
+        // Preserve V2's original control percentile contract even when
+        // only the independently seeded moisture field is required.
+        if(controlTarget<25||controlTarget>45||controlTarget%5!=0)
+            throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
         if(mode==Mode.Current)
-            return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
+        {
+            var current=Phase("terrain.control",()=>SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
+                controlTarget,smoothRange:true,broadMacro:true));
+            return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(current,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
+        }
         var geometry=Phase("terrain.spherical_geometry",()=>StrategicSphericalGeometryGenerator.Generate(topology));
+        var moisture=Phase("terrain.control",()=>reuseControlMoisture?
+            ExperimentalRandomMoisturePatchGenerator.Generate(geometry,seed):
+            SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,controlTarget,smoothRange:true,broadMacro:true)
+                .Tiles.Select(t=>t.MoistureRaw).ToArray());
         bool diffuse=mode is Mode.DiffuseDepressions or Mode.DenseMicroRelief;
         var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse);
         var elongated=ridges?TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse,elongatedUplift:true):null;
@@ -122,7 +133,7 @@ public static class SuefHistoricalTerrainAudit
             sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
         }
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
-        var world=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,heights,sea,extendedElevation:mountains,volcanism:projection,calibratedRelief:calibrated);
+        var world=SuefFineTerrainCandidate.RecomposeForAudit(topology,seed,geometry,heights,moisture,sea,extendedElevation:mountains,volcanism:projection,calibratedRelief:calibrated);
         var initial=SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
         if(!matured)return initial;
@@ -131,8 +142,8 @@ public static class SuefHistoricalTerrainAudit
         var eroded=Phase("terrain.maturation_apply",()=>reuseMaturationSamples?field.ApplyIncisions(topology,geometry,cuts):
             SuefPhysicalReliefProjection.Sample(topology,geometry,
                 SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts));
-        var erodedWorld=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,
-            eroded.Tiles.Select(t=>t.CenterRaw).ToArray(),sea,extendedElevation:true,
+        var erodedWorld=SuefFineTerrainCandidate.RecomposeForAudit(topology,seed,geometry,
+            eroded.Tiles.Select(t=>t.CenterRaw).ToArray(),moisture,sea,extendedElevation:true,
             volcanism:projection,calibratedRelief:true);
         if(connectedOcean)erodedWorld=erodedWorld.WithConnectedOcean();
         return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(erodedWorld,eroded,
