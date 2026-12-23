@@ -80,7 +80,33 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.All(world.Topology.Edges[checked((int)river.Edge.FineStrategicEdgeId.Value-1)].IncidentCellIds,
                 id=>Assert.Contains(id,disclosed));
         }
-        Assert.Throws<InvalidOperationException>(()=>new SuefPlayerCartography(world).ReviewGeography(map,1));
+        var cartography=new SuefPlayerCartography(world);
+        var terminalBook=SuefRiverMouthApproach.ReadTerminals(world).Contacts
+            .Where(t=>t.Approach.RequiresContinuation).ToDictionary(t=>t.Edge);
+        foreach(var river in map.Rivers)
+        {
+            if(terminalBook.TryGetValue(river.Edge.FineStrategicEdgeId,out var t)&&disclosed.Contains(t.Water))
+                Assert.Equal(new SuefMapMouth(t.Water,t.Approach.ShoreFraction!.Value),river.Mouth);
+            else Assert.Null(river.Mouth);
+        }
+        // Real prepared terminal, detached disclosure witness; no scout
+        // state change. All three cells are required before projection.
+        var terminal=terminalBook.Values.First();
+        var reachRow=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link);
+        var mouthRiver=new SuefMapRiver(new(world.Topology.Parameters,terminal.Edge),
+            world.Geography.Graph.Nodes[reachRow.Flow.From].Vertex,terminal.Vertex,
+            reachRow.Flow.Raw,reachRow.Role){Bank=world.Geography.Graph.Links[terminal.Link].Bank};
+        var banksKnown=world.Topology.Edges[checked((int)terminal.Edge.Value-1)].IncidentCellIds.ToHashSet();
+        Assert.DoesNotContain(terminal.Water,banksKnown);
+        Assert.Null(cartography.ProjectMouth(mouthRiver,banksKnown).Mouth);
+        var allKnown=banksKnown.Append(terminal.Water).ToHashSet();
+        var projected=cartography.ProjectMouth(mouthRiver,allKnown);
+        Assert.Equal(new SuefMapMouth(terminal.Water,terminal.Approach.ShoreFraction!.Value),projected.Mouth);
+        foreach(var hidden in allKnown)
+            Assert.Null(cartography.ProjectMouth(projected,allKnown.Where(t=>t!=hidden).ToHashSet()).Mouth);
+        Assert.Equal(projected,cartography.ProjectMouth(mouthRiver,allKnown));
+        Console.WriteLine($"GA_MOUTH_DISCLOSURE edge={terminal.Edge.Value} water={terminal.Water.Value} all_three=true each_hidden=false");
+        Assert.Throws<InvalidOperationException>(()=>cartography.ReviewGeography(map,1));
         var scoped=new SuefScopedRelief(map);
         Assert.Equal(disclosed.OrderBy(x=>x.Value).ToArray(),scoped.Tiles.Keys.OrderBy(x=>x.Value).ToArray());
         foreach(var edge in scoped.Edges)

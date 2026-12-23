@@ -183,6 +183,7 @@ public partial class SuefLab
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
         internal IReadOnlyList<int> SubmittedMouthLinks {get;private set;}=Array.Empty<int>();
+        internal IReadOnlyList<StrategicEdgeId> SubmittedMouthEdges {get;private set;}=Array.Empty<StrategicEdgeId>();
         private Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal>? _faultMouths;
         private SuefPreparedFaultWorld? _faultWallSource;
         private SuefPlayerMap? _scopedReliefSource;
@@ -466,7 +467,7 @@ public partial class SuefLab
             }
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
-            SubmittedMouthLinks=Array.Empty<int>();
+            SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -778,10 +779,11 @@ public partial class SuefLab
                 // Local actual bank profiles, not a collapsed common vertex.
                 var riverByEdge=source.Rivers.ToDictionary(r=>r.Edge.FineStrategicEdgeId);
                 var reviewRivers=fault?.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value);
-                // The full diagnostic map alone has canonical receiving
-                // tiers. Do not query the hidden prepared world in play.
-                var mouthCenters=fault is null?null:local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId,t=>t.Center);
+                // Only disclosed receiving rows in play; no hidden world
+                // access or inferred receiver from a shared vertex.
+                var mouthRows=local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId);
                 var submittedMouths=new List<int>();
+                var submittedMouthEdges=new List<StrategicEdgeId>();
                 foreach(var eid in localIds.SelectMany(Edges).Distinct())
                 {
                     if(!riverByEdge.TryGetValue(eid,out var river))continue;
@@ -792,26 +794,43 @@ public partial class SuefLab
                     Vector2 Point(int i)=>Screen(Position(flat.Vertices[u].Lerp(flat.Vertices[v],i/4f),
                         (p.At(i)-sea)/1_000_000f));
                     for(int i=0;i<4;i++){lines.Add(Point(i));lines.Add(Point(i+1));}
-                    if(fault is not null&&_faultMouths!.TryGetValue(eid,out var mouth)&&
-                        mouthCenters!.TryGetValue(mouth.Water,out var receiver)&&
-                        mouth.Approach.ShoreFraction is { } fraction)
+                    SuefMapMouth? mouth=river.Mouth;
+                    SuefRiverMouthApproach.Terminal? reviewMouth=null;
+                    if(fault is not null&&_faultMouths!.TryGetValue(eid,out var found))
                     {
-                        if(mouth.Vertex!=river.To||(mouth.Vertex!=u&&mouth.Vertex!=v))
-                            throw new InvalidOperationException("Mouth is not the downstream river endpoint.");
-                        int sample=mouth.Vertex==u?0:4;
-                        long level=fault.WaterGeometry.Tiles[mouth.Water].LevelSumRaw;
-                        if(checked(level-2L*p.At(sample))!=mouth.Approach.CornerDepthSumRaw)
+                        reviewMouth=found;
+                        mouth=new(found.Water,found.Approach.ShoreFraction!.Value);
+                    }
+                    if(mouth is not null&&mouthRows.TryGetValue(mouth.Water,out var receiver)&&
+                        Incident(eid).Length==2&&Incident(eid).All(localIds.Contains))
+                    {
+                        if((river.To!=u&&river.To!=v)||!receiver.Tile.Boundary.Contains(river.To)||
+                            receiver.Tile.RelativeWaterLevelRaw is not double stage||
+                            receiver.Tile.RelativeElevationRaw is not long centerRaw||
+                            mouth.ShoreFraction<=0m||mouth.ShoreFraction>=1m)
+                            throw new InvalidOperationException("Invalid disclosed river mouth approach.");
+                        int sample=river.To==u?0:4;
+                        long corner=checked(p.At(sample)-sea);
+                        // Verify against the same disclosed receiver bank
+                        // and stage used for clipping, not a second world.
+                        var corners=Edges(mouth.Water).Where(e=>{
+                            var ends=Ends(e);return ends.U==river.To||ends.V==river.To;
+                        }).Select(e=>checked(Bank(e,mouth.Water).At(Ends(e).U==river.To?0:4)-sea)).ToArray();
+                        if(corners.Length!=2||corners.Any(h=>h!=corner))
                             throw new InvalidOperationException("Mouth would jump between distinct banks.");
-                        // Same fan ray and water stage as the clipped
-                        // terrain mesh. End at shoreline, not tile center.
-                        var end=Position(flat.Vertices[mouth.Vertex].Lerp(receiver,(float)fraction),
-                            (float)((level/2d-sea)/1_000_000d));
+                        decimal expected=((decimal)corner-(decimal)stage)/((decimal)corner-centerRaw);
+                        if(expected!=mouth.ShoreFraction)
+                            throw new InvalidOperationException("Mouth does not match the disclosed waterline.");
+                        var end=Position(flat.Vertices[river.To].Lerp(receiver.Center,(float)mouth.ShoreFraction),
+                            (float)(stage/1_000_000d));
                         lines.Add(Point(sample));lines.Add(Screen(end));
-                        submittedMouths.Add(mouth.Link);
+                        submittedMouthEdges.Add(eid);
+                        if(reviewMouth is not null)submittedMouths.Add(reviewMouth.Link);
                     }
                 }
                 FaultRiverLines=lines.ToArray();
                 SubmittedMouthLinks=submittedMouths.AsReadOnly();
+                SubmittedMouthEdges=submittedMouthEdges.AsReadOnly();
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
