@@ -787,4 +787,28 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(SuefGeometricWater.MeasureEffective(200,2000,2000,reference).EffectiveWidthPico!.Value,
             longitudinal.AdditionalEffectivePico);
     }
+
+    [Fact]
+    public void SubmergedStripUnionCountsOverlappingDepthOnce()
+    {
+        var strip=new SuefSubmergedChannelCut.Strip(0,400,new[]{
+            new SuefSubmergedChannelCut.Knot(-100,0),new(0,2000),new(100,0)});
+        var a=new SuefSubmergedChannelCut.Point(200,-100,0);
+        var b=new SuefSubmergedChannelCut.Point(200,100,0);
+        var first=new SuefSubmergedChannelCut.Projection(strip,a,b);
+        const long depthReference=1000;
+        var once=SuefSubmergedChannelCut.Measure(strip,a,b,200,depthReference);
+        Assert.Equal(once,SuefSubmergedChannelCut.MeasureUnion(new[]{first,first},200,depthReference));
+        var second=new SuefSubmergedChannelCut.Projection(strip,
+            new(200,-50,0),new(200,150,0));
+        var union=SuefSubmergedChannelCut.MeasureUnion(new[]{first,second},200,depthReference);
+        var alone=SuefSubmergedChannelCut.Measure(strip,second.First,second.Last,200,depthReference);
+        Assert.True(union.AdditionalEffectivePico>once.AdditionalEffectivePico);
+        Assert.True(union.AdditionalEffectivePico<once.AdditionalEffectivePico+alone.AdditionalEffectivePico);
+        Assert.Equal(union,SuefSubmergedChannelCut.MeasureUnion(new[]{second,first},200,depthReference));
+        var deepA=a with {DepthSumRaw=3000};var deepB=b with {DepthSumRaw=3000};
+        var deep=new SuefSubmergedChannelCut.Projection(strip,deepA,deepB);
+        Assert.Equal(0L,SuefSubmergedChannelCut.MeasureUnion(new[]{deep,deep},200,depthReference).AdditionalEffectivePico);
+        Assert.Throws<ArgumentException>(()=>SuefSubmergedChannelCut.MeasureUnion(new[]{first,deep},200,depthReference));
+    }
 }
