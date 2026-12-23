@@ -742,4 +742,20 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(60L,SuefMouthReceivingWater.Corridor(narrowed,widerFootprint,exit,100));
         Assert.Throws<ArgumentException>(()=>SuefMouthReceivingWater.Corridor(tile,new Dictionary<int,long>{{0,-1}},exit,100));
     }
+
+    [Fact]
+    public void MouthSubmergedDescentUsesSlopeNotDeepestOrProfitableOutlet()
+    {
+        var shallowSteep=new SuefMouthFullFanSection.DescentRay(new(3),2,100,300);
+        var deepGentle=new SuefMouthFullFanSection.DescentRay(new(1),0,1_000,1_000);
+        var tie=new SuefMouthFullFanSection.DescentRay(new(2),4,200,500);
+        var uphill=new SuefMouthFullFanSection.DescentRay(new(4),0,1,90);
+        var rows=new[]{shallowSteep,deepGentle,tie,uphill};
+        // 200/100 == 400/200, canonical physical edge wins.
+        Assert.Equal(tie,SuefMouthFullFanSection.SteepestDescent(100,rows)!.Value);
+        Assert.Equal(tie,SuefMouthFullFanSection.SteepestDescent(100,rows.Reverse())!.Value);
+        Assert.Null(SuefMouthFullFanSection.SteepestDescent(100,new[]{uphill}));
+        Assert.Throws<ArgumentException>(()=>SuefMouthFullFanSection.SteepestDescent(100,
+            new[]{shallowSteep with {RunMicro=0}}));
+    }
 }

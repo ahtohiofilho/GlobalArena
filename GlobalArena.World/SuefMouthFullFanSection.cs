@@ -38,12 +38,12 @@ public static class SuefMouthFullFanSection
         =>ReadProfileCore(world,terminal,sample,null);
 
     private static Profile ReadProfileCore(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
-        int sample,List<FaceSlice>? slices,RayStation? station=null)
+        int sample,List<FaceSlice>? slices,RayStation? station=null,V? axis=null)
     {
         if(sample is <1 or >3||!terminal.Approach.RequiresContinuation||!terminal.Approach.HasPositiveWater)
             throw new ArgumentException("Require an exposed terminal station.");
         var c=V.From(world.Geometry.GetCell(terminal.Water).Center);
-        var v=(V.From(world.Geometry.GetVertex(terminal.Vertex).Position)-c)*4;
+        var v=axis??(V.From(world.Geometry.GetVertex(terminal.Vertex).Position)-c)*4;
         BigInteger norm=c.Dot(c);
         BigInteger Dot(V a,V b)=>a.Dot(b)*norm-a.Dot(c)*b.Dot(c);
         BigInteger vv=Dot(v,v);
@@ -354,6 +354,76 @@ public static class SuefMouthFullFanSection
         BigInteger run=(BigInteger)approach.RadialRunMicro*(centerDepth*den-lambda*radialDen)/(radialDen*den);
         return new(SubmergedStatus.ResolvedStation,target,centerDepth,boundaryDepth,checked((long)run),
             centerSection,end,contacts);
+    }
+
+    public readonly record struct DescentRay(StrategicEdgeId Edge,int Sample,long RunMicro,long DepthSumRaw);
+    public enum DescentStatus { ResolvedStation,NoDescendingRay,DepthNotReached,SectionUnresolved }
+    public sealed record DescentReading(DescentStatus Status,DescentRay? Ray,long? SubmergedRunMicro,
+        Candidate? TurnSection,Candidate? EndSection,IReadOnlyList<FaceContact> EndContacts);
+
+    // Discrete natural slope on the existing center-to-quarter rays.
+    // Do not filter on target depth, water-border admission or price.
+    // The steepest sampled downhill direction may itself be insufficient.
+    public static DescentRay? SteepestDescent(long centerDepthSumRaw,IEnumerable<DescentRay> rays)
+    {
+        DescentRay? best=null;
+        foreach(var ray in rays.OrderBy(r=>r.Edge.Value).ThenBy(r=>r.Sample))
+        {
+            if(!ray.Edge.IsValid||ray.Sample is <0 or >4||ray.RunMicro<=0)
+                throw new ArgumentException("Invalid sampled radial leg.");
+            BigInteger drop=(BigInteger)ray.DepthSumRaw-centerDepthSumRaw;
+            if(drop<=0)continue;
+            if(best is not { } old||drop*old.RunMicro>((BigInteger)old.DepthSumRaw-centerDepthSumRaw)*ray.RunMicro)
+                best=ray;
+        }
+        return best;
+    }
+
+    public static DescentReading ReadDescent(SuefPreparedFaultWorld world,
+        SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference,
+        SubmergedReading straight)
+    {
+        if(straight.Status!=SubmergedStatus.NoDeeperPointInRay)
+            throw new ArgumentException("Only evaluate fallback after the straight ray fails its depth target.");
+        long stage=world.WaterGeometry.Tiles[terminal.Water].LevelSumRaw;
+        long centerDepth=terminal.Approach.CenterDepthSumRaw;
+        long target=straight.TargetDepthSumRaw;
+        if(centerDepth<=0||target<=centerDepth||straight.CenterDepthSumRaw!=centerDepth)
+            throw new ArgumentException("Require actual shallow submerged center.");
+        var center=world.Geometry.GetCell(terminal.Water).Center;
+        var tile=world.Topology.Cells[checked((int)terminal.Water.Value-1)];
+        var rays=new List<DescentRay>();
+        foreach(var id in tile.IncidentEdgeIds)
+        {
+            var e=world.Topology.Edges[checked((int)id.Value-1)];
+            var u=world.Geometry.GetVertex(e.IncidentVertexIds[0]).Position;
+            var v=world.Geometry.GetVertex(e.IncidentVertexIds[1]).Position;
+            var bank=world.Relief.Bank(id,terminal.Water);
+            for(int i=0;i<=4;i++)
+                rays.Add(new(id,i,SuefGeometricCrossing.RadialRunMicro(center,u,v,i),checked(stage-2L*bank.At(i))));
+        }
+        DescentReading Missing(DescentStatus status,DescentRay? ray=null,Candidate? turn=null)
+            =>new(status,ray,null,turn,null,Array.Empty<FaceContact>());
+        var selected=SteepestDescent(centerDepth,rays);
+        if(selected is not { } chosen)return Missing(DescentStatus.NoDescendingRay);
+        if(chosen.DepthSumRaw<=target)return Missing(DescentStatus.DepthNotReached,chosen);
+        var edge=world.Topology.Edges[checked((int)chosen.Edge.Value-1)];
+        var axis=V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position)*(4-chosen.Sample)+
+            V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position)*chosen.Sample-V.From(center)*4;
+        var flow=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link).Flow.Raw;
+        var turn=Solve(ReadProfileCore(world,terminal,3,null,new RayStation(0,1,world.Relief.Center(terminal.Water)),axis),flow,reference);
+        if(turn is null)return Missing(DescentStatus.SectionUnresolved,chosen);
+        BigInteger numerator=(BigInteger)target-centerDepth,denominator=(BigInteger)chosen.DepthSumRaw-centerDepth;
+        var station=new RayStation(2*numerator,2*denominator,(stage-(BigInteger)target)*denominator);
+        var slices=new List<FaceSlice>();
+        var profile=ReadProfileCore(world,terminal,3,slices,station,axis);
+        var end=Solve(profile,flow,reference);
+        if(end is null)return Missing(DescentStatus.SectionUnresolved,chosen,turn);
+        BigInteger radialDen=-(BigInteger)terminal.Approach.CornerDepthSumRaw+centerDepth;
+        BigInteger run=((BigInteger)terminal.Approach.RadialRunMicro*centerDepth*denominator+
+            (BigInteger)chosen.RunMicro*numerator*radialDen)/(radialDen*denominator);
+        return new(DescentStatus.ResolvedStation,chosen,checked((long)run),turn,end,
+            ReadContacts(profile,slices,end,reference,target));
     }
 
     public static IReadOnlyList<Station> Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,

@@ -301,6 +301,41 @@ internal sealed class SuefAquaticApproachAudit
                     Assert.Null(submerged.SubmergedRunMicro);
                 }
                 Console.WriteLine($"GA_MOUTH_SUBMERGED_RAY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} status={submerged.Status} target_depth_sum={submerged.TargetDepthSumRaw} center_depth_sum={submerged.CenterDepthSumRaw} opposite_boundary_depth_sum={submerged.BoundaryDepthSumRaw} submerged_run_micro={submerged.SubmergedRunMicro} center_section={submerged.CenterSection?.Section.EffectiveWidthPico} endpoint_section={submerged.EndSection?.Section.EffectiveWidthPico} endpoint_overlap_sum={submerged.EndContacts.Sum(x=>x.NaturalOverlapWidthPico)} endpoint_best={endpointBest} old_best_overlap={bestOverlap}");
+                if(submerged.Status==SuefMouthFullFanSection.SubmergedStatus.NoDeeperPointInRay)
+                {
+                    var descent=SuefMouthFullFanSection.ReadDescent(world,terminal,sections.Calibration,submerged);
+                    long? descentBest=null;
+                    if(descent.Status==SuefMouthFullFanSection.DescentStatus.ResolvedStation)
+                    {
+                        var ray=descent.Ray!.Value;
+                        var turn=descent.TurnSection!;
+                        var end=descent.EndSection!;
+                        Assert.True(ray.DepthSumRaw>submerged.TargetDepthSumRaw);
+                        Assert.True(descent.SubmergedRunMicro>=terminal.Approach.RadialRunMicro-terminal.Approach.ExposedRunMicro!.Value-1);
+                        Assert.NotEmpty(descent.EndContacts);
+                        Assert.All(descent.EndContacts,x=>Assert.InRange(x.NaturalOverlapWidthPico,0L,x.FootprintWidthPico));
+                        long gate=Math.Min(aperture,Math.Min(turn.Section.EffectiveWidthPico!.Value,end.Section.EffectiveWidthPico!.Value));
+                        if(submerged.CenterSection is { } incoming)
+                            gate=Math.Min(gate,incoming.Section.EffectiveWidthPico!.Value);
+                        var source=descent.EndContacts.ToDictionary(x=>x.Face,x=>x.NaturalOverlapWidthPico);
+                        descentBest=0;
+                        foreach(var outlet in receiving.Outlets)
+                        {
+                            var border=world.WaterGeometry.Borders[outlet.Edge];
+                            long width=SuefMouthReceivingWater.Corridor(receivingTile,source,border,gate);
+                            Assert.InRange(width,0L,Math.Min(gate,outlet.NaturalBorderWidthPico));
+                            descentBest=Math.Max(descentBest.Value,width);
+                            Console.WriteLine($"GA_MOUTH_DESCENT_OUTLET seed={seed} river={terminal.Edge.Value} neighbor={outlet.Neighbor.Value} gate={gate} endpoint_overlap_corridor={width}");
+                        }
+                    }
+                    else
+                    {
+                        Assert.Null(descent.EndSection);
+                        Assert.Null(descent.SubmergedRunMicro);
+                        Assert.Empty(descent.EndContacts);
+                    }
+                    Console.WriteLine($"GA_MOUTH_DESCENT seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} status={descent.Status} target_depth_sum={submerged.TargetDepthSumRaw} center_depth_sum={submerged.CenterDepthSumRaw} edge={descent.Ray?.Edge.Value} sample={descent.Ray?.Sample} radial_run={descent.Ray?.RunMicro} boundary_depth_sum={descent.Ray?.DepthSumRaw} submerged_run={descent.SubmergedRunMicro} turn_effective={descent.TurnSection?.Section.EffectiveWidthPico} endpoint_effective={descent.EndSection?.Section.EffectiveWidthPico} overlap_sum={descent.EndContacts.Sum(x=>x.NaturalOverlapWidthPico)} best={descentBest} prior_overlap={bestOverlap}");
+                }
                 long best=receiving.Outlets.Select(o=>o.ConditionalCorridorWidthPico).DefaultIfEmpty(0L).Max();
                 Console.WriteLine($"GA_MOUTH_WET_CONTINUITY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} open={receiving.Open} positive_radial={receiving.PositiveRadialContact} candidate={aperture} outlets={receiving.Outlets.Count} positive_outlets={receiving.Outlets.Count(o=>o.ConditionalCorridorWidthPico>0)} best_width={best} river_width={riverWidth}");
             }
