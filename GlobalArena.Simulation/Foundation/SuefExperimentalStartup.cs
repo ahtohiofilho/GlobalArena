@@ -45,20 +45,25 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     // visual activation or military authority follows from this profile.
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
-        SuefRecomposedCollectiveDiscoveryRequest automation)
+        SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false)
     {
         ArgumentNullException.ThrowIfNull(automation);
         if(!Rules.Time.PhysicalGroundEffort||!Rules.SettleExperimentalMaintenance||
             Rules.InventoryDemand is null||Rules.CapitalLossPolicy is null||resistanceReferenceRaw<=0L)
             throw new ArgumentException("Require configured recomposed civilian time and maintenance policies.");
         var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology);
-        var world=SuefPreparedFaultWorld.Prepare(donor,faults);
-        var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw);
+        var calibration=calibratedShoreline?
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
+        var world=SuefPreparedFaultWorld.Prepare(donor,faults,calibration);
+        var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
+            allowVerifiedTierHydrology:calibratedShoreline);
         var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro);
         var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition);
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        var cycle=calibratedShoreline?Rules.Cycle with
+            {ExactCivilianMarket=true,ExperimentalShorelineMarket=true}:Rules.Cycle;
         var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
-            Rules.Time,provider,Rules.Settlement,Rules.Cycle);
+            Rules.Time,provider,Rules.Settlement,cycle);
         return new(opening,Human,automation);
     }
 
