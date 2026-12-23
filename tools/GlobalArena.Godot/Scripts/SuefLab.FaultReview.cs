@@ -162,6 +162,26 @@ public partial class SuefLab
             if(renderer.CoastalGeometryWitness(includeTint:true)!=bedWitness)
                 throw new InvalidOperationException("Coastal bedrock field is not reproducible.");
             GD.Print($"GA_SUEF_COAST_AB_PASS sand={sand} rock={rock} bed_faces={bedFaces} default=bedrock geometry=true restored=true");
+            // Exercise a real elevated terminal with the shared receiver
+            // and shoreline calculation. Camera focus is the receiving
+            // tile; the visible river must actually submit its continuation.
+            var terminal=SuefRiverMouthApproach.ReadTerminals(prepared).Contacts
+                .First(m=>m.Approach.RequiresContinuation&&prepared.WaterGeometry.Tiles[m.Water].Open);
+            _navigation.SetCenter(V(prepared.Geometry.GetCell(terminal.Water).Center),NorthAxis);
+            ReliefPresentation();
+            if(!renderer.SubmittedMouthLinks.Contains(terminal.Link))
+                throw new InvalidOperationException("Actual exposed river mouth did not reach the clipped waterline.");
+            var mouthLines=renderer.FaultRiverLines.ToArray();
+            await Capture("fault-river-mouth");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(!renderer.SubmittedMouthLinks.Contains(terminal.Link)||!renderer.FaultRiverLines.SequenceEqual(mouthLines))
+                throw new InvalidOperationException("Shore material changed the river mouth path.");
+            _UnhandledKeyInput(new InputEventKey{Keycode=Key.C,Pressed=true});
+            ReliefPresentation();
+            if(!renderer.FaultRiverLines.SequenceEqual(mouthLines))
+                throw new InvalidOperationException("Shore material restore changed the river mouth path.");
+            GD.Print($"GA_SUEF_MOUTH_REVIEW_PASS river={terminal.Edge.Value} water={terminal.Water.Value} vertex={terminal.Vertex.Value} exposed_run={terminal.Approach.ExposedRunMicro} submitted={renderer.SubmittedMouthLinks.Count} material_invariant=true");
             // Same prepared planet, actual frozen ocean tile with an
             // exposed own-bank sample. Neither C arm may leave a beach
             // or a bedrock wedge on its emergent portion.
