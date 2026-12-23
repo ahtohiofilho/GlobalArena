@@ -12,36 +12,39 @@ internal sealed class SuefShorelineTransit
         SuefInteriorWaterTransit.ShorelineReceipt Allocation)
     {
         internal StrategicEdgeId? OtherRiver {get;init;}
+        internal StrategicCellId? OtherLand {get;init;}
         // TowardOcean means canonical source-to-destination for two mouths.
     }
-    private readonly record struct PassageKey(ulong River,ulong Water,ulong Other,bool TwoMouths);
+    private readonly record struct PassageKey(ulong River,ulong Water,ulong Other,FoundationMixedLocationKind OtherKind);
     private readonly SuefInteriorWaterTransit _book;
     private readonly Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> _mouths;
+    private readonly Dictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact> _ports;
     private readonly Dictionary<PassageKey,SuefMouthReceivingWater.Certificate?> _cache=new();
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationWideMoney> _surcharges;
     private readonly Dictionary<PassageKey,FoundationWideMoney> _prices=new();
 
     internal SuefShorelineTransit(SuefInteriorWaterTransit book,
         IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> mouths,
-        IEnumerable<FoundationLogisticsResourceQuote> quotes)
+        IEnumerable<FoundationLogisticsResourceQuote> quotes,
+        IReadOnlyDictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact>? ports=null)
     {
         _book=book;_mouths=mouths.ToDictionary(p=>p.Key,p=>p.Value);
+        _ports=ports?.ToDictionary(p=>p.Key,p=>p.Value)??new();
         _surcharges=quotes.Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.HasSurcharge)
             .ToDictionary(q=>q.Profile.Resource,q=>q.ForwardExact);
     }
 
     private static bool Mixed(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
         =>previous is { } p&&at.Kind==FoundationMixedLocationKind.SeaTile&&
-            (p.Kind==FoundationMixedLocationKind.RiverEdge||next.Kind==FoundationMixedLocationKind.RiverEdge)&&
-            p.Kind!=FoundationMixedLocationKind.GroundTile&&next.Kind!=FoundationMixedLocationKind.GroundTile;
+            (p.Kind==FoundationMixedLocationKind.RiverEdge||next.Kind==FoundationMixedLocationKind.RiverEdge);
     private static PassageKey? Key(FoundationMixedLocation p,
         FoundationMixedLocation at,FoundationMixedLocation next)
-        =>p.Kind==FoundationMixedLocationKind.RiverEdge&&next.Kind==FoundationMixedLocationKind.SeaTile?
-            new(p.Ordinal,at.Ordinal,next.Ordinal,false):
-            p.Kind==FoundationMixedLocationKind.SeaTile&&next.Kind==FoundationMixedLocationKind.RiverEdge?
-            new(next.Ordinal,at.Ordinal,p.Ordinal,false):
+        =>p.Kind==FoundationMixedLocationKind.RiverEdge&&next.Kind!=FoundationMixedLocationKind.RiverEdge?
+            new(p.Ordinal,at.Ordinal,next.Ordinal,next.Kind):
+            p.Kind!=FoundationMixedLocationKind.RiverEdge&&next.Kind==FoundationMixedLocationKind.RiverEdge?
+            new(next.Ordinal,at.Ordinal,p.Ordinal,p.Kind):
             p.Kind==FoundationMixedLocationKind.RiverEdge&&next.Kind==FoundationMixedLocationKind.RiverEdge&&p!=next?
-            new(Math.Min(p.Ordinal,next.Ordinal),at.Ordinal,Math.Max(p.Ordinal,next.Ordinal),true):null;
+            new(Math.Min(p.Ordinal,next.Ordinal),at.Ordinal,Math.Max(p.Ordinal,next.Ordinal),FoundationMixedLocationKind.RiverEdge):null;
 
     private SuefMouthReceivingWater.Certificate? Quote(PassageKey key)
     {
@@ -49,11 +52,16 @@ internal sealed class SuefShorelineTransit
         SuefMouthReceivingWater.Certificate? result=null;
         if(_mouths.TryGetValue((key.River,key.Water),out var mouth))
         {
-            if(!key.TwoMouths)
+            if(key.OtherKind==FoundationMixedLocationKind.SeaTile)
                 result=_book.QuoteShoreline(new(key.Water),new(key.Other),mouth.NaturalContacts,mouth.LimitingWidthPico);
-            else if(_mouths.TryGetValue((key.Other,key.Water),out var destination))
+            else if(key.OtherKind==FoundationMixedLocationKind.RiverEdge&&
+                _mouths.TryGetValue((key.Other,key.Water),out var destination))
                 result=_book.QuoteBetweenShorelines(new(key.Water),mouth.NaturalContacts,mouth.LimitingWidthPico,
                     destination.NaturalContacts,destination.LimitingWidthPico);
+            else if(key.OtherKind==FoundationMixedLocationKind.GroundTile&&
+                _ports.TryGetValue(new(new StrategicCellId(key.Other),FoundationAquaticLocation.Sea(new StrategicCellId(key.Water))),out var port))
+                result=_book.QuoteBetweenShorelines(new(key.Water),mouth.NaturalContacts,mouth.LimitingWidthPico,
+                    port.Faces,port.WidthPico);
         }
         _cache.Add(key,result);return result;
     }
@@ -92,15 +100,21 @@ internal sealed class SuefShorelineTransit
             {
                 var a=delivery.Steps[i-1];var b=delivery.Steps[i];
                 if(a.To!=b.From)throw new InvalidOperationException("Discontinuous shoreline receipt.");
-                if(a.Kind!=FoundationMixedFreightLinkKind.Aquatic||b.Kind!=FoundationMixedFreightLinkKind.Aquatic||
-                    !Mixed(a.From,a.To,b.To))continue;
+                if(!Mixed(a.From,a.To,b.To))continue;
+                var firstKind=a.From.Kind==FoundationMixedLocationKind.GroundTile?
+                    FoundationMixedFreightLinkKind.PortAccess:FoundationMixedFreightLinkKind.Aquatic;
+                var secondKind=b.To.Kind==FoundationMixedLocationKind.GroundTile?
+                    FoundationMixedFreightLinkKind.PortAccess:FoundationMixedFreightLinkKind.Aquatic;
+                if(a.Kind!=firstKind||b.Kind!=secondKind)
+                    throw new InvalidOperationException("Invalid shoreline contact traversal.");
                 if(Key(a.From,a.To,b.To) is not { } key||Quote(key) is not { } certificate)
                     throw new InvalidOperationException("Audited route crosses an unresolved shoreline passage.");
                 bool toward=a.From.Kind==FoundationMixedLocationKind.RiverEdge&&a.From.Ordinal==key.River;
                 var allocation=_book.AllocateShoreline(new(key.Water),certificate,delivery.CargoMicro,toward);
                 result.Add(new(delivery.DeliveryOrdinal,new(key.Water),new(key.River),
-                    key.TwoMouths?default:new StrategicCellId(key.Other),toward,allocation)
-                    {OtherRiver=key.TwoMouths?new StrategicEdgeId(key.Other):null});
+                    key.OtherKind==FoundationMixedLocationKind.SeaTile?new StrategicCellId(key.Other):default,toward,allocation)
+                    {OtherRiver=key.OtherKind==FoundationMixedLocationKind.RiverEdge?new StrategicEdgeId(key.Other):null,
+                     OtherLand=key.OtherKind==FoundationMixedLocationKind.GroundTile?new StrategicCellId(key.Other):null});
             }
         return result.AsReadOnly();
     }
