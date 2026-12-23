@@ -42,7 +42,8 @@ public static class SuefMouthFullFanSection
         =>ReadProfileCore(world,terminal,sample,null);
 
     private static Profile ReadProfileCore(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
-        int sample,List<FaceSlice>? slices,RayStation? station=null,V? axis=null)
+        int sample,List<FaceSlice>? slices,RayStation? station=null,V? axis=null,
+        SuefRiverTransverseGeometry.Reference? connectedReference=null)
     {
         if(sample is <1 or >3||!terminal.Approach.RequiresContinuation||!terminal.Approach.HasPositiveWater)
             throw new ArgumentException("Require an exposed terminal station.");
@@ -63,6 +64,7 @@ public static class SuefMouthFullFanSection
         BigInteger target=lambda*vv;
         var origin=new Point(0,0,centerRaw);
         var hits=new SortedDictionary<long,long>{{0,0}};
+        var activeHits=hits;
         List<long>? faceHits=null;
         BigInteger scale=(BigInteger)480*SuefGeometricCrossing.Scale;
         BigInteger unit=(BigInteger)44*SuefGeometricProductiveArea.CoordinateScale;
@@ -92,38 +94,107 @@ public static class SuefMouthFullFanSection
             // conservatively; the ray origin is exactly zero.
             faceHits?.Add(run);
             if(run==0)return;
-            hits[run]=hits.TryGetValue(run,out long old)?Math.Max(old,rise):rise;
+            activeHits[run]=activeHits.TryGetValue(run,out long old)?Math.Max(old,rise):rise;
         }
-        var tile=world.Topology.Cells[checked((int)terminal.Water.Value-1)];
-        foreach(var id in tile.IncidentEdgeIds)
+        StrategicCell Cell(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)];
+        StrategicEdge Edge(StrategicEdgeId id)=>world.Topology.Edges[checked((int)id.Value-1)];
+        Point[] Points(StrategicEdgeId id,StrategicCellId cell)
         {
-            var edge=world.Topology.Edges[checked((int)id.Value-1)];
+            var edge=Edge(id);
             var u=V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position);
             var w=V.From(world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position);
-            var bank=world.Relief.Bank(id,terminal.Water);
-            var points=Enumerable.Range(0,5).Select(i=>Project(u*(4-i)+w*i-c*4,bank.At(i))).ToArray();
-            if(slices is null)
+            var bank=world.Relief.Bank(id,cell);
+            return Enumerable.Range(0,5).Select(i=>Project(u*(4-i)+w*i-c*4,bank.At(i))).ToArray();
+        }
+        void ReadCell(StrategicCellId cell,List<FaceSlice>? contactSlices)
+        {
+            var center=cell==terminal.Water?origin:Project((V.From(world.Geometry.GetCell(cell).Center)-c)*4,
+                world.Relief.Center(cell));
+            foreach(var id in Cell(cell).IncidentEdgeIds)
             {
-                for(int i=0;i<5;i++)Cut(origin,points[i]);
-                for(int i=0;i<4;i++)Cut(points[i],points[i+1]);
-            }
-            else
-            {
-                var faces=world.WaterGeometry.Tiles[terminal.Water].Faces;
-                for(int i=0;i<4;i++)
+                var points=Points(id,cell);
+                if(contactSlices is null)
                 {
-                    faceHits=new List<long>(3);
-                    Cut(origin,points[i]);Cut(origin,points[i+1]);Cut(points[i],points[i+1]);
-                    if(faceHits.Count>1&&faceHits.Min()<faceHits.Max())
-                        slices.Add(new(faces.Single(f=>f.Edge==id&&f.Quarter==i).Index,faceHits.Min(),faceHits.Max()));
+                    for(int i=0;i<5;i++)Cut(center,points[i]);
+                    for(int i=0;i<4;i++)Cut(points[i],points[i+1]);
                 }
-                faceHits=null;
+                else
+                {
+                    var faces=world.WaterGeometry.Tiles[cell].Faces;
+                    for(int i=0;i<4;i++)
+                    {
+                        faceHits=new List<long>(3);
+                        Cut(center,points[i]);Cut(center,points[i+1]);Cut(points[i],points[i+1]);
+                        if(faceHits.Count>1&&faceHits.Min()<faceHits.Max())
+                            contactSlices.Add(new(faces.Single(f=>f.Edge==id&&f.Quarter==i).Index,faceHits.Min(),faceHits.Max()));
+                    }
+                    faceHits=null;
+                }
             }
         }
-        var first=hits.Where(p=>p.Key<=0).Reverse().Select(p=>new BankPoint(-p.Key,p.Value)).ToArray();
-        var second=hits.Where(p=>p.Key>=0).Select(p=>new BankPoint(p.Key,p.Value)).ToArray();
-        if(first.Length<2||second.Length<2)throw new InvalidOperationException("Incomplete transverse profile.");
-        return new(Array.AsReadOnly(first),Array.AsReadOnly(second));
+        Profile ProfileFromHits()
+        {
+            var first=hits.Where(p=>p.Key<=0).Reverse().Select(p=>new BankPoint(-p.Key,p.Value)).ToArray();
+            var second=hits.Where(p=>p.Key>=0).Select(p=>new BankPoint(p.Key,p.Value)).ToArray();
+            if(first.Length<2||second.Length<2)throw new InvalidOperationException("Incomplete transverse profile.");
+            return new(Array.AsReadOnly(first),Array.AsReadOnly(second));
+        }
+        ReadCell(terminal.Water,slices);
+        if(connectedReference is { } reference)
+        {
+            if(station.HasValue||axis.HasValue||slices is not null)
+                throw new ArgumentException("Connected banks are a separate exposed-section experiment.");
+            long flow=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link).Flow.Raw;
+            var firstCell=terminal.Water;var secondCell=terminal.Water;
+            var visitedFirst=new HashSet<StrategicCellId>{terminal.Water};
+            var visitedSecond=new HashSet<StrategicCellId>{terminal.Water};
+            // Extend only when the unchanged physical area cannot fit.
+            // At each end, require an actual shared, unsplit edge at the
+            // terminal cross-section coordinate and matching bank height.
+            // Stop at a fault, ambiguous corner, projection overlap or
+            // exhaustion of connected terrain, never extrapolate a bank.
+            bool Extend(ref StrategicCellId at,HashSet<StrategicCellId> visited,bool negative)
+            {
+                var boundary=negative?hits.First():hits.Last();
+                var current=at;
+                var candidates=new List<(StrategicCellId Cell,SortedDictionary<long,long> Profile)>();
+                foreach(var id in Cell(current).IncidentEdgeIds)
+                {
+                    if(world.Relief.IsSplit(id))continue;
+                    var next=Edge(id).IncidentCellIds.Single(cell=>cell!=current);
+                    if(visited.Contains(next))continue;
+                    activeHits=new();
+                    var shared=Points(id,at);
+                    for(int i=0;i<4;i++)Cut(shared[i],shared[i+1]);
+                    // A collinear boundary has no unique crossing.
+                    if(activeHits.Count!=1||!activeHits.TryGetValue(boundary.Key,out long rise)||rise!=boundary.Value)
+                        continue;
+                    activeHits=new();
+                    ReadCell(next,null);
+                    if(activeHits.Count<2)continue;
+                    var entry=negative?activeHits.Last():activeHits.First();
+                    if(entry.Key!=boundary.Key||entry.Value!=boundary.Value)continue;
+                    if(negative?activeHits.First().Key>=boundary.Key:activeHits.Last().Key<=boundary.Key)continue;
+                    candidates.Add((next,activeHits));
+                }
+                activeHits=hits;
+                if(candidates.Count!=1)return false;
+                var selected=candidates[0];
+                foreach(var point in selected.Profile)
+                    if(negative?point.Key<boundary.Key:point.Key>boundary.Key)
+                        hits.Add(point.Key,point.Value);
+                at=selected.Cell;
+                visited.Add(at);
+                return true;
+            }
+            while(Solve(ProfileFromHits(),flow,reference) is null)
+            {
+                bool left=Extend(ref firstCell,visitedFirst,true);
+                bool right=Extend(ref secondCell,visitedSecond,false);
+                if(!left&&!right)break;
+            }
+        }
+        return ProfileFromHits();
     }
 
     // Generalize the existing V-shaped closure to piecewise bank
@@ -630,6 +701,20 @@ public static class SuefMouthFullFanSection
             return s with {Cut=s.Cut with {EffectiveWidthPico=effective}};
         }).ToArray();
         return new(StripStatus.Resolved,tile with {Seams=Array.AsReadOnly(seams)},total,changed,widthPico);
+    }
+
+    // Detached cross-tile bank experiment. Preserve every original
+    // station and its calibration; only unresolved sections can expand.
+    // No changes to operational river profiles or natural ocean contacts.
+    public static IReadOnlyList<Station> ReadConnectedBanks(SuefPreparedFaultWorld world,
+        SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference)
+    {
+        var reach=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link);
+        return Array.AsReadOnly(Read(world,terminal,reference).Select(station=>{
+            if(station.Incision is not null)return station;
+            var profile=ReadProfileCore(world,terminal,station.Index,null,connectedReference:reference);
+            return new Station(station.Index,profile,Solve(profile,reach.Flow.Raw,reference));
+        }).ToArray());
     }
 
     public static IReadOnlyList<Station> Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
