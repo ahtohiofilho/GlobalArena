@@ -1,0 +1,13 @@
+# WORLDGEN-17I8M — Preparation allocation and terrain attribution
+
+Base #1733 f118972: five jobs successful, 34 focused tests. Same warmed G48 CurrentParent fixture, seed 104729, 35% land: default/calibrated median 5.529/6.886 s; median cumulative current-thread allocations 3,963,737,776 / 3,967,498,928 bytes. Separate profiled calibrated run: terrain comparison 2.580 s / 411,366,920 bytes; rock 0.707 s / 1,270,384,976 bytes; water 2.047 s / 998,021,464 bytes; physical topology 0.262 s / 465,154,584 bytes. Rock and water account for about 57% of allocations. River sections 0.006 s. Allocation is not peak RAM; no comparison of raw times across CI hosts establishes a speedup.
+
+Rock: exact BigInteger arithmetic, same quantization and smoothstep. For each edge, D(i)=4(u-a)+i(v-u); D(i) cross D(i+1)=D(0) cross (v-u). Reuse exact area, denominator and cell radial norm across the four fan quarters; accumulate weighted coverage once per edge. No new approximation, range limitation or changed rounding.
+
+Water: replace the per-cut SortedSet and ToArray with a five-element stack buffer. Three possible interior roots plus two endpoints, identical decimal comparison/deduplication and ordered integration. Keep all decimal depth responses, physical width, depth, area and pico-width. No new navigation model.
+
+Terrain: additional opt-in timing for control, geometry, background/composed datum, volcanic projection, final sampling and maturation steps; retain existing generation order, no terrain optimization yet. Inclusive nested timings must not be added to parent totals.
+
+Acceptance: same repeated matched preparation benchmark; assert exact prior donor, world and genesis digests for both modes; compare old and new water cuts on 81 sign/zero combinations and 2,000 deterministic random cases in both modes, including effective micro/pico fields. Existing world digest binds rock and aquatic physical geometry (and calibrated pico width). Measure actual allocation savings and inspect terrain subphases; no timing threshold or claimed improvement before CI evidence. No default activation, gameplay rule change, calibration adjustment, military reintegration, merge or recovery checkpoint movement. Local cold launch and representative worker-derived aquatic holdouts remain outstanding.
+
+CI scope: the initial candidate compiled with zero errors and warnings, but all five checks stopped at the explicit head-plan gate. Reissue the reviewed plan on the exact new head; preserve the five previously selected classes, actual SUEF fault scene review, cross-platform state hash validation and explicit depth-report skip. No runtime change in this correction.

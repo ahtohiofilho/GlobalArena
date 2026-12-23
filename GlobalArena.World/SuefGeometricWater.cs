@@ -75,19 +75,30 @@ public static class SuefGeometricWater
         return MeasureCore(lengthMicro,a0,a1,b0,b1,depthReferenceMicro);
     }
 
+    // At most three interior roots plus the two endpoints. Insert
+    // in ascending decimal order, exactly matching SortedSet's
+    // comparison/deduplication without nodes or a copied array.
+    private static void InsertZero(Span<decimal> cuts,ref int count,decimal x,decimal y)
+    {
+        if(!((x<0m&&y>0m)||(x>0m&&y<0m)))return;
+        decimal root=x/(x-y);
+        int i=0;
+        while(i<count&&cuts[i]<root)i++;
+        if(i<count&&cuts[i]==root)return;
+        for(int j=count;j>i;j--)cuts[j]=cuts[j-1];
+        cuts[i]=root;count++;
+    }
+
     private static Section MeasureCore(long lengthMicro,long a0,long a1,long b0,long b1,long? depthReferenceMicro)
     {
         if(lengthMicro<=0)throw new ArgumentOutOfRangeException(nameof(lengthMicro));
-        var cuts=new SortedSet<decimal>{0m,1m};
-        void Zero(decimal x,decimal y)
-        {
-            if((x<0m&&y>0m)||(x>0m&&y<0m))cuts.Add(x/(x-y));
-        }
-        Zero(a0,a1);Zero(b0,b1);Zero((decimal)a0-b0,(decimal)a1-b1);
+        Span<decimal> fs=stackalloc decimal[5];
+        fs[0]=0m;fs[1]=1m;int count=2;
+        InsertZero(fs,ref count,a0,a1);InsertZero(fs,ref count,b0,b1);
+        InsertZero(fs,ref count,(decimal)a0-b0,(decimal)a1-b1);
         decimal D(decimal t)=>Math.Max(0m,Math.Min(a0+((decimal)a1-a0)*t,b0+((decimal)b1-b0)*t));
-        var fs=cuts.ToArray();
         decimal width=0m,integral=0m,maximum=0m,effective=0m;
-        for(int i=0;i+1<fs.Length;i++)
+        for(int i=0;i+1<count;i++)
         {
             decimal f=fs[i],g=fs[i+1],l=D(f),h=D(g);
             if(D((f+g)/2m)<=0m)continue;
