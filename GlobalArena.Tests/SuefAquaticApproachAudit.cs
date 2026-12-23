@@ -452,7 +452,7 @@ internal sealed class SuefAquaticApproachAudit
         // Census every actually admitted river/water join, including
         // lake connections which are not strict downstream sea mouths.
         var naturalProvider=consumers.CreateAquaticAdmission().WaterFreight;
-        int directContacts=0,exposedContacts=0,uncoveredContacts=0;
+        int directContacts=0,exposedContacts=0,uncoveredContacts=0,zeroOverlapContacts=0;
         foreach(var entry in _mouths.OrderBy(p=>p.Key.River.Value).ThenBy(p=>p.Key.Water.Value))
         {
             var key=(entry.Key.River.Value,entry.Key.Water.Value);
@@ -460,8 +460,50 @@ internal sealed class SuefAquaticApproachAudit
             {
                 Assert.True(entry.Value.Approach.RequiresContinuation);
                 Assert.True(registered.LimitingWidthPico>0);
-                Assert.Contains(registered.NaturalContacts.Values,width=>width>0);
-                exposedContacts++;
+                Assert.All(registered.NaturalContacts.Values,width=>Assert.True(width>=0));
+                if(registered.NaturalContacts.Values.Any(width=>width>0))
+                    exposedContacts++;
+                else
+                {
+                    // The finite fluvial section and its hydraulic
+                    // partition exist, but no positive natural ocean
+                    // overlap is certified at the modeled shoreline.
+                    // Verify that every candidate continuation fails
+                    // closed, rather than treating a registered profile
+                    // as proof of a usable mixed passage.
+                    zeroOverlapContacts++;
+                    var receiver=entry.Key.Water;
+                    var riverNode=FoundationMixedLocation.Water(FoundationAquaticLocation.River(entry.Key.River));
+                    var waterNode=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(receiver));
+                    var ports=new Dictionary<FoundationAquaticBankAccess,SuefPreparedAquaticFreight.NaturalPortContact>();
+                    foreach(var neighbor in world.Topology.Cells[checked((int)receiver.Value-1)].AdjacentCellIds)
+                    {
+                        Assert.Null(oceanBook.QuoteShoreline(receiver,neighbor,registered.NaturalContacts,registered.LimitingWidthPico));
+                        if(world.SurfaceAt(neighbor)!=FoundationFineSurfaceKind.Land)continue;
+                        var access=new FoundationAquaticBankAccess(neighbor,FoundationAquaticLocation.Sea(receiver));
+                        if(naturalProvider.ReadNaturalPortContact(access) is { } port)
+                            ports.Add(access,port);
+                    }
+                    var direct=new Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.NaturalRiverContact>();
+                    foreach(var other in _mouths.Keys.Where(k=>k.Water==receiver&&k.River!=entry.Key.River))
+                        if(!registeredMouths.ContainsKey((other.River.Value,other.Water.Value))&&
+                            naturalProvider.ReadDirectWetRiverContact(other.River,other.Water) is { } contact)
+                            direct.Add((other.River.Value,other.Water.Value),contact);
+                    var transit=new SuefShorelineTransit(oceanBook,registeredMouths,
+                        Array.Empty<FoundationLogisticsResourceQuote>(),ports,direct);
+                    var destinations=world.Topology.Cells[checked((int)receiver.Value-1)].AdjacentCellIds
+                        .Where(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.OpenWater)
+                        .Select(c=>FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(c)))
+                        .Concat(ports.Keys.Select(p=>FoundationMixedLocation.Ground(p.Land)))
+                        .Concat(_mouths.Keys.Where(k=>k.Water==receiver&&k.River!=entry.Key.River)
+                            .Select(k=>FoundationMixedLocation.Water(FoundationAquaticLocation.River(k.River)))).ToArray();
+                    foreach(var destination in destinations)
+                    {
+                        Assert.False(transit.Allows(riverNode,waterNode,destination));
+                        Assert.False(transit.Allows(destination,waterNode,riverNode));
+                    }
+                    Console.WriteLine($"GA_SHORELINE_ZERO_OVERLAP seed={seed} river={key.Item1} water={key.Item2} fluvial_width={registered.LimitingWidthPico} faces={registered.NaturalContacts.Count} tested_destinations={destinations.Length}");
+                }
             }
             else if(naturalProvider.ReadDirectWetRiverContact(entry.Key.River,entry.Key.Water) is { } direct)
             {
@@ -476,10 +518,14 @@ internal sealed class SuefAquaticApproachAudit
                 Console.WriteLine($"GA_SHORELINE_UNCOVERED seed={seed} river={key.Item1} water={key.Item2} corner_depth={entry.Value.CornerDepthSumRaw} ocean={world.Geography.Ocean.Contains(entry.Key.Water)}");
             }
         }
-        Assert.Equal(_mouths.Count,directContacts+exposedContacts+uncoveredContacts);
+        Assert.Equal(_mouths.Count,directContacts+exposedContacts+zeroOverlapContacts+uncoveredContacts);
         if(seed==104729UL||seed==65537UL||seed==20261223UL)
+        {
             Assert.Equal(0,uncoveredContacts);
-        Console.WriteLine($"GA_SHORELINE_COVERAGE seed={seed} admitted={_mouths.Count} direct={directContacts} exposed={exposedContacts} uncovered={uncoveredContacts}");
+            Assert.Equal(0,zeroOverlapContacts);
+        }
+        if(seed==161803UL)Assert.True(zeroOverlapContacts>0);
+        Console.WriteLine($"GA_SHORELINE_COVERAGE seed={seed} admitted={_mouths.Count} direct={directContacts} exposed={exposedContacts} zero_overlap={zeroOverlapContacts} uncovered={uncoveredContacts}");
         int sameWaterPairs=0,connectedPairs=0;
         foreach(var group in registeredMouths.GroupBy(p=>p.Key.Water).OrderBy(g=>g.Key))
         {
