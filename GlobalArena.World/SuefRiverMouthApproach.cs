@@ -58,4 +58,44 @@ public static class SuefRiverMouthApproach
         long run=SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(cell).Center,point,point,0);
         return Measure(run,depth,centerDepth);
     }
+
+    // Only actual downstream receiving contacts. A shared vertex alone
+    // is not evidence: require the same hydraulic tier, and distinguish
+    // ocean terminals from selected lake inlets. Do not jump across a
+    // fault, choose among ambiguous receivers or invent a downstream node.
+    public sealed record Terminal(int Link,StrategicEdgeId Edge,StrategicVertexId Vertex,
+        StrategicCellId Water,Reading Approach);
+    public sealed record TerminalReading(IReadOnlyList<Terminal> Contacts,
+        int MissingReceiver,int AmbiguousReceiver,int NoPositiveWater);
+
+    public static TerminalReading ReadTerminals(SuefPreparedFaultWorld world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var graph=world.Geography.Graph;
+        var corners=graph.CornerNodes!;
+        var seaContacts=world.Retention.Balance.Flows.Where(f=>f.Raw>0&&graph.Links[f.Link].SeaContact)
+            .Select(f=>f.From).ToHashSet();
+        var rows=new List<Terminal>();
+        int missing=0,ambiguous=0,dry=0;
+        foreach(var reach in world.Rivers.Rivers.OrderBy(r=>r.Flow.Link))
+        {
+            var flow=reach.Flow;var node=graph.Nodes[flow.To];
+            bool ocean=node.Coast||seaContacts.Contains(flow.To);
+            var mouth=world.Rivers.Mouths[flow.Link];
+            bool lake=mouth.Lake&&mouth.Link==flow.Link;
+            if(!ocean&&!lake)continue;
+            if(!node.Vertex.IsValid){missing++;continue;}
+            var receivers=world.Topology.Vertices[checked((int)node.Vertex.Value-1)].IncidentCellIds
+                .Where(cell=>world.WaterGeometry.Tiles.ContainsKey(cell)&&
+                    (ocean?world.Geography.Ocean.Contains(cell):!world.Geography.Ocean.Contains(cell))&&
+                    corners.TryGetValue((node.Vertex,cell),out int tier)&&tier==flow.To)
+                .ToArray();
+            if(receivers.Length==0){missing++;continue;}
+            if(receivers.Length!=1){ambiguous++;continue;}
+            var approach=Read(world,receivers[0],node.Vertex);
+            if(!approach.HasPositiveWater){dry++;continue;}
+            rows.Add(new(flow.Link,reach.Edge!.Value,node.Vertex,receivers[0],approach));
+        }
+        return new(rows.AsReadOnly(),missing,ambiguous,dry);
+    }
 }
