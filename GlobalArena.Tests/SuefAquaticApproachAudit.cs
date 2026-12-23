@@ -446,6 +446,37 @@ internal sealed class SuefAquaticApproachAudit
             Console.WriteLine($"GA_MOUTH_WORK seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} admitted={join.HasValue} edge_run={work.EdgeRunMicro} radial_run={work.RadialRunMicro} exposed_run={work.ExposedRunMicro} wet_run={work.WetRunMicro} previous_down={work.Downstream.PreviousHalfMoneyMicro} previous_up={work.Upstream.PreviousHalfMoneyMicro} reclassified_down={work.Downstream.ReclassifiedHalfMoneyMicro} reclassified_up={work.Upstream.ReclassifiedHalfMoneyMicro} metric_previous_down={work.Downstream.MetricPreviousHalfMoneyMicro} metric_previous_up={work.Upstream.MetricPreviousHalfMoneyMicro} metric_down={work.Downstream.MetricReclassifiedHalfMoneyMicro} metric_up={work.Upstream.MetricReclassifiedHalfMoneyMicro}");
             Console.WriteLine($"GA_MOUTH_PARTITION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} operational=true edge_run={p.EdgeRunMicro} mouth_run={p.ExposedRunMicro} old_head={p.OldEdgeHeadSumRaw} prior_terminal_head={p.ExistingTerminalHeadSumRaw} edge_head={p.EdgeHeadSumRaw} mouth_head={p.MouthHeadSumRaw} old_gradient={old.UnitLengthHeadSumRaw} edge_gradient={p.EdgeUnitHeadSumRaw} mouth_gradient={p.MouthUnitHeadSumRaw} old_down={original.DownstreamUnitCostMicro} old_up={original.UpstreamUnitCostMicro} edge_down={edgeRate.DownstreamUnitCostMicro} edge_up={edgeRate.UpstreamUnitCostMicro} mouth_down={mouthRate.DownstreamUnitCostMicro} mouth_up={mouthRate.UpstreamUnitCostMicro}");
         }
+        // Census only physically admitted exclusive shoreline resources;
+        // a world without coincident receivers is a valid holdout.
+        var registeredMouths=consumers.CreateAquaticAdmission().WaterFreight.ShorelineResources();
+        int sameWaterPairs=0,connectedPairs=0;
+        foreach(var group in registeredMouths.GroupBy(p=>p.Key.Water).OrderBy(g=>g.Key))
+        {
+            var orderedMouths=group.OrderBy(p=>p.Key.River).ToArray();
+            for(int firstIndex=0;firstIndex<orderedMouths.Length;firstIndex++)
+            for(int secondIndex=firstIndex+1;secondIndex<orderedMouths.Length;secondIndex++)
+            {
+                sameWaterPairs++;
+                var left=orderedMouths[firstIndex];var right=orderedMouths[secondIndex];
+                var receiver=new StrategicCellId(group.Key);
+                var certificate=oceanBook.QuoteBetweenShorelines(receiver,left.Value.NaturalContacts,left.Value.LimitingWidthPico,
+                    right.Value.NaturalContacts,right.Value.LimitingWidthPico);
+                if(certificate is null)continue;
+                connectedPairs++;
+                Assert.InRange(certificate.WidthPico,1L,Math.Min(left.Value.LimitingWidthPico,right.Value.LimitingWidthPico));
+                var opposite=oceanBook.QuoteBetweenShorelines(receiver,right.Value.NaturalContacts,right.Value.LimitingWidthPico,
+                    left.Value.NaturalContacts,left.Value.LimitingWidthPico);
+                Assert.NotNull(opposite);
+                Assert.Equal(certificate.WidthPico,opposite!.WidthPico);
+                const ulong witnessCargo=1_000_000;
+                var downstream=oceanBook.AllocateShoreline(receiver,certificate,witnessCargo,true);
+                var upstream=oceanBook.AllocateShoreline(receiver,certificate,witnessCargo,false);
+                Assert.Equal(witnessCargo,downstream.Channels.Aggregate(0UL,(total,ch)=>checked(total+ch.CargoMicro)));
+                Assert.Equal(downstream.OceanLoads.ToArray(),upstream.OceanLoads.ToArray());
+                Console.WriteLine($"GA_TWO_MOUTH_PASSAGE seed={seed} water={receiver.Value} first={left.Key.River} second={right.Key.River} width={certificate.WidthPico} seams={downstream.OceanLoads.Count}");
+            }
+        }
+        Console.WriteLine($"GA_TWO_MOUTH_CENSUS seed={seed} resolved_resources={registeredMouths.Count} pairs={sameWaterPairs} connected={connectedPairs}");
         Assert.Equal(exposedTerminals.Length,partitioned+unresolved);
         if(seed==104729UL)Assert.True(partitioned>0);
         Console.WriteLine($"GA_MOUTH_PARTITION_TOTAL seed={seed} model={model} resolved={partitioned} unresolved={unresolved}");

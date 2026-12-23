@@ -9,12 +9,17 @@ internal sealed class SuefShorelineTransit
 {
     internal sealed record Receipt(ulong DeliveryOrdinal,StrategicCellId Through,
         StrategicEdgeId River,StrategicCellId Other,bool TowardOcean,
-        SuefInteriorWaterTransit.ShorelineReceipt Allocation);
+        SuefInteriorWaterTransit.ShorelineReceipt Allocation)
+    {
+        internal StrategicEdgeId? OtherRiver {get;init;}
+        // TowardOcean means canonical source-to-destination for two mouths.
+    }
+    private readonly record struct PassageKey(ulong River,ulong Water,ulong Other,bool TwoMouths);
     private readonly SuefInteriorWaterTransit _book;
     private readonly Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> _mouths;
-    private readonly Dictionary<(ulong River,ulong Water,ulong Other),SuefMouthReceivingWater.Certificate?> _cache=new();
+    private readonly Dictionary<PassageKey,SuefMouthReceivingWater.Certificate?> _cache=new();
     private readonly Dictionary<FoundationLogisticsResourceKey,FoundationWideMoney> _surcharges;
-    private readonly Dictionary<(ulong River,ulong Water,ulong Other),FoundationWideMoney> _prices=new();
+    private readonly Dictionary<PassageKey,FoundationWideMoney> _prices=new();
 
     internal SuefShorelineTransit(SuefInteriorWaterTransit book,
         IReadOnlyDictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> mouths,
@@ -29,25 +34,34 @@ internal sealed class SuefShorelineTransit
         =>previous is { } p&&at.Kind==FoundationMixedLocationKind.SeaTile&&
             (p.Kind==FoundationMixedLocationKind.RiverEdge||next.Kind==FoundationMixedLocationKind.RiverEdge)&&
             p.Kind!=FoundationMixedLocationKind.GroundTile&&next.Kind!=FoundationMixedLocationKind.GroundTile;
-    private static (ulong River,ulong Water,ulong Other)? Key(FoundationMixedLocation p,
+    private static PassageKey? Key(FoundationMixedLocation p,
         FoundationMixedLocation at,FoundationMixedLocation next)
         =>p.Kind==FoundationMixedLocationKind.RiverEdge&&next.Kind==FoundationMixedLocationKind.SeaTile?
-            (p.Ordinal,at.Ordinal,next.Ordinal):
+            new(p.Ordinal,at.Ordinal,next.Ordinal,false):
             p.Kind==FoundationMixedLocationKind.SeaTile&&next.Kind==FoundationMixedLocationKind.RiverEdge?
-            (next.Ordinal,at.Ordinal,p.Ordinal):null;
+            new(next.Ordinal,at.Ordinal,p.Ordinal,false):
+            p.Kind==FoundationMixedLocationKind.RiverEdge&&next.Kind==FoundationMixedLocationKind.RiverEdge&&p!=next?
+            new(Math.Min(p.Ordinal,next.Ordinal),at.Ordinal,Math.Max(p.Ordinal,next.Ordinal),true):null;
 
-    private SuefMouthReceivingWater.Certificate? Quote((ulong River,ulong Water,ulong Other) key)
+    private SuefMouthReceivingWater.Certificate? Quote(PassageKey key)
     {
         if(_cache.TryGetValue(key,out var prior))return prior;
-        var result=_mouths.TryGetValue((key.River,key.Water),out var mouth)?
-            _book.QuoteShoreline(new(key.Water),new(key.Other),mouth.NaturalContacts,mouth.LimitingWidthPico):null;
+        SuefMouthReceivingWater.Certificate? result=null;
+        if(_mouths.TryGetValue((key.River,key.Water),out var mouth))
+        {
+            if(!key.TwoMouths)
+                result=_book.QuoteShoreline(new(key.Water),new(key.Other),mouth.NaturalContacts,mouth.LimitingWidthPico);
+            else if(_mouths.TryGetValue((key.Other,key.Water),out var destination))
+                result=_book.QuoteBetweenShorelines(new(key.Water),mouth.NaturalContacts,mouth.LimitingWidthPico,
+                    destination.NaturalContacts,destination.LimitingWidthPico);
+        }
         _cache.Add(key,result);return result;
     }
     internal bool Allows(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
     {
         if(!Mixed(previous,at,next))return _book.Allows(previous,at,next);
-        // River-to-river across a water tile has no certified source-to-
-        // source passage yet. Missing contacts are not assumed wet.
+        // Distinct river mouths may communicate through the same
+        // natural ocean network. Missing contacts are not assumed wet.
         return Key(previous!.Value,at,next) is { } key&&Quote(key) is not null;
     }
     internal FoundationWideMoney Price(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
@@ -80,14 +94,13 @@ internal sealed class SuefShorelineTransit
                 if(a.To!=b.From)throw new InvalidOperationException("Discontinuous shoreline receipt.");
                 if(a.Kind!=FoundationMixedFreightLinkKind.Aquatic||b.Kind!=FoundationMixedFreightLinkKind.Aquatic||
                     !Mixed(a.From,a.To,b.To))continue;
-                if(Key(a.From,a.To,b.To) is not { } key||Quote(key) is null)
+                if(Key(a.From,a.To,b.To) is not { } key||Quote(key) is not { } certificate)
                     throw new InvalidOperationException("Audited route crosses an unresolved shoreline passage.");
-                var mouth=_mouths[(key.River,key.Water)];
-                bool toward=a.From.Kind==FoundationMixedLocationKind.RiverEdge;
-                var allocation=_book.AllocateShoreline(new(key.Water),new(key.Other),mouth.NaturalContacts,
-                    mouth.LimitingWidthPico,delivery.CargoMicro,toward)
-                    ??throw new InvalidOperationException("Natural shoreline allocation unavailable.");
-                result.Add(new(delivery.DeliveryOrdinal,new(key.Water),new(key.River),new(key.Other),toward,allocation));
+                bool toward=a.From.Kind==FoundationMixedLocationKind.RiverEdge&&a.From.Ordinal==key.River;
+                var allocation=_book.AllocateShoreline(new(key.Water),certificate,delivery.CargoMicro,toward);
+                result.Add(new(delivery.DeliveryOrdinal,new(key.Water),new(key.River),
+                    key.TwoMouths?default:new StrategicCellId(key.Other),toward,allocation)
+                    {OtherRiver=key.TwoMouths?new StrategicEdgeId(key.Other):null});
             }
         return result.AsReadOnly();
     }
