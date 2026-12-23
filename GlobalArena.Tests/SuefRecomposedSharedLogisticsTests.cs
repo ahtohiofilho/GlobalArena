@@ -858,10 +858,8 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Console.WriteLine($"GA_SHORELINE_CATALOG seed={seed} model={model} land={landTarget} rivers={consumers.Aquatic.Reaches.Count} admitted={seen.Count} direct={direct} exposed={exposed} uncovered={uncovered} datum={datum} positive_outlet={positiveOutlet}");
     }
 
-    // These exact samples were rejected by the preexisting physical
-    // identity gate, before the shoreline cache or market was reached.
-    // Verify fail-closed admission separately from successful contact
-    // census; do not substitute seeds or publish incomplete consumers.
+    // Preserve the strict rejection, then exercise the explicit tier
+    // pilot on both original worlds. No substituted seed or tier alias.
     [Theory]
     [InlineData(314159UL,SuefPlanetMorphologyLab.Model.BalancedMultiscale)]
     [InlineData(161803UL,SuefPlanetMorphologyLab.Model.ArcBelts)]
@@ -877,20 +875,65 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var rejection=Assert.Throws<InvalidOperationException>(()=>new SuefPreparedFaultConsumers(world,config.Rules,100_000));
         Assert.StartsWith("Experimental consumer composition has unresolved physical identities.",rejection.Message);
         Console.WriteLine($"GA_SHORELINE_CATALOG_BLOCKED seed={seed} model={model} land={landTarget} {rejection.Message}");
-        if(model==SuefPlanetMorphologyLab.Model.BalancedMultiscale)
-        {
-            // Separate fault-bank navigation is still unresolved. The
-            // vertical-only exception cannot conceal this other blocker.
-            var stillBlocked=Assert.Throws<InvalidOperationException>(()=>
-                new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedVerticalHydrology:true));
-            Assert.Contains("unsupported_aquatic=18",stillBlocked.Message);
-            return;
-        }
-        var accepted=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedVerticalHydrology:true);
+        var accepted=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedTierHydrology:true);
         Assert.Empty(accepted.Aquatic.Unsupported);
         Assert.Empty(accepted.Logistics.ParallelRivers);
         Assert.Empty(accepted.Logistics.UnresolvedCoasts);
         Assert.Same(world,accepted.World);
+        if(model==SuefPlanetMorphologyLab.Model.BalancedMultiscale)
+        {
+            var split=world.Rivers.Rivers.Where(r=>world.Relief.IsSplit(r.Edge!.Value)&&
+                world.Topology.Edges[checked((int)r.Edge.Value.Value-1)].IncidentCellIds.All(
+                    cell=>world.SurfaceAt(cell)==FoundationFineSurfaceKind.Land)).ToArray();
+            Assert.Equal(18,split.Length);
+            var admission=accepted.CreateAquaticAdmission();
+            int active=0;
+            foreach(var selected in split)
+            {
+                var edge=world.Topology.Edges[checked((int)selected.Edge!.Value.Value-1)];
+                var own=SuefTierRiverMaterializationLab.VerifiedOwnBank(edge,selected,world.Geography.Graph)
+                    ??throw new InvalidOperationException("Missing verified own bank.");
+                var far=edge.IncidentCellIds.Single(cell=>cell!=own);
+                var section=world.RiverSections!.Reaches[selected.Flow.Link];
+                Assert.Equal(selected.Flow.Raw,section.FlowRaw);
+                Assert.True(section.WithinApproachSpan);
+                Assert.All(section.Samples,sample=>{
+                    Assert.Equal(sample.First,sample.Second);
+                    Assert.Equal(sample.FirstWidthMicro,sample.SecondWidthMicro);
+                    Assert.True(sample.Section.EffectiveWidthPico>0);
+                });
+                if(!accepted.Aquatic.Reaches.TryGetValue(edge.Id,out var reach))continue;
+                active++;
+                Assert.Equal(own,reach.OwnBank);
+                Assert.Equal(selected.Flow.From,reach.From);
+                Assert.Equal(selected.Flow.To,reach.To);
+                var water=FoundationAquaticLocation.River(edge.Id);
+                Assert.True(accepted.Aquatic.IsPotentialAccess(new(own,water)));
+                Assert.False(accepted.Aquatic.IsPotentialAccess(new(far,water)));
+                Assert.NotNull(admission.RiverBankResource(new(own,water)));
+                Assert.Null(admission.RiverBankResource(new(far,water)));
+                var quote=admission.WaterFreight.QuoteCommercialReach(edge.Id,
+                    config.Rules.Cycle.RiverReferenceFlowRaw,config.Rules.Cycle.RiverReferenceCargoMicro);
+                Assert.NotNull(quote);
+                Assert.Equal(SuefAquaticWidthCapacity.ExactForSection(section.Limiting.Section,
+                    world.CalibratedAquatic!.CargoPerGaWidth),quote!.FractionalReference);
+                foreach(var vertex in edge.IncidentVertexIds)
+                foreach(var other in world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentEdgeIds)
+                {
+                    if(other==edge.Id||!accepted.Aquatic.Reaches.TryGetValue(other,out var neighbor))continue;
+                    bool sharesTier=reach.From==neighbor.From||reach.From==neighbor.To||
+                        reach.To==neighbor.From||reach.To==neighbor.To;
+                    Assert.Equal(sharesTier,accepted.Aquatic.ObserveJoin(water,FoundationAquaticLocation.River(other)) is not null);
+                }
+                Console.WriteLine($"GA_UNIQUE_FAULT_BANK seed={seed} edge={edge.Id.Value} own={own.Value} far={far.Value} flow={selected.Flow.Raw} effective={section.Limiting.Section.EffectiveWidthPico}");
+            }
+            Assert.True(active>0);
+            Assert.Equal(2,world.Rivers.VerticalWitnesses.Count);
+            Assert.Equal(world.Retention.Balance.InputRaw,checked(world.Retention.Balance.CoastalRaw+world.Retention.Balance.LossRaw));
+            Console.WriteLine($"GA_UNIQUE_FAULT_BANK_TOTAL seed={seed} selected={split.Length} active={active} reaches={accepted.Aquatic.Reaches.Count} vertical={world.Rivers.VerticalWitnesses.Count}");
+            _=new SuefAquaticApproachAudit(accepted,seed,model);
+            return;
+        }
         var transfer=Assert.Single(world.Rivers.VerticalWitnesses);
         var flow=transfer.Flow;
         var graph=world.Geography.Graph;

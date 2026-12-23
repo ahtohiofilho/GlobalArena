@@ -12,6 +12,7 @@ internal sealed class SuefTierAquaticQuoteLab
     {
         internal SuefRiverHydraulicGeometry.Reading? Geometry {get;init;}
         internal int ThermalAvailabilityMicro {get;init;}
+        internal StrategicCellId? OwnBank {get;init;}
     }
     internal sealed record Bank(StrategicCellId Cell,StrategicEdgeId Edge,ulong Rate);
     internal IReadOnlyDictionary<StrategicEdgeId,Reach> Reaches {get;}
@@ -29,7 +30,8 @@ internal sealed class SuefTierAquaticQuoteLab
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
         SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
         SuefNaturalOpeningPolicy policy,SuefGeometricWater.Reading? geometric=null,
-        IReadOnlyDictionary<int,SuefRiverHydraulicGeometry.Reading>? riverGeometry=null)
+        IReadOnlyDictionary<int,SuefRiverHydraulicGeometry.Reading>? riverGeometry=null,
+        bool allowVerifiedTierHydrology=false)
     {
         _topology=topology;_geography=geography;_soil=soil;_seaRate=policy.SeaRate;
         _lakes=retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).Select(r=>r.Cell).ToHashSet();
@@ -47,10 +49,16 @@ internal sealed class SuefTierAquaticQuoteLab
         {
             var e=topology.Edges[I(group.Key.Value)];
             if(!e.IncidentCellIds.All(Land))continue;
-            // Separate bank navigation/vertical transitions need their own
-            // resource contract; do not silently alias them to legacy IDs.
-            if(group.Count()!=1||relief.IsSplit(e.Id)){unsupported.Add(e.Id);continue;}
-            var f=group.Single().Flow;
+            if(group.Count()!=1){unsupported.Add(e.Id);continue;}
+            var selected=group.Single();
+            StrategicCellId? ownBank=null;
+            if(relief.IsSplit(e.Id))
+            {
+                if(!allowVerifiedTierHydrology||
+                    (ownBank=SuefTierRiverMaterializationLab.VerifiedOwnBank(e,selected,geography.Graph)) is null)
+                {unsupported.Add(e.Id);continue;}
+            }
+            var f=selected.Flow;
             var a=geography.Graph.Nodes[f.From];var b=geography.Graph.Nodes[f.To];
             long head=checked(geography.Drainage.EscapeLevels[f.From]-geography.Drainage.EscapeLevels[f.To]);
             if(head<0||!a.Vertex.IsValid||!b.Vertex.IsValid){unsupported.Add(e.Id);continue;}
@@ -67,8 +75,8 @@ internal sealed class SuefTierAquaticQuoteLab
             rate=new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
             reaches.Add(e.Id,new(e.Id,f.From,f.To,a.Vertex,b.Vertex,f.Raw,head,rate,
                 FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(f.Raw,policy.RiverReferenceFlow,policy.RiverReferenceCargo))
-                {Geometry=measured,ThermalAvailabilityMicro=availability});
-            foreach(var c in e.IncidentCellIds)
+                {Geometry=measured,ThermalAvailabilityMicro=availability,OwnBank=ownBank});
+            foreach(var c in e.IncidentCellIds.Where(c=>ownBank is null||c==ownBank.Value))
             {
                 var p=relief.Bank(e.Id,c);
                 long approach=Enumerable.Range(1,3).Min(i=>Math.Abs(p.At(i)-relief.Center(c)));
@@ -93,7 +101,8 @@ internal sealed class SuefTierAquaticQuoteLab
         {
             FoundationAquaticLocationKind.SeaTile=>Open(new(access.Water.Ordinal))&&
                 _topology.Cells[checked((int)access.Land.Value-1)].AdjacentCellIds.Contains(new StrategicCellId(access.Water.Ordinal)),
-            FoundationAquaticLocationKind.RiverEdge=>Reaches.ContainsKey(new(access.Water.Ordinal))&&
+            FoundationAquaticLocationKind.RiverEdge=>Reaches.TryGetValue(new(access.Water.Ordinal),out var reach)&&
+                (reach.OwnBank is null||reach.OwnBank.Value==access.Land)&&
                 _topology.Edges[checked((int)access.Water.Ordinal-1)].IncidentCellIds.Contains(access.Land),
             _=>false
         };

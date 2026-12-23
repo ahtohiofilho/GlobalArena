@@ -13,6 +13,26 @@ public static class SuefTierRiverMaterializationLab
     public sealed record Result(IReadOnlyList<Reach> Rivers,IReadOnlyList<Reach> VerticalWitnesses,
         IReadOnlyDictionary<int,Mouth> Mouths,int ConnectedLakes,int SameLakeReturns,int ParallelPhysicalEdges);
 
+    // A unique selected longitudinal reach on a split edge can retain
+    // the existing edge ID, provided its actual bank and both hydraulic
+    // endpoints are witnessed. No alias between two selected courses.
+    public static StrategicCellId? VerifiedOwnBank(StrategicEdge edge,Reach reach,
+        SuefSparseHydraulicJunctionLab.Graph graph)
+    {
+        if(reach.Edge!=edge.Id)return null;
+        var flow=reach.Flow;
+        var link=graph.Links[flow.Link];
+        if(link.Edge!=edge.Id||link.Bank is not { } bank||!edge.IncidentCellIds.Contains(bank)||
+            flow.Raw<=0||!((link.A==flow.From&&link.B==flow.To)||(link.B==flow.From&&link.A==flow.To)))
+            return null;
+        var from=graph.Nodes[flow.From];var to=graph.Nodes[flow.To];
+        if(from.Vertex==to.Vertex||!edge.IncidentVertexIds.Contains(from.Vertex)||
+            !edge.IncidentVertexIds.Contains(to.Vertex)||graph.CornerNodes is not { } corners||
+            !corners.TryGetValue((from.Vertex,bank),out int a)||a!=flow.From||
+            !corners.TryGetValue((to.Vertex,bank),out int b)||b!=flow.To)return null;
+        return bank;
+    }
+
     public static Result Read(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefTierRetentionFootprintLab.Result retention,
         long local,long tributary,long principal)

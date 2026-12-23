@@ -35,10 +35,10 @@ internal sealed class SuefPreparedFaultConsumers
         =>SuefPrimaryProduction.FromPreparedFault(this,_mineralYield is { } yield?
             SuefMineralProduction.FromPreparedFault(World,yield):null);
 
-    // Explicit calibrated pilot only: retain verified vertical transfers
-    // in hydrology without inventing a navigable horizontal edge.
+    // Explicit calibrated tier pilot: retain actual own-bank reaches
+    // and verified vertical hydrology without inventing navigation.
     internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference,
-        bool allowVerifiedVerticalHydrology=false)
+        bool allowVerifiedTierHydrology=false)
     {
         ArgumentNullException.ThrowIfNull(world);
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
@@ -53,7 +53,7 @@ internal sealed class SuefPreparedFaultConsumers
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference,world.Geometry);
         using(SuefPreparationProfiler.Measure("consumer.aquatic"))
-        Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry,world.RiverGeometry);
+        Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry,world.RiverGeometry,allowVerifiedTierHydrology);
         // Reject an unresolvable pilot before publishing any consumer.
         // Zero effective width here is a fixed-point resolution issue,
         // not a calibrated navigability cutoff.
@@ -66,10 +66,10 @@ internal sealed class SuefPreparedFaultConsumers
                 throw new InvalidOperationException("Calibrated aquatic preparation has unresolved effective border or river sections.");
             _=SuefAquaticWidthCapacity.ForWidth(SuefGeometricCrossing.Scale,calibration.CargoPerGaWidth);
         }
-        if(allowVerifiedVerticalHydrology&&world.CalibratedAquatic is null)
-            throw new ArgumentException("Vertical hydrology pilot requires calibrated geometry.");
+        if(allowVerifiedTierHydrology&&world.CalibratedAquatic is null)
+            throw new ArgumentException("Tier hydrology pilot requires calibrated geometry.");
         bool verticalResolved=world.Rivers.VerticalWitnesses.Count==0||
-            (allowVerifiedVerticalHydrology&&world.Rivers.VerticalWitnesses.All(VerifiedVerticalTransfer));
+            (allowVerifiedTierHydrology&&world.Rivers.VerticalWitnesses.All(VerifiedVerticalTransfer));
         if(Logistics.UnresolvedCoasts.Count!=0||Logistics.ParallelRivers.Count!=0||Aquatic.Unsupported.Count!=0||
             !verticalResolved)
             throw new InvalidOperationException("Experimental consumer composition has unresolved physical identities. "+
