@@ -9,7 +9,7 @@ public static class SuefGeometricTerrain
     public const long HeightRawPerUnit=1_000_000L;
     // Terrestrial rock begins at tan(30 degrees), quantized to micro
     // gradient, and reaches full coverage at tan(45 degrees)=1.
-    // The integer productive-area evaluator consumes the same thresholds.
+    // Visual only: productivity uses the separate continuous fourth power.
     public const int RockOnsetGradientMicro=577_350;
     public const int RockFullGradientMicro=1_000_000;
 
@@ -17,12 +17,14 @@ public static class SuefGeometricTerrain
     {
         public double AngleDegrees=>Math.Atan(Gradient)*180d/Math.PI;
         public double RockCoverage=>Coverage(Gradient);
+        public double SlopeLoss=>ProductiveLoss(Gradient);
     }
 
     public readonly record struct TileReading(StrategicCellId Cell,double HorizontalArea,double SurfaceArea,
         double MeanGradient,double MaximumGradient,double RockFraction)
     {
         public double MaximumAngleDegrees=>Math.Atan(MaximumGradient)*180d/Math.PI;
+        public double SlopeLossFraction {get;init;}
     }
 
     public static double Coverage(double gradient)
@@ -31,6 +33,16 @@ public static class SuefGeometricTerrain
         double t=Math.Clamp((gradient*1_000_000d-RockOnsetGradientMicro)/
             (RockFullGradientMicro-RockOnsetGradientMicro),0d,1d);
         return t*t*(3d-2d*t);
+    }
+
+    // Continuous loss of productive horizontal area. No visual onset.
+    // A unit gradient (45 degrees) exhausts the local productive face.
+    public static double ProductiveLoss(double gradient)
+    {
+        if(double.IsNaN(gradient)||gradient<0d)throw new ArgumentOutOfRangeException(nameof(gradient));
+        if(gradient>=1d)return 1d;
+        double square=gradient*gradient;
+        return square*square;
     }
 
     // Same tangent-plane normal calculation as the previously homologated
@@ -89,7 +101,7 @@ public static class SuefGeometricTerrain
         var result=new TileReading[topology.Cells.Count];
         foreach(var cell in topology.Cells)
         {
-            double area=0d,surface=0d,gradient=0d,maximum=0d,rock=0d;
+            double area=0d,surface=0d,gradient=0d,maximum=0d,rock=0d,loss=0d;
             foreach(var id in cell.IncidentEdgeIds.OrderBy(e=>e.Value))
             {
                 var e=topology.Edges[checked((int)id.Value-1)];
@@ -102,10 +114,11 @@ public static class SuefGeometricTerrain
                     gradient+=face.Gradient*face.HorizontalArea;
                     maximum=Math.Max(maximum,face.Gradient);
                     rock+=face.RockCoverage*face.HorizontalArea;
+                    loss+=face.SlopeLoss*face.HorizontalArea;
                 }
             }
             if(area<=0d)throw new InvalidOperationException("Empty canonical terrain fan.");
-            result[checked((int)cell.Id.Value-1)]=new(cell.Id,area,surface,gradient/area,maximum,Math.Clamp(rock/area,0d,1d));
+            result[checked((int)cell.Id.Value-1)]=new(cell.Id,area,surface,gradient/area,maximum,Math.Clamp(rock/area,0d,1d)){SlopeLossFraction=Math.Clamp(loss/area,0d,1d)};
         }
         return Array.AsReadOnly(result);
     }

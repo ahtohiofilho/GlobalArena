@@ -623,10 +623,12 @@ public partial class SuefLab
                         var tileCenter=row.Tile.Center;
                         var gu=canonicalVertices[u];var gv=canonicalVertices[v];
                         var rockWeights=new double[4];
+                        var slopeLosses=new double[4];
                         for(int k=0;k<4;k++)
                         {
                             var face=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k);
                             rockWeights[k]=water?SuefExposedShoreMaterial.Coverage(face.Gradient):face.RockCoverage;
+                            slopeLosses[k]=face.SlopeLoss;
                         }
                         var fs=fractions.ToArray();
                         for(int j=0;j+1<fs.Length;j++)
@@ -697,14 +699,14 @@ public partial class SuefLab
                             double fraction=.25d+.5d*(.18f+.64f*variation);
                             int segment=Math.Min(3,(int)(fraction*4d));
                             var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
-                            double rock=rockWeights[segment];
+                            double slopeLoss=slopeLosses[segment];
                             if(Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a
                                 // separate rank from the same identity.
                                 double rank=((seed*37UL)%97UL+.5d)/97d;
                                 SlopeTreeCandidates++;
-                                if(rank>=rock)_trees.Add(tree);
+                                if(rank>=slopeLoss)_trees.Add(tree);
                                 else SlopeSuppressedTrees++;
                             }
                         }

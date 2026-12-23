@@ -19,7 +19,7 @@ public sealed class SuefPreparedFaultWorld
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
-    public IReadOnlyList<int> RockFractionMicro {get;}
+    public IReadOnlyList<int> SlopeLossMicro {get;}
     public SuefGeometricWater.Reading WaterGeometry {get;}
     public IReadOnlyDictionary<int,SuefRiverHydraulicGeometry.Reading> RiverGeometry {get;}
     public SuefRecomposedFaultGeographyLab.Reading Geography {get;}
@@ -57,8 +57,8 @@ public sealed class SuefPreparedFaultWorld
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
         using(SuefPreparationProfiler.Measure("fault.terrain"))
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
-        using(SuefPreparationProfiler.Measure("fault.rock"))
-        RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
+        using(SuefPreparationProfiler.Measure("fault.slope-loss"))
+        SlopeLossMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
         using(SuefPreparationProfiler.Measure("fault.water"))
         WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil,
             calibration?.Dimensions.NavigationDepthMicro);
@@ -91,7 +91,7 @@ public sealed class SuefPreparedFaultWorld
         void S(long v)=>U(unchecked((ulong)v));
         U(0x47414641554C5431UL); // GAFAULT1, experimental domain
         // Bind the geometric recipe and fixed length reference, not
-        // floating point diagnostic summaries. The actual integer rock
+        // floating point diagnostic summaries. The actual integer slope-loss
         // fractions are signed below, alongside the existing inputs.
         S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
@@ -102,7 +102,7 @@ public sealed class SuefPreparedFaultWorld
         for(int i=0;i<Soil.Count;i++)
         {
             var t=Geography.Tiles[i];var s=Soil[i];
-            U(t.Cell.Value);S(RockFractionMicro[i]);S(t.ElevationRaw);S(t.MoistureRaw);S(t.TemperatureRaw);S(t.LiquidRunoffRaw);
+            U(t.Cell.Value);S(SlopeLossMicro[i]);S(t.ElevationRaw);S(t.MoistureRaw);S(t.TemperatureRaw);S(t.LiquidRunoffRaw);
             U((ulong)t.Surface);U(Geography.Ocean.Contains(t.Cell)?1UL:0UL);
             U((ulong)s.Terrain);S(s.EffectiveMoistureRaw);S(s.LocalReliefRaw);S(s.IncidentFlowRaw);S(s.RetentionInfluenceRaw);
         }
