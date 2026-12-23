@@ -413,8 +413,22 @@ public sealed class SuefRecomposedFirstPublicationTests
         var taxes=rules.Settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
         SuefAquaticResourceScope.Shared.Checkpoint? shadowCheckpoint=null;
         int observedFractionalCandidates=0;
-        foreach(var (publication,previous) in new (SuefRecomposedFirstPublication Current,SuefRecomposedFirstPublication? Prior)[]
-            {(exact,null),(next,exact),(third,next)})
+        // Extend only the proven realized fractional-market fixture.
+        // The other five scenarios retain their original three turns.
+        bool laggedFixture=crossWater&&seed==20261223UL;
+        var closes=new List<(SuefRecomposedFirstPublication Current,SuefRecomposedFirstPublication? Prior)>
+            {(exact,null),(next,exact),(third,next)};
+        var lastControl=third;
+        if(laggedFixture)
+            for(int turn=4;turn<=6;turn++)
+            {
+                var continued=lastControl.Advance(commands);
+                Assert.Equal(continued.Hash,lastControl.Advance(commands).Hash);
+                closes.Add((continued,lastControl));
+                lastControl=continued;
+            }
+        var realizedPassages=new List<(CivilizationId Seller,SuefShorelineTransit.Receipt Receipt)>();
+        foreach(var (publication,previous) in closes)
         {
             var physical=publication.Close.Physical;
             var actual=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
@@ -460,6 +474,76 @@ public sealed class SuefRecomposedFirstPublicationTests
                 Assert.True(directService.Shoreline!.Allows(riverLocation,receivingLocation,exitingLocation));
                 Assert.True(directService.Shoreline.Allows(exitingLocation,receivingLocation,riverLocation));
                 Console.WriteLine($"GA_DIRECT_WET_WORKER_PASSAGE seed={seed} river={directRiver.Value} water={receivingWater.Value} exit={exitingWater.Value} source_width={contact.LimitingWidthPico} corridor_width={directPassage.WidthPico} channels={directPassage.Channels.Count}");
+            }
+            // Reprice the actual turn-three passage in subsequent openings
+            // even if the market chooses to avoid it. Recompute the native
+            // width-weighted quote independently from the restored rows.
+            if(laggedFixture&&publication.State.Revision>=4UL)
+            {
+                Assert.NotEmpty(realizedPassages);
+                Assert.NotNull(shadowCheckpoint);
+                var restoredSurcharges=shadowCheckpoint.ReadExactSurcharges();
+                var naturalFreight=consumers.CreateAquaticAdmission().WaterFreight;
+                var resolvedMouths=naturalFreight.ShorelineResources();
+                var oceanBook=naturalFreight.Interior!;
+                foreach(var witness in realizedPassages)
+                {
+                    var passage=witness.Receipt;
+                    var sourceContact=resolvedMouths[(passage.River.Value,passage.Through.Value)];
+                    SuefMouthReceivingWater.Certificate? certificate;
+                    FoundationMixedLocation otherNode;
+                    if(passage.OtherRiver is { } otherRiver)
+                    {
+                        var destinationContact=resolvedMouths[(otherRiver.Value,passage.Through.Value)];
+                        certificate=oceanBook.QuoteBetweenShorelines(passage.Through,
+                            sourceContact.NaturalContacts,sourceContact.LimitingWidthPico,
+                            destinationContact.NaturalContacts,destinationContact.LimitingWidthPico);
+                        otherNode=FoundationMixedLocation.Water(FoundationAquaticLocation.River(otherRiver));
+                    }
+                    else if(passage.OtherLand is { } otherLand)
+                    {
+                        var destinationContact=naturalFreight.ReadNaturalPortContact(new(otherLand,
+                            FoundationAquaticLocation.Sea(passage.Through)))!;
+                        certificate=oceanBook.QuoteBetweenShorelines(passage.Through,
+                            sourceContact.NaturalContacts,sourceContact.LimitingWidthPico,
+                            destinationContact.Faces,destinationContact.WidthPico);
+                        otherNode=FoundationMixedLocation.Ground(otherLand);
+                    }
+                    else
+                    {
+                        certificate=oceanBook.QuoteShoreline(passage.Through,passage.Other,
+                            sourceContact.NaturalContacts,sourceContact.LimitingWidthPico);
+                        otherNode=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(passage.Other));
+                    }
+                    Assert.NotNull(certificate);
+                    Assert.Equal(passage.Allocation.WidthPico,certificate.WidthPico);
+                    System.Numerics.BigInteger weightedWork=0;
+                    int activeSeams=0;
+                    var seenSeams=new HashSet<FoundationLogisticsResourceKey>();
+                    foreach(var channel in certificate.Channels)
+                    {
+                        System.Numerics.BigInteger channelWork=0;
+                        for(int faceIndex=1;faceIndex<channel.Faces.Count;faceIndex++)
+                        {
+                            var key=SuefInteriorWaterTransit.Resource(SuefInteriorWaterTransit.SeamKey.Of(
+                                passage.Through,channel.Faces[faceIndex-1],channel.Faces[faceIndex]));
+                            var row=restoredSurcharges.GetValueOrDefault(key);
+                            Assert.Equal(row.Forward,row.Reverse);
+                            channelWork+=row.Forward.Exact;
+                            if(row.Forward.Exact.Sign>0&&seenSeams.Add(key))activeSeams++;
+                        }
+                        weightedWork+=channelWork*channel.WidthQuanta;
+                    }
+                    var expected=FoundationWideMoney.From((weightedWork+certificate.WidthPico/2)/certificate.WidthPico);
+                    var fromNode=FoundationMixedLocation.Water(FoundationAquaticLocation.River(passage.River));
+                    var throughNode=FoundationMixedLocation.Water(FoundationAquaticLocation.Sea(passage.Through));
+                    var service=openingShadow.Sellers[witness.Seller];
+                    Assert.True(service.Shoreline!.Allows(fromNode,throughNode,otherNode));
+                    Assert.True(service.Shoreline.Allows(otherNode,throughNode,fromNode));
+                    Assert.Equal(expected,service.Shoreline.Price(fromNode,throughNode,otherNode));
+                    Assert.Equal(expected,service.Shoreline.Price(otherNode,throughNode,fromNode));
+                    Console.WriteLine($"GA_REALIZED_SHORELINE_LAG seed={seed} turn={publication.State.Revision} original_sale={passage.DeliveryOrdinal} river={passage.River.Value} water={passage.Through.Value} original_cargo={passage.Allocation.CargoMicro} active_seams={activeSeams} restored_ocean_surcharge={expected.Exact}");
+                }
             }
             SuefEconomicCloseResult EvaluateShadow(SuefAquaticResourceScope.Shared.ExactOpening opened)=>
                 SuefEconomicClose.EvaluateExact(opened,physical.Market,exactPolicy.Cargo,taxes,owners,
@@ -525,7 +609,11 @@ public sealed class SuefRecomposedFirstPublicationTests
                     var receipt=FoundationMixedRouteAuditor.AuditSuefExact(openingShadow.Sellers[sale.Seller],
                         exactPolicy.Cargo.CargoUnitCode,new[]{evidence});
                     foreach(var transit in receipt.ShorelineTransits)
+                    {
+                        if(laggedFixture&&publication.State.Revision==3UL)
+                            realizedPassages.Add((sale.Seller,transit));
                         Console.WriteLine($"GA_EXPOSED_WORKER_SEAMS seed={seed} cross_water={crossWater} turn={publication.State.Revision} sale={sale.Ordinal} river={transit.River.Value} water={transit.Through.Value} cargo={transit.Allocation.CargoMicro} width={transit.Allocation.WidthPico} seams={transit.Allocation.OceanLoads.Count}");
+                    }
                 }
                 Console.WriteLine($"GA_EXPOSED_WORKER_OPENING seed={seed} cross_water={crossWater} turn={publication.State.Revision} river={targetRiver.Value.Value} sea_fraction={measure.Distance}/{exposedService.SeaDistanceScale} forward_cost={forward?.Cost.Exact} reverse_cost={reverse?.Cost.Exact} forward_fractional={Fractional(forward)} reverse_fractional={Fractional(reverse)} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo}");
             }
@@ -535,6 +623,23 @@ public sealed class SuefRecomposedFirstPublicationTests
             {
                 Assert.Equal(controlMarket.RemoteGoodsMicro,shadowMarket.RemoteGoodsMicro);
                 Assert.Equal(publication.Close.Economic.Result.Accounting.Lines.ToArray(),shadowClose.Accounting.Lines.ToArray());
+            }
+            if(laggedFixture)
+            {
+                // Log actual finite resource reference scales and observed
+                // directional surcharge, not hypothetical max-flow cargo.
+                foreach(var quote in shadowClose.NextAquaticHistory.Quotes.Where(q=>
+                    q.Profile.Resource.Kind is FoundationLogisticsResourceKind.InteriorWaterSeam or FoundationLogisticsResourceKind.RiverHalfReach
+                    &&(q.ObservedCargoMicro>0||q.HasSurcharge)))
+                    Console.WriteLine($"GA_REALIZED_SHORELINE_CALIBRATION seed={seed} turn={publication.State.Revision} kind={quote.Profile.Resource.Kind} primary={quote.Profile.Resource.Primary} secondary={quote.Profile.Resource.Secondary} cargo={quote.ObservedCargoMicro} capacity={quote.Profile.FractionalReference?.Numerator}/{quote.Profile.FractionalReference?.Denominator} free_forward={quote.Profile.ForwardFreeHalfMicro} free_reverse={quote.Profile.ReverseFreeHalfMicro} surcharge_forward={quote.ForwardExact.Exact} surcharge_reverse={quote.ReverseExact.Exact} wide={quote.RequiresWideRate}");
+                if(publication.State.Revision==3UL)
+                {
+                    Assert.Equal(2,fractionalSales.Length);
+                    Assert.Equal(995671UL,fractionalCargo);
+                    Assert.Equal(18,shadowClose.NextAquaticHistory.Quotes.Count(q=>
+                        q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0));
+                    Assert.Equal(2,realizedPassages.Count);
+                }
             }
             shadowCheckpoint=nextMemory;
         }
@@ -549,15 +654,15 @@ public sealed class SuefRecomposedFirstPublicationTests
                 x=>Assert.Equal(third.Hash,x.Hash),x=>x.Close.Economic.Result.NextAquaticHistory.Quotes);
         }
         using var archive=new MemoryStream();
-        SuefExactCivilianReplayArchive.Write(archive,third);
+        SuefExactCivilianReplayArchive.Write(archive,lastControl);
         archive.Position=0;
         var independent=SuefNewGame.ComposeFaultExploration(consumers,placement,config.Roster,rules.Nutrition);
         var replay=SuefExactCivilianReplayArchive.Read(archive,independent,time,provider,rules.Settlement,exactPolicy);
-        Assert.Equal(third.Hash,replay.Hash);
-        Assert.Equal(third.State.Treasury.Accounts.ToArray(),replay.State.Treasury.Accounts.ToArray());
-        Assert.Equal(third.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+        Assert.Equal(lastControl.Hash,replay.Hash);
+        Assert.Equal(lastControl.State.Treasury.Accounts.ToArray(),replay.State.Treasury.Accounts.ToArray());
+        Assert.Equal(lastControl.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
             replay.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
-        Assert.Equal(third.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+        Assert.Equal(lastControl.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
             replay.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
         Assert.Same(genesis,source.Current);
         Assert.False(genesis.Treasury.IsInitialized);
