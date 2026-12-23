@@ -57,4 +57,33 @@ internal static class SuefMouthDirectionalWork
             geometry.EdgeRunMicro,approach.RadialRunMicro,geometry.ExposedRunMicro,
             checked(approach.RadialRunMicro-geometry.ExposedRunMicro));
     }
+
+    // Explicit commercial accounting boundary. The ocean distance is
+    // a rational fraction of the nominal receiving half; oceanic cost
+    // remains symmetric. Round the entire link once, then assign the
+    // rounded sea component and the conserved residual to the river.
+    internal readonly record struct ShorelineSplit(ulong RiverDownHalfMicro,ulong RiverUpHalfMicro,
+        ulong OceanHalfMicro,long OceanDistanceNumerator,long OceanDistanceDenominator)
+    {
+        internal ulong DownHalfMicro=>checked(RiverDownHalfMicro+OceanHalfMicro);
+        internal ulong UpHalfMicro=>checked(RiverUpHalfMicro+OceanHalfMicro);
+    }
+    internal static ShorelineSplit SplitAtShoreline(SuefRiverMouthApproach.Reading approach,
+        FoundationRiverDirectionalRate edge,FoundationRiverDirectionalRate exposed,ulong seaRate)
+    {
+        if(!approach.HasPositiveWater||approach.RadialRunMicro<=0||seaRate==0||
+            edge.DownstreamUnitCostMicro==0||edge.UpstreamUnitCostMicro==0)
+            throw new ArgumentException("Require a physical wet contact and positive rates.");
+        if(!approach.RequiresContinuation)
+            return new(edge.DownstreamUnitCostMicro,edge.UpstreamUnitCostMicro,seaRate,1,1);
+        if(approach.CenterDepthSumRaw<=0||exposed.DownstreamUnitCostMicro==0||exposed.UpstreamUnitCostMicro==0)
+            throw new ArgumentException("Require a resolved exposed approach.");
+        long dry=approach.ExposedDropSumRaw,wet=approach.CenterDepthSumRaw,den=checked(dry+wet);
+        static ulong Ceil(BigInteger n,BigInteger d)=>checked((ulong)((n+d-1)/d));
+        BigInteger ocean=(BigInteger)seaRate*wet;
+        ulong oceanRounded=Ceil(ocean,den);
+        ulong River(ulong e,ulong m)=>checked(e+Ceil((BigInteger)m*dry+ocean,den)-oceanRounded);
+        return new(River(edge.DownstreamUnitCostMicro,exposed.DownstreamUnitCostMicro),
+            River(edge.UpstreamUnitCostMicro,exposed.UpstreamUnitCostMicro),oceanRounded,wet,den);
+    }
 }
