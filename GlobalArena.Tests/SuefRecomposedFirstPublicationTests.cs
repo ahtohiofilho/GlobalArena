@@ -342,6 +342,70 @@ public sealed class SuefRecomposedFirstPublicationTests
         Compare(legacyThird,third);
         _=ReadTrade(third);
         Assert.Equal(third.Hash,next.Advance(commands).Hash);
+
+        // Fixed-input A/B: use the very same verified worker calendar,
+        // revealed territory, actual prior work and economic policy.
+        // The shadow is deliberately NOT published; its history alone
+        // advances, so nutrition/production remain matched to control.
+        var taxes=rules.Settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
+        SuefAquaticResourceScope.Shared.Checkpoint? shadowCheckpoint=null;
+        foreach(var (publication,previous) in new (SuefRecomposedFirstPublication Current,SuefRecomposedFirstPublication? Prior)[]
+            {(exact,null),(next,exact),(third,next)})
+        {
+            var physical=publication.Close.Physical;
+            var actual=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
+            var shadow=actual.Shared.ForShorelineShadow();
+            Assert.Throws<ArgumentException>(()=>shadow.RequireCyclePolicy(exactPolicy));
+            var priorShadow=shadowCheckpoint is null?null:shadow.Restore(shadowCheckpoint);
+            var openingShadow=shadow.FreezeExact(actual.Land,exactPolicy.ReferenceAutonomyHalfEdges,
+                exactPolicy.AutonomyLaw,priorShadow,exactPolicy.PenaltyMicro);
+            var unpricedControl=actual.Shared.FreezeExact(actual.Land,exactPolicy.ReferenceAutonomyHalfEdges,exactPolicy.AutonomyLaw);
+            foreach(var sellerId in owners)
+            {
+                var controlGraph=unpricedControl.Sellers[sellerId].Graph;
+                var shadowGraph=openingShadow.Sellers[sellerId].Graph;
+                Assert.Equal(controlGraph.Locations.ToArray(),shadowGraph.Locations.ToArray());
+                Assert.Equal(controlGraph.Links.Select(l=>(l.A,l.B,l.Kind,l.PortAccess,l.InventoryEdge,l.InfrastructureOwner,l.SellerTariffHalfMicro)).ToArray(),
+                    shadowGraph.Links.Select(l=>(l.A,l.B,l.Kind,l.PortAccess,l.InventoryEdge,l.InfrastructureOwner,l.SellerTariffHalfMicro)).ToArray());
+                Assert.Equal(controlGraph.Seller,shadowGraph.Seller);
+            }
+            SuefEconomicCloseResult EvaluateShadow(SuefAquaticResourceScope.Shared.ExactOpening opened)=>
+                SuefEconomicClose.EvaluateExact(opened,physical.Market,exactPolicy.Cargo,taxes,owners,
+                    physical.Calendar.TotalProductionMicro,exactPolicy.CongestionRelaxation,exactPolicy.LearningRelaxation);
+            var shadowClose=EvaluateShadow(openingShadow);
+            var shadowMarket=shadowClose.Market;
+            Assert.Equal(physical.Calendar.TotalProductionMicro,shadowMarket.SoldGoodsMicro);
+            Assert.Equal(shadowMarket.GrossScaled,shadowMarket.FreightScaled+shadowMarket.TreasuryCreditScaled);
+            Assert.All(shadowMarket.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
+            var replayPrior=shadowCheckpoint is null?null:shadow.Restore(shadowCheckpoint);
+            var replayOpening=shadow.FreezeExact(actual.Land,exactPolicy.ReferenceAutonomyHalfEdges,
+                exactPolicy.AutonomyLaw,replayPrior,exactPolicy.PenaltyMicro);
+            var repeat=EvaluateShadow(replayOpening);
+            Assert.Equal(shadowClose.Accounting.Lines.ToArray(),repeat.Accounting.Lines.ToArray());
+            Assert.Equal(shadowClose.Accounting.Accounts.ToArray(),repeat.Accounting.Accounts.ToArray());
+            Assert.Equal(shadowClose.NextAquaticHistory.Quotes.ToArray(),repeat.NextAquaticHistory.Quotes.ToArray());
+            var nextMemory=shadowClose.NextAquaticHistory.CaptureCheckpoint();
+            Assert.Equal(nextMemory.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                repeat.NextAquaticHistory.CaptureCheckpoint().ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            Assert.Throws<ArgumentException>(()=>actual.Shared.Restore(nextMemory));
+            // Count actual allocated fractional mouth sales, not merely
+            // the existence of candidate links in the opening.
+            var fractionalSales=shadowMarket.Sales.Where(s=>s.ExactAutonomyRoute!.Steps.Any(step=>
+                step.Link is { } l&&FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B)&&
+                step.SeaDistance>0&&step.SeaDistance<step.SeaDistanceScale)).ToArray();
+            ulong fractionalCargo=fractionalSales.Aggregate(0UL,(sum,s)=>checked(sum+exactPolicy.Cargo.CargoMicro(s.Commodity,s.GoodsMicro)));
+            int candidateLinks=openingShadow.Sellers.Values.Sum(s=>s.Graph.Links.Count(l=>
+                l.Kind==FoundationMixedFreightLinkKind.Aquatic&&s.MeasureSea(l).Distance>0&&
+                s.MeasureSea(l).Distance<s.SeaDistanceScale));
+            var controlMarket=publication.Close.Economic.Result.Market;
+            Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
+            if(publication.State.Revision==1)
+            {
+                Assert.Equal(controlMarket.RemoteGoodsMicro,shadowMarket.RemoteGoodsMicro);
+                Assert.Equal(publication.Close.Economic.Result.Accounting.Lines.ToArray(),shadowClose.Accounting.Lines.ToArray());
+            }
+            shadowCheckpoint=nextMemory;
+        }
         if(leftWorkers==12)
         {
             // Measure the same actual congested worker-derived opening,
