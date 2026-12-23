@@ -172,6 +172,15 @@ public sealed class SuefRecomposedPlayerSessionTests
     }
 
     [Theory]
+    [InlineData(0,0,0,0,true)]
+    [InlineData(0,0,20,20,false)]
+    [InlineData(0,20,20,0,false)]
+    [InlineData(0,15,15,0,true)]
+    [InlineData(10,10,0,0,false)]
+    public void LakeFringeRequiresPositiveSharedBankOverlap(long a0,long a1,long b0,long b1,bool expected)
+        =>Assert.Equal(expected,SuefScopedRelief.WetBankOverlap(10d,a0,a1,b0,b1));
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void CalibratedShorelineStartupUsesAcceptedCivilianHostAndPlayerOrders(bool regionalRoughness)
@@ -226,6 +235,35 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.Null(t.State.LocalMinerals);
         });
         Assert.Contains(review.Rivers,r=>r.Mouth is not null);
+        var ice=new StrategicCellId(20822);
+        var land=new StrategicCellId(20823);
+        var edge=new StrategicEdgeId(62741);
+        var scoped=new SuefScopedRelief(review);
+        var iceRow=scoped.Tiles[ice];var landRow=scoped.Tiles[land];
+        Assert.Equal(SuefTerrainKind.FrozenWater,iceRow.State.Terrain);
+        Assert.True(iceRow.RetainedLake);
+        Assert.Equal(SuefTerrainKind.FrozenMountain,landRow.State.Terrain);
+        Assert.Null(landRow.RelativeWaterLevelRaw);
+        for(int q=0;q<4;q++)
+        {
+            var stage=scoped.LakeFringe[new(land,edge,q)];
+            Assert.True(stage.Frozen);
+            Assert.Equal(iceRow.RelativeWaterLevelRaw!.Value,stage.LevelRaw);
+        }
+        Assert.True(landRow.RelativeElevationRaw!.Value>iceRow.RelativeWaterLevelRaw!.Value);
+        Assert.All(scoped.LakeFringe,p=>{
+            Assert.Equal(FoundationFineSurfaceKind.Land,SuefTerrainClassifier.Surface(scoped.Tiles[p.Key.Cell].State.Terrain));
+            Assert.True(scoped.Tiles[p.Value.Source].RetainedLake);
+            Assert.Equal(scoped.Tiles[p.Value.Source].RelativeWaterLevelRaw!.Value,p.Value.LevelRaw);
+        });
+        // A retained water source must be disclosed; a land-only subset
+        // cannot infer an unseen lake or its level.
+        var landOnly=review with {Tiles=Array.AsReadOnly(new[]{landRow})};
+        Assert.Empty(new SuefScopedRelief(landOnly).LakeFringe);
+        var two=review with {Tiles=Array.AsReadOnly(new[]{iceRow,landRow})};
+        var localFringe=new SuefScopedRelief(two).LakeFringe;
+        Assert.All(Enumerable.Range(0,4),q=>Assert.True(localFringe.ContainsKey(new(land,edge,q))));
+        Console.WriteLine($"GA_LAKE_FRINGE roughness={regionalRoughness} faces={scoped.LakeFringe.Count} land_cells={scoped.LakeFringe.Keys.Select(k=>k.Cell).Distinct().Count()} target_faces={scoped.LakeFringe.Keys.Count(k=>k.Cell==land)} stage={iceRow.RelativeWaterLevelRaw} scoped=true");
         Assert.Equal(normal.ProductiveAssets.ToArray(),review.ProductiveAssets.ToArray());
         Assert.Equal(normal.EdgeAssets.ToArray(),review.EdgeAssets.ToArray());
         Assert.Equal(normal.TradeSegments.ToArray(),review.TradeSegments.ToArray());
