@@ -15,8 +15,9 @@ public static class SuefTierWaterBalanceLab
         SuefSparseHydraulicJunctionLab.Result solution,SuefTierBasinContractLab.Audit audit,
         IReadOnlyDictionary<int,IReadOnlyList<SuefLakeAreaBand>> bands)
     {
-        ArgumentNullException.ThrowIfNull(bands);
-        if(bands.Keys.Any(id=>!audit.Basins.Any(b=>b.Id==id)))throw new ArgumentException("Unknown basin bands.");
+        ArgumentNullException.ThrowIfNull(audit);ArgumentNullException.ThrowIfNull(bands);
+        var ids=audit.Basins.Select(b=>b.Id).ToHashSet();
+        if(bands.Keys.Any(id=>!ids.Contains(id)))throw new ArgumentException("Unknown basin bands.");
         return Replay(graph,solution,audit,(basin,supply)=>
             SuefLakeEquilibrium.Solve(supply,basin.LevelSumRaw,
                 bands.TryGetValue(basin.Id,out var supplied)?supplied:Array.Empty<SuefLakeAreaBand>()));
