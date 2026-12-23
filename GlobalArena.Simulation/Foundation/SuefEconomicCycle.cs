@@ -14,6 +14,10 @@ internal sealed record SuefEconomicCyclePolicy(
     ulong ReferenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw AutonomyLaw,
     uint PenaltyMicro,uint CongestionRelaxation,uint LearningRelaxation)
 {
+    // Explicit opt-in only for the recomposed civilian publication family.
+    // This is a representation/implementation choice, not a balance knob.
+    internal bool ExactCivilianMarket {get;init;}
+
     internal void RequireValid()
     {
         ArgumentNullException.ThrowIfNull(Cargo);
@@ -53,9 +57,30 @@ internal sealed class SuefEconomicCycle
         IReadOnlyList<SuefMilitaryGroundTraversal> arrivals)
     {
         if(arrivals.Count==0)return this;
+        if(Policy.ExactCivilianMarket)throw new InvalidOperationException("Military arrivals are not part of the exact civilian pilot.");
         var history=Result.NextAquaticHistory.Owner.CompleteGroundAdvances(Result.NextAquaticHistory,prior,
             arrivals,Policy.CongestionRelaxation,Policy.LearningRelaxation);
         return new(Ordinal,Policy,Result with {NextAquaticHistory=history});
+    }
+
+    internal static SuefEconomicCycle CloseExactCivilian(ulong ordinal,SuefEconomicCycle? previous,
+        SuefEconomicCyclePolicy policy,SuefAquaticResourceScope.Shared scope,
+        IReadOnlyDictionary<CivilizationId,SuefFrozenLandFreight> land,
+        FoundationPhysicalCommodityMarketInputs market,IReadOnlyDictionary<CivilizationId,uint> taxes,
+        IEnumerable<CivilizationId> civilizations,ulong expectedProductionMicro)
+    {
+        ArgumentNullException.ThrowIfNull(policy);ArgumentNullException.ThrowIfNull(scope);
+        policy.RequireValid();
+        if(!policy.ExactCivilianMarket||ordinal==0UL||ordinal!=checked((previous?.Ordinal??0UL)+1UL)||
+            (previous is not null&&previous.Policy!=policy))
+            throw new ArgumentException("Exact civilian cycles require consecutive unchanged opt-in policy.");
+        scope.RequireCyclePolicy(policy);
+        var prior=previous is null?null:scope.Restore(previous.History);
+        var opening=scope.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,
+            prior,policy.PenaltyMicro);
+        var result=SuefEconomicClose.EvaluateExact(opening,market,policy.Cargo,taxes,civilizations,
+            expectedProductionMicro,policy.CongestionRelaxation,policy.LearningRelaxation);
+        return new(ordinal,policy,result);
     }
 
     internal static SuefEconomicCycle Close(ulong ordinal,SuefEconomicCycle? previous,
@@ -71,7 +96,7 @@ internal sealed class SuefEconomicCycle
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(scope);
         policy.RequireValid();
-        if (ordinal==0UL || ordinal!=checked((previous?.Ordinal ?? 0UL)+1UL) ||
+        if (policy.ExactCivilianMarket || ordinal==0UL || ordinal!=checked((previous?.Ordinal ?? 0UL)+1UL) ||
             (previous is not null && previous.Policy!=policy))
             throw new ArgumentException("Economic cycles must be consecutive with unchanged logistics policy.");
         scope.RequireCyclePolicy(policy);

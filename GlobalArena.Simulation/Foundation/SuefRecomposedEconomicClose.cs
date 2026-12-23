@@ -53,8 +53,12 @@ internal sealed class SuefRecomposedEconomicClose
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous,
             productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders);
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
-        var economic=SuefEconomicCycle.Close(checked(beginning.Revision+1UL),previous?.Close.Economic,policy,opening.Shared,opening.Land,
-            physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
+        ulong ordinal=checked(beginning.Revision+1UL);
+        var economic=policy.ExactCivilianMarket?
+            SuefEconomicCycle.CloseExactCivilian(ordinal,previous?.Close.Economic,policy,opening.Shared,opening.Land,
+                physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro):
+            SuefEconomicCycle.Close(ordinal,previous?.Close.Economic,policy,opening.Shared,opening.Land,
+                physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
         if(!ReferenceEquals(session.Current,beginning))
             throw new InvalidOperationException("Source changed during recomposed close proposal.");
         return new(physical,economic);
