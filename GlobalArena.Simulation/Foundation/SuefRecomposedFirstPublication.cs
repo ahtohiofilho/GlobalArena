@@ -15,6 +15,8 @@ internal sealed partial class SuefRecomposedFirstPublication
     private readonly Session _accepted;
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
+    // Lightweight accepted batches only, never retain previous world states.
+    internal SuefExactCivilianReplayArchive.Entry? ReplayTail {get;private set;}
     internal SuefRecomposedEconomicClose Close {get;}
     internal SuefNutritionReading? Nutrition {get;}
     internal FoundationTileSpecializationState Specialization {get;}
@@ -166,7 +168,15 @@ internal sealed partial class SuefRecomposedFirstPublication
         var accepted=close.Physical.ForkPublished(state);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
-        return new(accepted,close,nutrition,specialization,time,provider,settlement,policy,maintenance,sustainability,Array.AsReadOnly(reservations));
+        var publication=new SuefRecomposedFirstPublication(accepted,close,nutrition,specialization,time,provider,settlement,
+            policy,maintenance,sustainability,Array.AsReadOnly(reservations));
+        // Hypothetical growth branches cannot become a durable accepted
+        // command journal. A descendant of such a branch remains ineligible.
+        if(policy.ExactCivilianMarket&&!hypotheticalParent.HasValue&&(previous is null||previous.ReplayTail is not null))
+            publication.ReplayTail=new(previous?.ReplayTail,close.Physical.Before,publication.Hash,
+                new(Array.AsReadOnly(steps),Array.AsReadOnly(funding),Array.AsReadOnly(work),
+                    Array.AsReadOnly(roads),Array.AsReadOnly(roadWork),Array.AsReadOnly(purchases),Array.AsReadOnly(occupations)));
+        return publication;
     }
 
     // Distinct in-memory evidence domain. Not a signature or complete
