@@ -44,7 +44,8 @@ public static class SuefLakeFaceHypsometry
 
     public sealed record Comparison(SuefTierWaterBalanceLab.Result Candidate,int GeometricBasins,
         int FringeFaces,int FringeCells,long GeometricAreaAtOldLevelsMicro,long GeometricStorageAtOldLevels,
-        long PriorAreaMicro,long PriorStorage,long PriorPotentialLossRaw,long GeometricPotentialLossAtOldLevelsRaw);
+        long PriorAreaMicro,long PriorStorage,long PriorPotentialLossRaw,long GeometricPotentialLossAtOldLevelsRaw,
+        IReadOnlyList<SuefLakeStageConnectivity.BasinReading> Connectivity);
 
     public static SuefLakeBalance Solve(long supply,long spill,IReadOnlyList<TileFaces> tiles)
     {
@@ -83,6 +84,7 @@ public static class SuefLakeFaceHypsometry
                 for(int q=0;q<4;q++)support.Add(new(lake.Cell,eid,q),lake.Basin);
         foreach(var row in fringe)support.Add(row.Key,row.Value.Basin);
         var byBasin=new Dictionary<int,List<TileFaces>>();
+        var geometry=new Dictionary<SuefRetainedLakeFringe.LakeFace,Face>();
         foreach(var cell in support.GroupBy(p=>p.Key.Cell).OrderBy(g=>g.Key.Value))
         {
             int i=checked((int)cell.Key.Value-1);
@@ -96,7 +98,9 @@ public static class SuefLakeFaceHypsometry
             {
                 var faces=basin.OrderBy(p=>p.Key.Edge.Value).ThenBy(p=>p.Key.Quarter).Select(p=>{
                     var b=world.Relief.Bank(p.Key.Edge,cell.Key);int q=p.Key.Quarter;
-                    return new Face(center,checked(2L*b.At(q)),checked(2L*b.At(q+1)),weights[p.Key.Edge][q]);
+                    var face=new Face(center,checked(2L*b.At(q)),checked(2L*b.At(q+1)),weights[p.Key.Edge][q]);
+                    geometry.Add(p.Key,face);
+                    return face;
                 }).ToArray();
                 if(!byBasin.TryGetValue(basin.Key,out var rows))byBasin.Add(basin.Key,rows=new());
                 rows.Add(new(cell.Key,loss,Array.AsReadOnly(faces)));
@@ -120,6 +124,7 @@ public static class SuefLakeFaceHypsometry
             oldLoss=checked(oldLoss+old.Balance.PotentialLossRaw);
         }
         return new(candidate,byBasin.Count,fringe.Count,fringe.Keys.Select(k=>k.Cell).Distinct().Count(),
-            area,storage,oldArea,oldStorage,oldLoss,newLoss);
+            area,storage,oldArea,oldStorage,oldLoss,newLoss,
+            SuefLakeStageConnectivity.Read(world,support,geometry,candidate));
     }
 }
