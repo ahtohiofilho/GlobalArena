@@ -202,6 +202,21 @@ public sealed class SuefRecomposedSharedLogisticsTests
             lots,policy.Cargo.Commodities,2,101UL*goods,2UL*goods);
         var taxes=owners.ToDictionary(o=>o,_=>0U);
         var marketOpening=shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,restored,0U);
+        // A real land destination outside the seller's revealed graph
+        // belongs to global demand but must never enter its route frontier.
+        var sellerOpening=marketOpening.Sellers[owners[0]];
+        var knownGround=sellerOpening.Graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
+            .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
+        var unknown=world.Topology.Cells.Select(t=>t.Id)
+            .First(id=>world.SurfaceAt(id)==FoundationFineSurfaceKind.Land&&!knownGround.Contains(id));
+        var frontier=sellerOpening.CreateSearch();
+        var filtered=sellerOpening.FindKnownRoutes(frontier,candidate.Left,
+            new[]{candidate.Right,unknown,candidate.Right});
+        Assert.Equal(2,filtered.Count);
+        Assert.NotNull(filtered[candidate.Right]);
+        Assert.Null(filtered[unknown]);
+        Assert.Throws<ArgumentException>(()=>sellerOpening.FindKnownRoutes(frontier,unknown,new[]{candidate.Left}));
+        Assert.Throws<ArgumentException>(()=>frontier.FindExactRoutes(candidate.Left,new[]{unknown}));
         var close=SuefEconomicClose.EvaluateExact(marketOpening,market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
         Assert.Equal(2UL*goods,close.Market.SoldGoodsMicro);
         Assert.Equal(close.Market.GrossScaled,close.Market.FreightScaled+close.Market.TreasuryCreditScaled);
