@@ -25,6 +25,11 @@ public static class SuefMouthFullFanSection
     public sealed record Station(int Index,Profile Terrain,Candidate? Incision);
     public sealed record FaceContact(int Face,long FootprintWidthPico,long NaturalOverlapWidthPico);
     private readonly record struct FaceSlice(int Face,long First,long Last);
+    private readonly record struct RayStation(BigInteger Lambda,BigInteger Den,BigInteger Height);
+    public enum SubmergedStatus { ResolvedStation,ShorelineUnresolved,NoDeeperPointInRay,BoundaryUnresolved }
+    public sealed record SubmergedReading(SubmergedStatus Status,long TargetDepthSumRaw,
+        long CenterDepthSumRaw,long? BoundaryDepthSumRaw,long? SubmergedRunMicro,
+        Candidate? CenterSection,Candidate? EndSection,IReadOnlyList<FaceContact> EndContacts);
 
     // Intersect the transverse line with ALL radial seams and outer
     // quarter edges. Project exactly in the center tangent plane using
@@ -33,7 +38,7 @@ public static class SuefMouthFullFanSection
         =>ReadProfileCore(world,terminal,sample,null);
 
     private static Profile ReadProfileCore(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
-        int sample,List<FaceSlice>? slices)
+        int sample,List<FaceSlice>? slices,RayStation? station=null)
     {
         if(sample is <1 or >3||!terminal.Approach.RequiresContinuation||!terminal.Approach.HasPositiveWater)
             throw new ArgumentException("Require an exposed terminal station.");
@@ -49,6 +54,8 @@ public static class SuefMouthFullFanSection
         BigInteger dry=-(BigInteger)terminal.Approach.CornerDepthSumRaw;
         BigInteger den=3*(dry+terminal.Approach.CenterDepthSumRaw);
         BigInteger lambda=den-sample*dry;
+        BigInteger heightAtRay=(BigInteger)centerRaw*(den-lambda)+(BigInteger)cornerRaw*lambda;
+        if(station is { } s){lambda=s.Lambda;den=s.Den;heightAtRay=s.Height;}
         BigInteger target=lambda*vv;
         var origin=new Point(0,0,centerRaw);
         var hits=new SortedDictionary<long,long>{{0,0}};
@@ -75,7 +82,7 @@ public static class SuefMouthFullFanSection
             while((BigInteger)(run+1)*(run+1)<=square)run++;
             while((BigInteger)run*run>square)run--;
             run*=transverse.Sign;
-            long rise=checked((long)((height*den-d*((BigInteger)centerRaw*(den-lambda)+(BigInteger)cornerRaw*lambda))/(d*den)));
+            long rise=checked((long)((height*den-d*heightAtRay)/(d*den)));
             // Multiple faces share the exact same intersection. At
             // sub-micro coincidences retain the higher observed rise
             // conservatively; the ray origin is exactly zero.
@@ -206,6 +213,12 @@ public static class SuefMouthFullFanSection
         var reach=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link);
         var candidate=Solve(profile,reach.Flow.Raw,reference);
         if(candidate is null)return Array.Empty<FaceContact>();
+        return ReadContacts(profile,slices,candidate,reference,0m);
+    }
+
+    private static IReadOnlyList<FaceContact> ReadContacts(Profile profile,List<FaceSlice> slices,
+        Candidate candidate,SuefRiverTransverseGeometry.Reference reference,decimal originDepthSumRaw)
+    {
         decimal baseline=2m*reference.DepthMicro/reference.WidthMicro;
         var first=Levels(profile.First,baseline);
         var second=Levels(profile.Second,baseline);
@@ -222,9 +235,9 @@ public static class SuefMouthFullFanSection
                 if(start>=end)continue;
                 long D(long run)=>checked((long)decimal.Floor(2m*Math.Max(0m,candidate.DepthMicro-
                     (a.Height+(b.Height-a.Height)*(run-a.Run)/(b.Run-a.Run)))));
-                // At the shoreline origin, natural water stage equals
-                // terrain elevation. Positive lateral rise is dry.
-                long N(long run)=>checked((long)decimal.Floor(-2m*(terrain[i-1].RiseRaw+
+                // Natural depth uses the actual ray station stage,
+                // not the candidate's proposed incised depth.
+                long N(long run)=>checked((long)decimal.Floor(originDepthSumRaw-2m*(terrain[i-1].RiseRaw+
                     ((decimal)terrain[i].RiseRaw-terrain[i-1].RiseRaw)*(run-a.Run)/(b.Run-a.Run))));
                 long d0=D(start),d1=D(end);
                 footprint=checked(footprint+SuefGeometricWater.MeasureEffective(end-start,d0,d1,
@@ -255,6 +268,92 @@ public static class SuefMouthFullFanSection
         foreach(var row in totals.OrderBy(p=>p.Key))
             result.Add(new(row.Key,row.Value.Footprint,row.Value.Overlap));
         return result.AsReadOnly();
+    }
+
+    // Follow the existing downstream ray without selecting an outlet
+    // by trade cost. Locate the first point where natural centerline
+    // depth meets the shoreline candidate depth. Within this tile the
+    // two longitudinal legs are planar and the search is analytic.
+    // This is a candidate endpoint, NOT proof of a continuous bed or
+    // permission to excavate the whole route to that point.
+    public static SubmergedReading ReadSubmerged(SuefPreparedFaultWorld world,
+        SuefRiverMouthApproach.Terminal terminal,SuefRiverTransverseGeometry.Reference reference)
+    {
+        var approach=terminal.Approach;
+        if(!approach.RequiresContinuation||!approach.HasPositiveWater)
+            throw new ArgumentException("Require exposed mouth and positive wet interval.");
+        var reach=world.Rivers.Rivers.Single(r=>r.Flow.Link==terminal.Link);
+        long stage=world.WaterGeometry.Tiles[terminal.Water].LevelSumRaw;
+        long centerDepth=approach.CenterDepthSumRaw;
+        var shoreline=Solve(ReadProfile(world,terminal,3),reach.Flow.Raw,reference);
+        SubmergedReading Missing(SubmergedStatus status,long target=0,long? boundary=null,Candidate? center=null)
+            =>new(status,target,centerDepth,boundary,null,center,null,Array.Empty<FaceContact>());
+        if(shoreline is null)return Missing(SubmergedStatus.ShorelineUnresolved);
+        long target=checked((long)decimal.Ceiling(2m*shoreline.DepthMicro));
+        BigInteger dry=-(BigInteger)approach.CornerDepthSumRaw;
+        BigInteger radialDen=dry+centerDepth;
+        BigInteger lambda,den;
+        long? boundaryDepth=null;Candidate? centerSection=null;
+        if(centerDepth>=target)
+        {
+            lambda=centerDepth-target;den=radialDen;
+        }
+        else
+        {
+            // Continue in the same tangent-plane direction beyond the
+            // center to the first opposite outer quarter edge. Do not
+            // turn toward a profitable or arbitrarily selected outlet.
+            var c=V.From(world.Geometry.GetCell(terminal.Water).Center);
+            var v=(V.From(world.Geometry.GetVertex(terminal.Vertex).Position)-c)*4;
+            BigInteger norm=c.Dot(c);
+            BigInteger Dot(V a,V b)=>a.Dot(b)*norm-a.Dot(c)*b.Dot(c);
+            BigInteger vv=Dot(v,v);
+            BigInteger bx=0,bh=0,bd=1;
+            Point Project(V q,long h)=>new(Dot(v,q),c.Dot(v.Cross(q)),h);
+            void Hit(Point a,Point b)
+            {
+                if(a.Y.IsZero)Take(a.X,a.Height,1);
+                if(b.Y.IsZero)Take(b.X,b.Height,1);
+                if(a.Y.Sign*b.Y.Sign>=0)return;
+                BigInteger d=BigInteger.Abs(a.Y)+BigInteger.Abs(b.Y);
+                BigInteger t=BigInteger.Abs(a.Y);
+                Take(a.X*(d-t)+b.X*t,(BigInteger)a.Height*(d-t)+(BigInteger)b.Height*t,d);
+            }
+            void Take(BigInteger x,BigInteger h,BigInteger d)
+            {
+                if(x>=0)return;
+                if(bx.IsZero||x*bd>bx*d){bx=x;bh=h;bd=d;}
+            }
+            var tile=world.Topology.Cells[checked((int)terminal.Water.Value-1)];
+            foreach(var id in tile.IncidentEdgeIds)
+            {
+                var e=world.Topology.Edges[checked((int)id.Value-1)];
+                var u=V.From(world.Geometry.GetVertex(e.IncidentVertexIds[0]).Position);
+                var w=V.From(world.Geometry.GetVertex(e.IncidentVertexIds[1]).Position);
+                var bank=world.Relief.Bank(id,terminal.Water);
+                var points=Enumerable.Range(0,5).Select(i=>Project(u*(4-i)+w*i-c*4,bank.At(i))).ToArray();
+                for(int i=0;i<4;i++)Hit(points[i],points[i+1]);
+            }
+            if(bx.IsZero)return Missing(SubmergedStatus.BoundaryUnresolved,target);
+            BigInteger depthNumerator=(BigInteger)stage*bd-2*bh;
+            boundaryDepth=checked((long)(depthNumerator/bd));
+            var centerStation=new RayStation(0,1,world.Relief.Center(terminal.Water));
+            centerSection=Solve(ReadProfileCore(world,terminal,3,null,centerStation),reach.Flow.Raw,reference);
+            if(depthNumerator<=(BigInteger)target*bd)
+                return Missing(SubmergedStatus.NoDeeperPointInRay,target,boundaryDepth,centerSection);
+            lambda=bx*(target-centerDepth);
+            den=vv*(depthNumerator-(BigInteger)centerDepth*bd);
+        }
+        // Preserve exact stage even for half-raw depth targets.
+        var station=new RayStation(2*lambda,2*den,(stage-(BigInteger)target)*den);
+        var slices=new List<FaceSlice>();
+        var profile=ReadProfileCore(world,terminal,3,slices,station);
+        var end=Solve(profile,reach.Flow.Raw,reference);
+        if(end is null)return Missing(SubmergedStatus.BoundaryUnresolved,target,boundaryDepth,centerSection);
+        var contacts=ReadContacts(profile,slices,end,reference,target);
+        BigInteger run=(BigInteger)approach.RadialRunMicro*(centerDepth*den-lambda*radialDen)/(radialDen*den);
+        return new(SubmergedStatus.ResolvedStation,target,centerDepth,boundaryDepth,checked((long)run),
+            centerSection,end,contacts);
     }
 
     public static IReadOnlyList<Station> Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,
