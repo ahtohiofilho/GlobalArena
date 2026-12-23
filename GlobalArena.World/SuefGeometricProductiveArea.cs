@@ -28,34 +28,28 @@ public static class SuefGeometricProductiveArea
         return checked((int)((Int128)d*d*(3*width-2*d)*Scale/((Int128)width*width*width)));
     }
 
-    private static (BigInteger Area,int Rock) Face(V a,V u,V v,long center,SuefFaultBankRelief.Profile bank,int segment)
+    private static readonly BigInteger NumeratorScale=(BigInteger)4*CoordinateScale*11*4*CoordinateScale*11;
+    private static readonly BigInteger Length=(BigInteger)480*SuefGeometricTerrain.HeightRawPerUnit;
+
+    private static int Face(V a,BigInteger norm,V d1,V d2,BigInteger denominator,long center,SuefFaultBankRelief.Profile bank,int segment)
     {
-        // D = four times the quantized chord leg. For a projected
-        // triangle, area weights within one tile are proportional to
-        // |a dot (D1 cross D2)|; the shared radial norm cancels.
-        var d1=u*(4-segment)+v*segment-a*4;
-        var d2=u*(3-segment)+v*(segment+1)-a*4;
-        var area=BigInteger.Abs(a.Dot(d1.Cross(d2)));
-        if(area.IsZero)throw new InvalidOperationException("Degenerate quantized terrain fan.");
         var l=d2*checked(bank.At(segment)-center)-d1*checked(bank.At(segment+1)-center);
         var dot=l.Dot(a);
-        var numerator=l.Dot(l)*a.Dot(a)-dot*dot;
+        var numerator=l.Dot(l)*norm-dot*dot;
         // |h1 V - h2 U| / |U cross V|, with the common tangent
         // projection and 4*coordinateScale/(radius*heightRawPerUnit).
         // Radius 480/11; raw units 1e6. No trigonometry or float rounding
         // enters the response after the input coordinate quantization.
-        numerator*= (BigInteger)4*CoordinateScale*11*4*CoordinateScale*11;
-        var length=(BigInteger)480*SuefGeometricTerrain.HeightRawPerUnit;
-        var denominator=area*area*length*length;
-        if(numerator*64<=denominator)return (area,0);
-        if(numerator*64>=denominator*9)return (area,Scale);
+        numerator*=NumeratorScale;
+        if(numerator*64<=denominator)return 0;
+        if(numerator*64>=denominator*9)return Scale;
         long square=(long)(numerator*Scale*Scale/denominator);
         // Bounded exact integer square root; correction makes the
         // floating estimate immaterial to the integer result.
         long root=(long)Math.Sqrt(square);
         while((root+1)*(root+1)<=square)root++;
         while(root*root>square)root--;
-        return (area,CoverageMicro((int)root));
+        return CoverageMicro((int)root);
     }
 
     public static IReadOnlyList<int> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
@@ -66,6 +60,7 @@ public static class SuefGeometricProductiveArea
         foreach(var cell in topology.Cells)
         {
             var a=V.From(geometry.GetCell(cell.Id).Center);
+            var norm=a.Dot(a);
             long center=relief.Center(cell.Id);
             BigInteger area=0,rock=0;
             foreach(var eid in cell.IncidentEdgeIds)
@@ -74,11 +69,22 @@ public static class SuefGeometricProductiveArea
                 var u=vertices[checked((int)e.IncidentVertexIds[0].Value-1)];
                 var v=vertices[checked((int)e.IncidentVertexIds[1].Value-1)];
                 var bank=relief.Bank(eid,cell.Id);
+                // D(i)=4(u-a)+i(v-u). Every adjacent pair has
+                // the same exact cross product D(0) x (v-u).
+                // Reuse its weight and denominator without rounding.
+                var d=u*4-a*4;
+                var step=v-u;
+                var weight=BigInteger.Abs(a.Dot(d.Cross(step)));
+                if(weight.IsZero)throw new InvalidOperationException("Degenerate quantized terrain fan.");
+                var denominator=weight*weight*Length*Length;
+                int covered=0;
                 for(int i=0;i<4;i++)
                 {
-                    var face=Face(a,u,v,center,bank,i);
-                    area+=face.Area;rock+=face.Area*face.Rock;
+                    var next=d+step;
+                    covered+=Face(a,norm,d,next,denominator,center,bank,i);
+                    d=next;
                 }
+                area+=weight*4;rock+=weight*covered;
             }
             result[checked((int)cell.Id.Value-1)]=checked((int)((rock+area/2)/area));
         }
