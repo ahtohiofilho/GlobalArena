@@ -89,8 +89,72 @@ public sealed class SuefRegionalRoughnessTests
             var gains=land.Select(t=>gain(world.Geometry.GetCell(t.Cell).Center)).ToArray();
             Console.WriteLine(FormattableString.Invariant($"GA_ROUGHNESS_WORLD seed={seed} model={model} arm={label} land={land.Length} ocean={world.Geography.Ocean.Count} rivers={world.Rivers.Rivers.Count} runoff={world.Retention.Balance.InputRaw} loss={world.Retention.Balance.LossRaw} gain_min={gains.Min():F4} gain_max={gains.Max():F4} height50={Q(land.Select(h),.5):F4} height95={Q(land.Select(h),.95):F4} height_max={land.Max(h):F4} angle_max={land.Max(t=>t.MaximumAngleDegrees):F4} steep30={land.Count(t=>t.MaximumAngleDegrees>30)} steep45={land.Count(t=>t.MaximumAngleDegrees>45)} steep60={land.Count(t=>t.MaximumAngleDegrees>60)} mean_gradient90={Q(land.Select(t=>t.MeanGradient),.9):F4} rock_pct={100*land.Sum(t=>t.HorizontalArea*t.RockFraction)/area:F4} slope_loss_pct={100*land.Sum(t=>t.HorizontalArea*t.SlopeLossFraction)/area:F4} flat_largest={largestFlat} crops={production.Sum(t=>(decimal)t.Crops.Aggregate(0UL,(s,q)=>s+q))} wood={production.Sum(t=>(decimal)t.Wood)} stone={production.Sum(t=>(decimal)t.Stone)} prepare_ms={ms}"));
             _=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedTierHydrology:true);
+            if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
+                AuditReportedFrozenShore(world,label);
         }
         int flips=ordinary.Topology.Cells.Count(c=>ordinary.SurfaceAt(c.Id)!=varied.SurfaceAt(c.Id));
         Console.WriteLine($"GA_ROUGHNESS_COMPARE seed={seed} model={model} surface_changed={flips} cells={ordinary.Topology.Cells.Count}");
     }
+
+    // Local reproduction from the user's exact two selected cells.
+    // Read only, on both already-prepared A/B worlds. Do not equate a
+    // dry-classified tile with an everywhere dry physical fan.
+    private static void AuditReportedFrozenShore(SuefPreparedFaultWorld world,string arm)
+    {
+        var ice=new StrategicCellId(20822);
+        var land=new StrategicCellId(20823);
+        int I(StrategicCellId id)=>checked((int)id.Value-1);
+        var topology=world.Topology;
+        var edge=Assert.Single(topology.Cells[I(ice)].IncidentEdgeIds
+            .Select(id=>topology.Edges[checked((int)id.Value-1)]),
+            e=>e.IncidentCellIds.Contains(land));
+        var geo=world.Geography;
+        var retained=world.Retention.Retained.ToDictionary(r=>r.Cell);
+        var spill=world.Retention.Spill.ToDictionary(r=>r.Cell);
+        var basins=geo.Basins.Basins.ToDictionary(b=>b.Id);
+        var owners=basins.Values.SelectMany(b=>b.Nodes.Select(n=>(Node:n,Basin:b.Id)))
+            .ToDictionary(x=>x.Node,x=>x.Basin);
+        var balances=world.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
+        var local=topology.Cells[I(ice)].AdjacentCellIds.Concat(topology.Cells[I(land)].AdjacentCellIds)
+            .Append(ice).Append(land).Distinct().OrderBy(id=>id.Value).ToArray();
+        string Foot(SuefTierRetentionFootprintLab.Footprint? row)=>row is null?"none":
+            $"basin:{row.Basin},covered:{row.CoveredCorners},connected:{row.ConnectedCorners}/{row.TotalCorners},depth2:{row.DepthSumRaw},terrain:{row.Terrain}";
+        Console.WriteLine($"GA_FROZEN_SHORE arm={arm} edge={edge.Id.Value} split={world.Relief.IsSplit(edge.Id)} sea={geo.SeaLevelRaw} min_lake_depth2={world.Donor.Surface.GeometryProfile.MinimumLakeDepthSumRaw}");
+        foreach(var id in local)
+        {
+            var t=geo.Tiles[I(id)];
+            string water=world.WaterGeometry.Tiles.TryGetValue(id,out var wet)?$"{wet.LevelSumRaw},open:{wet.Open}":"none";
+            Console.WriteLine($"GA_FROZEN_TILE arm={arm} tile={id.Value} terrain={world.Soil[I(id)].Terrain} ocean={geo.Ocean.Contains(id)} center={world.Relief.Center(id)} temp={t.TemperatureRaw} stage2={water} retained={Foot(retained.GetValueOrDefault(id))} spill={Foot(spill.GetValueOrDefault(id))}");
+        }
+        foreach(var id in new[]{ice,land})
+        {
+            var profile=world.Relief.Bank(edge.Id,id);
+            Console.WriteLine($"GA_FROZEN_BANK arm={arm} tile={id.Value} edge={edge.Id.Value} height={string.Join(",",Enumerable.Range(0,5).Select(profile.At))}");
+            foreach(var v in topology.Cells[I(id)].IncidentVertexIds)
+            {
+                if(!geo.Graph.CornerNodes!.TryGetValue((v,id),out int node))continue;
+                int owner=owners.GetValueOrDefault(node,-1);
+                var n=geo.Graph.Nodes[node];
+                Console.WriteLine($"GA_FROZEN_CORNER arm={arm} tile={id.Value} vertex={v.Value} node={node} floor2={n.FloorSumRaw} escape2={geo.Drainage.EscapeLevels[node]} basin={owner} coast={n.Coast}");
+            }
+        }
+        var relevantBasins=local.SelectMany(id=>topology.Cells[I(id)].IncidentVertexIds
+            .Where(v=>geo.Graph.CornerNodes!.ContainsKey((v,id)))
+            .Select(v=>owners.GetValueOrDefault(geo.Graph.CornerNodes![(v,id)],-1)))
+            .Where(id=>id>=0).Distinct().OrderBy(id=>id);
+        foreach(int id in relevantBasins)
+        {
+            var b=basins[id];var balance=balances[id];var outlet=geo.Graph.Links[b.OutletLink];
+            Console.WriteLine($"GA_FROZEN_BASIN arm={arm} basin={id} stage2={balance.LevelSumRaw} spill2={b.LevelSumRaw} outlet_sill2={outlet.SillSumRaw} supply={balance.SupplyRaw} loss={balance.LossRaw} outlet={balance.OutletRaw} area={balance.AreaMicro} storage={balance.StorageSumRaw}");
+        }
+        if(world.WaterGeometry.Tiles.TryGetValue(ice,out var waterTile))
+        {
+            long stage=waterTile.LevelSumRaw;
+            var a=world.Relief.Bank(edge.Id,ice);var b=world.Relief.Bank(edge.Id,land);
+            var da=Enumerable.Range(0,5).Select(i=>stage-2L*a.At(i)).ToArray();
+            var db=Enumerable.Range(0,5).Select(i=>stage-2L*b.At(i)).ToArray();
+            Console.WriteLine($"GA_FROZEN_BOUNDARY arm={arm} stage2={stage} ice_depth2={string.Join(",",da)} neighbor_depth2={string.Join(",",db)} both_below_samples={da.Zip(db,(x,y)=>x>0&&y>0).Count(x=>x)} neighbor_center_depth2={stage-2L*world.Relief.Center(land)}");
+        }
+    }
+
 }
