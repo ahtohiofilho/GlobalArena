@@ -17,6 +17,11 @@ public static class SuefHistoricalTerrainAudit
             throw new ArgumentException("Morphology comparison requires the complete connected-ocean physical pipeline.");
         if(broadRegionalMaturity&&!morphology.HasValue)
             throw new ArgumentException("Regional maturity is an explicit morphology audit only.");
+        T Phase<T>(string name,Func<T> action)
+        {
+            using var timing=SuefPreparationProfiler.Measure(name);
+            return action();
+        }
         // Only the opt-in comparison uses the relaxed continuous parent.
         // Ordinary CurrentParent still follows the historical arithmetic.
         Func<SphericalPoint3,double>? alternative=null;
@@ -45,12 +50,12 @@ public static class SuefHistoricalTerrainAudit
         // is applied to the new sampled field below, not to this donor.
         if(morphology.HasValue&&landTargetPercent is (<20 or >55))
             throw new ArgumentOutOfRangeException(nameof(landTargetPercent));
-        var control=SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
-            morphology.HasValue?35:landTargetPercent,smoothRange:true,broadMacro:true);
+        var control=Phase("terrain.control",()=>SuefFineTerrainCandidate.GenerateForAudit(topology,seed,1.5,2,3,
+            morphology.HasValue?35:landTargetPercent,smoothRange:true,broadMacro:true));
         if(mode==Mode.Current)
             return SuefEdgeDrainageCandidate.GenerateFromSharedFieldForAudit(control,
                 FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true);
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        var geometry=Phase("terrain.spherical_geometry",()=>StrategicSphericalGeometryGenerator.Generate(topology));
         bool diffuse=mode is Mode.DiffuseDepressions or Mode.DenseMicroRelief;
         var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse);
         var elongated=ridges?TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:diffuse,elongatedUplift:true):null;
@@ -72,8 +77,8 @@ public static class SuefHistoricalTerrainAudit
         }
         // Keep the previous modes on their original one-pass sampling path.
         var baselineField=mountains?null:SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
-        var sorted=(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
-            baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray();
+        var sorted=Phase("terrain.background_datum",()=>(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
+            baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray());
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
         long PhysicalSample(SphericalPoint3 p)
         {
@@ -87,7 +92,7 @@ public static class SuefHistoricalTerrainAudit
         // Do not amplify volcanic cones again or clip the shared surface.
         var geology=volcanic?FoundationPlanetaryVolcanism.Generate(seed):null;
         var volcanicSample=geology?.CreateSampler();
-        var projection=geology?.Project(geometry);
+        var projection=Phase("terrain.volcanic_projection",()=>geology?.Project(geometry));
         // PhysicalSample closes over the original sea reference; keep that
         // reference fixed even when the composed sea percentile changes.
         long backgroundSea=sea;
@@ -102,7 +107,7 @@ public static class SuefHistoricalTerrainAudit
         // Determine the original composed sea datum before transforming.
         if(calibrated)
         {
-            var composed=geometry.Cells.Select(c=>ComposedSample(c.Center)).OrderBy(h=>h).ToArray();
+            var composed=Phase("terrain.composed_datum",()=>geometry.Cells.Select(c=>ComposedSample(c.Center)).OrderBy(h=>h).ToArray());
             sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
         }
         long FinalSample(SphericalPoint3 p)
@@ -110,7 +115,7 @@ public static class SuefHistoricalTerrainAudit
             long h=ComposedSample(p);
             return calibrated?CalibrateLandHeight(h,sea):h;
         }
-        var field=baselineField??SuefPhysicalReliefProjection.Sample(topology,geometry,FinalSample);
+        var field=baselineField??Phase("terrain.final_sampling",()=>SuefPhysicalReliefProjection.Sample(topology,geometry,FinalSample));
         if(volcanic&&!calibrated)
         {
             var composed=field.Tiles.Select(t=>t.CenterRaw).OrderBy(h=>h).ToArray();
@@ -121,11 +126,11 @@ public static class SuefHistoricalTerrainAudit
         var initial=SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
         if(!matured)return initial;
-        var equilibrium=SuefLakeEquilibrium.Generate(initial,maturationRetention!.Value,maturationLossRaw!.Value);
-        var cuts=SuefHydrographicMaturation.Plan(initial,equilibrium,geometry);
-        var eroded=reuseMaturationSamples?field.ApplyIncisions(topology,geometry,cuts):
+        var equilibrium=Phase("terrain.equilibrium",()=>SuefLakeEquilibrium.Generate(initial,maturationRetention!.Value,maturationLossRaw!.Value));
+        var cuts=Phase("terrain.maturation_plan",()=>SuefHydrographicMaturation.Plan(initial,equilibrium,geometry));
+        var eroded=Phase("terrain.maturation_apply",()=>reuseMaturationSamples?field.ApplyIncisions(topology,geometry,cuts):
             SuefPhysicalReliefProjection.Sample(topology,geometry,
-                SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts);
+                SuefHydrographicMaturation.CreateSampler(topology,geometry,FinalSample,cuts),cuts));
         var erodedWorld=SuefFineTerrainCandidate.RecomposeForAudit(control,geometry,
             eroded.Tiles.Select(t=>t.CenterRaw).ToArray(),sea,extendedElevation:true,
             volcanism:projection,calibratedRelief:true);
