@@ -713,5 +713,15 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile,new[]{0,1},exit with {EqualDatum=false},100));
         Assert.Equal(80L,SuefMouthReceivingWater.Corridor(tile,new[]{2},exit,100));
         Assert.Throws<ArgumentException>(()=>SuefMouthReceivingWater.Corridor(tile,new[]{0,0},exit,100));
+        var finite=new Dictionary<int,long>{{0,30},{1,40}};
+        Assert.Equal(70L,SuefMouthReceivingWater.Corridor(tile,finite,exit,100));
+        Assert.Equal(35L,SuefMouthReceivingWater.Corridor(narrowed,finite,exit,100));
+        Assert.Equal(25L,SuefMouthReceivingWater.Corridor(tile,finite,exit,25));
+        Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile,new Dictionary<int,long>(),exit,100));
+        // A finite aperture that physically reaches an additional face
+        // can bypass a narrow seam, without increasing the shared gate.
+        var widerFootprint=new Dictionary<int,long>{{0,30},{1,40},{2,25}};
+        Assert.Equal(60L,SuefMouthReceivingWater.Corridor(narrowed,widerFootprint,exit,100));
+        Assert.Throws<ArgumentException>(()=>SuefMouthReceivingWater.Corridor(tile,new Dictionary<int,long>{{0,-1}},exit,100));
     }
 }

@@ -21,8 +21,17 @@ public static class SuefMouthReceivingWater
     public static long Corridor(SuefGeometricWater.Tile tile,IReadOnlyList<int> sourceFaces,
         SuefGeometricWater.Border exit,long mouthWidthPico)
     {
-        if(mouthWidthPico<=0||sourceFaces.Count==0||sourceFaces.Distinct().Count()!=sourceFaces.Count||
-            sourceFaces.Any(i=>i<0||i>=tile.Faces.Count)||
+        if(sourceFaces.Count==0||sourceFaces.Distinct().Count()!=sourceFaces.Count)
+            throw new ArgumentException("Require unique source faces.");
+        return Corridor(tile,sourceFaces.ToDictionary(i=>i,_=>mouthWidthPico),exit,mouthWidthPico);
+    }
+
+    // Finite individual lateral contact slices, still sharing one
+    // limiting mouth aperture. Empty positive overlap is zero contact.
+    public static long Corridor(SuefGeometricWater.Tile tile,IReadOnlyDictionary<int,long> sourceWidths,
+        SuefGeometricWater.Border exit,long mouthWidthPico)
+    {
+        if(mouthWidthPico<=0||sourceWidths.Any(p=>p.Key<0||p.Key>=tile.Faces.Count||p.Value<0)||
             (exit.First!=tile.Cell&&exit.Second!=tile.Cell)||exit.Quarters.Count!=4||
             !tile.Faces.Any(f=>f.Edge==exit.Edge))
             throw new ArgumentException("Require a finite source and incident exit.");
@@ -32,7 +41,7 @@ public static class SuefMouthReceivingWater
         int n=tile.Faces.Count+3,source=n-3,gate=n-2,sink=n-1;
         var residual=new long[n,n];
         residual[source,gate]=mouthWidthPico;
-        foreach(int i in sourceFaces)residual[gate,i]=mouthWidthPico;
+        foreach(var p in sourceWidths)residual[gate,p.Key]=Math.Min(p.Value,mouthWidthPico);
         foreach(var s in tile.Seams)
             residual[s.First,s.Second]=residual[s.Second,s.First]=Width(s.Cut);
         foreach(var f in tile.Faces.Where(f=>f.Edge==exit.Edge))

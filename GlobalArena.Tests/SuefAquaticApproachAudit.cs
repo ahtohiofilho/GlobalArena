@@ -189,6 +189,33 @@ internal sealed class SuefAquaticApproachAudit
                     Assert.InRange(outlet.ConditionalCorridorWidthPico,0L,Math.Min(aperture,outlet.NaturalBorderWidthPico));
                     Console.WriteLine($"GA_MOUTH_WET_OUTLET seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} edge={outlet.Edge.Value} border={outlet.NaturalBorderWidthPico} conditional_width={outlet.ConditionalCorridorWidthPico} whole_river_width={Math.Min(riverWidth,outlet.ConditionalCorridorWidthPico)}");
                 }
+                var contacts=SuefMouthFullFanSection.ReadShorelineContacts(world,terminal,sections.Calibration);
+                Assert.NotEmpty(contacts);
+                Assert.Equal(contacts.Count,contacts.Select(x=>x.Face).Distinct().Count());
+                Assert.All(contacts,x=>Assert.InRange(x.NaturalOverlapWidthPico,0L,x.FootprintWidthPico));
+                var footprint=contacts.ToDictionary(x=>x.Face,x=>x.FootprintWidthPico);
+                var overlap=contacts.ToDictionary(x=>x.Face,x=>x.NaturalOverlapWidthPico);
+                var receivingTile=world.WaterGeometry.Tiles[terminal.Water];
+                long bestFootprint=0,bestOverlap=0;
+                foreach(var outlet in receiving.Outlets)
+                {
+                    var border=world.WaterGeometry.Borders[outlet.Edge];
+                    long footprintWidth=SuefMouthReceivingWater.Corridor(receivingTile,footprint,border,aperture);
+                    long overlapWidth=SuefMouthReceivingWater.Corridor(receivingTile,overlap,border,aperture);
+                    Assert.InRange(footprintWidth,0L,Math.Min(aperture,outlet.NaturalBorderWidthPico));
+                    Assert.InRange(overlapWidth,0L,footprintWidth);
+                    bestFootprint=Math.Max(bestFootprint,footprintWidth);
+                    bestOverlap=Math.Max(bestOverlap,overlapWidth);
+                    Console.WriteLine($"GA_MOUTH_SOURCE_OUTLET seed={seed} river={terminal.Edge.Value} neighbor={outlet.Neighbor.Value} edge={outlet.Edge.Value} old_radial_bound={outlet.ConditionalCorridorWidthPico} footprint_bound={footprintWidth} overlap_bound={overlapWidth}");
+                }
+                Console.WriteLine($"GA_MOUTH_SOURCE_FOOTPRINT seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} aperture={aperture} faces={contacts.Count} extra_faces={contacts.Count(x=>!receiving.SourceFaces.Contains(x.Face))} footprint_sum={contacts.Sum(x=>x.FootprintWidthPico)} overlap_sum={contacts.Sum(x=>x.NaturalOverlapWidthPico)} best_footprint={bestFootprint} best_overlap={bestOverlap}");
+                if(seed==20261223UL&&terminal.Edge.Value==21237UL)
+                {
+                    // Preserve the actual shallow-center counterexample
+                    // and check that it receives the full geometry audit.
+                    Assert.Equal(56L,terminal.Approach.CenterDepthSumRaw);
+                    Assert.True(contacts.Count>2);
+                }
                 long best=receiving.Outlets.Select(o=>o.ConditionalCorridorWidthPico).DefaultIfEmpty(0L).Max();
                 Console.WriteLine($"GA_MOUTH_WET_CONTINUITY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} open={receiving.Open} positive_radial={receiving.PositiveRadialContact} candidate={aperture} outlets={receiving.Outlets.Count} positive_outlets={receiving.Outlets.Count(o=>o.ConditionalCorridorWidthPico>0)} best_width={best} river_width={riverWidth}");
             }
