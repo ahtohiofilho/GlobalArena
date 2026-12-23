@@ -188,6 +188,64 @@ internal sealed class SuefInteriorWaterTransit
             .ThenBy(p=>p.Key.SecondFace).Select(p=>new Load(p.Key,p.Value,_seams[p.Key]){WidthScale=WidthScale}).ToArray());
     }
 
+    // Detached commercial transition witness. Start at the physical
+    // shoreline contact, then use ONLY the existing natural water
+    // geometry. A finite source is an interface bound, not an ocean
+    // depth criterion. No river flow, incision or river rate enters
+    // the receiving-water resource profiles.
+    internal sealed record ShorelineReceipt(ulong CargoMicro,long WidthPico,
+        IReadOnlyList<ChannelCargo> Channels,IReadOnlyList<Load> OceanLoads);
+
+    internal ShorelineReceipt? AllocateShoreline(StrategicCellId through,StrategicCellId to,
+        IReadOnlyDictionary<int,long> contacts,long interfaceWidthPico,ulong cargo,bool towardOcean)
+    {
+        if(!_effective||cargo==0)throw new ArgumentException("Require calibrated natural geometry and positive cargo.");
+        if(!_world.Tiles.TryGetValue(through,out var tile)||!_borders.TryGetValue((through,to),out var border))
+            return null;
+        var transit=SuefMouthReceivingWater.Certify(tile,contacts,border,interfaceWidthPico);
+        if(transit.WidthPico<=0)return null;
+        // Same width-proportional largest-remainder law as ordinary
+        // open water; reverse the SAME canonical paths for counterflow.
+        var amounts=new ulong[transit.Channels.Count];
+        var remainder=new ulong[amounts.Length];
+        ulong sum=0;
+        for(int i=0;i<amounts.Length;i++)
+        {
+            UInt128 product=(UInt128)cargo*(ulong)transit.Channels[i].WidthQuanta;
+            amounts[i]=checked((ulong)(product/(ulong)transit.WidthPico));
+            remainder[i]=checked((ulong)(product%(ulong)transit.WidthPico));
+            sum=checked(sum+amounts[i]);
+        }
+        ulong missing=cargo-sum;
+        foreach(int i in Enumerable.Range(0,amounts.Length).OrderByDescending(i=>remainder[i]).ThenBy(i=>i))
+        {
+            if(missing==0)break;
+            amounts[i]++;missing--;
+        }
+        if(missing!=0)throw new InvalidOperationException("Shoreline cargo allocation did not reconcile.");
+        var loads=new Dictionary<SeamKey,ulong>();
+        var channels=new List<ChannelCargo>();
+        for(int i=0;i<amounts.Length;i++)
+        {
+            var faces=transit.Channels[i].Faces;
+            var path=towardOcean?faces:Array.AsReadOnly(faces.Reverse().ToArray());
+            channels.Add(new(amounts[i],path));
+            if(amounts[i]==0)continue;
+            for(int j=1;j<path.Count;j++)
+            {
+                var key=SeamKey.Of(through,path[j-1],path[j]);
+                if(!_seams.ContainsKey(key))throw new InvalidOperationException("Unknown natural ocean seam.");
+                loads[key]=checked(loads.GetValueOrDefault(key)+amounts[i]);
+            }
+        }
+        // The existing border has its own observation. Never charge it
+        // again in these interior loads. The receipt is not yet a
+        // settled market route or an authoritative opening.
+        return new(cargo,transit.WidthPico,channels.AsReadOnly(),
+            Array.AsReadOnly(loads.OrderBy(p=>p.Key.FirstFace).ThenBy(p=>p.Key.SecondFace)
+                .Select(p=>new Load(p.Key,p.Value,_seams[p.Key]){WidthScale=WidthScale}).ToArray()));
+    }
+
     // Stable seam identity: tile ID, then two one-based face indices
     // packed into the two halves of the secondary ordinal.
     internal static FoundationLogisticsResourceKey Resource(SeamKey seam)
