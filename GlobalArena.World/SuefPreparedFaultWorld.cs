@@ -38,22 +38,36 @@ public sealed class SuefPreparedFaultWorld
             throw new ArgumentException("Require explicit finite positive aquatic calibration.",nameof(calibration));
         var surface=donor.Surface;var source=surface.Source;
         var shared=source.SharedRelief??throw new ArgumentException("Require prepared continuous relief.");
+        using(SuefPreparationProfiler.Measure("fault.relief"))
         Relief=SuefFaultBankRelief.FromProjection(Topology,shared,
             SuefRegionalFaultLab.Project(Topology,Geometry,shared,source.World.Seed,enabled));
-        var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled);
-        Geography=geography with {Ocean=geography.Ocean.ToFrozenSet()};
+        using(SuefPreparationProfiler.Measure("fault.geography"))
+        {
+            var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled);
+            Geography=geography with {Ocean=geography.Ocean.ToFrozenSet()};
+        }
+        using(SuefPreparationProfiler.Measure("fault.retention"))
         Retention=SuefTierRetentionFootprintLab.Read(Topology,Relief,Geography,surface.GeometryProfile,surface.Loss.CoefficientRaw);
+        using(SuefPreparationProfiler.Measure("fault.rivers"))
         Rivers=SuefTierRiverMaterializationLab.Read(Topology,Relief,Geography,Retention,
             surface.GameplayRiverCutoffRaw??throw new ArgumentException("Require explicit local river policy."),
             surface.GameplayTributaryCutoffRaw??throw new ArgumentException("Require explicit tributary policy."),
             surface.GameplayMouthCutoffRaw??throw new ArgumentException("Require explicit principal mouth policy."));
+        using(SuefPreparationProfiler.Measure("fault.soil"))
         Soil=SuefTierEffectiveMoistureLab.Read(Topology,Relief,Geography,Retention);
+        using(SuefPreparationProfiler.Measure("fault.terrain"))
         GeometricTerrain=SuefGeometricTerrain.Read(Topology,Geometry,Relief);
+        using(SuefPreparationProfiler.Measure("fault.rock"))
         RockFractionMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
+        using(SuefPreparationProfiler.Measure("fault.water"))
         WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil,
             calibration?.Dimensions.NavigationDepthMicro);
+        using(SuefPreparationProfiler.Measure("fault.river_hydraulic"))
         RiverGeometry=SuefRiverHydraulicGeometry.Read(Topology,Geometry,Geography,Rivers);
-        if(calibration is not null)RiverSections=SuefRiverTransverseGeometry.Read(this,calibration.Dimensions);
+        if(calibration is not null)
+        using(SuefPreparationProfiler.Measure("fault.river_sections"))
+        RiverSections=SuefRiverTransverseGeometry.Read(this,calibration.Dimensions);
+        using(SuefPreparationProfiler.Measure("fault.digest"))
         Sha256Hex=ComputeDigest();
     }
 
