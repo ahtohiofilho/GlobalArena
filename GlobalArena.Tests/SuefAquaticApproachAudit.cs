@@ -140,6 +140,24 @@ internal sealed class SuefAquaticApproachAudit
             Assert.Equal(active.Rate,original);
             var edgeRate=Quote(p.EdgeUnitHeadSumRaw);
             var mouthRate=Quote(p.MouthUnitHeadSumRaw);
+            var mouthSection=SuefMouthTransverseGeometry.Read(world,terminal,sections.Calibration);
+            Assert.NotNull(mouthSection);
+            Assert.Equal(3,mouthSection!.Samples.Count);
+            var limiting=mouthSection.Limiting;
+            var riverSection=sections.Reaches[terminal.Link].Limiting.Section;
+            long riverWidth=riverSection.EffectiveWidthPico!.Value;
+            long mouthWidth=limiting.Section.EffectiveWidthPico!.Value;
+            var density=world.CalibratedAquatic!.CargoPerGaWidth;
+            var riverCapacity=SuefAquaticWidthCapacity.ExactForSection(riverSection,density);
+            var mouthCapacity=SuefAquaticWidthCapacity.ExactForSection(limiting.Section,density);
+            Assert.True(mouthWidth>0);
+            Assert.All(mouthSection.Samples,s=>{
+                Assert.True(s.First.RunMicro>0&&s.Second.RunMicro>0);
+                Assert.InRange(s.Section.EffectiveWidthPico!.Value,1L,checked(s.Section.WidthMicro*SuefGeometricWater.PicoPerMicro));
+            });
+            Console.WriteLine($"GA_MOUTH_SECTION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} within_span={mouthSection.WithinApproachSpan} limiting_sample={limiting.Index} river_effective_pico={riverWidth} mouth_effective_pico={mouthWidth} shoreline_effective_pico={mouthSection.Samples[2].Section.EffectiveWidthPico} width_micro={limiting.Section.WidthMicro} depth_micro={limiting.DepthMicro} area_micro={limiting.Section.AreaMicro} river_capacity={riverCapacity.Numerator}/{riverCapacity.Denominator} mouth_capacity={mouthCapacity.Numerator}/{mouthCapacity.Denominator}");
+            foreach(var s in mouthSection.Samples)
+                Console.WriteLine($"GA_MOUTH_SECTION_SAMPLE seed={seed} river={terminal.Edge.Value} sample={s.Index} left_run={s.First.RunMicro} left_rise={s.First.RiseRaw} right_run={s.Second.RunMicro} right_rise={s.Second.RiseRaw} left_width={s.FirstWidthMicro} right_width={s.SecondWidthMicro} within_span={s.WithinApproachSpan}");
             var work=SuefMouthDirectionalWork.Quote(p,terminal.Approach,original,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
             Assert.Equal(work.RadialRunMicro,checked(work.ExposedRunMicro+work.WetRunMicro));
             var riverLocation=FoundationAquaticLocation.River(terminal.Edge);
