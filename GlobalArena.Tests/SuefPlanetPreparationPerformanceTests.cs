@@ -12,9 +12,92 @@ public sealed class SuefPlanetPreparationPerformanceTests
     private sealed record Run(string Donor,string World,WorldStateHash Genesis,long Elapsed,long Allocated,
         int Gc0,int Gc1,int Gc2,IReadOnlyList<SuefPreparationProfiler.Sample> Phases);
 
+    // Pre-optimization partition and integration implementation.
+    private static decimal LogSeries(decimal x)
+    {
+        decimal t=(x-1m)/(x+1m),square=t*t,term=t,sum=t;
+        for(int i=3;i<=61;i+=2){term*=square;sum+=term/i;}
+        return 2m*sum;
+    }
+    private static readonly decimal Ln2=LogSeries(2m);
+    private static decimal LogRatio(decimal ratio)
+    {
+        int powers=0;
+        while(ratio>2m){ratio/=2m;powers++;}
+        return powers*Ln2+LogSeries(ratio);
+    }
+
+    // Average of d/(d+d0) on a linear wet interval. Depths and d0
+    // use the same doubled raw units. For shallow sections use the
+    // midpoint series to avoid subtracting nearly equal logarithms.
+    private static decimal MeanDepthResponse(decimal a,decimal b,decimal d0)
+    {
+        decimal lo=Math.Min(a,b),hi=Math.Max(a,b);
+        if(lo==hi)return lo/(lo+d0);
+        decimal mean=(lo+hi)/2m;
+        decimal t=(hi-lo)/(lo+hi+2m*d0);
+        if(t<=0.25m)
+        {
+            decimal square=t*t,term=square,excess=0m;
+            for(int i=3;i<=49;i+=2){excess+=term/i;term*=square;}
+            return Math.Clamp((mean-d0*excess)/(mean+d0),0m,1m);
+        }
+        return Math.Clamp(1m-d0*LogRatio((hi+d0)/(lo+d0))/(hi-lo),0m,1m);
+    }
+
+    private static SuefGeometricWater.Section LegacyMeasure(long lengthMicro,long a0,long a1,long b0,long b1,long? depthReferenceMicro)
+    {
+        if(lengthMicro<=0)throw new ArgumentOutOfRangeException(nameof(lengthMicro));
+        var cuts=new SortedSet<decimal>{0m,1m};
+        void Zero(decimal x,decimal y)
+        {
+            if((x<0m&&y>0m)||(x>0m&&y<0m))cuts.Add(x/(x-y));
+        }
+        Zero(a0,a1);Zero(b0,b1);Zero((decimal)a0-b0,(decimal)a1-b1);
+        decimal D(decimal t)=>Math.Max(0m,Math.Min(a0+((decimal)a1-a0)*t,b0+((decimal)b1-b0)*t));
+        var fs=cuts.ToArray();
+        decimal width=0m,integral=0m,maximum=0m,effective=0m;
+        for(int i=0;i+1<fs.Length;i++)
+        {
+            decimal f=fs[i],g=fs[i+1],l=D(f),h=D(g);
+            if(D((f+g)/2m)<=0m)continue;
+            width+=g-f;integral+=(g-f)*(l+h)/2m;
+            if(depthReferenceMicro is { } d0)effective+=(g-f)*MeanDepthResponse(l,h,2m*d0);
+            maximum=Math.Max(maximum,Math.Max(l,h));
+        }
+        return new(checked((long)decimal.Floor(lengthMicro*width)),
+            checked((long)decimal.Floor(maximum)),
+            checked((long)decimal.Floor(lengthMicro*integral/(2m*SuefGeometricTerrain.HeightRawPerUnit))))
+            {EffectiveWidthMicro=depthReferenceMicro.HasValue?
+                checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective))):null,
+                EffectiveWidthPico=depthReferenceMicro.HasValue?
+                    checked((long)decimal.Floor(lengthMicro*Math.Min(width,effective)*SuefGeometricWater.PicoPerMicro)):null};
+    }
+
+
+    private static void VerifyWaterPartitions()
+    {
+        var random=new Random(170817);
+        void Check(long a0,long a1,long b0,long b1,long length,long reference)
+        {
+            Assert.Equal(LegacyMeasure(length,a0,a1,b0,b1,null),SuefGeometricWater.Measure(length,a0,a1,b0,b1));
+            Assert.Equal(LegacyMeasure(length,a0,a1,b0,b1,reference),SuefGeometricWater.MeasureEffective(length,a0,a1,b0,b1,reference));
+        }
+        foreach(long a0 in new long[]{-10,0,10})
+        foreach(long a1 in new long[]{-10,0,10})
+        foreach(long b0 in new long[]{-10,0,10})
+        foreach(long b1 in new long[]{-10,0,10})
+            Check(a0,a1,b0,b1,10001,3);
+        for(int i=0;i<2000;i++)
+            Check(random.NextInt64(-10_000_000,10_000_001),random.NextInt64(-10_000_000,10_000_001),
+                random.NextInt64(-10_000_000,10_000_001),random.NextInt64(-10_000_000,10_000_001),
+                random.NextInt64(1,1_000_001),random.NextInt64(1,1_000_001));
+    }
+
     [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
+        VerifyWaterPartitions();
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var rules=config.Rules;
@@ -58,6 +141,13 @@ public sealed class SuefPlanetPreparationPerformanceTests
         // Fresh immutable donor each time, not reusing a lazy geometry
         // already warmed by the other mode. Process/JIT is warmed once.
         var ordinary=Prepare(false,false);var calibrated=Prepare(true,false);
+        // Exact regression witnesses recorded by WORLDGEN-17I8L
+        // on the same G48 CurrentParent fixture before optimization.
+        Assert.Equal("68fb7222f03518e7d878c8927e585462ade6c3321d521c6351635c2a34d6df1c",ordinary.Donor);
+        Assert.Equal("154a4ae261a44b3dc3bbb7cdfd371b979e09209d87026122d87b5760255bd63a",ordinary.World);
+        Assert.Equal("8171204ec66007beec2294beee54846515cc45d0c11d8b8d94feeba6e36b23a0",calibrated.World);
+        Assert.Equal("51FCE702120A5319150AC440109ACBB55D2AA73A90C6FFDCBD0147F2442A6FFB",ordinary.Genesis.HexDigest);
+        Assert.Equal("AE42B0797E2AE18190674330F9E031A6705D58F8E1F04A0A9BB9E3359B5B79A7",calibrated.Genesis.HexDigest);
         Assert.Equal(ordinary.Donor,calibrated.Donor);
         Assert.NotEqual(ordinary.World,calibrated.World);
         var samples=new[]{new List<Run>(),new List<Run>()};
