@@ -71,10 +71,17 @@ public static class SuefGeometricProductiveArea
         var topology=world.Topology;var geometry=world.Geometry;var relief=world.Relief;
         var vertices=geometry.Vertices.Select(v=>V.From(v.Position)).ToArray();
         var result=new AreaReading[topology.Cells.Count];
+        var affected=fringe.Keys.Select(k=>k.Cell).ToHashSet();
         foreach(var cell in topology.Cells)
         {
             int index=checked((int)cell.Id.Value-1);
             if(world.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
+            if(!affected.Contains(cell.Id))
+            {
+                int slope=world.SlopeLossMicro[index];
+                result[index]=new(0,Scale,Scale-slope,slope);
+                continue;
+            }
             var a=V.From(geometry.GetCell(cell.Id).Center);var norm=a.Dot(a);
             long center=relief.Center(cell.Id);
             BigInteger area=0,wet=0,drySlope=0;
