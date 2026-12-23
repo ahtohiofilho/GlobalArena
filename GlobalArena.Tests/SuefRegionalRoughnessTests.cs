@@ -106,8 +106,8 @@ public sealed class SuefRegionalRoughnessTests
         int I(StrategicCellId id)=>checked((int)id.Value-1);
         var topology=world.Topology;
         var edge=Assert.Single(topology.Cells[I(ice)].IncidentEdgeIds
-            .Select(id=>topology.Edges[checked((int)id.Value-1)])
-            .Where(e=>e.IncidentCellIds.Contains(land)));
+            .Select(id=>topology.Edges[checked((int)id.Value-1)]),
+            e=>e.IncidentCellIds.Contains(land));
         var geo=world.Geography;
         var retained=world.Retention.Retained.ToDictionary(r=>r.Cell);
         var spill=world.Retention.Spill.ToDictionary(r=>r.Cell);
