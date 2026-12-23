@@ -600,4 +600,32 @@ public sealed class SuefGeometricTerrainTests
             SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,100_001,100_000,
                 SuefRiverMouthApproach.Measure(1,-1,400_000)).Kind);
     }
+
+    [Fact]
+    public void MouthDirectionalWorkReplacesExposedFractionRatherThanAddingSeaDistance()
+    {
+        // Edge 0.6 GA, radial 0.6 GA, 1/3 of radial exposed.
+        var approach=SuefRiverMouthApproach.Measure(600_000,-200_000,400_000);
+        var partition=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,300_000,100_000,approach).Geometry!.Value;
+        var before=new FoundationRiverDirectionalRate(20_000,40_000);
+        var edge=new FoundationRiverDirectionalRate(24_000,30_000);
+        var mouth=new FoundationRiverDirectionalRate(22_000,34_000);
+        var work=SuefMouthDirectionalWork.Quote(partition,approach,before,edge,mouth,25_000);
+        Assert.Equal(new SuefMouthDirectionalWork.Direction(45_000,48_000,42_000,43_200),work.Downstream);
+        Assert.Equal(new SuefMouthDirectionalWork.Direction(65_000,58_000,54_000,51_600),work.Upstream);
+        Assert.Equal(work.RadialRunMicro,work.ExposedRunMicro+work.WetRunMicro);
+        // If all rates are equal, splitting the radial leg cannot
+        // introduce additional distance or work.
+        var uniform=new FoundationRiverDirectionalRate(25_000,25_000);
+        var flat=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,uniform,25_000);
+        Assert.Equal(flat.Downstream,flat.Upstream);
+        Assert.Equal(flat.Downstream.PreviousHalfMoneyMicro,flat.Downstream.ReclassifiedHalfMoneyMicro);
+        Assert.Equal(flat.Downstream.MetricPreviousHalfMoneyMicro,flat.Downstream.MetricReclassifiedHalfMoneyMicro);
+        // Nonintegral blend: exact 1/3, upward rounded once.
+        var fractional=SuefMouthDirectionalWork.Quote(partition,approach,uniform,uniform,new(25_001,25_002),25_000);
+        Assert.Equal(50_001UL,fractional.Downstream.ReclassifiedHalfMoneyMicro);
+        Assert.Equal(50_001UL,fractional.Upstream.ReclassifiedHalfMoneyMicro);
+        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.Quote(partition with {ExposedRunMicro=300_000},
+            approach,before,edge,mouth,25_000));
+    }
 }
