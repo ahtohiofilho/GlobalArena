@@ -59,7 +59,12 @@ public static class TacticalIndependentScaleGenerator
         };
     }
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null)
+    // Exact audit reference: switch only the candidate lookup, never
+    // the seed, kernel or floating-point accumulation order.
+    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier)
+        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed);
+
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
@@ -90,13 +95,42 @@ public static class TacticalIndependentScaleGenerator
                     radius, Math.Cos(radius), amplitude, band, phase));
             }
         }
+        // Build immutable Z slabs once, in original impulse order.
+        // For unit vectors with angular distance <= r, coordinate
+        // difference <= chord <= r. The original dot test has ample
+        // numerical margin with 2r and one additional slab per side
+        // (minimum generated radius 0.024). Broad exponential tails
+        // have no compact support and must remain in every slab.
+        const int slabs=64;
+        static int Slab(double z)=>Math.Clamp((int)((z+1.0)*(slabs/2.0)),0,slabs-1);
+        var all=impulses.ToArray();
+        int[] full=Enumerable.Range(0,all.Length).ToArray();
+        int[][]? index=null;
+        if(useSupportIndex)
+        {
+            var bins=Enumerable.Range(0,slabs).Select(_=>new List<int>()).ToArray();
+            for(int i=0;i<all.Length;i++)
+            {
+                var impulse=all[i];
+                if(!includeMacro&&impulse.Band==0)continue;
+                int lo=0,hi=slabs-1;
+                if(!(broadMacro&&impulse.Band==0))
+                {
+                    lo=Math.Max(0,Slab(impulse.Z-2*impulse.Radius)-1);
+                    hi=Math.Min(slabs-1,Slab(impulse.Z+2*impulse.Radius)+1);
+                }
+                for(int bin=lo;bin<=hi;bin++)bins[bin].Add(i);
+            }
+            index=bins.Select(b=>b.ToArray()).ToArray();
+        }
         return p =>
         {
             if(!p.IsValid)throw new ArgumentException("Elevation sample requires a unit sphere point.",nameof(p));
             double first = -0.08, second = 0.0;
             double retention=fineRetention?.Invoke(p)??1;
-            foreach (var impulse in impulses)
+            foreach (int i in index is null?full:index[Slab(p.Z)])
             {
+                var impulse=all[i];
                 if(!includeMacro&&impulse.Band==0)continue;
                 double dot = Math.Clamp(p.X * impulse.X + p.Y * impulse.Y + p.Z * impulse.Z, -1.0, 1.0);
                 double kernel;
