@@ -248,6 +248,7 @@ public sealed class SuefRecomposedPlayerSessionTests
         {
             var stage=scoped.LakeFringe[new(land,edge,q)];
             Assert.True(stage.Frozen);
+            Assert.Equal(iceRow.RetainedBasin!.Value,stage.Basin);
             Assert.Equal(iceRow.RelativeWaterLevelRaw!.Value,stage.LevelRaw);
         }
         Assert.True(landRow.RelativeElevationRaw!.Value>iceRow.RelativeWaterLevelRaw!.Value);
@@ -255,6 +256,10 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.Equal(FoundationFineSurfaceKind.Land,SuefTerrainClassifier.Surface(scoped.Tiles[p.Key.Cell].State.Terrain));
             Assert.True(scoped.Tiles[p.Value.Source].RetainedLake);
             Assert.Equal(scoped.Tiles[p.Value.Source].RelativeWaterLevelRaw!.Value,p.Value.LevelRaw);
+            Assert.Equal(scoped.Tiles[p.Value.Source].RetainedBasin!.Value,p.Value.Basin);
+            var own=scoped.Bank(p.Key.Cell,p.Key.Edge);
+            Assert.True(own.FromBasin==p.Value.Basin||own.ToBasin==p.Value.Basin);
+            if(own.FromBasin==own.ToBasin)Assert.Equal(own.FromBasin,p.Value.Basin);
         });
         // A retained water source must be disclosed; a land-only subset
         // cannot infer an unseen lake or its level.
