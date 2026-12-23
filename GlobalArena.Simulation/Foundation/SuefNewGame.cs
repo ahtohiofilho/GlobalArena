@@ -56,16 +56,16 @@ internal static class SuefNewGame
 
     // Detached lab only: do not add an unversioned choice to a save recipe.
     internal static SuefPreparedWorldGeography PrepareMorphologyAudit(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model morphology,
-        bool broadRegionalMaturity=false)
+        bool broadRegionalMaturity=false,bool regionalRoughness=false)
     {
         ArgumentNullException.ThrowIfNull(options);
         if(!options.ContinuousGeography||options.GeographyComparison!=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers)
             throw new ArgumentException("Morphology audit requires the full sparse-river geography.");
-        return PrepareCore(options,morphology,broadRegionalMaturity);
+        return PrepareCore(options,morphology,broadRegionalMaturity,regionalRoughness);
     }
 
     private static SuefPreparedWorldGeography PrepareCore(SuefNewWorldOptions options,SuefPlanetMorphologyLab.Model? morphology,
-        bool broadRegionalMaturity=false)
+        bool broadRegionalMaturity=false,bool regionalRoughness=false)
     {
         ArgumentNullException.ThrowIfNull(options);
         if(!options.Physical.IsValid || !options.Regional.IsValid ||
@@ -86,7 +86,7 @@ internal static class SuefNewGame
             SuefEdgeDrainageCandidate ReadComparison()
             {
                 using var timing=SuefPreparationProfiler.Measure("donor.terrain_comparison");
-                return SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent,options.Retention,options.RetentionLossRaw,morphology:morphology,broadRegionalMaturity:broadRegionalMaturity);
+                return SuefHistoricalTerrainAudit.Generate(topology,options.Seed,mode,options.LandTargetPercent,options.Retention,options.RetentionLossRaw,morphology:morphology,broadRegionalMaturity:broadRegionalMaturity,regionalRoughness:regionalRoughness);
             }
             bool high=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefHighMountains or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountainRidges or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefVolcanic or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean;
             bool tighter=mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefTighterRivers or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMountains;
