@@ -12,6 +12,18 @@ public static class SuefTierRetentionFootprintLab
 
     public static Result Read(StrategicTopology topology,SuefFaultBankRelief relief,
         SuefRecomposedFaultGeographyLab.Reading geography,SuefRetentionProjectionProfile profile,long lossCoefficient)
+        =>ReadCore(topology,relief,geography,profile,lossCoefficient,null);
+
+    // Detached re-projection of the same classification at supplied
+    // conserved stages. Does not replace the accepted balance.
+    internal static Result ReadAtBalance(StrategicTopology topology,SuefFaultBankRelief relief,
+        SuefRecomposedFaultGeographyLab.Reading geography,SuefRetentionProjectionProfile profile,
+        long lossCoefficient,SuefTierWaterBalanceLab.Result balance)
+        =>ReadCore(topology,relief,geography,profile,lossCoefficient,balance);
+
+    private static Result ReadCore(StrategicTopology topology,SuefFaultBankRelief relief,
+        SuefRecomposedFaultGeographyLab.Reading geography,SuefRetentionProjectionProfile profile,
+        long lossCoefficient,SuefTierWaterBalanceLab.Result? suppliedBalance)
     {
         if(profile.MinimumLakeDepthSumRaw<=0||lossCoefficient<0)throw new ArgumentOutOfRangeException(nameof(profile));
         var graph=geography.Graph;var audit=geography.Basins;
@@ -91,8 +103,11 @@ public static class SuefTierRetentionFootprintLab
         }
 
         var spill=Footprints(basins.ToDictionary(p=>p.Key,p=>p.Value.LevelSumRaw));
-        var bands=SpillBands(topology,relief,geography,spill,lossCoefficient);
-        var balance=SuefTierWaterBalanceLab.Replay(graph,geography.Drainage,audit,bands);
+        var balance=suppliedBalance??SuefTierWaterBalanceLab.Replay(graph,geography.Drainage,audit,
+            SpillBands(topology,relief,geography,spill,lossCoefficient));
+        if(balance.Basins.Count!=basins.Count||balance.Basins.Any(b=>
+            !basins.TryGetValue(b.Basin,out var basin)||b.Balance.LevelSumRaw>basin.LevelSumRaw))
+            throw new ArgumentException("Supplied balance has incompatible basin stages.");
         var retained=Footprints(balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw));
         return new(spill,retained,balance);
     }
