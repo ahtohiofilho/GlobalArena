@@ -17,13 +17,17 @@ public static class SuefRetainedLakeFringe
     // At spill, use the existing maximum footprint rather than the
     // previously solved lake class. Non-ocean non-lake cells remain land.
     internal static IReadOnlyDictionary<LakeFace,LakeStage> Read(SuefPreparedFaultWorld world,bool atSpill)
+        =>Read(world,world.Retention,world.Soil,atSpill);
+
+    internal static IReadOnlyDictionary<LakeFace,LakeStage> Read(SuefPreparedFaultWorld world,
+        SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,bool atSpill)
     {
         var geo=world.Geography;
         var sea=geo.SeaLevelRaw;
-        var retained=(atSpill?world.Retention.Spill:world.Retention.Retained)
+        var retained=(atSpill?retention.Spill:retention.Retained)
             .Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)).ToDictionary(r=>r.Cell);
         var stages=atSpill?geo.Basins.Basins.ToDictionary(b=>b.Id,b=>b.LevelSumRaw):
-            world.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
+            retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var owners=geo.Basins.Basins.SelectMany(b=>b.Nodes.Select(n=>(Node:n,Basin:b.Id))).ToDictionary(x=>x.Node,x=>x.Basin);
         int? Basin(StrategicCellId cell,StrategicVertexId v)=>geo.Graph.CornerNodes!.TryGetValue((v,cell),out int node)&&
             owners.TryGetValue(node,out int basin)?basin:null;
@@ -36,7 +40,7 @@ public static class SuefRetainedLakeFringe
                 return new BankRow(id,u,v,new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea),
                     Basin(c.Id,u),Basin(c.Id,v));
             }).ToArray();
-            var terrain=world.Soil[checked((int)c.Id.Value-1)].Terrain;
+            var terrain=soil[checked((int)c.Id.Value-1)].Terrain;
             if(atSpill&&!geo.Ocean.Contains(c.Id))
                 terrain=lake is not null?lake.Terrain:SuefTerrainKind.FrozenMountain; // land identity only
             return new Tile(c.Id,terrain,
