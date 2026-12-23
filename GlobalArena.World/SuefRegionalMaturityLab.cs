@@ -94,8 +94,10 @@ public sealed class SuefRegionalMaturityLab
         };
     }
 
-    public static Func<SphericalPoint3,double> CreateRoughnessSampler(ulong seed,SuefPlanetMorphologyLab.Model model)
-        =>SuefPlanetMorphologyLab.CreateSampler(seed,model,null,CreateRoughnessGain(seed));
+    // Neutral arm exercises the same detail-gain path, without exposing
+    // the internal morphology sampler or allowing arbitrary gain callbacks.
+    public static Func<SphericalPoint3,double> CreateRoughnessSampler(ulong seed,SuefPlanetMorphologyLab.Model model,bool enabled=true)
+        =>SuefPlanetMorphologyLab.CreateSampler(seed,model,null,enabled?CreateRoughnessGain(seed):_=>1d);
 
     // Same regional envelopes as the original experiment; only the
     // shortest native detail band is attenuated, never the arc chains.
