@@ -20,6 +20,7 @@ public sealed class SuefKnownAquaticAdmission
     private readonly SuefPreparedFaultWorld? _faultWorld;
     private readonly StrategicTopology _topology;
     private readonly HashSet<StrategicEdgeId> _positiveRiverEdges;
+    private readonly Dictionary<StrategicEdgeId,StrategicCellId> _ownRiverBanks=new();
     public SuefPreparedLandTopology LandTopology { get; }
     public SuefPreparedAquaticFreight WaterFreight { get; }
 
@@ -47,6 +48,8 @@ public sealed class SuefKnownAquaticAdmission
         _faultWorld=consumers.World;_topology=_faultWorld.Topology;
         _positiveRiverEdges=_faultWorld.Rivers.Rivers.Where(r=>r.Edge.HasValue)
             .Select(r=>r.Edge!.Value).ToHashSet();
+        _ownRiverBanks=consumers.Aquatic.Reaches.Values.Where(r=>r.OwnBank.HasValue)
+            .ToDictionary(r=>r.Edge,r=>r.OwnBank!.Value);
         LandTopology=SuefPreparedLandTopology.FromPreparedFault(_faultWorld);
         WaterFreight=SuefPreparedAquaticFreight.FromPreparedFault(consumers);
         if(LandTopology.RecomposedBinding!=WaterFreight.RecomposedBinding)
@@ -70,6 +73,8 @@ public sealed class SuefKnownAquaticAdmission
             return null;
         var river=new StrategicEdgeId(access.Water.Ordinal);
         if (!_positiveRiverEdges.Contains(river)) return null;
+        if(_faultWorld is { } fault&&fault.Relief.IsSplit(river)&&
+            (!_ownRiverBanks.TryGetValue(river,out var bank)||bank!=access.Land))return null;
         var edge=_topology.Edges[checked((int)river.Value-1)];
         if (!edge.IncidentCellIds.Contains(access.Land) ||
             !edge.IncidentCellIds.All(c=>SurfaceAt(c)==FoundationFineSurfaceKind.Land))
