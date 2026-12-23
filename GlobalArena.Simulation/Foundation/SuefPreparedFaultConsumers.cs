@@ -44,9 +44,12 @@ internal sealed class SuefPreparedFaultConsumers
         InventoryDemand=rules.InventoryDemand;LossPolicy=rules.CapitalLossPolicy;
         SettleMaintenance=rules.SettleExperimentalMaintenance;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
+        using(SuefPreparationProfiler.Measure("consumer.production"))
         Production=SuefTierPrimaryProductionLab.Read(world,ProductionReferences);
+        using(SuefPreparationProfiler.Measure("consumer.logistics"))
         Logistics=SuefRecomposedLogisticsLab.Read(world.Topology,world.Relief,world.Geography,
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference,world.Geometry);
+        using(SuefPreparationProfiler.Measure("consumer.aquatic"))
         Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry,world.RiverGeometry);
         // Reject an unresolvable pilot before publishing any consumer.
         // Zero effective width here is a fixed-point resolution issue,
