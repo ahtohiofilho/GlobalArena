@@ -1,0 +1,124 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+// Detached geometry evidence for the physical transition gate. A terminal
+// transfers cargo across a land/water interface; it is NOT a water border.
+// A river mouth currently has a tier-node identity, not a measured aperture.
+// Neither a water-side shoreline cut nor a radial corner ray is an actual
+// navigable mouth section. Keep these quantities separate.
+internal sealed class SuefAquaticApproachAudit
+{
+    private sealed record Mouth(StrategicVertexId Vertex,long CornerDepthSumRaw,
+        SuefGeometricWater.Section Radial,SuefGeometricWater.Section RiverLimiting);
+    private readonly Dictionary<(StrategicCellId Land,StrategicCellId Water),SuefGeometricWater.Section> _coasts=new();
+    private readonly Dictionary<(StrategicEdgeId River,StrategicCellId Water),Mouth> _mouths=new();
+    private readonly Dictionary<StrategicEdgeId,SuefGeometricWater.Section> _rivers=new();
+    private readonly ulong _seed;
+    private readonly SuefPlanetMorphologyLab.Model _model;
+
+    internal SuefAquaticApproachAudit(SuefPreparedFaultConsumers consumers,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        _seed=seed;_model=model;
+        var world=consumers.World;
+        var sections=world.RiverSections??throw new ArgumentException("Require calibrated section evidence.");
+        StrategicEdge Edge(StrategicEdgeId id)=>world.Topology.Edges[checked((int)id.Value-1)];
+        foreach(var e in world.Topology.Edges)
+        {
+            var a=e.IncidentCellIds[0];var b=e.IncidentCellIds[1];
+            if(world.SurfaceAt(a)!=FoundationFineSurfaceKind.Land)(a,b)=(b,a);
+            if(world.SurfaceAt(a)!=FoundationFineSurfaceKind.Land||world.SurfaceAt(b)!=FoundationFineSurfaceKind.OpenWater)
+                continue;
+            var tile=world.WaterGeometry.Tiles[b];
+            Assert.True(tile.Open);
+            Assert.True(consumers.Aquatic.IsPotentialAccess(new(a,FoundationAquaticLocation.Sea(b))));
+            var faces=tile.Faces.Where(f=>f.Edge==e.Id).OrderBy(f=>f.Quarter).ToArray();
+            Assert.Equal(new[]{0,1,2,3},faces.Select(f=>f.Quarter).ToArray());
+            _coasts.Add((a,b),faces.Aggregate(default(SuefGeometricWater.Section),(s,f)=>s+f.Outer));
+        }
+
+        foreach(var reach in consumers.Aquatic.Reaches.Values.OrderBy(r=>r.Edge.Value))
+        {
+            var measured=sections.Reaches[reach.Geometry!.Value.Link].Limiting.Section;
+            _rivers.Add(reach.Edge,measured);
+            foreach(var vertex in new[]{reach.FromVertex,reach.ToVertex})
+            foreach(var cell in world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds)
+            {
+                if(!world.WaterGeometry.Tiles.TryGetValue(cell,out var tile)||!tile.Open)continue;
+                var river=FoundationAquaticLocation.River(reach.Edge);
+                var water=FoundationAquaticLocation.Sea(cell);
+                var join=consumers.Aquatic.ObserveJoin(river,water);
+                if(join is null||join.Junction!=vertex)continue;
+                var reversed=consumers.Aquatic.ObserveJoin(water,river);
+                Assert.NotNull(reversed);
+                Assert.Equal(join.Junction,reversed!.Junction);
+                Assert.Equal(join.RiverHalves.ToArray(),reversed.RiverHalves.ToArray());
+                var half=Assert.Single(join.RiverHalves);
+                Assert.Equal(reach.Edge,half.Edge);Assert.Equal(vertex,half.Endpoint);
+                // At this vertex the water fan has exactly two touching
+                // outer quarters and their common radial seam. Measure
+                // the signed depths independently on the two banks.
+                var corners=tile.Faces.Where(f=>
+                    (f.Quarter==0&&Edge(f.Edge).IncidentVertexIds[0]==vertex)||
+                    (f.Quarter==3&&Edge(f.Edge).IncidentVertexIds[1]==vertex)).ToArray();
+                Assert.Equal(2,corners.Length);
+                int i=corners[0].Index,j=corners[1].Index;
+                var seam=Assert.Single(tile.Seams,s=>(s.First==i&&s.Second==j)||(s.First==j&&s.Second==i));
+                long depth=corners.Min(f=>checked(tile.LevelSumRaw-2L*world.Relief.Bank(f.Edge,cell).At(f.Quarter==0?0:4)));
+                _mouths.Add((reach.Edge,cell),new(vertex,depth,seam.Cut,measured));
+            }
+        }
+        Assert.NotEmpty(_coasts);
+        static string Distribution(IEnumerable<long> values)
+        {
+            var a=values.OrderBy(v=>v).ToArray();
+            return a.Length==0?"none":$"{a[0]},{a[(a.Length-1)/2]},{a[^1]}";
+        }
+        Console.WriteLine($"GA_AQUATIC_APPROACH seed={seed} model={model} coasts={_coasts.Count} coast_zero_wet={_coasts.Values.Count(s=>s.WidthMicro==0)} coast_zero_effective={_coasts.Values.Count(s=>s.EffectiveWidthPico==0)} coast_effective_q={Distribution(_coasts.Values.Select(s=>s.EffectiveWidthPico!.Value))} river_reaches={_rivers.Count} mouths={_mouths.Count} mouth_dry_or_at_datum={_mouths.Values.Count(m=>m.CornerDepthSumRaw<=0)} mouth_zero_radial={_mouths.Values.Count(m=>m.Radial.EffectiveWidthPico==0)} mouth_corner_depth_q={Distribution(_mouths.Values.Select(m=>m.CornerDepthSumRaw))} mouth_radial_q={Distribution(_mouths.Values.Select(m=>m.Radial.EffectiveWidthPico!.Value))} mouth_river_q={Distribution(_mouths.Values.Select(m=>m.RiverLimiting.EffectiveWidthPico!.Value))}");
+    }
+
+    // Read the already accepted chronological exact sales, not a new
+    // search or a caller-injected physical route. Report the geometry
+    // and actual lagged resource receipts independently.
+    internal int Trace(SuefRecomposedFirstPublication publication)
+    {
+        var result=publication.Close.Economic.Result;
+        var quotes=result.NextAquaticHistory.Quotes.ToDictionary(q=>q.Profile.Resource);
+        int mouths=0;
+        foreach(var sale in result.Market.Sales.Where(s=>s.Source!=s.Destination))
+        {
+            Assert.NotNull(sale.ExactAutonomyRoute);
+            foreach(var step in sale.ExactAutonomyRoute!.Steps)
+            {
+                if(step.Link?.PortAccess is { } access)
+                {
+                    bool coast=access.Water.Kind==FoundationAquaticLocationKind.SeaTile;
+                    var key=new FoundationLogisticsResourceKey(coast?FoundationLogisticsResourceKind.MaritimeAccess:
+                        FoundationLogisticsResourceKind.RiverBankAccess,access.Land.Value,access.Water.Ordinal);
+                    var q=quotes[key];
+                    Assert.True(q.ObservedCargoMicro>0);
+                    var section=coast?_coasts[(access.Land,new StrategicCellId(access.Water.Ordinal))]:
+                        _rivers[new StrategicEdgeId(access.Water.Ordinal)];
+                    // Width is a water-side witness only. The service's
+                    // handling capacity and infrastructure are independent.
+                    Console.WriteLine($"GA_AQUATIC_USED_TERMINAL seed={_seed} model={_model} turn={publication.State.Revision} sale={sale.Ordinal} kind={key.Kind} land={key.Primary} water={key.Secondary} goods={sale.GoodsMicro} observed_cargo={q.ObservedCargoMicro} service_reference={q.Profile.NaturalReferenceCargoMicro} service_fractional={q.Profile.FractionalReference.HasValue} water_width_micro={section.WidthMicro} water_effective_pico={section.EffectiveWidthPico} forward_surcharge={q.ForwardExact.Exact}");
+                }
+                bool riverToSea=step.From.Kind==FoundationMixedLocationKind.RiverEdge&&step.To.Kind==FoundationMixedLocationKind.SeaTile;
+                bool seaToRiver=step.From.Kind==FoundationMixedLocationKind.SeaTile&&step.To.Kind==FoundationMixedLocationKind.RiverEdge;
+                if(!riverToSea&&!seaToRiver)continue;
+                var river=new StrategicEdgeId((riverToSea?step.From:step.To).Ordinal);
+                var water=new StrategicCellId((riverToSea?step.To:step.From).Ordinal);
+                var m=_mouths[(river,water)];
+                var halfKey=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,river.Value,m.Vertex.Value);
+                var row=quotes[halfKey];
+                Assert.True(row.ObservedCargoMicro>0);
+                Assert.True(row.Profile.FractionalReference.HasValue);
+                Console.WriteLine($"GA_AQUATIC_USED_MOUTH seed={_seed} model={_model} turn={publication.State.Revision} sale={sale.Ordinal} river={river.Value} water={water.Value} vertex={m.Vertex.Value} river_to_sea={riverToSea} goods={sale.GoodsMicro} observed_cargo={row.ObservedCargoMicro} corner_depth_sum_raw={m.CornerDepthSumRaw} radial_effective_pico={m.Radial.EffectiveWidthPico} river_effective_pico={m.RiverLimiting.EffectiveWidthPico} river_capacity={row.Profile.FractionalReference!.Value.Numerator}/{row.Profile.FractionalReference.Value.Denominator}");
+                mouths++;
+            }
+        }
+        return mouths;
+    }
+}
