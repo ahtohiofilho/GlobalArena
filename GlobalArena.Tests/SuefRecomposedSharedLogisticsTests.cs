@@ -222,6 +222,38 @@ public sealed class SuefRecomposedSharedLogisticsTests
         Assert.Equal(close.Market.GrossScaled,close.Market.FreightScaled+close.Market.TreasuryCreditScaled);
         Assert.All(close.Accounting.Lines,l=>Assert.True(l.SellerNetScaled.Sign>=0));
         Assert.All(close.Market.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
+        string scenario=extreme?"extreme":calibrated?"calibrated":"default";
+        SuefEconomicCloseResult RunExact(SuefAquaticResourceScope.Shared.History? prior)
+            =>SuefEconomicClose.EvaluateExact(shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,
+                policy.AutonomyLaw,prior,0U),market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
+        SuefEconomicCloseResult RunLegacy(SuefAquaticResourceScope.Shared.History? prior)
+            =>SuefEconomicClose.Evaluate(shared.Freeze(land,policy.ReferenceAutonomyHalfEdges,
+                policy.AutonomyLaw,prior,0U),market,policy.Cargo,taxes,owners,2UL*goods,1U,1U);
+        void SameClose(SuefEconomicCloseResult expectedClose,SuefEconomicCloseResult observed)
+        {
+            Assert.Equal(expectedClose.Market.SoldGoodsMicro,observed.Market.SoldGoodsMicro);
+            Assert.Equal(expectedClose.Market.RemoteGoodsMicro,observed.Market.RemoteGoodsMicro);
+            Assert.Equal(expectedClose.Accounting.Lines.ToArray(),observed.Accounting.Lines.ToArray());
+            Assert.Equal(expectedClose.NextAquaticHistory.Quotes.ToArray(),observed.NextAquaticHistory.Quotes.ToArray());
+        }
+        SuefAdaptivePerformanceAudit.Run("corridor_"+scenario+"_exact_loaded",()=>RunExact(restored),
+            x=>SameClose(close,x),x=>x.NextAquaticHistory.Quotes);
+        // Free-history comparison uses the identical real geometry and
+        // input demand, but actually sells goods through the water route.
+        var freeExact=RunExact(null);
+        Assert.True(freeExact.Market.RemoteGoodsMicro>0);
+        SuefAdaptivePerformanceAudit.Run("corridor_"+scenario+"_exact_free",()=>RunExact(null),
+            x=>SameClose(freeExact,x),x=>x.NextAquaticHistory.Quotes);
+        if(!extreme)
+        {
+            var freeLegacy=RunLegacy(null);
+            SameClose(freeExact,freeLegacy);
+            SuefAdaptivePerformanceAudit.Run("corridor_"+scenario+"_legacy_free",()=>RunLegacy(null),
+                x=>SameClose(freeLegacy,x),x=>x.NextAquaticHistory.Quotes);
+            SuefAdaptivePerformanceAudit.Run("corridor_"+scenario+"_legacy_loaded",()=>RunLegacy(restored),
+                x=>SameClose(close,x),x=>x.NextAquaticHistory.Quotes);
+        }
+        Console.WriteLine($"GA_ADAPTIVE_WORKLOAD scenario={scenario} loaded_remote={close.Market.RemoteGoodsMicro} free_remote={freeExact.Market.RemoteGoodsMicro} goods={close.Market.SoldGoodsMicro} vertices={sellerOpening.Graph.Locations.Count} links={sellerOpening.Graph.Links.Count}");
         if(extreme)
         {
             Assert.Equal(0UL,close.Market.RemoteGoodsMicro);
