@@ -60,6 +60,31 @@ public static class SuefGeometricProductiveArea
         return Scale-checked((int)(((hi-s)*(hi-s)*Scale+(hi-lo)*(hi-mid)-1)/((hi-lo)*(hi-mid))));
     }
 
+    // Reference-tile area budget shared with the same integer tangent
+    // projection used for dry production. Largest remainder closes 1e6.
+    internal static IReadOnlyDictionary<StrategicEdgeId,int[]> FaceAreaWeights(
+        StrategicTopology topology,StrategicSphericalGeometry geometry,StrategicCellId id)
+    {
+        var a=V.From(geometry.GetCell(id).Center);
+        var rows=topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value).Select(eid=>{
+            var e=topology.Edges[checked((int)eid.Value-1)];
+            var u=V.From(geometry.GetVertex(e.IncidentVertexIds[0]).Position);
+            var v=V.From(geometry.GetVertex(e.IncidentVertexIds[1]).Position);
+            return (Edge:eid,Weight:BigInteger.Abs(a.Dot((u*4-a*4).Cross(v-u))));
+        }).ToArray();
+        var total=rows.Aggregate(BigInteger.Zero,(s,r)=>s+4*r.Weight);
+        if(total<=0)throw new InvalidOperationException("Degenerate fan area.");
+        var parts=rows.SelectMany(r=>Enumerable.Range(0,4).Select(q=>{
+            var value=BigInteger.DivRem(r.Weight*Scale,total,out var rem);
+            return (r.Edge,Quarter:q,Value:(int)value,Remainder:rem);
+        })).ToArray();
+        var result=rows.ToDictionary(r=>r.Edge,_=>new int[4]);
+        foreach(var p in parts)result[p.Edge][p.Quarter]=p.Value;
+        foreach(var p in parts.OrderByDescending(p=>p.Remainder).ThenBy(p=>p.Edge.Value).ThenBy(p=>p.Quarter)
+            .Take(Scale-parts.Sum(p=>p.Value)))result[p.Edge][p.Quarter]++;
+        return result;
+    }
+
     public readonly record struct AreaReading(int WetMicro,int DryMicro,int CultivableMicro,int DrySlopeLossMicro);
 
     // Diagnostic only: the accepted equilibrium and land classification

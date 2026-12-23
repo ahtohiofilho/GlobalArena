@@ -91,6 +91,17 @@ public static class SuefTierRetentionFootprintLab
         }
 
         var spill=Footprints(basins.ToDictionary(p=>p.Key,p=>p.Value.LevelSumRaw));
+        var bands=SpillBands(topology,relief,geography,spill,lossCoefficient);
+        var balance=SuefTierWaterBalanceLab.Replay(graph,geography.Drainage,audit,bands);
+        var retained=Footprints(balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw));
+        return new(spill,retained,balance);
+    }
+
+    internal static IReadOnlyDictionary<int,IReadOnlyList<SuefLakeAreaBand>> SpillBands(
+        StrategicTopology topology,SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
+        IReadOnlyList<Footprint> spill,long lossCoefficient)
+    {
+        int I(StrategicCellId id)=>checked((int)id.Value-1);
         var bands=new Dictionary<int,IReadOnlyList<SuefLakeAreaBand>>();
         foreach(var group in spill.Where(r=>r.ConnectedCorners*2>=r.TotalCorners).GroupBy(r=>r.Basin))
         {
@@ -112,8 +123,7 @@ public static class SuefTierRetentionFootprintLab
             }
             bands.Add(group.Key,Array.AsReadOnly(rows.ToArray()));
         }
-        var balance=SuefTierWaterBalanceLab.Replay(graph,geography.Drainage,audit,bands);
-        var retained=Footprints(balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw));
-        return new(spill,retained,balance);
+        return bands;
     }
+
 }

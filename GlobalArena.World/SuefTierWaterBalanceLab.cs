@@ -15,14 +15,26 @@ public static class SuefTierWaterBalanceLab
         SuefSparseHydraulicJunctionLab.Result solution,SuefTierBasinContractLab.Audit audit,
         IReadOnlyDictionary<int,IReadOnlyList<SuefLakeAreaBand>> bands)
     {
-        ArgumentNullException.ThrowIfNull(graph);ArgumentNullException.ThrowIfNull(solution);
         ArgumentNullException.ThrowIfNull(audit);ArgumentNullException.ThrowIfNull(bands);
+        var ids=audit.Basins.Select(b=>b.Id).ToHashSet();
+        if(bands.Keys.Any(id=>!ids.Contains(id)))throw new ArgumentException("Unknown basin bands.");
+        return Replay(graph,solution,audit,(basin,supply)=>
+            SuefLakeEquilibrium.Solve(supply,basin.LevelSumRaw,
+                bands.TryGetValue(basin.Id,out var supplied)?supplied:Array.Empty<SuefLakeAreaBand>()));
+    }
+
+    // Same oriented drainage and conservation; only the basin area/loss
+    // evaluator varies in the detached hypsometry comparison.
+    internal static Result Replay(SuefSparseHydraulicJunctionLab.Graph graph,
+        SuefSparseHydraulicJunctionLab.Result solution,SuefTierBasinContractLab.Audit audit,
+        Func<SuefTierBasinContractLab.Basin,long,SuefLakeBalance> solve)
+    {
+        ArgumentNullException.ThrowIfNull(graph);ArgumentNullException.ThrowIfNull(solution);
+        ArgumentNullException.ThrowIfNull(audit);ArgumentNullException.ThrowIfNull(solve);
         var parent=solution.ParentLinks?.ToArray()??throw new ArgumentException("Missing initial escape paths.");
         int n=graph.Nodes.Count;
         var levels=solution.EscapeLevels;
         if(parent.Length!=n||levels.Count!=n||graph.Sources.Count!=n)throw new ArgumentException("Incomplete graph solution.");
-        var by= audit.Basins.ToDictionary(b=>b.Id);
-        if(bands.Keys.Any(id=>!by.ContainsKey(id)))throw new ArgumentException("Unknown basin bands.");
         var adjacent=Enumerable.Range(0,n).Select(_=>new List<(int To,int Link)>()).ToArray();
         for(int i=0;i<graph.Links.Count;i++)
         {
@@ -83,8 +95,7 @@ public static class SuefTierWaterBalanceLab
             long remaining=water[at];
             if(outlets.TryGetValue(at,out var basin))
             {
-                var rows=bands.TryGetValue(basin.Id,out var supplied)?supplied:Array.Empty<SuefLakeAreaBand>();
-                var balance=SuefLakeEquilibrium.Solve(remaining,basin.LevelSumRaw,rows);
+                var balance=solve(basin,remaining);
                 if(balance.OutletRaw+balance.LossRaw!=remaining)throw new InvalidOperationException("Unbalanced basin.");
                 balances.Add(new(basin.Id,balance));remaining=balance.OutletRaw;
                 loss=checked(loss+balance.LossRaw);
