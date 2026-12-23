@@ -642,7 +642,7 @@ public partial class SuefLab
                         Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
                         ownCorners[u]=Point(0,p.At(0));ownCorners[v]=Point(1,p.At(4));
                         Outline(u,ownCorners[u]);Outline(v,ownCorners[v]);
-                        SuefScopedRelief.LakeStage? Fringe(int q)=>
+                        SuefRetainedLakeFringe.LakeStage? Fringe(int q)=>
                             !water&&scopedRelief is not null&&scopedRelief.LakeFringe.TryGetValue(new(cid,eid,q),out var stage)?stage:null;
                         if(water)
                         {
