@@ -59,6 +59,8 @@ public sealed record FoundationMixedRouteAuditResult(CivilizationId Seller, stri
     public ulong CoastalScaleCargoMicro { get; init; }
     internal IReadOnlyList<SuefInteriorWaterTransit.Receipt> InteriorTransits {get;init;}=
         Array.Empty<SuefInteriorWaterTransit.Receipt>();
+    internal IReadOnlyList<SuefShorelineTransit.Receipt> ShorelineTransits {get;init;}=
+        Array.Empty<SuefShorelineTransit.Receipt>();
 }
 
 public sealed record FoundationAutonomyDeliveryEvidence(ulong DeliveryOrdinal,
@@ -158,8 +160,10 @@ public static class FoundationMixedRouteAuditor
             return new Input(d.DeliveryOrdinal,d.Commodity,d.CargoMicro,d.CargoUnitCode,
                 d.Origin,d.Destination,d.Route.Cost,(known,scales)=>ExactSteps(opening,d,known,scales));
         });
-        return WithInterior(AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
+        var result=WithInterior(AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
             inputs,graph.HasRiverBankTitle,exactMoney:true),opening.Interior);
+        return opening.Shoreline is { } shoreline?
+            result with {ShorelineTransits=shoreline.ReadReceipts(result.Deliveries)}:result;
     }
 
     private static IReadOnlyList<FoundationMixedDirectedStep> ExactSteps(SuefExactAutonomyOpening opening,
@@ -229,7 +233,9 @@ public static class FoundationMixedRouteAuditor
                         delta=measure.Distance;
                         additive=physical-new FoundationWideMoney(measure.FreeHalfMicro);
                         interior=opening.InteriorPrice(previous,at,step.To);
-                        var arrival=opening.Interior is not null&&at.Kind==FoundationMixedLocationKind.SeaTile&&
+                        var arrival=opening.Interior is not null&&
+                            (at.Kind==FoundationMixedLocationKind.SeaTile||
+                                (opening.TracksRiverArrival&&at.Kind==FoundationMixedLocationKind.RiverEdge))&&
                             step.To.Kind==FoundationMixedLocationKind.SeaTile?at:(FoundationMixedLocation?)null;
                         if(!visitedWater.Add((step.To,arrival)))
                             throw new InvalidOperationException("Repeated exact aquatic arrival.");
