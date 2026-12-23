@@ -435,8 +435,21 @@ internal sealed class SuefAquaticResourceScope
         var ports=_shorelineResources?_capabilities.Keys.Where(k=>k.Water.Kind==FoundationAquaticLocationKind.SeaTile)
             .Select(k=>(Access:k,Contact:_waterFreight.ReadNaturalPortContact(k)))
             .Where(p=>p.Contact is not null).ToDictionary(p=>p.Access,p=>p.Contact!):null;
+        Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.NaturalRiverContact>? directWet=null;
+        if(_shorelineResources&&book is not null)
+        {
+            directWet=new();
+            foreach(var link in graph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.Aquatic&&
+                FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B)))
+            {
+                var key=FoundationUniversalUseConsolidationPreview.MouthSea(link.A,link.B);
+                if(_shorelineContacts.ContainsKey((key.Primary,key.Secondary)))continue;
+                var contact=_waterFreight.ReadDirectWetRiverContact(new(key.Primary),new(key.Secondary));
+                if(contact is not null)directWet.Add((key.Primary,key.Secondary),contact);
+            }
+        }
         var shoreline=_shorelineResources&&book is not null?new SuefShorelineTransit(book,_shorelineContacts,
-            prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>(),ports):null;
+            prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>(),ports,directWet):null;
         return new(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law,
             RepriceScales(prior,penalty),rates,book,interior,measures,shoreline);
     }
