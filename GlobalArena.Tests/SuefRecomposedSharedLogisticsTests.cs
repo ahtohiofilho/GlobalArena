@@ -700,4 +700,65 @@ public sealed class SuefRecomposedSharedLogisticsTests
             Console.WriteLine($"GA_SHORELINE_SHARED river={choice.River.Value} water={choice.Water.Value} sellers={owners.Length} downstream={i==0} cargo={cargo} shared_load={row.ObservedCargoMicro} capacity={profile.FractionalReference.Value.Numerator}/{profile.FractionalReference.Value.Denominator} river_memory={restored.Memory[riverKey]} sea_memory={restored.Memory[seaKey]} surcharge={(i==0?row.ForwardExact:row.ReverseExact).Exact} restored_cost={route.Cost.Exact}");
         }
     }
+
+    [Fact]
+    public void CorrectedTerminalEdgeUpstreamHalfIsSharedEvenWithoutAdmittedMouth()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(20261223UL,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=40},
+            SuefPlanetMorphologyLab.Model.EllipticalMultiscale);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,
+            new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL));
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var provider=consumers.CreateAquaticAdmission().WaterFreight;
+        var policy=config.Rules.Cycle;
+        var owners=config.Roster.Civilizations.Take(2).ToArray();
+        var resources=provider.ShorelineResources();
+        // A physically existing upstream join; the first seller never
+        // receives an artificial route to the ocean.
+        var candidates=(from pair in resources.OrderBy(p=>p.Key.River)
+            where pair.Value.UpstreamCorrection.HasValue
+            let correction=pair.Value.UpstreamCorrection!.Value
+            let river=FoundationAquaticLocation.River(correction.Half.Edge)
+            from id in world.Topology.Vertices[checked((int)correction.Half.Endpoint.Value-1)].IncidentEdgeIds
+            where id!=correction.Half.Edge
+            let other=FoundationAquaticLocation.River(id)
+            let observedJoin=provider.ObserveJoin(river,other)
+            where observedJoin is not null&&observedJoin.RiverHalves.Contains(correction.Half)
+            select (River:river,Other:other,Water:FoundationAquaticLocation.Sea(new StrategicCellId(pair.Key.Water)),
+                Resource:pair.Value,Correction:correction)).ToArray();
+        Assert.NotEmpty(candidates);
+        var choice=candidates[0];
+        var half=choice.Correction.Half;
+        var key=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+            half.Edge.Value,half.Endpoint.Value);
+        var terminalKey=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.RiverHalfReach,
+            choice.Resource.Half.Edge.Value,choice.Resource.Half.Endpoint.Value);
+        SuefAquaticResourceScope Make(CivilizationId owner,bool experimental,bool admitMouth)
+        {
+            var links=new List<SuefAdmittedWaterLink>{new(choice.River,choice.Other)};
+            if(admitMouth)links.Add(new(choice.River,choice.Water));
+            return new(provider,Array.Empty<FoundationAquaticPortQuote>(),links,policy.Sensitivity,
+                policy.RiverReferenceFlowRaw,policy.RiverReferenceCargoMicro,policy.SeaLearningCargoMicro,
+                seller:owner,shorelineResources:experimental);
+        }
+        var old=new SuefAquaticResourceScope.Shared(new Dictionary<CivilizationId,SuefAquaticResourceScope>
+            {{owners[0],Make(owners[0],false,false)}});
+        var local=Make(owners[0],true,false);
+        var localShared=new SuefAquaticResourceScope.Shared(new Dictionary<CivilizationId,SuefAquaticResourceScope>{{owners[0],local}});
+        Assert.DoesNotContain(localShared.ReadProfiles(),p=>p.Resource==terminalKey);
+        var shared=new SuefAquaticResourceScope.Shared(new Dictionary<CivilizationId,SuefAquaticResourceScope>
+            {{owners[0],local},{owners[1],Make(owners[1],true,true)}});
+        var previous=Assert.Single(old.ReadProfiles(),p=>p.Resource==key);
+        var updated=Assert.Single(shared.ReadProfiles(),p=>p.Resource==key);
+        Assert.Equal(previous with {ForwardFreeHalfMicro=choice.Correction.Rate.DownstreamUnitCostMicro,
+            ReverseFreeHalfMicro=choice.Correction.Rate.UpstreamUnitCostMicro},updated);
+        Assert.Equal(updated,Assert.Single(localShared.ReadProfiles(),p=>p.Resource==key));
+        var terminal=Assert.Single(shared.ReadProfiles(),p=>p.Resource==terminalKey);
+        Assert.Equal(choice.Resource.Split.RiverDownHalfMicro,terminal.ForwardFreeHalfMicro);
+        Assert.Equal(choice.Resource.Split.RiverUpHalfMicro,terminal.ReverseFreeHalfMicro);
+        Assert.Equal(old.ReadProfiles().Select(p=>p.Resource).ToArray(),localShared.ReadProfiles().Select(p=>p.Resource).ToArray());
+        Console.WriteLine($"GA_TERMINAL_EDGE_CONSISTENCY river={half.Edge.Value} upstream={half.Endpoint.Value} old_down={previous.ForwardFreeHalfMicro} old_up={previous.ReverseFreeHalfMicro} corrected_down={updated.ForwardFreeHalfMicro} corrected_up={updated.ReverseFreeHalfMicro} terminal_down={terminal.ForwardFreeHalfMicro} terminal_up={terminal.ReverseFreeHalfMicro} unchanged_capacity={updated.NaturalReferenceCargoMicro}");
+    }
 }
