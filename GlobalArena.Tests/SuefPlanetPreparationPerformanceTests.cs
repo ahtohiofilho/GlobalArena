@@ -99,10 +99,13 @@ public sealed class SuefPlanetPreparationPerformanceTests
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
-        var topology=GoldbergStrategicTopologyGenerator.Generate(config.World.Physical);
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
-        var small=GoldbergStrategicTopologyGenerator.Generate(config.World.Regional);
-        var warm=StrategicSphericalGeometryGenerator.Generate(small);
+        // Use the existing public prepared-world geometry, outside all
+        // timed comparisons; the low-level generator is internal to World.
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var geometry=donor.PhysicalGeometry;
+        var small=donor.RegionalTopology;
+        var warm=donor.RegionalGeometry;
         foreach(bool fast in new[]{false,true})
             _=ExperimentalRandomMoisturePatchGenerator.GenerateForAudit(warm,104729UL,fast);
         foreach(ulong seed in new[]{104729UL,20261013UL,20261014UL})
