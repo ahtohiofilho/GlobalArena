@@ -758,4 +758,33 @@ public sealed class SuefGeometricTerrainTests
         Assert.Throws<ArgumentException>(()=>SuefMouthFullFanSection.SteepestDescent(100,
             new[]{shallowSteep with {RunMicro=0}}));
     }
+
+    [Fact]
+    public void SubmergedStripAddsOnlyMissingDepthInsidePhysicalFootprint()
+    {
+        var strip=new SuefSubmergedChannelCut.Strip(100,300,new[]{
+            new SuefSubmergedChannelCut.Knot(-100,0),new(0,2000),new(100,0)});
+        const long reference=1000;
+        var a=new SuefSubmergedChannelCut.Point(200,-200,0);
+        var b=new SuefSubmergedChannelCut.Point(200,200,0);
+        var section=SuefSubmergedChannelCut.Measure(strip,a,b,400,reference);
+        long expected=2*SuefGeometricWater.MeasureEffective(100,0,2000,reference).EffectiveWidthPico!.Value;
+        Assert.True(section.IntersectsChannel);
+        Assert.Equal(expected,section.AdditionalEffectivePico);
+        Assert.Equal(section,SuefSubmergedChannelCut.Measure(strip,b,a,400,reference));
+        var deep=SuefSubmergedChannelCut.Measure(strip,a with {DepthSumRaw=3000},
+            b with {DepthSumRaw=3000},400,reference);
+        Assert.True(deep.IntersectsChannel);
+        Assert.Equal(0L,deep.AdditionalEffectivePico);
+        var shallow=SuefSubmergedChannelCut.Measure(strip,a with {DepthSumRaw=1000},
+            b with {DepthSumRaw=1000},400,reference);
+        Assert.InRange(shallow.AdditionalEffectivePico,1L,expected-1);
+        var outside=SuefSubmergedChannelCut.Measure(strip,a with {AlongMicro=400},
+            b with {AlongMicro=400},400,reference);
+        Assert.False(outside.IntersectsChannel);
+        Assert.Equal(0L,outside.AdditionalEffectivePico);
+        var longitudinal=SuefSubmergedChannelCut.Measure(strip,new(0,0,0),new(400,0,0),400,reference);
+        Assert.Equal(SuefGeometricWater.MeasureEffective(200,2000,2000,reference).EffectiveWidthPico!.Value,
+            longitudinal.AdditionalEffectivePico);
+    }
 }
