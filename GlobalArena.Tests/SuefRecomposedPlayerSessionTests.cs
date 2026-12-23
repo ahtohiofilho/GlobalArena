@@ -170,4 +170,51 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Same(source.Genesis,source.Current);
         Console.WriteLine($"GA_FAULT_PLAYER revision={after.Snapshot.Turn} disclosed={after.Snapshot.Tiles.Count} workers={after.Snapshot.Workers.Count}");
     }
+
+    [Fact]
+    public void CalibratedShorelineStartupUsesAcceptedCivilianHostAndPlayerOrders()
+    {
+        // Same startup path as the Godot civilian preview, including
+        // real founders, maintenance, growth and collective discovery.
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        const int budget=12;
+        var requests=config.Roster.Civilizations.Where(o=>o!=config.Human)
+            .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
+                budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
+                EnableConversion:true)).ToArray();
+        var host=config.StartRecomposedCivilian(SuefPlanetMorphologyLab.Model.CurrentParent,true,100_000,
+            new(requests,budget),calibratedShoreline:true);
+        var player=new SuefRecomposedPlayerSession(host);
+        var none=Array.Empty<SuefFounderStep>();
+        void Check(ulong turn)
+        {
+            var current=host.Current;
+            Assert.Equal(turn,current.State.Revision);
+            Assert.True(current.Close.Economic.Policy.ExactCivilianMarket);
+            Assert.True(current.Close.Economic.Policy.ExperimentalShorelineMarket);
+            Assert.True(current.Close.Economic.History.ShorelineResources);
+            Assert.NotNull(current.Maintenance);
+            Assert.NotNull(current.Nutrition);
+            var market=current.Close.Economic.Result.Market;
+            Assert.Equal(current.Close.Physical.Calendar.TotalProductionMicro,market.SoldGoodsMicro);
+            Assert.Equal(market.GrossScaled,market.FreightScaled+market.TreasuryCreditScaled);
+            Assert.Equal(current.Hash,player.Read().OpeningHash);
+            Assert.Equal(turn,player.Map(1).Turn);
+            Assert.False(player.Map(1).GeographyReview);
+            Assert.Null(player.Map(1).FaultReview);
+            Console.WriteLine($"GA_SHORELINE_PLAYER turn={turn} workers={current.State.Workers.Workers.Count} production={market.SoldGoodsMicro} remote={market.RemoteGoodsMicro} treasury={market.TreasuryCreditScaled} disclosed={player.Read().Snapshot.Tiles.Count} exact=true shoreline=true");
+        }
+        Check(1UL);
+        var before=player.Read();
+        var worker=Assert.Single(before.Snapshot.Workers);
+        var conversion=player.ConversionChoices(worker.Worker).First();
+        var next=player.Submit(before.OpeningHash,none,conversion:conversion);
+        Assert.Equal(conversion.Commodity,Assert.Single(next.Snapshot.Workers).Commodity);
+        Check(2UL);
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(before.OpeningHash,none));
+        Assert.Same(next,player.Read());
+        player.Submit(next.OpeningHash,none);
+        Check(3UL);
+    }
 }

@@ -39,6 +39,13 @@ public partial class SuefLab
             throw new ArgumentException("Select a named morphology.");
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,true,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
+        bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
+        if(shoreline&&System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is { } landText)
+        {
+            int land=int.Parse(landText,System.Globalization.CultureInfo.InvariantCulture);
+            if(land is <1 or >99)throw new ArgumentOutOfRangeException(nameof(land));
+            config=config with {World=config.World with {LandTargetPercent=land}};
+        }
         // Explicit laboratory scheduling policy; reuse the previous
         // 100k funding trial, not a new capital or productivity law.
         const int budget=12;
@@ -46,15 +53,19 @@ public partial class SuefLab
             .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
                 budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
                 EnableConversion:true)).ToArray();
-        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget));
+        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline);
+        if(shoreline&&(!host.Current.Close.Economic.Policy.ExperimentalShorelineMarket||
+            !host.Current.Close.Economic.History.ShorelineResources))
+            throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
         _civilian=new(host);
         long kernelMs=clock.ElapsedMilliseconds;
-        GetWindow().Title=$"GLOBAL ARENA — Recomputed civilian preview | {model} | {seed}";
+        GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}";
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
         _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
+        if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
     }
 
