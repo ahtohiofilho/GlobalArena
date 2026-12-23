@@ -517,6 +517,32 @@ public sealed class SuefRecomposedSharedLogisticsTests
         var riverAt=FoundationAquaticLocation.River(choice.River);
         var waterAt=FoundationAquaticLocation.Sea(choice.Water);
         var exitAt=FoundationAquaticLocation.Sea(choice.Exit);
+        if(throughOcean)
+        {
+            var riverLocation=FoundationMixedLocation.Water(riverAt);
+            var waterLocation=FoundationMixedLocation.Water(waterAt);
+            var exitLocation=FoundationMixedLocation.Water(exitAt);
+            var witness=new SuefShorelineTransit(book,
+                new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>
+                    {{(choice.River.Value,choice.Water.Value),choice.Resource}},
+                Array.Empty<FoundationLogisticsResourceQuote>());
+            Assert.True(witness.Allows(riverLocation,waterLocation,exitLocation));
+            Assert.True(witness.Allows(exitLocation,waterLocation,riverLocation));
+            Assert.False(witness.Allows(riverLocation,waterLocation,riverLocation));
+            Assert.Equal(default(FoundationWideMoney),witness.Price(riverLocation,waterLocation,exitLocation));
+            var absent=new SuefShorelineTransit(book,
+                new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>(),
+                Array.Empty<FoundationLogisticsResourceQuote>());
+            Assert.False(absent.Allows(riverLocation,waterLocation,exitLocation));
+            Assert.False(absent.Allows(exitLocation,waterLocation,riverLocation));
+            var dry=new SuefShorelineTransit(book,
+                new Dictionary<(ulong,ulong),SuefPreparedAquaticFreight.ShorelineResource>
+                    {{(choice.River.Value,choice.Water.Value),choice.Resource with
+                        {NaturalContacts=choice.Resource.NaturalContacts.ToDictionary(p=>p.Key,p=>0L)}}},
+                Array.Empty<FoundationLogisticsResourceQuote>());
+            Assert.False(dry.Allows(riverLocation,waterLocation,exitLocation));
+            Assert.False(dry.Allows(exitLocation,waterLocation,riverLocation));
+        }
         var bankPort=new FoundationAquaticPortQuote(new(choice.Bank.Cell,riverAt),choice.Bank.Rate,
             config.Rules.Logistics.Construction.CoastBaseCostMoneyMicro,config.Rules.Logistics.CoastCargo);
         var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
