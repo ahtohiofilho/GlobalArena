@@ -628,4 +628,33 @@ public sealed class SuefGeometricTerrainTests
         Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.Quote(partition with {ExposedRunMicro=300_000},
             approach,before,edge,mouth,25_000));
     }
+
+    [Fact]
+    public void MouthTransverseBankRemovesLongitudinalSlope()
+    {
+        // Orthogonal tangent axes, corner vector x, neighbor y.
+        // Quarter point is 3/4 x + 1/4 y. At lambda=1/2
+        // the perpendicular ray hits the center-neighbor quarter ray
+        // at barycentric t=2/3. Length=radius/6 exactly.
+        var center=new SphericalPoint3(0,0,1);
+        var corner=new SphericalPoint3(1,0,0);
+        var neighbor=new SphericalPoint3(0,1,0);
+        var flat=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,900,1,2);
+        Assert.Equal(7_272_727L,flat.RunMicro);
+        Assert.Equal(0L,flat.RiseRaw);
+        var raised=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,1200,1,2);
+        Assert.Equal(flat.RunMicro,raised.RunMicro);
+        Assert.Equal(200L,raised.RiseRaw);
+        var lowered=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,600,1,2);
+        Assert.Equal(-200L,lowered.RiseRaw);
+        var mirrored=SuefMouthTransverseGeometry.MeasureBank(center,corner,new(0,-1,0),0,1200,1200,1,2);
+        Assert.Equal(raised,mirrored);
+        // Near the original corner the limiting boundary switches to
+        // the outside edge instead of the other radial ray.
+        var near=SuefMouthTransverseGeometry.MeasureBank(center,corner,neighbor,0,1200,1200,9,10);
+        Assert.Equal(4_363_636L,near.RunMicro);
+        Assert.Equal(120L,near.RiseRaw);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefMouthTransverseGeometry.MeasureBank(
+            center,corner,neighbor,0,1200,1200,1,1));
+    }
 }
