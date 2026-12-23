@@ -50,13 +50,22 @@ internal readonly struct FoundationWideMoney : IComparable<FoundationWideMoney>,
         if(value<=(BigInteger)UInt128.MaxValue){this=new FoundationWideMoney((UInt128)value);return;}
         _small=0;_medium=0;_large=value;Tier=2;
     }
-    internal static FoundationWideMoney From(BigInteger value)=>new(value);
+    internal static FoundationWideMoney From(BigInteger value)
+    {
+        var result=new FoundationWideMoney(value);
+        FoundationAdaptiveMoneyDiagnostics.Observe(FoundationAdaptiveMoneyDiagnostics.Operation.Import,result.Tier,result.Tier);
+        return result;
+    }
     internal BigInteger Exact=>Tier switch {0=>new BigInteger(_small),1=>(BigInteger)_medium,_=>_large};
     private UInt128 Compact=>Tier==0?_small:_medium;
     internal ulong ToUInt64()=>Tier==0?_small:throw new OverflowException("Money exceeds legacy micro-unit domain.");
     public int CompareTo(FoundationWideMoney other)
-        =>Tier!=other.Tier?Tier.CompareTo(other.Tier):
+    {
+        byte tier=Math.Max(Tier,other.Tier);
+        FoundationAdaptiveMoneyDiagnostics.Observe(FoundationAdaptiveMoneyDiagnostics.Operation.Compare,tier,tier);
+        return Tier!=other.Tier?Tier.CompareTo(other.Tier):
             Tier==2?_large.CompareTo(other._large):Compact.CompareTo(other.Compact);
+    }
     public bool Equals(FoundationWideMoney other)=>CompareTo(other)==0;
     public override bool Equals(object? obj)=>obj is FoundationWideMoney value&&Equals(value);
     public override int GetHashCode()=>Tier switch {0=>HashCode.Combine(Tier,_small),1=>HashCode.Combine(Tier,_medium),_=>HashCode.Combine(Tier,_large)};
@@ -66,21 +75,32 @@ internal readonly struct FoundationWideMoney : IComparable<FoundationWideMoney>,
     public static bool operator >(FoundationWideMoney a,FoundationWideMoney b)=>a.CompareTo(b)>0;
     public static FoundationWideMoney operator +(FoundationWideMoney a,FoundationWideMoney b)
     {
-        if(a.Tier==0&&b.Tier==0&&ulong.MaxValue-a._small>=b._small)return new(a._small+b._small);
-        if(a.Tier<2&&b.Tier<2&&UInt128.MaxValue-a.Compact>=b.Compact)return new(a.Compact+b.Compact);
-        return From(a.Exact+b.Exact);
+        FoundationWideMoney result;
+        if(a.Tier==0&&b.Tier==0&&ulong.MaxValue-a._small>=b._small)result=new(a._small+b._small);
+        else if(a.Tier<2&&b.Tier<2&&UInt128.MaxValue-a.Compact>=b.Compact)result=new(a.Compact+b.Compact);
+        else result=new(a.Exact+b.Exact);
+        FoundationAdaptiveMoneyDiagnostics.Observe(FoundationAdaptiveMoneyDiagnostics.Operation.Add,Math.Max(a.Tier,b.Tier),result.Tier);
+        return result;
     }
     public static FoundationWideMoney operator -(FoundationWideMoney a,FoundationWideMoney b)
     {
         if(a<b)throw new ArgumentOutOfRangeException(nameof(b),"Unsigned money cannot be negative.");
-        return a.Tier<2?new(a.Compact-b.Compact):From(a.Exact-b.Exact);
+        var result=a.Tier<2?new FoundationWideMoney(a.Compact-b.Compact):new FoundationWideMoney(a.Exact-b.Exact);
+        FoundationAdaptiveMoneyDiagnostics.Observe(FoundationAdaptiveMoneyDiagnostics.Operation.Subtract,Math.Max(a.Tier,b.Tier),result.Tier);
+        return result;
     }
     internal FoundationWideMoney CeilingDivide(uint divisor)
     {
         if(divisor==0)throw new ArgumentOutOfRangeException(nameof(divisor));
-        if(Tier<2)return new(Compact/divisor+(Compact%divisor==0?0U:1U));
-        BigInteger q=BigInteger.DivRem(_large,divisor,out var remainder);
-        return From(q+(remainder.IsZero?BigInteger.Zero:BigInteger.One));
+        FoundationWideMoney result;
+        if(Tier<2)result=new(Compact/divisor+(Compact%divisor==0?0U:1U));
+        else
+        {
+            BigInteger q=BigInteger.DivRem(_large,divisor,out var remainder);
+            result=new(q+(remainder.IsZero?BigInteger.Zero:BigInteger.One));
+        }
+        FoundationAdaptiveMoneyDiagnostics.Observe(FoundationAdaptiveMoneyDiagnostics.Operation.Divide,Tier,result.Tier);
+        return result;
     }
     internal static FoundationWideMoney Relax(FoundationWideMoney current,FoundationWideMoney target,uint divisor)
     {
