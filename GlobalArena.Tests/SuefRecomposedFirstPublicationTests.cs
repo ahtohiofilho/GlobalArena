@@ -198,16 +198,19 @@ public sealed class SuefRecomposedFirstPublicationTests
     }
 
 
-    [Fact]
-    public void ActualWorkerShoreMarketsExerciseExactAquaticPublicationAndReplay()
+    [Theory]
+    [InlineData(104729UL,35,SuefPlanetMorphologyLab.Model.CurrentParent,3,5)]
+    [InlineData(65537UL,35,SuefPlanetMorphologyLab.Model.IslandChains,3,5)]
+    [InlineData(20261223UL,40,SuefPlanetMorphologyLab.Model.EllipticalMultiscale,12,20)]
+    public void ActualWorkerShoreMarketsExerciseExactAquaticPublicationAndReplay(
+        ulong seed,int landTarget,SuefPlanetMorphologyLab.Model model,int leftWorkers,int rightWorkers)
     {
         // Detached larger census: real land and natural crop quotes,
         // existing demand, nutrition, taxes, and prior-work port rules.
         // Do not import routes, capital, money, knowledge or market lots.
-        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,2,continuousGeography:true,
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,2,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
-        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
-            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=landTarget},model);
         var world=SuefPreparedFaultWorld.Prepare(donor,true,
             new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL));
         var rules=config.Rules;
@@ -256,8 +259,8 @@ public sealed class SuefRecomposedFirstPublicationTests
                 workers.Add(new(new PhysicalWorkerId((ulong)workers.Count+1),civilization,Region(at),item,output,
                     PhysicalWorkerActivity.Producing,1_000_000U,Tile(at),PhysicalWorkerOccupation.Agriculture));
         }
-        Add(owner,pair.Left,pair.LeftCrop.Item,pair.LeftCrop.Output,3);
-        Add(owner,pair.Right,pair.RightCrop.Item,pair.RightCrop.Output,5);
+        Add(owner,pair.Left,pair.LeftCrop.Item,pair.LeftCrop.Output,leftWorkers);
+        Add(owner,pair.Right,pair.RightCrop.Item,pair.RightCrop.Output,rightWorkers);
         // The existing candidate factory requires at least two civilizations.
         // Place the second's real agricultural worker outside both shore
         // observation rings, with a disjoint ring of its own.
@@ -284,6 +287,9 @@ public sealed class SuefRecomposedFirstPublicationTests
             Assert.Equal(x.Market.RemoteGoodsMicro,y.Market.RemoteGoodsMicro);
             Assert.Equal(a.State.Treasury.Accounts.ToArray(),b.State.Treasury.Accounts.ToArray());
             Assert.Equal(y.Market.GrossScaled,y.Market.FreightScaled+y.Market.TreasuryCreditScaled);
+            Assert.Equal(x.Market.MarketTotals.ToArray(),y.Market.MarketTotals.ToArray());
+            Assert.Equal(x.NextAquaticHistory.Quotes.ToArray(),y.NextAquaticHistory.Quotes.ToArray());
+            Assert.Equal(a.Nutrition!.Records.ToArray(),b.Nutrition!.Records.ToArray());
             Assert.Equal(y.Market.SoldGoodsMicro,b.Close.Physical.Calendar.TotalProductionMicro);
             Assert.All(y.Market.Sales,s=>Assert.NotNull(s.ExactAutonomyRoute));
         }
@@ -298,27 +304,60 @@ public sealed class SuefRecomposedFirstPublicationTests
             exactPolicy.AutonomyLaw,restored,exactPolicy.PenaltyMicro);
         var seller=opening.Sellers[owner];
         var route=seller.FindKnownRoutes(seller.CreateSearch(),pair.Left,new[]{pair.Right})[pair.Right];
-        Console.WriteLine($"GA_WORKER_AQUATIC_OPENING owner={owner.Value} isolated={isolated.Key.Value} ports={seller.Graph.Links.Count(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)} route={route is not null}");
+        Console.WriteLine($"GA_WORKER_AQUATIC_OPENING seed={seed} model={model} owner={owner.Value} isolated={isolated.Key.Value} ports={seller.Graph.Links.Count(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)} route={route is not null} cost_half_micro={route?.Cost.Exact}");
+        Assert.NotNull(route);
         var legacyNext=legacy.Advance(commands);
         var next=exact.Advance(commands);
         Compare(legacyNext,next);
-        var market=next.Close.Economic.Result.Market;
-        var aquatic=market.Sales.Where(s=>s.Source!=s.Destination&&
-            s.Route.Links.Any(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)).ToArray();
-        ulong aquaticGoods=aquatic.Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
-        Console.WriteLine($"GA_WORKER_AQUATIC_HOLDOUT seed=104729 workers={workers.Count} left={pair.Left.Value} right={pair.Right.Value} water={pair.Water.Value} first_remote={exact.Close.Economic.Result.Market.RemoteGoodsMicro} second_remote={market.RemoteGoodsMicro} aquatic_goods={aquaticGoods} sales={market.Sales.Count} sold={market.SoldGoodsMicro}");
-        Assert.True(aquaticGoods>0,"Actual prior worker activity must support positive aquatic trade, not just hypothetical route availability.");
-        Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+        ulong ReadTrade(SuefRecomposedFirstPublication publication)
+        {
+            var result=publication.Close.Economic.Result;
+            var market=result.Market;
+            var aquatic=market.Sales.Where(s=>s.Source!=s.Destination&&
+                s.Route.Links.Any(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)).ToArray();
+            ulong aquaticGoods=aquatic.Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
+            Assert.Equal(market.RemoteGoodsMicro,aquaticGoods);
+            var quotes=result.NextAquaticHistory.Quotes;
+            var loaded=quotes.Where(q=>q.ObservedCargoMicro>0).ToArray();
+            Console.WriteLine($"GA_WORKER_AQUATIC_HOLDOUT seed={seed} model={model} land={landTarget} turn={publication.State.Revision} workers={workers.Count} left={pair.Left.Value} right={pair.Right.Value} water={pair.Water.Value} remote={market.RemoteGoodsMicro} aquatic_goods={aquaticGoods} sales={market.Sales.Count} sold={market.SoldGoodsMicro} gross={market.GrossScaled} freight={market.FreightScaled} treasury={market.TreasuryCreditScaled} loaded_resources={loaded.Length} surcharged={quotes.Count(q=>q.HasSurcharge)} wide={quotes.Count(q=>q.RequiresWideRate)}");
+            foreach(var group in loaded.GroupBy(q=>q.Profile.Resource.Kind))
+            {
+                var peak=group.OrderByDescending(q=>q.ObservedCargoMicro).First();
+                Console.WriteLine($"GA_WORKER_AQUATIC_LOAD seed={seed} model={model} turn={publication.State.Revision} kind={group.Key} resources={group.Count()} peak_load={peak.ObservedCargoMicro} peak_reference_ceil={peak.Profile.NaturalReferenceCargoMicro} exact_capacity={peak.Profile.FractionalReference?.Numerator}/{peak.Profile.FractionalReference?.Denominator} forward_surcharge={peak.ForwardExact.Exact} reverse_surcharge={peak.ReverseExact.Exact}");
+            }
+            return aquaticGoods;
+        }
+        ulong secondGoods=ReadTrade(next);
+        // Preserve the original positive-trade regression. In a new
+        // holdout an economically rejected voyage is a valid observation,
+        // not a reason to alter the physical or monetary law.
+        if(seed==104729UL)Assert.True(secondGoods>0);
         Assert.Equal(next.Hash,exact.Advance(commands).Hash);
+        var legacyThird=legacyNext.Advance(commands);
+        var third=next.Advance(commands);
+        Compare(legacyThird,third);
+        _=ReadTrade(third);
+        Assert.Equal(third.Hash,next.Advance(commands).Hash);
+        if(leftWorkers==12)
+        {
+            // Measure the same actual congested worker-derived opening,
+            // not the previous synthetic sale lots or empty remote graph.
+            SuefAdaptivePerformanceAudit.Run("worker_holdout_large_legacy_third",()=>legacyNext.Advance(commands),
+                x=>Assert.Equal(legacyThird.Hash,x.Hash),x=>x.Close.Economic.Result.NextAquaticHistory.Quotes);
+            SuefAdaptivePerformanceAudit.Run("worker_holdout_large_exact_third",()=>next.Advance(commands),
+                x=>Assert.Equal(third.Hash,x.Hash),x=>x.Close.Economic.Result.NextAquaticHistory.Quotes);
+        }
         using var archive=new MemoryStream();
-        SuefExactCivilianReplayArchive.Write(archive,next);
+        SuefExactCivilianReplayArchive.Write(archive,third);
         archive.Position=0;
         var independent=SuefNewGame.ComposeFaultExploration(consumers,placement,config.Roster,rules.Nutrition);
         var replay=SuefExactCivilianReplayArchive.Read(archive,independent,time,provider,rules.Settlement,exactPolicy);
-        Assert.Equal(next.Hash,replay.Hash);
-        Assert.Equal(next.State.Treasury.Accounts.ToArray(),replay.State.Treasury.Accounts.ToArray());
-        Assert.Equal(next.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+        Assert.Equal(third.Hash,replay.Hash);
+        Assert.Equal(third.State.Treasury.Accounts.ToArray(),replay.State.Treasury.Accounts.ToArray());
+        Assert.Equal(third.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
             replay.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+        Assert.Equal(third.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+            replay.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
         Assert.Same(genesis,source.Current);
         Assert.False(genesis.Treasury.IsInitialized);
     }
