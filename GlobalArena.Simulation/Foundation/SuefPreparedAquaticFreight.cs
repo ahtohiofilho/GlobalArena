@@ -215,6 +215,43 @@ public sealed class SuefPreparedAquaticFreight
         return result;
     }
 
+    internal sealed record ShorelineResource(SuefMouthDirectionalWork.ShorelineSplit Split,
+        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density);
+
+    // Reuse the existing terminal half identity only when every possible
+    // join using that half is this one physical mouth. This is a global
+    // physical check, independent of a seller's revealed graph.
+    internal IReadOnlyDictionary<(ulong River,ulong Water),ShorelineResource> ShorelineResources()
+    {
+        var result=new Dictionary<(ulong,ulong),ShorelineResource>();
+        if(_faultWorld is not {CalibratedAquatic:{ } calibration} world||_faultQuotes is not { } fault)
+            return result;
+        var splits=ShorelineSplits();
+        foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
+        {
+            var key=(terminal.Edge.Value,terminal.Water.Value);
+            if(!splits.TryGetValue(key,out var split))continue;
+            var reach=fault.Reaches[terminal.Edge];
+            var half=new FoundationRiverHalfReachKey(terminal.Edge,reach.ToVertex);
+            var river=FoundationAquaticLocation.River(terminal.Edge);
+            var water=FoundationAquaticLocation.Sea(terminal.Water);
+            if(fault.ObserveJoin(river,water) is not { } join||!join.RiverHalves.Contains(half))continue;
+            var vertex=world.Topology.Vertices[checked((int)reach.ToVertex.Value-1)];
+            var other=vertex.IncidentEdgeIds.Select(FoundationAquaticLocation.River)
+                .Concat(vertex.IncidentCellIds.Select(FoundationAquaticLocation.Sea))
+                .Any(at=>at!=river&&at!=water&&fault.ObserveJoin(river,at) is { } j&&j.RiverHalves.Contains(half));
+            if(other)continue;
+            var sections=world.RiverSections!;
+            var samples=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
+            if(samples.Any(s=>s.Incision is null))continue;
+            long width=Math.Min(sections.Reaches[terminal.Link].Limiting.Section.EffectiveWidthPico!.Value,
+                samples.Min(s=>s.Incision!.Section.EffectiveWidthPico!.Value));
+            if(width<=0)continue;
+            result.Add(key,new(split,half,width,calibration.CargoPerGaWidth));
+        }
+        return result;
+    }
+
     // Commercial-only pilot: preserve the legacy nautical clock and
     // individual military quote. The calibrated physical preparation
     // binds both dimensions and the universal cargo-density reference.
