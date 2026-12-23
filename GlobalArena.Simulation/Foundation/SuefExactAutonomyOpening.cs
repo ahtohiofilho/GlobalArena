@@ -17,6 +17,7 @@ internal sealed class SuefExactAutonomyOpening
     private readonly Dictionary<FoundationAquaticBankAccess,ulong> _capabilities;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _stops;
     private readonly Dictionary<(FoundationMixedLocation From,FoundationMixedLocation To),FoundationWideMoney> _rates;
+    private readonly HashSet<StrategicCellId> _ground;
     private readonly ulong _reference;
     private readonly FoundationMaritimeAutonomyLaw _law;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
@@ -33,6 +34,8 @@ internal sealed class SuefExactAutonomyOpening
         _reference=reference;_law=law;_capabilities=capabilities.ToDictionary(p=>p.Key,p=>p.Value);
         _stops=stops.ToDictionary(s=>s.Access);_rates=rates.ToDictionary(p=>p.Key,p=>p.Value);
         _interiorPrice=interiorPrice;
+        _ground=graph.Locations.Where(n=>n.Kind==FoundationMixedLocationKind.GroundTile)
+            .Select(n=>new StrategicCellId(n.Ordinal)).ToHashSet();
     }
 
     internal ulong Capability(FoundationAquaticBankAccess access)
@@ -47,6 +50,22 @@ internal sealed class SuefExactAutonomyOpening
         =>Interior is null||Interior.Allows(previous,at,next);
     internal FoundationWideMoney InteriorPrice(FoundationMixedLocation? previous,FoundationMixedLocation at,FoundationMixedLocation next)
         =>_interiorPrice?.Invoke(previous,at,next)??default;
+
+    // Same knowledge boundary as SuefAutonomyOpening.FindKnownRoutes.
+    // Global demand can name markets outside this seller's revealed graph.
+    // These targets have no available quote, not an invalid search origin.
+    // Keep the low-level frontier strict and never add unknown endpoints.
+    internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindKnownRoutes(
+        FoundationDirectAutonomyRoutePreview search,StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        ArgumentNullException.ThrowIfNull(destinations);
+        if(!_ground.Contains(origin))throw new ArgumentException("Unknown detached origin.",nameof(origin));
+        var targets=destinations.Distinct().ToArray();
+        var found=search.FindExactRoutes(origin,targets.Where(_ground.Contains));
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?>(
+            targets.ToDictionary(t=>t,t=>found.GetValueOrDefault(t)));
+    }
 
     internal FoundationDirectAutonomyRoutePreview CreateSearch()
         =>new(Graph.Locations,Graph.Links,_capabilities.Keys.ToHashSet(),true,SeaReference,Capability,
