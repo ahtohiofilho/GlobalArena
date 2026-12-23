@@ -74,6 +74,8 @@ public sealed class SuefRecomposedFirstPublicationTests
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        long prepBytes=GC.GetAllocatedBytesForCurrentThread();
+        long prepStart=System.Diagnostics.Stopwatch.GetTimestamp();
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
             SuefPlanetMorphologyLab.Model.CurrentParent);
         var world=SuefPreparedFaultWorld.Prepare(donor,true,
@@ -83,6 +85,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
         var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
         var provider=consumers.CreateCalendarProvider();
+        Console.WriteLine($"GA_ADAPTIVE_STARTUP seed=104729 physical=48 calibrated=true prepare_us={(long)System.Diagnostics.Stopwatch.GetElapsedTime(prepStart).TotalMicroseconds} thread_alloc_bytes={GC.GetAllocatedBytesForCurrentThread()-prepBytes} sample=1");
         var genesis=source.Current;
         var policy=rules.Cycle with {ExactCivilianMarket=true};
         var time=rules.Time with {PhysicalGroundEffort=true};
@@ -97,6 +100,25 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.NotEqual(conventional.Hash,first.Hash);
         var second=first.Advance(commands);
         var replay=first.Advance(commands);
+        var legacySecond=conventional.Advance(commands);
+        void SamePublication(SuefRecomposedFirstPublication expected,SuefRecomposedFirstPublication actual)
+        {
+            Assert.Equal(expected.Hash,actual.Hash);
+            Assert.Equal(expected.Close.Economic.Result.Accounting.Lines.ToArray(),actual.Close.Economic.Result.Accounting.Lines.ToArray());
+        }
+        IEnumerable<FoundationLogisticsResourceQuote> Quotes(SuefRecomposedFirstPublication publication)
+            =>publication.Close.Economic.Result.NextAquaticHistory.Quotes;
+        SuefAdaptivePerformanceAudit.Run("workers_legacy_first",
+            ()=>SuefRecomposedFirstPublication.Publish(source,commands,time,provider,rules.Settlement,rules.Cycle),
+            x=>SamePublication(conventional,x),Quotes);
+        SuefAdaptivePerformanceAudit.Run("workers_exact_first",
+            ()=>SuefRecomposedFirstPublication.Publish(source,commands,time,provider,rules.Settlement,policy),
+            x=>SamePublication(first,x),Quotes);
+        SuefAdaptivePerformanceAudit.Run("workers_legacy_second",()=>conventional.Advance(commands),
+            x=>SamePublication(legacySecond,x),Quotes);
+        SuefAdaptivePerformanceAudit.Run("workers_exact_second",()=>first.Advance(commands),
+            x=>SamePublication(second,x),Quotes);
+        Assert.Equal(legacySecond.Close.Economic.Result.Accounting.Lines.ToArray(),second.Close.Economic.Result.Accounting.Lines.ToArray());
         Assert.Equal(second.Hash,replay.Hash);
         Assert.Equal(second.State.SuefEconomicCloseDigest,replay.State.SuefEconomicCloseDigest);
         Assert.Equal(first.Hash,new CanonicalWorldStateHasher().Compute(first.Fork().Current));
