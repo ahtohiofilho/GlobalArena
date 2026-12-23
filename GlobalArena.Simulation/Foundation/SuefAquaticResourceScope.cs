@@ -32,6 +32,7 @@ internal sealed class SuefAquaticResourceScope
     private readonly HashSet<FoundationAquaticBankAccess> _ownActivatedPorts=new();
     private readonly SuefPreparedAquaticFreight _waterFreight;
     private readonly bool _shorelineResources;
+    internal bool UsesShorelineResources=>_shorelineResources;
     private readonly Dictionary<FoundationUseConsolidationKey,FoundationDirectAutonomyRoutePreview.SeaMeasure> _shorelineMeasures=new();
     internal SuefInteriorWaterTransit? Interior=>_waterFreight.Interior;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
