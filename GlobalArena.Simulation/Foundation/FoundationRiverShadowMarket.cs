@@ -730,7 +730,7 @@ public static class FoundationRiverShadowMarket
                     {
                         using var measurement=FoundationTurnProfiler.Measure("market_route_search");
                         var targets=targetsByOrigin![(lot.Owner,lot.Tile)];
-                        var found=exactSearch[lot.Owner].FindExactRoutes(lot.Tile.FineStrategicCellId,
+                        var found=suefExact![lot.Owner].FindKnownRoutes(exactSearch[lot.Owner],lot.Tile.FineStrategicCellId,
                             targets.Select(t=>t.FineStrategicCellId));
                         foreach(var target in targets)
                         {
