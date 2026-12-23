@@ -97,7 +97,7 @@ public sealed class SuefRecomposedPlayerSessionTests
             world.Geography.Graph.Nodes[reachRow.Flow.From].Vertex,terminal.Vertex,
             reachRow.Flow.Raw,reachRow.Role){Bank=world.Geography.Graph.Links[terminal.Link].Bank};
         var banksKnown=world.Topology.Edges[checked((int)terminal.Edge.Value-1)].IncidentCellIds.ToHashSet();
-        Assert.False(banksKnown.Contains(terminal.Water));
+        Assert.DoesNotContain(terminal.Water,banksKnown);
         Assert.Null(cartography.ProjectMouth(mouthRiver,banksKnown).Mouth);
         var allKnown=banksKnown.Append(terminal.Water).ToHashSet();
         var projected=cartography.ProjectMouth(mouthRiver,allKnown);
