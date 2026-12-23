@@ -341,6 +341,20 @@ public partial class SuefLab
             var local=ReliefPresentation();
             if(local.Tiles.Count==0||local.Tiles.Count>=DisplayMap.Tiles.Count)
                 throw new InvalidOperationException("Full review lacks bounded tactical relief.");
+            var reviewFocus=_navigation.Center(NorthAxis);
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED") is null or "104729" &&
+                System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL") is null or "CurrentParent" &&
+                System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is null or "35")
+            {
+                var ice=new StrategicCellId(20822);var land=new StrategicCellId(20823);
+                var target=DisplayMap.Tiles.Single(t=>t.State.Tile.FineStrategicCellId==land);
+                _navigation.SetCenter(V(target.Center),NorthAxis);
+                ReliefPresentation();
+                int fringeFaces=_playerRelief!.VerifyLakeFringeMesh(ice,land,new StrategicEdgeId(62741));
+                _navigation.SetCenter(reviewFocus,NorthAxis);
+                ReliefPresentation();
+                GD.Print($"GA_SUEF_LAKE_FRINGE_PASS ice=20822 land=20823 faces={fringeFaces} stage=true outline=true");
+            }
             RecomposedKey(new InputEventKey{Keycode=Key.E,Pressed=true});
             RecomposedKey(new InputEventKey{Keycode=Key.X,Pressed=true});
             RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});

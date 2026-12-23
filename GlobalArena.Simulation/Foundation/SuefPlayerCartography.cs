@@ -83,13 +83,21 @@ internal static class SuefHighlandPresentation
 // Relative heights on the disclosed tile's own bank only. No hidden
 // opposite bank or reference to the full prepared world.
 internal sealed record SuefMapReliefBank(PhysicalTacticalEdgeId Edge,StrategicVertexId From,
-    StrategicVertexId To,SuefFaultBankRelief.Profile RelativeHeight);
+    StrategicVertexId To,SuefFaultBankRelief.Profile RelativeHeight)
+{
+    // Own corner tier membership only, not hidden neighboring bank data.
+    internal int? FromBasin {get;init;}
+    internal int? ToBasin {get;init;}
+}
 internal sealed record SuefMapTile(SuefPlayerTile State,SphericalPoint3 Center,
     IReadOnlyList<StrategicVertexId> Boundary,IReadOnlyList<StrategicCellId> Regions)
 {
     internal long? RelativeElevationRaw {get;init;}
     // Actual candidate water level, relative to sea. Null for land or legacy relief.
     internal double? RelativeWaterLevelRaw {get;init;}
+    // Retained inland water is distinct from the ocean datum.
+    internal int? RetainedBasin {get;init;}
+    internal bool RetainedLake=>RetainedBasin.HasValue;
     internal SuefLandCoverReading? LandCover {get;init;}
     internal IReadOnlyList<SuefMapReliefBank> ReliefBanks {get;init;}=Array.Empty<SuefMapReliefBank>();
 }
@@ -155,6 +163,8 @@ internal sealed class SuefPlayerCartography
     private readonly Dictionary<StrategicEdgeId,SuefMapRiver> _recomposedRivers=new();
     private readonly Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal> _mouths=new();
     private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
+    private readonly Dictionary<StrategicCellId,int> _retainedBasins=new();
+    private readonly Dictionary<int,int> _cornerBasins=new();
 
     private long? CenterElevation(StrategicCellId id)
     {
@@ -205,6 +215,10 @@ internal sealed class SuefPlayerCartography
             var levels=recomposed.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
             _retainedWaterLevels=recomposed.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain))
                 .ToDictionary(r=>r.Cell,r=>levels[r.Basin]/2d-recomposed.Geography.SeaLevelRaw);
+            foreach(var row in recomposed.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)))
+                _retainedBasins.Add(row.Cell,row.Basin);
+            foreach(var basin in recomposed.Geography.Basins.Basins)
+                foreach(int node in basin.Nodes)_cornerBasins.Add(node,basin.Id);
             _rivers=new();
             _recomposedRivers=recomposed.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value,r=>
                 new SuefMapRiver(new(recomposed.Topology.Parameters,r.Edge!.Value),
@@ -311,7 +325,7 @@ internal sealed class SuefPlayerCartography
                 // the explicit review flag without fog; never fake scouting.
                 var state=new SuefPlayerTile(id,_recomposed is { } actual?
                     actual.Soil[checked((int)c.Id.Value-1)].Terrain:_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),LandCover=LandCover(c.Id),ReliefBanks=Banks(c.Id)};
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),RetainedBasin=_retainedBasins.TryGetValue(c.Id,out int basin)?basin:null,LandCover=LandCover(c.Id),ReliefBanks=Banks(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
@@ -360,8 +374,11 @@ internal sealed class SuefPlayerCartography
             .Select(eid=>{
                 var edge=actual.Topology.Edges[checked((int)eid.Value-1)];
                 var p=actual.Relief.Bank(eid,id);
+                int? Basin(StrategicVertexId v)=>actual.Geography.Graph.CornerNodes!.TryGetValue((v,id),out int node)&&
+                    _cornerBasins.TryGetValue(node,out int basin)?basin:null;
                 return new SuefMapReliefBank(new(actual.Topology.Parameters,eid),edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
-                    new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea));
+                    new(p.At(0)-sea,p.At(1)-sea,p.At(2)-sea,p.At(3)-sea,p.At(4)-sea))
+                    {FromBasin=Basin(edge.IncidentVertexIds[0]),ToBasin=Basin(edge.IncidentVertexIds[1])};
             }).ToArray());
     }
 
@@ -388,7 +405,7 @@ internal sealed class SuefPlayerCartography
         var tiles=snapshot.Tiles.Select(t=>{
             var id=t.Tile.FineStrategicCellId;
             var cell=fine.GetCell(id);
-            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),LandCover=LandCover(id),ReliefBanks=Banks(id)};
+            return new SuefMapTile(t,cell.Center,cell.BoundaryVertexIds,_membership[id]){RelativeElevationRaw=CenterElevation(id),RelativeWaterLevelRaw=WaterLevel(id),RetainedBasin=_retainedBasins.TryGetValue(id,out int basin)?basin:null,LandCover=LandCover(id),ReliefBanks=Banks(id)};
         }).ToArray();
         var regions=tiles.SelectMany(t=>t.Regions.Select(r=>(Region:r,Tile:t.State.Tile)))
             .GroupBy(x=>x.Region).OrderBy(g=>g.Key.Value).Select(g=>{

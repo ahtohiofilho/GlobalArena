@@ -179,6 +179,30 @@ public partial class SuefLab
                 throw new InvalidOperationException("Fault scarp material was not submitted.");
             return walls;
         }
+        internal int VerifyLakeFringeMesh(StrategicCellId ice,StrategicCellId land,StrategicEdgeId edge)
+        {
+            if(_scopedRelief is null||_frame is null)throw new InvalidOperationException("Missing scoped lake relief.");
+            var stages=Enumerable.Range(0,4).Select(q=>_scopedRelief.LakeFringe[new(land,edge,q)]).ToArray();
+            if(stages.Any(s=>!s.Frozen||s.LevelRaw!=stages[0].LevelRaw))
+                throw new InvalidOperationException("Reported margin does not share frozen lake stage.");
+            var source=_scopedRelief.Tiles[ice];var iceTint=ReliefTileColor(source);
+            var plane=_faces.First(f=>f.Tile.FineStrategicCellId==ice&&!f.Wall&&!f.Water&&
+                f.CA==iceTint&&f.CB==iceTint&&f.CC==iceTint&&f.A.Y==f.B.Y&&f.A.Y==f.C.Y);
+            var fringe=_faces.Where(f=>f.Tile.FineStrategicCellId==land&&!f.Wall&&!f.Water&&
+                f.CA==iceTint&&f.CB==iceTint&&f.CC==iceTint&&f.A.Y==plane.A.Y&&f.B.Y==plane.A.Y&&f.C.Y==plane.A.Y).ToArray();
+            if(fringe.Length==0)throw new InvalidOperationException("Reported land fringe has no submitted ice at the actual stage.");
+            var landRow=_frame.Tiles.Single(t=>t.Tile.State.Tile.FineStrategicCellId==land);
+            var bank=_scopedRelief.Bank(land,edge);
+            var iceRow=_frame.Tiles.Single(t=>t.Tile.State.Tile.FineStrategicCellId==ice);
+            foreach(var corner in new[]{bank.From,bank.To})
+            {
+                int a=Array.IndexOf(landRow.Tile.Boundary.ToArray(),corner);
+                int b=Array.IndexOf(iceRow.Tile.Boundary.ToArray(),corner);
+                if(landRow.Polygon[a].DistanceTo(iceRow.Polygon[b])>0.01f)
+                    throw new InvalidOperationException("Visible selection outline disagrees at wet shared corner.");
+            }
+            return fringe.Length;
+        }
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -588,6 +612,12 @@ public partial class SuefLab
                         (ulong Vertex,ulong Edge,double Fraction) C)>();
                     var centerKey=(0UL,0UL,0d);
                     var ownCorners=new Dictionary<StrategicVertexId,Vector3>();
+                    var outlineCorners=new Dictionary<StrategicVertexId,Vector3>();
+                    var surfaceTop=top;
+                    void Outline(StrategicVertexId id,Vector3 point)
+                    {
+                        if(!outlineCorners.TryGetValue(id,out var previous)||point.Y>previous.Y)outlineCorners[id]=point;
+                    }
                     foreach(var eid in Edges(cid))
                     {
                         var (u,v)=Ends(eid);
@@ -611,6 +641,15 @@ public partial class SuefLab
                         Vector3 Point(double f,double h)=>Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),Level(h));
                         Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
                         ownCorners[u]=Point(0,p.At(0));ownCorners[v]=Point(1,p.At(4));
+                        Outline(u,ownCorners[u]);Outline(v,ownCorners[v]);
+                        SuefScopedRelief.LakeStage? Fringe(int q)=>
+                            !water&&scopedRelief is not null&&scopedRelief.LakeFringe.TryGetValue(new(cid,eid,q),out var stage)?stage:null;
+                        if(water)
+                        {
+                            var left=ownCorners[u];var right=ownCorners[v];
+                            left.Y=Mathf.Max(left.Y,top.Y);right.Y=Mathf.Max(right.Y,top.Y);
+                            Outline(u,left);Outline(v,right);
+                        }
                         var fractions=new SortedSet<double>{0,.25,.5,.75,1};
                         if(walls!.TryGetValue(eid,out var wall))
                         {
@@ -655,11 +694,16 @@ public partial class SuefLab
                                 if(_faces[bedIndex].B!=a)(ka,kb)=(kb,ka);
                                 shoreFaces!.Add((bedIndex,centerKey,ka,kb));
                             }
-                            if(water)
+                            var fringe=Fringe(Math.Min(3,(int)((fs[j]+fs[j+1])*2d)));
+                            if(water||fringe.HasValue)
                             {
-                                // Clip the actual displayed fan at the solved water
-                                // level; do not flood the entire nominal water tile.
-                                float y=DrawHeight((float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d));
+                                // Same clipper for retained water and connected sub-stage land.
+                                float y=DrawHeight((float)((water?(row.Tile.RelativeWaterLevelRaw??0d):fringe!.Value.LevelRaw)/1_000_000d));
+                                var waterTint=water?tint:ReliefTileColor(scopedRelief!.Tiles[fringe!.Value.Source]);
+                                bool liquid=water?t.Terrain==SuefTerrainKind.OpenWater:!fringe!.Value.Frozen;
+                                if(bedTop.Y<y)surfaceTop.Y=Mathf.Max(surfaceTop.Y,y);
+                                if(fs[j]==0d){var corner=a;corner.Y=Mathf.Max(corner.Y,y);Outline(u,corner);}
+                                if(fs[j+1]==1d){var corner=b;corner.Y=Mathf.Max(corner.Y,y);Outline(v,corner);}
                                 var input=new[]{(P:bedTop,T:textureTop),(P:a,T:ta),(P:b,T:tb)};
                                 var poly=new List<(Vector3 P,Vector3 T)>();
                                 for(int k=0;k<3;k++)
@@ -675,8 +719,8 @@ public partial class SuefLab
                                     }
                                 }
                                 for(int k=1;k+1<poly.Count;k++)
-                                    Triangle(poly[0].P,poly[k].P,poly[k+1].P,tint,tint,tint,
-                                        poly[0].T,poly[k].T,poly[k+1].T,t.Terrain==SuefTerrainKind.OpenWater);
+                                    Triangle(poly[0].P,poly[k].P,poly[k+1].P,waterTint,waterTint,waterTint,
+                                        poly[0].T,poly[k].T,poly[k+1].T,liquid);
                             }
                         }
                         // Each half follows its own bank. A port may use
@@ -700,7 +744,9 @@ public partial class SuefLab
                             int segment=Math.Min(3,(int)(fraction*4d));
                             var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
                             double slopeLoss=slopeLosses[segment];
-                            if(Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
+                            var treeStage=Fringe(segment);
+                            if((treeStage is null||ground.Y>=DrawHeight((float)(treeStage.Value.LevelRaw/1_000_000d)))&&
+                                Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a
                                 // separate rank from the same identity.
@@ -729,7 +775,7 @@ public partial class SuefLab
                         }
                     }
                     if(scoped)sites[t.Tile]=new SiteGeometry(top,footprint,visible,ids.Select(id=>ownCorners[id]).ToArray());
-                    rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(ownCorners[id])).ToArray()));
+                    rendered.Add(new(row.Tile,Screen(surfaceTop),ids.Select(id=>Screen(outlineCorners[id])).ToArray()));
                     continue;
                 }
                 for(int i=0;i<ids.Count;i++)
