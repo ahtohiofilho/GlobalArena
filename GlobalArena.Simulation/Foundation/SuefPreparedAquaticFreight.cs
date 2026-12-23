@@ -255,6 +255,37 @@ public sealed class SuefPreparedAquaticFreight
         return result;
     }
 
+    internal sealed record NaturalRiverContact(long LimitingWidthPico,IReadOnlyDictionary<int,long> NaturalContacts);
+
+    // A directly wet, tier-verified junction needs no exposed river
+    // extension or fractional sea reclassification. The radial seam
+    // witnesses local wet connectivity, not a transverse river section.
+    // Bound the shared source by the existing river aperture and the
+    // available radial wet cut as a conservative face-network proxy.
+    internal NaturalRiverContact? ReadDirectWetRiverContact(StrategicEdgeId river,StrategicCellId water)
+    {
+        if(_faultWorld is not {CalibratedAquatic:not null} world||_faultQuotes is not { } fault||
+            !world.WaterGeometry.Tiles.TryGetValue(water,out var tile)||!tile.Open||
+            !fault.Reaches.TryGetValue(river,out var reach)||
+            fault.ObserveJoin(FoundationAquaticLocation.River(river),FoundationAquaticLocation.Sea(water))
+                is not {Junction:{ } vertex}||reach.Geometry is not { } geometry)
+            return null;
+        var approach=SuefRiverMouthApproach.Read(world,water,vertex);
+        if(approach.CornerDepthSumRaw<=0)return null;
+        var touching=tile.Faces.Where(f=>
+            (f.Quarter==0&&world.Topology.Edges[checked((int)f.Edge.Value-1)].IncidentVertexIds[0]==vertex)||
+            (f.Quarter==3&&world.Topology.Edges[checked((int)f.Edge.Value-1)].IncidentVertexIds[1]==vertex))
+            .Select(f=>f.Index).OrderBy(i=>i).ToArray();
+        if(touching.Length!=2)throw new InvalidOperationException("Missing directly wet radial faces.");
+        var radial=tile.Seams.Single(s=>(s.First==touching[0]&&s.Second==touching[1])||
+            (s.First==touching[1]&&s.Second==touching[0]));
+        long width=Math.Min(radial.Cut.EffectiveWidthPico!.Value,
+            world.RiverSections!.Reaches[geometry.Link].Limiting.Section.EffectiveWidthPico!.Value);
+        if(width<=0)return null;
+        return new(width,new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(
+            touching.ToDictionary(i=>i,_=>width)));
+    }
+
     internal sealed record NaturalPortContact(long WidthPico,IReadOnlyDictionary<int,long> Faces);
 
     // A port service is not proof of positive natural water contact.
