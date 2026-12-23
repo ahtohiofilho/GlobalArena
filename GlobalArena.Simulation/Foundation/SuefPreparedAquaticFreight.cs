@@ -227,7 +227,7 @@ public sealed class SuefPreparedAquaticFreight
             // exposed continuation. No independently incised river bed.
             var edgeRate=Rate(p.TotalUnitHeadSumRaw);
             result.Add((terminal.Edge.Value,terminal.Water.Value),new(
-                SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,edgeRate,_seaRate),
+                SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,_seaRate),
                 edgeRate));
         }
         return result;
