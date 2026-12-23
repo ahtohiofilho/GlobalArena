@@ -6,14 +6,14 @@ namespace GlobalArena.Godot;
 
 public partial class SuefLab
 {
-    // Only the explicit unsaved military preview exposes this diagnostic.
+    // Explicit unsaved military and recomposed civilian previews only.
     // _map remains the normal owner projection for all decisions and UI.
     private bool _geographyReview;
     private PhysicalTacticalTileId? _reviewHydroTile;
     private SuefPlayerMap? _reviewMap;
     private SuefPlayerMap DisplayMap=>_geographyReview?
         (_faultReviewOn is not null?(_showFaultReview?_faultReviewOn:_faultReviewOff!):
-            (_reviewMap??=_player.ReviewGeography(RiverCutoff,_map))):_map;
+            (_reviewMap??=(RecomposedCivilianPreview?_civilian.ReviewGeography(RiverCutoff):_player.ReviewGeography(RiverCutoff,_map)))):_map;
     private Color DisplayTileColor(SuefMapTile tile)
     {
         var state=tile.State;

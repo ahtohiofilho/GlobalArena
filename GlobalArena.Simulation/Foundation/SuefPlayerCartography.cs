@@ -286,6 +286,17 @@ internal sealed class SuefPlayerCartography
     internal SuefPlayerMap ReviewGeography(SuefPlayerMap player,long riverCutoffRaw)
     {
         if(_recomposed is not null)throw new InvalidOperationException("Full review is separate from the player projection.");
+        return BuildReview(player,riverCutoffRaw);
+    }
+
+    // Explicit diagnostic projection from the same accepted world. Never
+    // feed the full map into the player's knowledge or order validation.
+    internal SuefPlayerMap ReviewRecomposedGeography(SuefRecomposedFirstPublication accepted,
+        CivilizationId owner,long riverCutoffRaw)
+        =>BuildReview(ProjectRecomposed(accepted,owner,riverCutoffRaw),riverCutoffRaw);
+
+    private SuefPlayerMap BuildReview(SuefPlayerMap player,long riverCutoffRaw)
+    {
         riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
         if(player.Physical!=topology.Parameters||player.Regional!=_geography.RegionalTopology.Parameters||player.GeographyReview)
@@ -298,15 +309,21 @@ internal sealed class SuefPlayerCartography
                 var cell=fine.GetCell(c.Id);
                 // These rows are not known/visible to the player. Render
                 // the explicit review flag without fog; never fake scouting.
-                var state=new SuefPlayerTile(id,_geography.Surface.TerrainAt(c.Id),false,false,false);
-                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),LandCover=LandCover(c.Id)};
+                var state=new SuefPlayerTile(id,_recomposed is { } actual?
+                    actual.Soil[checked((int)c.Id.Value-1)].Terrain:_geography.Surface.TerrainAt(c.Id),false,false,false);
+                return new SuefMapTile(state,cell.Center,cell.BoundaryVertexIds,_membership[c.Id]){RelativeElevationRaw=CenterElevation(c.Id),RelativeWaterLevelRaw=WaterLevel(c.Id),LandCover=LandCover(c.Id),ReliefBanks=Banks(c.Id)};
             }).ToArray();
             var regions=_geography.RegionalTopology.Cells.Select(r=>{
                 var cell=coarse.GetCell(r.Id);
                 return new SuefMapRegion(r.Id,cell.Center,cell.BoundaryVertexIds,
                     Array.AsReadOnly(_geography.Boards[r.Id].Select(id=>new PhysicalTacticalTileId(topology.Parameters,id)).ToArray()));
             }).ToArray();
-            var rivers=_rivers.Values.Where(r=>r.Residual.FlowRaw>=riverCutoffRaw)
+            var topologyIds=topology.Cells.Select(c=>c.Id).ToHashSet();
+            var rivers=_recomposed is not null?
+                _recomposedRivers.Values.Where(r=>r.FlowRaw>=riverCutoffRaw)
+                    .OrderBy(r=>r.Edge.FineStrategicEdgeId.Value)
+                    .Select(r=>ProjectMouth(r,topologyIds)).ToArray():
+                _rivers.Values.Where(r=>r.Residual.FlowRaw>=riverCutoffRaw)
                 .OrderBy(r=>r.Residual.Edge.Value).Select(r=>new SuefMapRiver(new(topology.Parameters,r.Residual.Edge),
                     r.Residual.From,r.Residual.To,r.Residual.FlowRaw,r.Role)).ToArray();
             _reviewGeometry=new(0UL,topology.Parameters,_geography.RegionalTopology.Parameters,

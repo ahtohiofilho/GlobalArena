@@ -20,7 +20,7 @@ public partial class SuefLab
     private Button _civilianBuild=null!;
     private IReadOnlyList<SuefRecomposedConstructionChoice> _civilianBuildChoices=Array.Empty<SuefRecomposedConstructionChoice>();
     private OptionButton _civilianProducts=null!;
-    private Button _civilianConvert=null!,_civilianCancel=null!;
+    private Button _civilianConvert=null!,_civilianCancel=null!,_civilianReview=null!;
     private Control _civilianPanel=null!;
     private IReadOnlyList<SuefTileConversionNomination> _civilianChoices=Array.Empty<SuefTileConversionNomination>();
 
@@ -92,6 +92,9 @@ public partial class SuefLab
         _buy=ActionButton(top,"+ Worker",QueueRecomposedPurchase);
         _mapMode=ActionButton(top,"Map (M)",ToggleMap);
         ActionButton(top,"Relief (V)",ToggleRelief);
+        _civilianReview=new Button{Text="Reveal (F8)",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(_civilianReview);top.AddChild(_civilianReview);
+        _civilianReview.Pressed+=ToggleRecomposedReview;
         _advance=ActionButton(top,"End Turn (E)",AdvanceRecomposed);
         var body=new HBoxContainer{SizeFlagsVertical=SizeFlags.ExpandFill};root.AddChild(body);
         _canvas=new Control{Name="SuefCanonicalMap",SizeFlagsHorizontal=SizeFlags.ExpandFill,
@@ -109,7 +112,7 @@ public partial class SuefLab
         var unit=Card("UNIT");
         _workers=new OptionButton();unit.AddChild(_workers);
         _workers.ItemSelected+=index=>{
-            if(index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();RequestMapRedraw();}
+            if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();RequestMapRedraw();}
         };
         _unitReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};unit.AddChild(_unitReadout);
         _move=ActionButton(unit,"Move (G)",ArmRecomposedMove);
@@ -213,7 +216,9 @@ public partial class SuefLab
         }
         _civilianView=_civilian.Read();
         _state=_civilianView.Snapshot with {PendingMoves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>()};
-        _map=_civilian.Map(RiverCutoff);
+        var nextMap=_civilian.Map(RiverCutoff);
+        if(!ReferenceEquals(nextMap,_map)){_reviewMap=null;_reviewProjectionIndex=null;}
+        _map=nextMap;
         if(!_state.Workers.Any(w=>w.Worker==_selected))
         {_selected=_state.Workers[0].Worker;_actorSelected=true;follow=true;}
         if(follow)FocusSelected();
@@ -254,6 +259,35 @@ public partial class SuefLab
         _terrainReadout.Text=(tile is null?"":$"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
             $"Pending: {draft}\nOwn active / funded projects: {_state.OwnGroundProjects.Count+_state.OwnProductiveProjects.Count}\nE publishes; X cancels.";
     }
+    private void ToggleRecomposedReview()
+    {
+        // Build before changing mode, so failure cannot leave orders locked.
+        if(!_geographyReview)
+        {
+            try{_reviewMap??=_civilian.ReviewGeography(RiverCutoff);}
+            catch(Exception e){_status.Text=e.Message;GD.PushError("GA_SUEF_REVIEW_FAIL "+e);return;}
+        }
+        _geographyReview=!_geographyReview;
+        _reviewHydroTile=null;_hoverTile=null;_dragging=false;_dragMoved=false;_moveArmed=false;
+        _civilianReview.Text=_geographyReview?"Player view (F8)":"Reveal (F8)";
+        _advance.Disabled=_workers.Disabled=_civilianProducts.Disabled=_civilianBuildSites.Disabled=_geographyReview;
+        if(_geographyReview)
+        {
+            _buy.Disabled=_move.Disabled=_civilianConvert.Disabled=_civilianBuild.Disabled=_civilianCancel.Disabled=true;
+            _civilianBuildAmount.Editable=false;
+        }
+        else
+        {
+            _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
+            RefreshRecomposedSelection();
+        }
+        RefreshReviewReadout();RequestMapRedraw();
+        _status.Text=_geographyReview?
+            "DEVELOPMENT REVIEW — full geography only; no orders. F8 restores player view; M, zoom and pan available.":
+            "Player view restored. Accepted knowledge and queued orders unchanged.";
+        GD.Print($"GA_SUEF_CIVILIAN_REVIEW enabled={_geographyReview} revision={_state.Turn} displayed={DisplayMap.Tiles.Count} disclosed={_map.Tiles.Count}");
+    }
+
     private void RecomposedKey(InputEvent @event)
     {
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
@@ -270,6 +304,7 @@ public partial class SuefLab
             case Key.Q:RotateView(15f);break;
             case Key.R:RotateView(-15f);break;
             case Key.N:SetViewBearing(0f);break;
+            case Key.F8:ToggleRecomposedReview();break;
             case Key.F9:TogglePerformanceProbe();break;
             case Key.Tab:_civilianPanel.Visible=!_civilianPanel.Visible;RequestMapRedraw();break;
             default:return;
@@ -295,6 +330,26 @@ public partial class SuefLab
             _civilianConvert.EmitSignal(Button.SignalName.Pressed);
             if(_civilianConversion!=choice||_civilian.Read().OpeningHash!=initial)
                 throw new InvalidOperationException("Draft must not publish.");
+            var normal=_map;
+            RecomposedKey(new InputEventKey{Keycode=Key.F8,Pressed=true});
+            if(!_geographyReview||!DisplayMap.GeographyReview||!ReferenceEquals(_map,normal)||
+                (ulong)DisplayMap.Tiles.Count!=DisplayMap.Physical.StrategicCellCount||
+                !_advance.Disabled||!_workers.Disabled||_civilianConversion!=choice)
+                throw new InvalidOperationException("Full review did not preserve the pending civilian order.");
+            var local=ReliefPresentation();
+            if(local.Tiles.Count==0||local.Tiles.Count>=DisplayMap.Tiles.Count)
+                throw new InvalidOperationException("Full review lacks bounded tactical relief.");
+            RecomposedKey(new InputEventKey{Keycode=Key.E,Pressed=true});
+            RecomposedKey(new InputEventKey{Keycode=Key.X,Pressed=true});
+            RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});
+            if(!_atlas||_civilian.Read().OpeningHash!=initial||_civilianConversion!=choice)
+                throw new InvalidOperationException("Review admitted a gameplay order.");
+            RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});
+            RecomposedKey(new InputEventKey{Keycode=Key.F8,Pressed=true});
+            if(_geographyReview||!ReferenceEquals(DisplayMap,normal)||_advance.Disabled||
+                _civilian.Read().OpeningHash!=initial||_civilianConversion!=choice)
+                throw new InvalidOperationException("Review did not restore civilian authority and draft.");
+            GD.Print($"GA_SUEF_CIVILIAN_REVIEW_PASS full=true locked=true restored=true local={local.Tiles.Count}");
             RecomposedKey(new InputEventKey{Keycode=Key.X,Pressed=true});
             if(HasRecomposedDraft||_civilian.Read().OpeningHash!=initial)
                 throw new InvalidOperationException("Cancel changed authority.");
