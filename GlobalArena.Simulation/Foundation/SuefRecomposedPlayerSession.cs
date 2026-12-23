@@ -38,6 +38,14 @@ internal sealed class SuefRecomposedPlayerSession
         return _map;
     }
 
+    // Diagnostic only; never replaces the normal map cache or read view.
+    internal SuefPlayerMap ReviewGeography(long riverCutoffRaw)
+    {
+        var current=_host.Current;
+        _cartography??=current.CreatePlayerCartography();
+        return _cartography.ReviewRecomposedGeography(current,Owner,riverCutoffRaw);
+    }
+
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
 
