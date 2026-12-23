@@ -216,7 +216,7 @@ public sealed class SuefPreparedAquaticFreight
     }
 
     internal sealed record ShorelineResource(SuefMouthDirectionalWork.ShorelineSplit Split,
-        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density);
+        FoundationRiverHalfReachKey Half,long LimitingWidthPico,ulong Density,IReadOnlyDictionary<int,long> NaturalContacts);
 
     // Reuse the existing terminal half identity only when every possible
     // join using that half is this one physical mouth. This is a global
@@ -247,7 +247,10 @@ public sealed class SuefPreparedAquaticFreight
             long width=Math.Min(sections.Reaches[terminal.Link].Limiting.Section.EffectiveWidthPico!.Value,
                 samples.Min(s=>s.Incision!.Section.EffectiveWidthPico!.Value));
             if(width<=0)continue;
-            result.Add(key,new(split,half,width,calibration.CargoPerGaWidth));
+            var contacts=SuefMouthFullFanSection.ReadShorelineContacts(world,terminal,sections.Calibration)
+                .ToDictionary(x=>x.Face,x=>x.NaturalOverlapWidthPico);
+            result.Add(key,new(split,half,width,calibration.CargoPerGaWidth,
+                new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(contacts)));
         }
         return result;
     }
