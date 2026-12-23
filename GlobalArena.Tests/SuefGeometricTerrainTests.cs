@@ -687,4 +687,31 @@ public sealed class SuefGeometricTerrainTests
         var narrow=new[]{new SuefMouthFullFanSection.BankPoint(0,0),new(1_000,0)};
         Assert.Null(SuefMouthFullFanSection.Solve(new(narrow,narrow),flow,reference));
     }
+
+    [Fact]
+    public void MouthReceivingCorridorSharesOneApertureAndRespectsWetCuts()
+    {
+        SuefGeometricWater.Section Cut(long width)=>new(width,100,1)
+            {EffectiveWidthPico=width,EffectiveWidthMicro=width};
+        var edge=new StrategicEdgeId(1);
+        var cell=new StrategicCellId(1);
+        var exit=new SuefGeometricWater.Border(edge,cell,new(2),true,true,100,
+            new[]{Cut(80),Cut(80),Cut(0),Cut(0)});
+        var faces=new[]{
+            new SuefGeometricWater.Face(0,new(2),0,Cut(0)),
+            new SuefGeometricWater.Face(1,new(2),1,Cut(0)),
+            new SuefGeometricWater.Face(2,edge,0,Cut(80)),
+            new SuefGeometricWater.Face(3,edge,1,Cut(80))};
+        var tile=new SuefGeometricWater.Tile(cell,0,true,faces,
+            new[]{new SuefGeometricWater.Seam(0,2,Cut(80)),new(1,3,Cut(80))});
+        Assert.Equal(100L,SuefMouthReceivingWater.Corridor(tile,new[]{0,1},exit,100));
+        Assert.Equal(100L,SuefMouthReceivingWater.Corridor(tile,new[]{1,0},exit,100));
+        var narrowed=tile with {Seams=new[]{new SuefGeometricWater.Seam(0,2,Cut(20)),new(1,3,Cut(15))}};
+        Assert.Equal(35L,SuefMouthReceivingWater.Corridor(narrowed,new[]{0,1},exit,100));
+        Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile with {Seams=Array.Empty<SuefGeometricWater.Seam>()},new[]{0,1},exit,100));
+        Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile with {Open=false},new[]{0,1},exit,100));
+        Assert.Equal(0L,SuefMouthReceivingWater.Corridor(tile,new[]{0,1},exit with {EqualDatum=false},100));
+        Assert.Equal(80L,SuefMouthReceivingWater.Corridor(tile,new[]{2},exit,100));
+        Assert.Throws<ArgumentException>(()=>SuefMouthReceivingWater.Corridor(tile,new[]{0,0},exit,100));
+    }
 }
