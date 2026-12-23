@@ -54,6 +54,40 @@ public sealed class SuefRegionalRoughnessTests
     }
 
     [Fact]
+    public void LakeConnectivityRequiresPositiveWetPassageAndMeasuresStageSplits()
+    {
+        // Opposing slopes: only a point in common at 50.
+        Assert.False(SuefLakeStageConnectivity.WetOverlap(50,0,100,100,0));
+        Assert.True(SuefLakeStageConnectivity.WetOverlap(51,0,100,100,0));
+        Assert.True(SuefLakeStageConnectivity.WetOverlap(51,100,0,0,100));
+        Assert.False(SuefLakeStageConnectivity.WetOverlap(50,0,100,100,100));
+        Assert.False(SuefLakeStageConnectivity.WetOverlap(100,100,100,100,100));
+        Assert.True(SuefLakeStageConnectivity.WetOverlap(101,100,100,100,100));
+
+        var faces=new[]{new SuefLakeFaceHypsometry.Face(0,100,100,500_000),
+            new SuefLakeFaceHypsometry.Face(0,100,100,500_000)};
+        var passages=new[]{new SuefLakeStageConnectivity.Passage(0,1,100,100,100,100)};
+        var full=SuefLakeStageConnectivity.Measure(faces,passages,150,150);
+        Assert.Equal(1,full.Components);
+        Assert.Equal(0,full.SplitSpillComponents);
+        var low=SuefLakeStageConnectivity.Measure(faces,passages,150,50);
+        Assert.Equal(2,low.Components);
+        Assert.Equal(1,low.SplitSpillComponents);
+        Assert.Equal(250_000L,low.AreaMicro);
+        Assert.Equal(125_000L,low.SecondaryAreaMicro);
+        Assert.Equal(low.StorageRaw/2,low.SecondaryStorageRaw);
+        Assert.Equal(2,SuefLakeStageConnectivity.Measure(faces,passages,150,100).Components);
+        Assert.Equal(1,SuefLakeStageConnectivity.Measure(faces,passages,150,101).Components);
+        var empty=SuefLakeStageConnectivity.Measure(faces,passages,150,0);
+        Assert.Equal(0,empty.Components);
+        Assert.Equal(0L,empty.AreaMicro);
+        var alreadySeparate=SuefLakeStageConnectivity.Measure(faces,Array.Empty<SuefLakeStageConnectivity.Passage>(),150,50);
+        Assert.Equal(2,alreadySeparate.Components);
+        Assert.Equal(0,alreadySeparate.SplitSpillComponents);
+        Assert.Equal(0L,alreadySeparate.SecondaryAreaMicro);
+    }
+
+    [Fact]
     public void AllMorphologiesKeepIdentityForNeutralGainAndUseSeededContinuousGain()
     {
         const ulong seed=104729;
@@ -169,6 +203,26 @@ public sealed class SuefRegionalRoughnessTests
             if(b.OutletRaw>0)Assert.Equal(spill[row.Basin],b.LevelSumRaw);
         }
         Console.WriteLine($"GA_LAKE_HYPSOMETRY seed={seed} model={model} arm={arm} basins={comparison.GeometricBasins} fringe_faces={comparison.FringeFaces} fringe_cells={comparison.FringeCells} old_area={comparison.PriorAreaMicro} geometric_area_at_old={comparison.GeometricAreaAtOldLevelsMicro} old_storage={comparison.PriorStorage} geometric_storage_at_old={comparison.GeometricStorageAtOldLevels} old_potential_loss={comparison.PriorPotentialLossRaw} geometric_potential_loss_at_old={comparison.GeometricPotentialLossAtOldLevelsRaw} changed_levels={candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=prior[b.Basin].LevelSumRaw)} changed_outlets={candidate.Basins.Count(b=>b.Balance.OutletRaw!=prior[b.Basin].OutletRaw)} loss_old={previous.LossRaw} loss_candidate={candidate.LossRaw} coast_old={previous.CoastalRaw} coast_candidate={candidate.CoastalRaw} replay_ms={clock.ElapsedMilliseconds}");
+        var connectivity=comparison.Connectivity;
+        Assert.Equal(comparison.GeometricBasins,connectivity.Count);
+        Assert.Equal(comparison.GeometricAreaAtOldLevelsMicro,connectivity.Sum(r=>r.AtOld.AreaMicro));
+        Assert.Equal(comparison.GeometricStorageAtOldLevels,connectivity.Sum(r=>r.AtOld.StorageRaw));
+        var solved=candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
+        foreach(var r in connectivity)
+        {
+            Assert.Equal(0,r.AtSpill.SplitSpillComponents);
+            Assert.Equal(r.CandidateLevel,solved[r.Basin].LevelSumRaw);
+            Assert.Equal(solved[r.Basin].AreaMicro,r.AtCandidate.AreaMicro);
+            Assert.Equal(solved[r.Basin].StorageSumRaw,r.AtCandidate.StorageRaw);
+            Assert.InRange(r.AtCandidate.SecondaryAreaMicro,0L,r.AtCandidate.AreaMicro);
+            Assert.InRange(r.AtCandidate.SecondaryStorageRaw,0L,r.AtCandidate.StorageRaw);
+            Assert.True(r.AtCandidate.AreaMicro<=r.AtSpill.AreaMicro);
+            Assert.True(r.AtCandidate.StorageRaw<=r.AtSpill.StorageRaw);
+            if(r.CandidateLevel==r.Spill)Assert.Equal(r.AtSpill,r.AtCandidate);
+            if(r.AtSpill.Components>1||r.AtOld.SplitSpillComponents>0||r.AtCandidate.SplitSpillComponents>0||r.OldLevel!=r.CandidateLevel)
+                Console.WriteLine($"GA_LAKE_STAGE_BASIN seed={seed} model={model} arm={arm} basin={r.Basin} spill={r.Spill} old={r.OldLevel} candidate={r.CandidateLevel} components_spill={r.AtSpill.Components} components_old={r.AtOld.Components} components_candidate={r.AtCandidate.Components} splits_old={r.AtOld.SplitSpillComponents} splits_candidate={r.AtCandidate.SplitSpillComponents} secondary_old={r.AtOld.SecondaryAreaMicro} secondary_candidate={r.AtCandidate.SecondaryAreaMicro} secondary_storage={r.AtCandidate.SecondaryStorageRaw}");
+        }
+        Console.WriteLine($"GA_LAKE_STAGE_CONNECTIVITY seed={seed} model={model} arm={arm} basins={connectivity.Count} multi_at_spill={connectivity.Count(r=>r.AtSpill.Components>1)} below_spill={connectivity.Count(r=>r.CandidateLevel<r.Spill)} split_old={connectivity.Count(r=>r.AtOld.SplitSpillComponents>0)} split_candidate={connectivity.Count(r=>r.AtCandidate.SplitSpillComponents>0)} area_candidate={connectivity.Sum(r=>r.AtCandidate.AreaMicro)} secondary_area_candidate={connectivity.Sum(r=>r.AtCandidate.SecondaryAreaMicro)} secondary_storage_candidate={connectivity.Sum(r=>r.AtCandidate.SecondaryStorageRaw)} comparison_ms={clock.ElapsedMilliseconds}");
         if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
         {
             var basin=world.Retention.Retained.Single(r=>r.Cell==new StrategicCellId(20822)).Basin;
