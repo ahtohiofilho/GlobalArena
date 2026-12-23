@@ -34,6 +34,7 @@ internal sealed class SuefAquaticResourceScope
     private readonly bool _shorelineResources;
     internal bool UsesShorelineResources=>_shorelineResources;
     private readonly Dictionary<FoundationUseConsolidationKey,FoundationDirectAutonomyRoutePreview.SeaMeasure> _shorelineMeasures=new();
+    private readonly Dictionary<(ulong River,ulong Water),SuefPreparedAquaticFreight.ShorelineResource> _shorelineContacts=new();
     internal SuefInteriorWaterTransit? Interior=>_waterFreight.Interior;
     private readonly Dictionary<FoundationAquaticBankAccess,SuefCoastalScaleQuote> _scales=new();
 
@@ -158,6 +159,7 @@ internal sealed class SuefAquaticResourceScope
                         FoundationMaritimeAutonomyPreview.DistanceScale+(ulong)resolved.Split.OceanDistanceDenominator-1)/
                         (ulong)resolved.Split.OceanDistanceDenominator));
                     _shorelineMeasures.Add(key,new(d,resolved.Split.OceanHalfMicro));
+                    _shorelineContacts.Add((key.Primary,key.Secondary),resolved);
                 }
             }
             foreach (var half in join.RiverHalves)
@@ -380,8 +382,10 @@ internal sealed class SuefAquaticResourceScope
                 rates[(link.B,link.A)]=new(riverFirst?split.UpHalfMicro:split.DownHalfMicro);
             }
         }
+        var shoreline=_shorelineResources&&book is not null?new SuefShorelineTransit(book,_shorelineContacts,
+            prior?.Quotes??Array.Empty<FoundationLogisticsResourceQuote>()):null;
         return new(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law,
-            RepriceScales(prior,penalty),rates,book,interior,measures);
+            RepriceScales(prior,penalty),rates,book,interior,measures,shoreline);
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,
@@ -504,8 +508,18 @@ internal sealed class SuefAquaticResourceScope
             if(receipts.Any())throw new ArgumentException("Interior receipts require recomposed geometry.");
             return;
         }
-        foreach(var load in book.Project(receipts))
+        AccumulateInteriorLoads(book.Project(receipts),profiles,loads);
+    }
+
+    // Both kinds of audited interior traversal consume the same natural
+    // seam profile and contribute to one shared observed cargo total.
+    private void AccumulateInteriorLoads(IEnumerable<SuefInteriorWaterTransit.Load> traffic,
+        Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> profiles,
+        Dictionary<FoundationLogisticsResourceKey,ulong> loads)
+    {
+        foreach(var load in traffic)
         {
+            var book=Interior??throw new InvalidOperationException("Interior loads require recomposed geometry.");
             var profile=book.Profile(load,_referenceCargo,_sensitivity.RiverMicro,_seaReference);
             if(profiles.TryGetValue(profile.Resource,out var old)&&old!=profile)
                 throw new InvalidOperationException("Conflicting physical seam profile.");
@@ -911,16 +925,8 @@ internal sealed class SuefAquaticResourceScope
                     throw new ArgumentException("Duplicate or invalid global exact delivery ordinal.");
                 var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,rows);
                 if(ShorelineResources)
-                    foreach(var delivery in audit.Deliveries)
-                        for(int i=1;i<delivery.Steps.Count;i++)
-                        {
-                            var a=delivery.Steps[i-1];var b=delivery.Steps[i];
-                            if(a.Kind==FoundationMixedFreightLinkKind.Aquatic&&b.Kind==FoundationMixedFreightLinkKind.Aquatic&&
-                                a.To.Kind==FoundationMixedLocationKind.SeaTile&&
-                                (FoundationUniversalUseConsolidationPreview.Mouth(a.From,a.To)||
-                                 FoundationUniversalUseConsolidationPreview.Mouth(b.From,b.To)))
-                                throw new InvalidOperationException("Mixed interior ocean receipts are not yet integrated.");
-                        }
+                    scope.AccumulateInteriorLoads(audit.ShorelineTransits.SelectMany(r=>r.Allocation.OceanLoads),
+                        interiorProfiles,loads);
                 AccumulateCivilian(seller,scope,audit,loads,observed,interiorProfiles);
             }
             return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
