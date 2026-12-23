@@ -5,6 +5,22 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefRegionalRoughnessTests
 {
+    [Theory]
+    [InlineData(0,10,20,-1,0)]
+    [InlineData(0,10,20,5,125000)]
+    [InlineData(0,10,20,10,500000)]
+    [InlineData(0,10,20,15,875000)]
+    [InlineData(0,10,20,20,1000000)]
+    [InlineData(0,0,10,5,750000)]
+    [InlineData(0,10,10,5,250000)]
+    [InlineData(10,10,10,10,0)]
+    [InlineData(10,10,10,11,1000000)]
+    public void WetTriangleFractionUsesLinearSurface(long a,long b,long c,long stage,int expected)
+    {
+        Assert.Equal(expected,SuefGeometricProductiveArea.WetAreaMicro(a,b,c,stage));
+        Assert.Equal(expected,SuefGeometricProductiveArea.WetAreaMicro(c,a,b,stage));
+    }
+
     [Fact]
     public void AllMorphologiesKeepIdentityForNeutralGainAndUseSeededContinuousGain()
     {
@@ -89,11 +105,43 @@ public sealed class SuefRegionalRoughnessTests
             var gains=land.Select(t=>gain(world.Geometry.GetCell(t.Cell).Center)).ToArray();
             Console.WriteLine(FormattableString.Invariant($"GA_ROUGHNESS_WORLD seed={seed} model={model} arm={label} land={land.Length} ocean={world.Geography.Ocean.Count} rivers={world.Rivers.Rivers.Count} runoff={world.Retention.Balance.InputRaw} loss={world.Retention.Balance.LossRaw} gain_min={gains.Min():F4} gain_max={gains.Max():F4} height50={Q(land.Select(h),.5):F4} height95={Q(land.Select(h),.95):F4} height_max={land.Max(h):F4} angle_max={land.Max(t=>t.MaximumAngleDegrees):F4} steep30={land.Count(t=>t.MaximumAngleDegrees>30)} steep45={land.Count(t=>t.MaximumAngleDegrees>45)} steep60={land.Count(t=>t.MaximumAngleDegrees>60)} mean_gradient90={Q(land.Select(t=>t.MeanGradient),.9):F4} rock_pct={100*land.Sum(t=>t.HorizontalArea*t.RockFraction)/area:F4} slope_loss_pct={100*land.Sum(t=>t.HorizontalArea*t.SlopeLossFraction)/area:F4} flat_largest={largestFlat} crops={production.Sum(t=>(decimal)t.Crops.Aggregate(0UL,(s,q)=>s+q))} wood={production.Sum(t=>(decimal)t.Wood)} stone={production.Sum(t=>(decimal)t.Stone)} prepare_ms={ms}"));
             _=new SuefPreparedFaultConsumers(world,config.Rules,100_000,allowVerifiedTierHydrology:true);
+            AuditRetainedArea(world,label,seed,model);
             if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
                 AuditReportedFrozenShore(world,label);
         }
         int flips=ordinary.Topology.Cells.Count(c=>ordinary.SurfaceAt(c.Id)!=varied.SurfaceAt(c.Id));
         Console.WriteLine($"GA_ROUGHNESS_COMPARE seed={seed} model={model} surface_changed={flips} cells={ordinary.Topology.Cells.Count}");
+    }
+
+    private static void AuditRetainedArea(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        const int scale=SuefGeometricProductiveArea.Scale;
+        var fringe=SuefRetainedLakeFringe.Read(world);
+        var areas=SuefGeometricProductiveArea.ReadRetainedArea(world,fringe);
+        var land=world.Topology.Cells.Where(c=>world.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land).ToArray();
+        int I(StrategicCellId id)=>checked((int)id.Value-1);
+        foreach(var cell in land)
+        {
+            int i=I(cell.Id);var a=areas[i];
+            Assert.Equal(scale,a.WetMicro+a.DryMicro);
+            Assert.Equal(a.DryMicro,a.CultivableMicro+a.DrySlopeLossMicro);
+            Assert.InRange(a.WetMicro,0,scale);
+            Assert.InRange(a.DrySlopeLossMicro,0,world.SlopeLossMicro[i]+1);
+            Assert.InRange(a.CultivableMicro,0,scale-world.SlopeLossMicro[i]+1);
+            if(a.WetMicro==0)Assert.InRange(a.CultivableMicro,scale-world.SlopeLossMicro[i]-1,scale-world.SlopeLossMicro[i]+1);
+        }
+        double total=land.Sum(c=>world.GeometricTerrain[I(c.Id)].HorizontalArea);
+        double wet=land.Sum(c=>world.GeometricTerrain[I(c.Id)].HorizontalArea*areas[I(c.Id)].WetMicro/scale);
+        double cultivable=land.Sum(c=>world.GeometricTerrain[I(c.Id)].HorizontalArea*areas[I(c.Id)].CultivableMicro/scale);
+        double prior=land.Sum(c=>world.GeometricTerrain[I(c.Id)].HorizontalArea*(scale-world.SlopeLossMicro[I(c.Id)])/scale);
+        Console.WriteLine(FormattableString.Invariant($"GA_RETAINED_AREA seed={seed} model={model} arm={arm} land={land.Length} fringe_faces={fringe.Count} affected={land.Count(c=>areas[I(c.Id)].WetMicro>0)} wet_pct={100*wet/total:F6} cultivable_before_pct={100*prior/total:F6} cultivable_after_pct={100*cultivable/total:F6}"));
+        if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        {
+            var id=new StrategicCellId(20823);int i=I(id);var a=areas[i];
+            Assert.InRange(a.WetMicro,1,scale-1);
+            Assert.Equal(SuefTerrainKind.FrozenMountain,world.Soil[i].Terrain);
+            Console.WriteLine($"GA_RETAINED_AREA_TARGET arm={arm} tile=20823 wet={a.WetMicro} dry={a.DryMicro} cultivable={a.CultivableMicro} dry_slope_loss={a.DrySlopeLossMicro} prior_cultivable={scale-world.SlopeLossMicro[i]}");
+        }
     }
 
     // Local reproduction from the user's exact two selected cells.
