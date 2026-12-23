@@ -126,6 +126,52 @@ public sealed class SuefRecomposedFirstPublicationTests
             replay.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
         Assert.Throws<ArgumentException>(()=>SuefRecomposedEconomicClose.Evaluate(first.Fork(),commands,time,
             provider,rules.Settlement,rules.Cycle,first));
+        // Persist an actual nonempty accepted batch after the two
+        // stationary turns; reconstruct from trusted genesis, not a cash
+        // snapshot or imported congestion history.
+        var mover=second.State.Workers.Workers.First(w=>second.ReadPlayerMoveChoices(w.Owner,w.Id).Count!=0);
+        var move=new SuefFounderStep(mover.Owner,mover.Id,mover.TacticalTileId!.Value,
+            second.ReadPlayerMoveChoices(mover.Owner,mover.Id)[0]);
+        var third=second.Advance(new[]{move});
+        Assert.NotNull(third.ReplayTail);
+        Assert.Single(third.ReplayTail!.Orders.Moves);
+        Assert.Equal(second.Hash,third.ReplayTail.Before);
+        string file=Path.Combine(Path.GetTempPath(),"ga-exact-civilian-"+Guid.NewGuid().ToString("N")+".replay");
+        try
+        {
+            SuefExactCivilianReplayArchive.Save(file,third);
+            var independent=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+            var loaded=SuefExactCivilianReplayArchive.Load(file,independent,time,provider,rules.Settlement,policy);
+            Assert.Equal(third.Hash,loaded.Hash);
+            Assert.Equal(third.State.SuefEconomicCloseDigest,loaded.State.SuefEconomicCloseDigest);
+            Assert.Equal(third.State.Treasury.Accounts.ToArray(),loaded.State.Treasury.Accounts.ToArray());
+            Assert.Equal(third.Close.Economic.Result.Accounting.Lines.ToArray(),loaded.Close.Economic.Result.Accounting.Lines.ToArray());
+            Assert.Equal(third.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                loaded.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            Assert.Equal(third.Close.Economic.History.Profiles.ToArray(),loaded.Close.Economic.History.Profiles.ToArray());
+            Assert.Equal(third.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                loaded.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            Assert.Equal(0UL,independent.Current.Revision);
+            Assert.False(independent.Current.Treasury.IsInitialized);
+            using var roundtrip=new MemoryStream();
+            SuefExactCivilianReplayArchive.Write(roundtrip,loaded);
+            var bytes=File.ReadAllBytes(file);
+            Assert.Equal(bytes,roundtrip.ToArray());
+            var fourth=third.Advance(commands);var continued=loaded.Advance(commands);
+            Assert.Equal(fourth.Hash,continued.Hash);
+            Assert.Equal(4UL,continued.State.Revision);
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Write(new MemoryStream(),conventional));
+            Assert.Throws<ArgumentException>(()=>SuefExactCivilianReplayArchive.Read(new MemoryStream(bytes),independent,time,provider,rules.Settlement,rules.Cycle));
+            var corrupt=bytes.ToArray();corrupt[24]^=0x80; // genesis digest
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(new MemoryStream(corrupt),independent,time,provider,rules.Settlement,policy));
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(new MemoryStream(bytes[..12]),independent,time,provider,rules.Settlement,policy));
+            // Final accepted hash is checked after actual re-execution.
+            corrupt=bytes.ToArray();corrupt[^1]^=1;
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(new MemoryStream(corrupt),independent,time,provider,rules.Settlement,policy));
+            Console.WriteLine($"GA_EXACT_CIVILIAN_REPLAY turns={loaded.State.Revision} bytes={bytes.Length} continued={continued.State.Revision} moved=true canonical=true tamper_rejected=true");
+        }
+        finally{if(File.Exists(file))File.Delete(file);}
+
         Console.WriteLine($"GA_EXACT_CIVILIAN_PUBLICATION revision={second.State.Revision} first_goods={first.Close.Economic.Result.Market.SoldGoodsMicro} second_goods={second.Close.Economic.Result.Market.SoldGoodsMicro} remote={first.Close.Economic.Result.Market.RemoteGoodsMicro+second.Close.Economic.Result.Market.RemoteGoodsMicro} first_credit={first.Close.Economic.Result.Market.TreasuryCreditScaled} second_credit={second.Close.Economic.Result.Market.TreasuryCreditScaled} replay=true parity=true");
     }
 
