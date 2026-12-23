@@ -562,4 +562,42 @@ public sealed class SuefGeometricTerrainTests
         Assert.Null(dry.ExposedRunMicro);
         Assert.Throws<ArgumentOutOfRangeException>(()=>SuefRiverMouthApproach.Measure(0,-1,1));
     }
+
+    [Fact]
+    public void MouthHydraulicPartitionConservesHeadAcrossDirectAndExplicitSeaContact()
+    {
+        var approach=SuefRiverMouthApproach.Measure(600_000,-200_000,400_000);
+        var implicitRoot=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,300_000,100_000,approach);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.Resolved,implicitRoot.Kind);
+        var p=implicitRoot.Geometry!.Value;
+        Assert.Equal(600_000L,p.OldEdgeHeadSumRaw);
+        Assert.Equal(0L,p.ExistingTerminalHeadSumRaw);
+        Assert.Equal(400_000L,p.EdgeHeadSumRaw);
+        Assert.Equal(200_000L,p.MouthHeadSumRaw);
+        Assert.Equal(800_000L,p.TotalRunMicro);
+        Assert.Equal(666_667L,p.EdgeUnitHeadSumRaw);
+        Assert.Equal(1_000_000L,p.MouthUnitHeadSumRaw);
+        Assert.Equal(750_000L,p.TotalUnitHeadSumRaw);
+        var explicitContact=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,300_000,300_000,100_000,approach);
+        var q=explicitContact.Geometry!.Value;
+        Assert.Equal(200_000L,q.ExistingTerminalHeadSumRaw);
+        Assert.Equal(p.EdgeHeadSumRaw,q.EdgeHeadSumRaw);
+        Assert.Equal(p.MouthHeadSumRaw,q.MouthHeadSumRaw);
+        Assert.Equal(p.TotalHeadSumRaw,q.TotalHeadSumRaw);
+        var intermediate=SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,200_000,300_000,100_000,approach);
+        Assert.Equal(p.TotalHeadSumRaw,intermediate.Geometry!.Value.TotalHeadSumRaw);
+        Assert.Equal(p.EdgeHeadSumRaw,intermediate.Geometry.Value.EdgeHeadSumRaw);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.UnresolvedHead,
+            SuefRiverMouthHydraulicPartition.Measure(600_000,250_000,100_000,300_000,100_000,approach).Kind);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.UnresolvedHead,
+            SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,400_000,300_000,100_000,approach).Kind);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.UnresolvedStage,
+            SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,300_000,110_000,approach).Kind);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.DirectWater,
+            SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,90_000,100_000,
+                SuefRiverMouthApproach.Measure(600_000,10_000,400_000)).Kind);
+        Assert.Equal(SuefRiverMouthHydraulicPartition.Status.BelowRunResolution,
+            SuefRiverMouthHydraulicPartition.Measure(600_000,700_000,100_000,100_001,100_000,
+                SuefRiverMouthApproach.Measure(1,-1,400_000)).Kind);
+    }
 }
