@@ -255,6 +255,24 @@ public sealed class SuefPreparedAquaticFreight
         return result;
     }
 
+    internal sealed record NaturalPortContact(long WidthPico,IReadOnlyDictionary<int,long> Faces);
+
+    // A port service is not proof of positive natural water contact.
+    // Use only the actual coastal edge quarters on the receiving side.
+    internal NaturalPortContact? ReadNaturalPortContact(FoundationAquaticBankAccess access)
+    {
+        if(access.Water.Kind!=FoundationAquaticLocationKind.SeaTile||
+            _faultWorld is not {CalibratedAquatic:not null} world)return null;
+        var water=new StrategicCellId(access.Water.Ordinal);
+        if(!world.WaterGeometry.Tiles.TryGetValue(water,out var tile)||!tile.Open)return null;
+        var edges=world.Topology.Cells[checked((int)water.Value-1)].IncidentEdgeIds
+            .Where(id=>world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Contains(access.Land)).ToArray();
+        if(edges.Length!=1)return null;
+        var faces=tile.Faces.Where(f=>f.Edge==edges[0]).ToDictionary(f=>f.Index,f=>f.Outer.EffectiveWidthPico!.Value);
+        long width=faces.Values.Aggregate(0L,(sum,w)=>checked(sum+w));
+        return width>0?new(width,new System.Collections.ObjectModel.ReadOnlyDictionary<int,long>(faces)):null;
+    }
+
     // Commercial-only pilot: preserve the legacy nautical clock and
     // individual military quote. The calibrated physical preparation
     // binds both dimensions and the universal cargo-density reference.
