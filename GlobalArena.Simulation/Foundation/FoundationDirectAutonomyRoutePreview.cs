@@ -196,7 +196,8 @@ public sealed class FoundationDirectAutonomyRoutePreview
             FoundationMixedLocation? arrival=_interior is null||at.Kind!=FoundationMixedLocationKind.SeaTile?null:
                 scale is not null?parent?.Arrival:
                 parent is not null&&(parent.At.Kind==FoundationMixedLocationKind.SeaTile||
-                    (_trackRiverArrival&&parent.At.Kind==FoundationMixedLocationKind.RiverEdge))?parent.At:null;
+                    (_trackRiverArrival&&(parent.At.Kind==FoundationMixedLocationKind.RiverEdge||
+                        parent.At.Kind==FoundationMixedLocationKind.GroundTile)))?parent.At:null;
             List<Label>? set = null;
             if (at.Kind == FoundationMixedLocationKind.GroundTile)
             {
@@ -253,7 +254,10 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 arcs = checked(arcs + 1);
                 if(_interior is not null&&!_interior(label.Arrival,label.At,arc.To))continue;
                 if (arc.To.Kind == FoundationMixedLocationKind.GroundTile)
-                    Insert(arc.To, label.Total+arc.Additive, 0, 0, label, arc);
+                {
+                    var charge=_trackRiverArrival?(_interiorPrice?.Invoke(label.Arrival,label.At,arc.To)??default):default;
+                    Insert(arc.To, label.Total+arc.Additive+charge, 0, 0, label, arc,interiorHalfMicro:charge);
+                }
                 else if (land)
                     Insert(arc.To, label.Total+arc.Additive, 0, arc.Capability, label, arc);
                 else
