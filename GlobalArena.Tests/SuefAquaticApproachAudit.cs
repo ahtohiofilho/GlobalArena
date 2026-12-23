@@ -140,6 +140,19 @@ internal sealed class SuefAquaticApproachAudit
             Assert.Equal(active.Rate,original);
             var edgeRate=Quote(p.EdgeUnitHeadSumRaw);
             var mouthRate=Quote(p.MouthUnitHeadSumRaw);
+            var work=SuefMouthDirectionalWork.Quote(p,terminal.Approach,original,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
+            Assert.Equal(work.RadialRunMicro,checked(work.ExposedRunMicro+work.WetRunMicro));
+            var riverLocation=FoundationAquaticLocation.River(terminal.Edge);
+            var waterLocation=FoundationAquaticLocation.Sea(terminal.Water);
+            // Some hydrological receivers are not operational water.
+            // Only compare the old actual link if the existing graph admits it.
+            var join=consumers.Aquatic.Join(riverLocation,waterLocation);
+            if(join is { } admitted)
+            {
+                Assert.Equal(admitted.DownstreamUnitCostMicro,work.Downstream.PreviousHalfMoneyMicro);
+                Assert.Equal(admitted.UpstreamUnitCostMicro,work.Upstream.PreviousHalfMoneyMicro);
+            }
+            Console.WriteLine($"GA_MOUTH_WORK seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} admitted={join.HasValue} edge_run={work.EdgeRunMicro} radial_run={work.RadialRunMicro} exposed_run={work.ExposedRunMicro} wet_run={work.WetRunMicro} previous_down={work.Downstream.PreviousHalfMoneyMicro} previous_up={work.Upstream.PreviousHalfMoneyMicro} reclassified_down={work.Downstream.ReclassifiedHalfMoneyMicro} reclassified_up={work.Upstream.ReclassifiedHalfMoneyMicro} metric_previous_down={work.Downstream.MetricPreviousHalfMoneyMicro} metric_previous_up={work.Upstream.MetricPreviousHalfMoneyMicro} metric_down={work.Downstream.MetricReclassifiedHalfMoneyMicro} metric_up={work.Upstream.MetricReclassifiedHalfMoneyMicro}");
             Console.WriteLine($"GA_MOUTH_PARTITION seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} operational=true edge_run={p.EdgeRunMicro} mouth_run={p.ExposedRunMicro} old_head={p.OldEdgeHeadSumRaw} prior_terminal_head={p.ExistingTerminalHeadSumRaw} edge_head={p.EdgeHeadSumRaw} mouth_head={p.MouthHeadSumRaw} old_gradient={old.UnitLengthHeadSumRaw} edge_gradient={p.EdgeUnitHeadSumRaw} mouth_gradient={p.MouthUnitHeadSumRaw} old_down={original.DownstreamUnitCostMicro} old_up={original.UpstreamUnitCostMicro} edge_down={edgeRate.DownstreamUnitCostMicro} edge_up={edgeRate.UpstreamUnitCostMicro} mouth_down={mouthRate.DownstreamUnitCostMicro} mouth_up={mouthRate.UpstreamUnitCostMicro}");
         }
         Assert.Equal(exposedTerminals.Length,partitioned+unresolved);
