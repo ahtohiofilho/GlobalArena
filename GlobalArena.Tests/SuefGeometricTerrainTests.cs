@@ -530,4 +530,36 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(read.ToArray(),SuefGeometricTerrain.Read(world.Topology,world.Geometry,world.Relief).ToArray());
         Console.WriteLine(FormattableString.Invariant($"GA_GEOMETRIC_TERRAIN tiles={read.Count} land={land.Length} max_angle={steep.MaximumAngleDegrees:F3} steep_tile={steep.Cell.Value} rock_fraction={steep.RockFraction:F4} land_faces_over_60_tile_count={land.Count(t=>t.MaximumAngleDegrees>60d)}"));
     }
+
+    [Fact]
+    public void RiverMouthContinuationClipsActualFanAtDatum()
+    {
+        var exposed=SuefRiverMouthApproach.Measure(600_000,-200_000,400_000);
+        Assert.True(exposed.RequiresContinuation);
+        Assert.True(exposed.HasPositiveWater);
+        Assert.Equal(200_000L,exposed.ExposedRunMicro!.Value);
+        Assert.Equal(200_000L,exposed.ExposedDropSumRaw);
+        Assert.Equal(1m/3m,exposed.ShoreFraction!.Value);
+        var longer=SuefRiverMouthApproach.Measure(900_000,-200_000,400_000);
+        Assert.Equal(300_000L,longer.ExposedRunMicro!.Value);
+        Assert.Equal(exposed.ShoreFraction,longer.ShoreFraction);
+        var shallow=SuefRiverMouthApproach.Measure(600_000,-200_000,100_000);
+        Assert.Equal(400_000L,shallow.ExposedRunMicro!.Value);
+        var direct=SuefRiverMouthApproach.Measure(600_000,10_000,400_000);
+        Assert.False(direct.RequiresContinuation);
+        Assert.Equal(0L,direct.ExposedRunMicro!.Value);
+        var datum=SuefRiverMouthApproach.Measure(600_000,0,400_000);
+        Assert.False(datum.RequiresContinuation);
+        Assert.True(datum.HasPositiveWater);
+        Assert.Equal(0m,datum.ShoreFraction!.Value);
+        var point=SuefRiverMouthApproach.Measure(600_000,-200_000,0);
+        Assert.True(point.RequiresContinuation);
+        Assert.False(point.HasPositiveWater);
+        Assert.Null(point.ShoreFraction);
+        Assert.Null(point.ExposedRunMicro);
+        var dry=SuefRiverMouthApproach.Measure(600_000,-200_000,-100_000);
+        Assert.False(dry.HasPositiveWater);
+        Assert.Null(dry.ExposedRunMicro);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefRiverMouthApproach.Measure(0,-1,1));
+    }
 }

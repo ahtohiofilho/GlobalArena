@@ -12,7 +12,8 @@ namespace GlobalArena.Tests;
 internal sealed class SuefAquaticApproachAudit
 {
     private sealed record Mouth(StrategicVertexId Vertex,long CornerDepthSumRaw,
-        SuefGeometricWater.Section Radial,SuefGeometricWater.Section RiverLimiting);
+        SuefGeometricWater.Section Radial,SuefGeometricWater.Section RiverLimiting,
+        SuefRiverMouthApproach.Reading Approach);
     private readonly Dictionary<(StrategicCellId Land,StrategicCellId Water),SuefGeometricWater.Section> _coasts=new();
     private readonly Dictionary<(StrategicEdgeId River,StrategicCellId Water),Mouth> _mouths=new();
     private readonly Dictionary<StrategicEdgeId,SuefGeometricWater.Section> _rivers=new();
@@ -67,7 +68,24 @@ internal sealed class SuefAquaticApproachAudit
                 int i=corners[0].Index,j=corners[1].Index;
                 var seam=Assert.Single(tile.Seams,s=>(s.First==i&&s.Second==j)||(s.First==j&&s.Second==i));
                 long depth=corners.Min(f=>checked(tile.LevelSumRaw-2L*world.Relief.Bank(f.Edge,cell).At(f.Quarter==0?0:4)));
-                _mouths.Add((reach.Edge,cell),new(vertex,depth,seam.Cut,measured));
+                var approach=SuefRiverMouthApproach.Read(world,cell,vertex);
+                Assert.Equal(depth,approach.CornerDepthSumRaw);
+                if(approach.ShoreFraction is { } f)
+                {
+                    Assert.InRange(f,0m,1m);
+                    Assert.InRange(approach.ExposedRunMicro!.Value,0L,approach.RadialRunMicro);
+                    if(approach.RequiresContinuation)
+                    {
+                        // The unrounded shoreline fraction must recover
+                        // the water datum on the actual linear fan ray.
+                        decimal residual=depth+f*((decimal)approach.CenterDepthSumRaw-depth);
+                        Assert.InRange(Math.Abs(residual),0m,0.000000001m);
+                    }
+                }
+                int node=vertex==reach.ToVertex?reach.To:reach.From;
+                if(approach.RequiresContinuation||!approach.HasPositiveWater)
+                    Console.WriteLine($"GA_MOUTH_EXPOSED seed={seed} model={model} river={reach.Edge.Value} water={cell.Value} vertex={vertex.Value} corner_depth_sum={depth} center_depth_sum={approach.CenterDepthSumRaw} radial_run_micro={approach.RadialRunMicro} exposed_run_micro={approach.ExposedRunMicro} drop_sum_raw={approach.ExposedDropSumRaw} edge_length_micro={reach.Geometry!.Value.LengthMicro} edge_head_sum_raw={reach.Geometry.Value.HeadSumRaw} node_floor_sum_raw={world.Geography.Graph.Nodes[node].FloorSumRaw} node_escape_sum_raw={world.Geography.Drainage.EscapeLevels[node]} water_level_sum_raw={tile.LevelSumRaw}");
+                _mouths.Add((reach.Edge,cell),new(vertex,depth,seam.Cut,measured,approach));
             }
         }
         Assert.NotEmpty(_coasts);
@@ -77,6 +95,7 @@ internal sealed class SuefAquaticApproachAudit
             return a.Length==0?"none":$"{a[0]},{a[(a.Length-1)/2]},{a[^1]}";
         }
         Console.WriteLine($"GA_AQUATIC_APPROACH seed={seed} model={model} coasts={_coasts.Count} coast_zero_wet={_coasts.Values.Count(s=>s.WidthMicro==0)} coast_zero_effective={_coasts.Values.Count(s=>s.EffectiveWidthPico==0)} coast_effective_q={Distribution(_coasts.Values.Select(s=>s.EffectiveWidthPico!.Value))} river_reaches={_rivers.Count} mouths={_mouths.Count} mouth_dry_or_at_datum={_mouths.Values.Count(m=>m.CornerDepthSumRaw<=0)} mouth_zero_radial={_mouths.Values.Count(m=>m.Radial.EffectiveWidthPico==0)} mouth_corner_depth_q={Distribution(_mouths.Values.Select(m=>m.CornerDepthSumRaw))} mouth_radial_q={Distribution(_mouths.Values.Select(m=>m.Radial.EffectiveWidthPico!.Value))} mouth_river_q={Distribution(_mouths.Values.Select(m=>m.RiverLimiting.EffectiveWidthPico!.Value))}");
+        Console.WriteLine($"GA_MOUTH_CONTINUATION seed={seed} model={model} contacts={_mouths.Count} exposed={_mouths.Values.Count(m=>m.Approach.RequiresContinuation)} no_positive_water={_mouths.Values.Count(m=>!m.Approach.HasPositiveWater)} exposed_run_q={Distribution(_mouths.Values.Where(m=>m.Approach.RequiresContinuation&&m.Approach.ExposedRunMicro.HasValue).Select(m=>m.Approach.ExposedRunMicro!.Value))} exposed_drop_q={Distribution(_mouths.Values.Where(m=>m.Approach.RequiresContinuation).Select(m=>m.Approach.ExposedDropSumRaw))}");
     }
 
     // Read the already accepted chronological exact sales, not a new
@@ -115,7 +134,7 @@ internal sealed class SuefAquaticApproachAudit
                 var row=quotes[halfKey];
                 Assert.True(row.ObservedCargoMicro>0);
                 Assert.True(row.Profile.FractionalReference.HasValue);
-                Console.WriteLine($"GA_AQUATIC_USED_MOUTH seed={_seed} model={_model} turn={publication.State.Revision} sale={sale.Ordinal} river={river.Value} water={water.Value} vertex={m.Vertex.Value} river_to_sea={riverToSea} goods={sale.GoodsMicro} observed_cargo={row.ObservedCargoMicro} corner_depth_sum_raw={m.CornerDepthSumRaw} radial_effective_pico={m.Radial.EffectiveWidthPico} river_effective_pico={m.RiverLimiting.EffectiveWidthPico} river_capacity={row.Profile.FractionalReference!.Value.Numerator}/{row.Profile.FractionalReference.Value.Denominator}");
+                Console.WriteLine($"GA_AQUATIC_USED_MOUTH seed={_seed} model={_model} turn={publication.State.Revision} sale={sale.Ordinal} river={river.Value} water={water.Value} vertex={m.Vertex.Value} river_to_sea={riverToSea} goods={sale.GoodsMicro} observed_cargo={row.ObservedCargoMicro} corner_depth_sum_raw={m.CornerDepthSumRaw} radial_effective_pico={m.Radial.EffectiveWidthPico} river_effective_pico={m.RiverLimiting.EffectiveWidthPico} exposed_run_micro={m.Approach.ExposedRunMicro} exposed_drop_sum_raw={m.Approach.ExposedDropSumRaw} river_capacity={row.Profile.FractionalReference!.Value.Numerator}/{row.Profile.FractionalReference.Value.Denominator}");
                 mouths++;
             }
         }
