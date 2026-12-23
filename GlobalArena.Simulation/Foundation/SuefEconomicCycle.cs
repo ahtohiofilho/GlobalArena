@@ -17,12 +17,14 @@ internal sealed record SuefEconomicCyclePolicy(
     // Explicit opt-in only for the recomposed civilian publication family.
     // This is a representation/implementation choice, not a balance knob.
     internal bool ExactCivilianMarket {get;init;}
+    // Explicit internal coupled pilot; not a gameplay default or balance knob.
+    internal bool ExperimentalShorelineMarket {get;init;}
 
     internal void RequireValid()
     {
         ArgumentNullException.ThrowIfNull(Cargo);
         ArgumentNullException.ThrowIfNull(Sensitivity);
-        if (Sensitivity.GroundMicro>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
+        if ((ExperimentalShorelineMarket&&!ExactCivilianMarket)||Sensitivity.GroundMicro>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
             Sensitivity.PortMicro>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
             Sensitivity.RiverMicro>FoundationCapitalSensitiveCongestionPreview.SensitivityScale ||
             RiverReferenceFlowRaw<=0L || RiverReferenceCargoMicro==0UL ||
