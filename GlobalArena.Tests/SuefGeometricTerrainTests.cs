@@ -33,13 +33,16 @@ public sealed class SuefGeometricTerrainTests
 
     [Theory]
     [InlineData(0,0)]
-    [InlineData(375000,0)]
-    [InlineData(577350,0)]
-    [InlineData(788675,500000)]
+    [InlineData(250000,3906)]
+    [InlineData(500000,62500)]
+    [InlineData(750000,316406)]
     [InlineData(1000000,1000000)]
     [InlineData(1732050,1000000)]
-    public void FixedPointRockUsesCalibratedCoverageLaw(int gradient,int coverage)
-        =>Assert.Equal(coverage,SuefGeometricProductiveArea.CoverageMicro(gradient));
+    public void FixedPointSlopeLossUsesContinuousFourthPower(int gradient,int loss)
+    {
+        Assert.Equal(loss,SuefGeometricProductiveArea.LossMicro(gradient));
+        Assert.InRange(Math.Abs(loss/1_000_000d-SuefGeometricTerrain.ProductiveLoss(gradient/1_000_000d)),0d,0.0000011d);
+    }
 
     [Fact]
     public void GeometricProductivityUsesOnlyAvailableSoilAndExposedRock()
@@ -287,19 +290,19 @@ public sealed class SuefGeometricTerrainTests
         var world=SuefPreparedFaultWorld.Prepare(donor,true);
         var read=world.GeometricTerrain;
         Assert.Same(read,world.GeometricTerrain);
-        Assert.Equal(read.Count,world.RockFractionMicro.Count);
-        Assert.Equal(world.RockFractionMicro.ToArray(),SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray());
+        Assert.Equal(read.Count,world.SlopeLossMicro.Count);
+        Assert.Equal(world.SlopeLossMicro.ToArray(),SuefGeometricProductiveArea.Read(world.Topology,world.Geometry,world.Relief).ToArray());
         for(int i=0;i<read.Count;i++)
         {
-            Assert.InRange(world.RockFractionMicro[i],0,SuefGeometricProductiveArea.Scale);
-            Assert.InRange(Math.Abs(read[i].RockFraction-world.RockFractionMicro[i]/1_000_000d),0d,0.00002d);
+            Assert.InRange(world.SlopeLossMicro[i],0,SuefGeometricProductiveArea.Scale);
+            Assert.InRange(Math.Abs(read[i].SlopeLossFraction-world.SlopeLossMicro[i]/1_000_000d),0d,0.00002d);
         }
         // Paired comparison on the same actual land fan and climate.
         // Old rock response is reconstructed only for this audit, not a
         // second selectable economic policy in the runtime.
         var refs=new SuefPrimaryProductionReferences(1_000_000,1_000_000,1_000_000);
-        double oldCovered=0d,newCovered=0d,landArea=0d;
-        ulong oldCrops=0,newCrops=0,oldWood=0,newWood=0,oldStone=0,newStone=0;
+        double oldCovered=0d,newCovered=0d,logicalLoss=0d,landArea=0d;
+        ulong oldCrops=0,newCrops=0,oldWood=0,newWood=0,oldStone=0,newStone=0,visualOnlyCrops=0;
         int rockyBefore=0,rockyAfter=0,landTiles=0;
         foreach(var landCell in world.Topology.Cells)
         {
@@ -318,16 +321,19 @@ public sealed class SuefGeometricTerrainTests
                 }
             }
             int before=(int)Math.Round(1_000_000d*covered/area);
-            int after=world.RockFractionMicro[i];
+            int after=world.SlopeLossMicro[i];
             Assert.True(after<=before+20);
             landTiles++;
             if(before>0)rockyBefore++;
-            if(after>0)rockyAfter++;
-            oldCovered+=covered;newCovered+=area*after/1_000_000d;landArea+=area;
+            if(read[i].RockFraction>0d)rockyAfter++;
+            oldCovered+=covered;newCovered+=area*read[i].RockFraction;
+            logicalLoss+=area*after/1_000_000d;landArea+=area;
             var temperature=world.Geography.Tiles[i].TemperatureRaw;
             var moisture=world.Soil[i].EffectiveMoistureRaw;
             var oldTile=SuefTierPrimaryProductionLab.GeometricTile(refs,temperature,moisture,true,before);
             var newTile=SuefTierPrimaryProductionLab.GeometricTile(refs,temperature,moisture,true,after);
+            int visual=(int)Math.Round(1_000_000d*read[i].RockFraction);
+            visualOnlyCrops+=SuefTierPrimaryProductionLab.GeometricTile(refs,temperature,moisture,true,visual).Crops.Aggregate(0UL,(sum,q)=>sum+q);
             oldCrops+=oldTile.Crops.Aggregate(0UL,(sum,q)=>sum+q);
             newCrops+=newTile.Crops.Aggregate(0UL,(sum,q)=>sum+q);
             oldWood+=oldTile.Wood;newWood+=newTile.Wood;
@@ -335,14 +341,16 @@ public sealed class SuefGeometricTerrainTests
         }
         Assert.True(rockyAfter>0&&rockyAfter<rockyBefore&&newCovered<oldCovered);
         Assert.True(newCrops>oldCrops&&newWood>oldWood&&newStone<oldStone);
-        Console.WriteLine(FormattableString.Invariant($"GA_LAND_ROCK_AB land={landTiles} tiles_old={rockyBefore} tiles_new={rockyAfter} rock_old_pct={100*oldCovered/landArea:F6} rock_new_pct={100*newCovered/landArea:F6} crops_old={oldCrops} crops_new={newCrops} wood_old={oldWood} wood_new={newWood} stone_old={oldStone} stone_new={newStone}"));
+        Assert.True(logicalLoss>newCovered&&newCrops<visualOnlyCrops);
+        Console.WriteLine(FormattableString.Invariant($"GA_LAND_ROCK_AB land={landTiles} tiles_old={rockyBefore} tiles_new={rockyAfter} rock_old_pct={100*oldCovered/landArea:F6} rock_new_pct={100*newCovered/landArea:F6} slope_loss_pct={100*logicalLoss/landArea:F6} crops_old={oldCrops} crops_visual_only={visualOnlyCrops} crops_new={newCrops} wood_old={oldWood} wood_new={newWood} stone_old={oldStone} stone_new={newStone}"));
         using var digest=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        foreach(int value in world.RockFractionMicro)
+        foreach(int value in world.SlopeLossMicro)
         {
             var bytes=new byte[4];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes,value);
             digest.AppendData(bytes);
         }
+        // Historical CI marker now signs the economic slope-loss rows, not texture weights.
         Console.WriteLine("GA_GEOMETRIC_ROCK_DIGEST "+Convert.ToHexString(digest.GetHashAndReset()));
         using var paths=System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         int crossings=0;
@@ -574,6 +582,7 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(faces.Sum(f=>f.SurfaceArea),steep.SurfaceArea,10);
         Assert.Equal(faces.Max(f=>f.Gradient),steep.MaximumGradient,12);
         Assert.Equal(faces.Sum(f=>f.HorizontalArea*f.RockCoverage)/faces.Sum(f=>f.HorizontalArea),steep.RockFraction,12);
+        Assert.Equal(faces.Sum(f=>f.HorizontalArea*f.SlopeLoss)/faces.Sum(f=>f.HorizontalArea),steep.SlopeLossFraction,12);
         Assert.Equal(read.ToArray(),SuefGeometricTerrain.Read(world.Topology,world.Geometry,world.Relief).ToArray());
         Console.WriteLine(FormattableString.Invariant($"GA_GEOMETRIC_TERRAIN tiles={read.Count} land={land.Length} max_angle={steep.MaximumAngleDegrees:F3} steep_tile={steep.Cell.Value} rock_fraction={steep.RockFraction:F4} land_faces_over_60_tile_count={land.Count(t=>t.MaximumAngleDegrees>60d)}"));
     }
