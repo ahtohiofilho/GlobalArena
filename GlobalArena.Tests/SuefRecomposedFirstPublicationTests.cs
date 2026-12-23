@@ -217,6 +217,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
         var provider=consumers.CreateCalendarProvider();
         var primary=provider.Primary;
+        var approachAudit=new SuefAquaticApproachAudit(consumers,seed,model);
         var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
         Assert.Equal(2,owners.Length);
         var owner=owners[0];
@@ -325,6 +326,9 @@ public sealed class SuefRecomposedFirstPublicationTests
                 var peak=group.OrderByDescending(q=>q.ObservedCargoMicro).First();
                 Console.WriteLine($"GA_WORKER_AQUATIC_LOAD seed={seed} model={model} turn={publication.State.Revision} kind={group.Key} resources={group.Count()} peak_load={peak.ObservedCargoMicro} peak_reference_ceil={peak.Profile.NaturalReferenceCargoMicro} exact_capacity={peak.Profile.FractionalReference?.Numerator}/{peak.Profile.FractionalReference?.Denominator} forward_surcharge={peak.ForwardExact.Exact} reverse_surcharge={peak.ReverseExact.Exact}");
             }
+            int usedMouths=approachAudit.Trace(publication);
+            if(seed==104729UL&&publication.State.Revision==3)
+                Assert.True(usedMouths>0,"Preserve the observed worker-derived mixed river/open-water voyage.");
             return aquaticGoods;
         }
         ulong secondGoods=ReadTrade(next);
