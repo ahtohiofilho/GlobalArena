@@ -301,17 +301,17 @@ public sealed class SuefGeometricTerrainTests
         double oldCovered=0d,newCovered=0d,landArea=0d;
         ulong oldCrops=0,newCrops=0,oldWood=0,newWood=0,oldStone=0,newStone=0;
         int rockyBefore=0,rockyAfter=0,landTiles=0;
-        foreach(var cell in world.Topology.Cells)
+        foreach(var landCell in world.Topology.Cells)
         {
-            if(world.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
-            int i=checked((int)cell.Id.Value-1);
+            if(world.SurfaceAt(landCell.Id)!=FoundationFineSurfaceKind.Land)continue;
+            int i=checked((int)landCell.Id.Value-1);
             double covered=0d,area=0d;
-            foreach(var edgeId in cell.IncidentEdgeIds)
+            foreach(var edgeId in landCell.IncidentEdgeIds)
             {
                 var edge=world.Topology.Edges[checked((int)edgeId.Value-1)];
                 for(int segment=0;segment<4;segment++)
                 {
-                    var face=SuefGeometricTerrain.Face(world.Geometry,world.Relief,cell.Id,edgeId,
+                    var face=SuefGeometricTerrain.Face(world.Geometry,world.Relief,landCell.Id,edgeId,
                         edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],segment);
                     covered+=face.HorizontalArea*SuefExposedShoreMaterial.Coverage(face.Gradient);
                     area+=face.HorizontalArea;
