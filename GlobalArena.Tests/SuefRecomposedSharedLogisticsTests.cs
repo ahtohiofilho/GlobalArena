@@ -825,6 +825,13 @@ public sealed class SuefRecomposedSharedLogisticsTests
                 var terminal=terminals.Contacts.SingleOrDefault(t=>t.Edge==reach.Edge&&t.Water==water);
                 var partition=terminal is null?"NoStrictTerminal":SuefRiverMouthHydraulicPartition.Read(world,terminal).Kind.ToString();
                 bool split=provider.ShorelineSplits().ContainsKey(key);
+                if(terminal is not null&&terminal.Approach.RequiresContinuation)
+                {
+                    var sections=world.RiverSections!;
+                    var samples=SuefMouthFullFanSection.Read(world,terminal,sections.Calibration);
+                    foreach(var sample in samples)
+                        Console.WriteLine($"GA_SHORELINE_CATALOG_SECTION seed={seed} river={reach.Edge.Value} sample={sample.Index} flow={reach.Flow} first_span={sample.Terrain.First[^1].RunMicro} second_span={sample.Terrain.Second[^1].RunMicro} section_width={sample.Incision?.Section.EffectiveWidthPico} resolved={sample.Incision is not null}");
+                }
                 int otherJoins=world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentEdgeIds
                     .Select(FoundationAquaticLocation.River)
                     .Concat(world.Topology.Vertices[checked((int)vertex.Value-1)].IncidentCellIds.Select(FoundationAquaticLocation.Sea))
