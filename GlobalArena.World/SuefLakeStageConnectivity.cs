@@ -86,20 +86,80 @@ public static class SuefLakeStageConnectivity
             components.Values.Sum(r=>r.Storage),secondaryArea,secondaryStorage);
     }
 
+    internal static IReadOnlyList<Passage> BuildPassages(SuefPreparedFaultWorld world,int basin,
+        SuefRetainedLakeFringe.LakeFace[] keys,SuefLakeFaceHypsometry.Face[] faces,IReadOnlyDictionary<int,int> owners)
+    {
+        var topology=world.Topology;
+        var geo=world.Geography;
+        bool Owns(StrategicCellId c,StrategicVertexId v,int basin)=>
+            geo.Graph.CornerNodes!.TryGetValue((v,c),out int node)&&owners.TryGetValue(node,out int owner)&&owner==basin;
+        var index=keys.Select((k,i)=>(k,i)).ToDictionary(x=>x.k,x=>x.i);
+        var passages=new List<Passage>();
+        var corners=new Dictionary<(StrategicCellId,StrategicVertexId),List<(int Index,long Height)>>();
+        void Corner(StrategicCellId cell,StrategicVertexId vertex,int i,long height)
+        {
+            var key=(cell,vertex);
+            if(!corners.TryGetValue(key,out var list))corners.Add(key,list=new());
+            list.Add((i,height));
+        }
+        for(int i=0;i<keys.Length;i++)
+        {
+            var k=keys[i];var f=faces[i];
+            var edge=topology.Edges[checked((int)k.Edge.Value-1)];
+            if(k.Quarter<3&&index.TryGetValue(k with {Quarter=k.Quarter+1},out int radial))
+                passages.Add(new(i,radial,f.A,f.C,faces[radial].A,faces[radial].B));
+            if(k.Quarter==0)Corner(k.Cell,edge.IncidentVertexIds[0],i,f.B);
+            if(k.Quarter==3)Corner(k.Cell,edge.IncidentVertexIds[1],i,f.C);
+            foreach(var other in edge.IncidentCellIds)
+            {
+                if(other.Value<=k.Cell.Value||!index.TryGetValue(k with {Cell=other},out int across))continue;
+                // Preserve the shared fringe's conservative full-bank
+                // basin certificate, including on lake-to-lake contacts.
+                if(!edge.IncidentVertexIds.All(v=>Owns(k.Cell,v,basin)&&Owns(other,v,basin)))continue;
+                var g=faces[across];
+                passages.Add(new(i,across,f.B,f.C,g.B,g.C));
+            }
+        }
+        foreach(var pair in corners.Values)
+        {
+            if(pair.Count!=2)continue; // missing neighbor is outside admitted support
+            var a=pair[0];var b=pair[1];
+            passages.Add(new(a.Index,b.Index,faces[a.Index].A,a.Height,faces[b.Index].A,b.Height));
+        }
+        return passages;
+    }
+
+    // Flood only through positive-depth faces and positive-length wet
+    // passages. Seed order cannot affect the reachable set.
+    public static IReadOnlyList<bool> Reachable(IReadOnlyList<SuefLakeFaceHypsometry.Face> faces,
+        IReadOnlyList<Passage> passages,IEnumerable<int> seeds,long level)
+    {
+        var adjacent=Enumerable.Range(0,faces.Count).Select(_=>new List<int>()).ToArray();
+        foreach(var p in passages)
+        {
+            if(faces[p.First].Floor>=level||faces[p.Second].Floor>=level||!p.OpenAt(level))continue;
+            adjacent[p.First].Add(p.Second);adjacent[p.Second].Add(p.First);
+        }
+        var reached=new bool[faces.Count];var pending=new Queue<int>();
+        foreach(int seed in seeds)
+            if(!reached[seed]&&faces[seed].Floor<level){reached[seed]=true;pending.Enqueue(seed);}
+        while(pending.TryDequeue(out int at))
+            foreach(int next in adjacent[at])
+                if(!reached[next]){reached[next]=true;pending.Enqueue(next);}
+        return Array.AsReadOnly(reached);
+    }
+
     internal static IReadOnlyList<BasinReading> Read(SuefPreparedFaultWorld world,
         IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,int> support,
         IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeFaceHypsometry.Face> geometry,
         SuefTierWaterBalanceLab.Result candidate)
     {
-        var topology=world.Topology;
         var geo=world.Geography;
         var old=world.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var next=candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var spills=geo.Basins.Basins.ToDictionary(b=>b.Id,b=>b.LevelSumRaw);
         var owners=geo.Basins.Basins.SelectMany(b=>b.Nodes.Select(n=>(Node:n,Basin:b.Id)))
             .ToDictionary(x=>x.Node,x=>x.Basin);
-        bool Owns(StrategicCellId c,StrategicVertexId v,int basin)=>
-            geo.Graph.CornerNodes!.TryGetValue((v,c),out int node)&&owners.TryGetValue(node,out int owner)&&owner==basin;
         var result=new List<BasinReading>();
         foreach(var group in support.GroupBy(p=>p.Value).OrderBy(g=>g.Key))
         {
@@ -107,39 +167,7 @@ public static class SuefLakeStageConnectivity
             var keys=group.Select(p=>p.Key).OrderBy(k=>k.Cell.Value).ThenBy(k=>k.Edge.Value)
                 .ThenBy(k=>k.Quarter).ToArray();
             var faces=keys.Select(k=>geometry[k]).ToArray();
-            var index=keys.Select((k,i)=>(k,i)).ToDictionary(x=>x.k,x=>x.i);
-            var passages=new List<Passage>();
-            var corners=new Dictionary<(StrategicCellId,StrategicVertexId),List<(int Index,long Height)>>();
-            void Corner(StrategicCellId cell,StrategicVertexId vertex,int i,long height)
-            {
-                var key=(cell,vertex);
-                if(!corners.TryGetValue(key,out var list))corners.Add(key,list=new());
-                list.Add((i,height));
-            }
-            for(int i=0;i<keys.Length;i++)
-            {
-                var k=keys[i];var f=faces[i];
-                var edge=topology.Edges[checked((int)k.Edge.Value-1)];
-                if(k.Quarter<3&&index.TryGetValue(k with {Quarter=k.Quarter+1},out int radial))
-                    passages.Add(new(i,radial,f.A,f.C,faces[radial].A,faces[radial].B));
-                if(k.Quarter==0)Corner(k.Cell,edge.IncidentVertexIds[0],i,f.B);
-                if(k.Quarter==3)Corner(k.Cell,edge.IncidentVertexIds[1],i,f.C);
-                foreach(var other in edge.IncidentCellIds)
-                {
-                    if(other.Value<=k.Cell.Value||!index.TryGetValue(k with {Cell=other},out int across))continue;
-                    // Preserve the shared fringe's conservative full-bank
-                    // basin certificate, including on lake-to-lake contacts.
-                    if(!edge.IncidentVertexIds.All(v=>Owns(k.Cell,v,basin)&&Owns(other,v,basin)))continue;
-                    var g=faces[across];
-                    passages.Add(new(i,across,f.B,f.C,g.B,g.C));
-                }
-            }
-            foreach(var pair in corners.Values)
-            {
-                if(pair.Count!=2)continue; // missing neighbor is outside admitted support
-                var a=pair[0];var b=pair[1];
-                passages.Add(new(a.Index,b.Index,faces[a.Index].A,a.Height,faces[b.Index].A,b.Height));
-            }
+            var passages=BuildPassages(world,basin,keys,faces,owners);
             long spill=spills[basin],prior=old[basin],level=next[basin];
             var full=Measure(faces,passages,spill,spill);
             result.Add(new(basin,spill,prior,level,full,
