@@ -66,7 +66,7 @@ public static class SuefLakeStageConnectivity
             wet++;
             if(atSpill[i]<0||atSpill[i]!=atSpill[root])
                 throw new InvalidOperationException("Stage connectivity is not a subset of spill connectivity.");
-            var row=components.GetValueOrDefault(root,(atSpill[i],0L,0L));
+            (int Spill,long Area,long Storage) row=components.GetValueOrDefault(root,(Spill:atSpill[i],Area:0L,Storage:0L));
             components[root]=(atSpill[i],checked(row.Area+faces[i].AreaAt(level)),
                 checked(row.Storage+faces[i].StorageAt(level)));
         }
