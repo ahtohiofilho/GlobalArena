@@ -187,6 +187,34 @@ public sealed class SuefPreparedAquaticFreight
             FoundationCanonicalRiverCapacityPreview.ReferenceCapacity(flow,referenceFlow,referenceCargo),rate.Value);
     }
 
+    // Prepare once per explicit experimental opening, not per route
+    // label. Only strict actual downstream ocean contacts with an
+    // exposed continuation and conserved hydraulic partition qualify.
+    internal IReadOnlyDictionary<(ulong River,ulong Water),SuefMouthDirectionalWork.ShorelineSplit> ShorelineSplits()
+    {
+        var result=new Dictionary<(ulong,ulong),SuefMouthDirectionalWork.ShorelineSplit>();
+        if(_faultWorld is not {CalibratedAquatic:not null} world||_faultQuotes is not { } fault)
+            return result;
+        foreach(var terminal in SuefRiverMouthApproach.ReadTerminals(world).Contacts)
+        {
+            if(!world.Geography.Ocean.Contains(terminal.Water)||!terminal.Approach.RequiresContinuation||
+                SuefRiverMouthHydraulicPartition.Read(world,terminal).Geometry is not { } p||
+                !fault.Reaches.TryGetValue(terminal.Edge,out var reach)||
+                fault.ObserveJoin(FoundationAquaticLocation.River(terminal.Edge),
+                    FoundationAquaticLocation.Sea(terminal.Water)) is null)continue;
+            FoundationRiverDirectionalRate Rate(long head)
+            {
+                var rate=FoundationRiverDirectionalFreightPreview.Quote(_seaRate,head);
+                ulong extra=FoundationRiverDirectionalFreightPreview.ProceduralExcess(reach.Flow,head,
+                    reach.ThermalAvailabilityMicro,_seaRate);
+                return new(checked(rate.DownstreamUnitCostMicro+extra),checked(rate.UpstreamUnitCostMicro+extra));
+            }
+            result.Add((terminal.Edge.Value,terminal.Water.Value),SuefMouthDirectionalWork.SplitAtShoreline(
+                terminal.Approach,Rate(p.EdgeUnitHeadSumRaw),Rate(p.MouthUnitHeadSumRaw),_seaRate));
+        }
+        return result;
+    }
+
     // Commercial-only pilot: preserve the legacy nautical clock and
     // individual military quote. The calibrated physical preparation
     // binds both dimensions and the universal cargo-density reference.
