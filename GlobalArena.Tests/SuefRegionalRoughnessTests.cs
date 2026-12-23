@@ -203,6 +203,13 @@ public sealed class SuefRegionalRoughnessTests
             if(b.OutletRaw>0)Assert.Equal(spill[row.Basin],b.LevelSumRaw);
         }
         Console.WriteLine($"GA_LAKE_HYPSOMETRY seed={seed} model={model} arm={arm} basins={comparison.GeometricBasins} fringe_faces={comparison.FringeFaces} fringe_cells={comparison.FringeCells} old_area={comparison.PriorAreaMicro} geometric_area_at_old={comparison.GeometricAreaAtOldLevelsMicro} old_storage={comparison.PriorStorage} geometric_storage_at_old={comparison.GeometricStorageAtOldLevels} old_potential_loss={comparison.PriorPotentialLossRaw} geometric_potential_loss_at_old={comparison.GeometricPotentialLossAtOldLevelsRaw} changed_levels={candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=prior[b.Basin].LevelSumRaw)} changed_outlets={candidate.Basins.Count(b=>b.Balance.OutletRaw!=prior[b.Basin].OutletRaw)} loss_old={previous.LossRaw} loss_candidate={candidate.LossRaw} coast_old={previous.CoastalRaw} coast_candidate={candidate.CoastalRaw} replay_ms={clock.ElapsedMilliseconds}");
+        var consumers=comparison.Consumers;
+        Assert.Equal(comparison.Connectivity.Sum(r=>r.AtCandidate.AreaMicro),consumers.CandidateAreaMicro);
+        Assert.Equal(consumers.CandidateAreaMicro,consumers.SharedAreaMicro+consumers.SupportOnlyAreaMicro);
+        Assert.InRange(consumers.OmittedWetlandCells,0,consumers.ModeledWetlandCells);
+        Assert.InRange(consumers.SurfaceChanged,0,consumers.TerrainChanged);
+        Assert.True(consumers.OmittedWetlandAreaMicro>=0&&consumers.ProjectionOnlyAreaMicro>=0);
+        Console.WriteLine($"GA_LAKE_CONSUMER_REPLAY seed={seed} model={model} arm={arm} terrain_changed={consumers.TerrainChanged} surface_changed={consumers.SurfaceChanged} moisture_changed={consumers.MoistureChanged} incident_flow_changed={consumers.FlowChanged} rivers_added={consumers.RiversAdded} rivers_removed={consumers.RiversRemoved} river_flow_changed={consumers.RiverFlowChanged} modeled_wetlands={consumers.ModeledWetlandCells} omitted_wetlands={consumers.OmittedWetlandCells} omitted_wetland_area={consumers.OmittedWetlandAreaMicro} candidate_area={consumers.CandidateAreaMicro} shared_area={consumers.SharedAreaMicro} support_only_area={consumers.SupportOnlyAreaMicro} projection_only_area={consumers.ProjectionOnlyAreaMicro} other_owner_faces={consumers.OtherOwnerFaces} lake_tiles={consumers.LakeTiles} fringe_faces={consumers.FringeFaces} consumers_ms={consumers.ReplayMilliseconds}");
         var connectivity=comparison.Connectivity;
         Assert.Equal(comparison.GeometricBasins,connectivity.Count);
         Assert.Equal(comparison.GeometricAreaAtOldLevelsMicro,connectivity.Sum(r=>r.AtOld.AreaMicro));
