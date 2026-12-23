@@ -95,6 +95,48 @@ public sealed class SuefPlanetPreparationPerformanceTests
     }
 
     [Fact]
+    public void MoistureSupportAndControlReusePreserveExactFields()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var topology=GoldbergStrategicTopologyGenerator.Generate(config.World.Physical);
+        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        var small=GoldbergStrategicTopologyGenerator.Generate(config.World.Regional);
+        var warm=StrategicSphericalGeometryGenerator.Generate(small);
+        foreach(bool fast in new[]{false,true})
+            _=ExperimentalRandomMoisturePatchGenerator.GenerateForAudit(warm,104729UL,fast);
+        foreach(ulong seed in new[]{104729UL,20261013UL,20261014UL})
+        {
+            long[]? expected=null;
+            foreach(bool fast in seed==20261013UL?new[]{true,false}:new[]{false,true})
+            {
+                long start=Stopwatch.GetTimestamp();
+                var result=ExperimentalRandomMoisturePatchGenerator.GenerateForAudit(geometry,seed,fast).ToArray();
+                long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                if(expected is null)expected=result;else Assert.Equal(expected,result);
+                Console.WriteLine($"GA_MOISTURE_SUPPORT seed={seed} fast={fast} cells={result.Length} elapsed_us={elapsed}");
+            }
+        }
+        foreach(var mode in new[]{SuefHistoricalTerrainAudit.Mode.HistoricalRadial,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean})
+        {
+            var old=SuefHistoricalTerrainAudit.Generate(small,104729UL,mode,35,
+                config.World.Retention,config.World.RetentionLossRaw,reuseControlMoisture:false);
+            var next=SuefHistoricalTerrainAudit.Generate(small,104729UL,mode,35,
+                config.World.Retention,config.World.RetentionLossRaw);
+            Assert.Equal(old.World.SeaLevelRaw,next.World.SeaLevelRaw);
+            Assert.Equal(old.World.Tiles.ToArray(),next.World.Tiles.ToArray());
+            Assert.Equal(old.SharedRelief!.Tiles.ToArray(),next.SharedRelief!.Tiles.ToArray());
+            Assert.Equal(old.SharedRelief.Boundaries.ToArray(),next.SharedRelief.Boundaries.ToArray());
+            Assert.Equal(old.SharedRelief.VertexElevationRaw.ToArray(),next.SharedRelief.VertexElevationRaw.ToArray());
+            Assert.Equal(old.TileLiquidRunoffRaw.ToArray(),next.TileLiquidRunoffRaw.ToArray());
+            Assert.Equal(old.TotalLiquidRunoffRaw,next.TotalLiquidRunoffRaw);
+            foreach(var edge in small.Edges)Assert.Equal(old.SillSumRaw(edge.Id),next.SillSumRaw(edge.Id));
+        }
+    }
+
+    [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
         VerifyWaterPartitions();
