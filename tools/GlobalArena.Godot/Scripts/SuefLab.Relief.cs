@@ -182,6 +182,8 @@ public partial class SuefLab
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
+        internal IReadOnlyList<int> SubmittedMouthLinks {get;private set;}=Array.Empty<int>();
+        private Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal>? _faultMouths;
         private SuefPreparedFaultWorld? _faultWallSource;
         private SuefPlayerMap? _scopedReliefSource;
         private SuefScopedRelief? _scopedRelief;
@@ -464,6 +466,7 @@ public partial class SuefLab
             }
 
             _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
+            SubmittedMouthLinks=Array.Empty<int>();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -471,6 +474,8 @@ public partial class SuefLab
             {
                 _faultWalls=SuefFaultWallGeometry.Build(fault.Topology,fault.Geometry,fault.Relief).ToDictionary(w=>w.Edge);
                 _faultMaterialTiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
+                _faultMouths=SuefRiverMouthApproach.ReadTerminals(fault).Contacts
+                    .Where(m=>m.Approach.RequiresContinuation).ToDictionary(m=>m.Edge);
                 _faultWallSource=fault;
             }
             bool scoped=fault is null&&source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
@@ -773,6 +778,10 @@ public partial class SuefLab
                 // Local actual bank profiles, not a collapsed common vertex.
                 var riverByEdge=source.Rivers.ToDictionary(r=>r.Edge.FineStrategicEdgeId);
                 var reviewRivers=fault?.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value);
+                // The full diagnostic map alone has canonical receiving
+                // tiers. Do not query the hidden prepared world in play.
+                var mouthCenters=fault is null?null:local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId,t=>t.Center);
+                var submittedMouths=new List<int>();
                 foreach(var eid in localIds.SelectMany(Edges).Distinct())
                 {
                     if(!riverByEdge.TryGetValue(eid,out var river))continue;
@@ -783,8 +792,26 @@ public partial class SuefLab
                     Vector2 Point(int i)=>Screen(Position(flat.Vertices[u].Lerp(flat.Vertices[v],i/4f),
                         (p.At(i)-sea)/1_000_000f));
                     for(int i=0;i<4;i++){lines.Add(Point(i));lines.Add(Point(i+1));}
+                    if(fault is not null&&_faultMouths!.TryGetValue(eid,out var mouth)&&
+                        mouthCenters!.TryGetValue(mouth.Water,out var receiver)&&
+                        mouth.Approach.ShoreFraction is { } fraction)
+                    {
+                        if(mouth.Vertex!=river.To||(mouth.Vertex!=u&&mouth.Vertex!=v))
+                            throw new InvalidOperationException("Mouth is not the downstream river endpoint.");
+                        int sample=mouth.Vertex==u?0:4;
+                        long level=fault.WaterGeometry.Tiles[mouth.Water].LevelSumRaw;
+                        if(checked(level-2L*p.At(sample))!=mouth.Approach.CornerDepthSumRaw)
+                            throw new InvalidOperationException("Mouth would jump between distinct banks.");
+                        // Same fan ray and water stage as the clipped
+                        // terrain mesh. End at shoreline, not tile center.
+                        var end=Position(flat.Vertices[mouth.Vertex].Lerp(receiver,(float)fraction),
+                            (float)((level/2d-sea)/1_000_000d));
+                        lines.Add(Point(sample));lines.Add(Screen(end));
+                        submittedMouths.Add(mouth.Link);
+                    }
                 }
                 FaultRiverLines=lines.ToArray();
+                SubmittedMouthLinks=submittedMouths.AsReadOnly();
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
