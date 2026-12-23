@@ -20,8 +20,7 @@ internal sealed class SuefAquaticApproachAudit
     private readonly ulong _seed;
     private readonly SuefPlanetMorphologyLab.Model _model;
 
-    internal SuefAquaticApproachAudit(SuefPreparedFaultConsumers consumers,ulong seed,SuefPlanetMorphologyLab.Model model,
-        bool auditSubmergedExperiments=false)
+    internal SuefAquaticApproachAudit(SuefPreparedFaultConsumers consumers,ulong seed,SuefPlanetMorphologyLab.Model model)
     {
         _seed=seed;_model=model;
         var world=consumers.World;
@@ -177,9 +176,9 @@ internal sealed class SuefAquaticApproachAudit
                     exposedContacts++;
                 else
                 {
-                    // The finite fluvial section and its hydraulic
-                    // partition exist, but no positive natural ocean
-                    // overlap is certified at the modeled shoreline.
+                    // The inherited fluvial section and hydraulic
+                    // partition exist, but the native radial gate has
+                    // no positive wet capacity.
                     // Verify that every candidate continuation fails
                     // closed, rather than treating a registered profile
                     // as proof of a usable mixed passage.
