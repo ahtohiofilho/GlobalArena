@@ -15,7 +15,12 @@ public static class SuefMouthReceivingWater
 
     public enum CutKind { Aperture,FaceContact,InteriorSeam,BorderQuarter }
     public sealed record CutPart(CutKind Kind,int FirstFace,int SecondFace,long WidthPico);
-    public sealed record Certificate(long WidthPico,IReadOnlyList<CutPart> Cut);
+    public sealed record Certificate(long WidthPico,IReadOnlyList<CutPart> Cut)
+    {
+        // Ordered mouth-to-ocean face paths. These are natural wet
+        // channels, never the optional submerged incision overlay.
+        public IReadOnlyList<SuefGeometricWater.Channel> Channels {get;init;}=Array.Empty<SuefGeometricWater.Channel>();
+    }
 
     private static long Width(SuefGeometricWater.Section s)=>
         s.EffectiveWidthPico??throw new ArgumentException("Require calibrated wet cuts.");
@@ -108,7 +113,36 @@ public static class SuefMouthReceivingWater
             Crossing(f.Index,sink,CutKind.BorderQuarter,f.Index,f.Quarter);
         if(parts.Aggregate(0L,(sum,p)=>checked(sum+p.WidthPico))!=total)
             throw new InvalidOperationException("Minimum cut does not reconcile with maximum flow.");
-        return new(total,parts.AsReadOnly());
+        // Decompose only net flow; cancel opposite directions before
+        // extracting paths. The source gate and sink are NOT seams.
+        var net=new long[n,n];
+        for(int i=0;i<n;i++)for(int j=0;j<n;j++)
+            net[i,j]=Math.Max(0L,initial![i,j]-residual[i,j]);
+        var channels=new List<SuefGeometricWater.Channel>();
+        long accounted=0;
+        while(accounted<total)
+        {
+            Array.Fill(parent,-1);parent[source]=source;
+            var queue=new Queue<int>();queue.Enqueue(source);
+            while(queue.TryDequeue(out int u)&&parent[sink]<0)
+                for(int v=0;v<n;v++)
+                    if(parent[v]<0&&net[u,v]>0)
+                    {parent[v]=u;queue.Enqueue(v);}
+            if(parent[sink]<0)throw new InvalidOperationException("Incomplete natural mouth flow decomposition.");
+            long width=total-accounted;
+            for(int v=sink;v!=source;v=parent[v])width=Math.Min(width,net[parent[v],v]);
+            var faces=new List<int>();
+            for(int v=sink;v!=source;v=parent[v])
+            {
+                net[parent[v],v]-=width;
+                if(v<tile.Faces.Count)faces.Add(v);
+            }
+            faces.Reverse();
+            if(faces.Count==0)throw new InvalidOperationException("Missing receiving-water face.");
+            channels.Add(new(width,faces.AsReadOnly()){WidthScale=SuefGeometricWater.EffectiveScale});
+            accounted=checked(accounted+width);
+        }
+        return new(total,parts.AsReadOnly()){Channels=channels.AsReadOnly()};
     }
 
     public static Reading Read(SuefPreparedFaultWorld world,SuefRiverMouthApproach.Terminal terminal,

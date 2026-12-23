@@ -718,6 +718,24 @@ public sealed class SuefGeometricTerrainTests
         Assert.Equal(35L,SuefMouthReceivingWater.Corridor(narrowed,finite,exit,100));
         var bottleneck=SuefMouthReceivingWater.Certify(narrowed,finite,exit,100);
         Assert.Equal(35L,bottleneck.WidthPico);
+        Assert.Equal(35L,bottleneck.Channels.Sum(ch=>ch.WidthQuanta));
+        Assert.All(bottleneck.Channels,ch=>Assert.Equal(SuefGeometricWater.EffectiveScale,ch.WidthScale));
+        var natural=new SuefGeometricWater.Reading(
+            new Dictionary<StrategicCellId,SuefGeometricWater.Tile>{{cell,narrowed}},
+            new Dictionary<StrategicEdgeId,SuefGeometricWater.Border>{{edge,exit}});
+        var book=new SuefInteriorWaterTransit(natural,100_000_000UL);
+        var downstream=book.AllocateShoreline(cell,new(2),finite,100,101,true)!;
+        var upstream=book.AllocateShoreline(cell,new(2),finite,100,101,false)!;
+        Assert.Equal(35L,downstream.WidthPico);
+        Assert.Equal(101UL,downstream.Channels.Aggregate(0UL,(sum,ch)=>sum+ch.CargoMicro));
+        Assert.Equal(downstream.OceanLoads.ToArray(),upstream.OceanLoads.ToArray());
+        Assert.Equal(new[]{20L,15L},downstream.OceanLoads.Select(l=>l.WidthQuanta).ToArray());
+        Assert.All(downstream.OceanLoads,load=>{
+            var ocean=book.Profile(load,1_000_000,500_000,25_000);
+            Assert.Equal(FoundationLogisticsResourceKind.InteriorWaterSeam,ocean.Resource.Kind);
+            Assert.Equal(25_000UL,ocean.ForwardFreeHalfMicro);
+            Assert.Equal(ocean.ForwardFreeHalfMicro,ocean.ReverseFreeHalfMicro);
+        });
         Assert.Equal(new[]{20L,15L},bottleneck.Cut.Where(p=>p.WidthPico>0).Select(p=>p.WidthPico).ToArray());
         Assert.All(bottleneck.Cut,p=>Assert.Equal(SuefMouthReceivingWater.CutKind.InteriorSeam,p.Kind));
         var contactLimit=SuefMouthReceivingWater.Certify(tile,finite,exit,100);
@@ -810,5 +828,27 @@ public sealed class SuefGeometricTerrainTests
         var deep=new SuefSubmergedChannelCut.Projection(strip,deepA,deepB);
         Assert.Equal(0L,SuefSubmergedChannelCut.MeasureUnion(new[]{deep,deep},200,depthReference).AdditionalEffectivePico);
         Assert.Throws<ArgumentException>(()=>SuefSubmergedChannelCut.MeasureUnion(new[]{first,deep},200,depthReference));
+    }
+
+    [Fact]
+    public void MouthCommercialWorkStopsExactlyAtShoreline()
+    {
+        var edge=new FoundationRiverDirectionalRate(20_000,40_000);
+        var approach=new SuefRiverMouthApproach.Reading(100, -30, 70);
+        var exposed=new FoundationRiverDirectionalRate(10_000,50_000);
+        var split=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,exposed,25_000);
+        Assert.Equal(70L,split.OceanDistanceNumerator);
+        Assert.Equal(100L,split.OceanDistanceDenominator);
+        Assert.Equal(17_500UL,split.OceanHalfMicro);
+        Assert.Equal(23_000UL,split.RiverDownHalfMicro);
+        Assert.Equal(55_000UL,split.RiverUpHalfMicro);
+        var other=SuefMouthDirectionalWork.SplitAtShoreline(approach,edge,new(1,1),25_000);
+        Assert.Equal(split.OceanHalfMicro,other.OceanHalfMicro);
+        var direct=SuefMouthDirectionalWork.SplitAtShoreline(new(100,1,70),edge,default,25_000);
+        Assert.Equal(25_000UL,direct.OceanHalfMicro);
+        Assert.Equal(edge.DownstreamUnitCostMicro,direct.RiverDownHalfMicro);
+        Assert.Equal(1L,direct.OceanDistanceNumerator);
+        Assert.Equal(1L,direct.OceanDistanceDenominator);
+        Assert.Throws<ArgumentException>(()=>SuefMouthDirectionalWork.SplitAtShoreline(new(100,-30,0),edge,exposed,25_000));
     }
 }

@@ -20,11 +20,13 @@ internal sealed class SuefAquaticApproachAudit
     private readonly ulong _seed;
     private readonly SuefPlanetMorphologyLab.Model _model;
 
-    internal SuefAquaticApproachAudit(SuefPreparedFaultConsumers consumers,ulong seed,SuefPlanetMorphologyLab.Model model)
+    internal SuefAquaticApproachAudit(SuefPreparedFaultConsumers consumers,ulong seed,SuefPlanetMorphologyLab.Model model,
+        bool auditSubmergedExperiments=false)
     {
         _seed=seed;_model=model;
         var world=consumers.World;
         var sections=world.RiverSections??throw new ArgumentException("Require calibrated section evidence.");
+        var oceanBook=new SuefInteriorWaterTransit(world.WaterGeometry,world.CalibratedAquatic!.CargoPerGaWidth);
         StrategicEdge Edge(StrategicEdgeId id)=>world.Topology.Edges[checked((int)id.Value-1)];
         foreach(var e in world.Topology.Edges)
         {
@@ -209,6 +211,7 @@ internal sealed class SuefAquaticApproachAudit
                     foreach(var (mode,certificate) in new[]{("footprint",footprintCertificate),("overlap",overlapCertificate)})
                     {
                         Assert.Equal(certificate.WidthPico,certificate.Cut.Sum(p=>p.WidthPico));
+                        Assert.Equal(certificate.WidthPico,certificate.Channels.Sum(p=>p.WidthQuanta));
                         foreach(var cut in certificate.Cut)
                         {
                             long? depth=null,physicalWidth=null;
@@ -257,6 +260,48 @@ internal sealed class SuefAquaticApproachAudit
                     Assert.Equal(56L,terminal.Approach.CenterDepthSumRaw);
                     Assert.True(contacts.Count>2);
                 }
+                // Physical shoreline is the river cutoff. Only natural
+                // water participates in this commercial candidate. The
+                // earlier incised-bed experiments are an explicit lab.
+                foreach(var outlet in receiving.Outlets)
+                {
+                    ulong cargo=SuefAquaticWidthCapacity.ForPreciseSection(riverSection,density);
+                    var forward=oceanBook.AllocateShoreline(terminal.Water,outlet.Neighbor,overlap,aperture,cargo,true);
+                    var reverse=oceanBook.AllocateShoreline(terminal.Water,outlet.Neighbor,overlap,aperture,cargo,false);
+                    if(forward is null)
+                    {
+                        Assert.Null(reverse);
+                        Assert.Equal(0L,SuefMouthReceivingWater.Corridor(receivingTile,overlap,
+                            world.WaterGeometry.Borders[outlet.Edge],aperture));
+                        continue;
+                    }
+                    Assert.NotNull(reverse);
+                    Assert.Equal(cargo,forward.Channels.Aggregate(0UL,(sum,ch)=>checked(sum+ch.CargoMicro)));
+                    Assert.Equal(forward.WidthPico,reverse!.WidthPico);
+                    Assert.Equal(forward.OceanLoads.ToArray(),reverse.OceanLoads.ToArray());
+                    Assert.Equal(forward.Channels.Count,reverse.Channels.Count);
+                    foreach(var pair in forward.Channels.Zip(reverse.Channels))
+                    {
+                        Assert.Equal(pair.First.CargoMicro,pair.Second.CargoMicro);
+                        Assert.Equal(pair.First.Faces.ToArray(),pair.Second.Faces.Reverse().ToArray());
+                    }
+                    foreach(var load in forward.OceanLoads)
+                    {
+                        var profile=oceanBook.Profile(load,consumers.LogisticsPolicy.RiverReferenceCargo,
+                            consumers.LogisticsPolicy.Sensitivity.RiverMicro,consumers.Aquatic.SeaRate);
+                        Assert.Equal(FoundationLogisticsResourceKind.InteriorWaterSeam,profile.Resource.Kind);
+                        Assert.Equal(consumers.Aquatic.SeaRate,profile.ForwardFreeHalfMicro);
+                        Assert.Equal(profile.ForwardFreeHalfMicro,profile.ReverseFreeHalfMicro);
+                        Assert.Equal(SuefAquaticWidthCapacity.ExactForQuanta(load.WidthQuanta,load.WidthScale,density),
+                            profile.FractionalReference!.Value);
+                        var target=FoundationCapitalSensitiveCongestionPreview.CalculateFiniteTargetRate(
+                            profile.ForwardFreeHalfMicro,load.CargoMicro,profile.FractionalReference.Value,profile.PrimitiveSensitivityMicro);
+                        Console.WriteLine($"GA_SHORELINE_OCEAN_LOAD seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} resource={profile.Resource.Secondary} cargo={load.CargoMicro} natural_width={load.WidthQuanta} capacity={profile.FractionalReference.Value.Numerator}/{profile.FractionalReference.Value.Denominator} symmetric_target={target.Exact}");
+                    }
+                    Console.WriteLine($"GA_SHORELINE_OCEAN_RECEIPT seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} cargo={cargo} width={forward.WidthPico} channels={forward.Channels.Count} natural_seams={forward.OceanLoads.Count}");
+                }
+                if(auditSubmergedExperiments)
+                {
                 var submerged=SuefMouthFullFanSection.ReadSubmerged(world,terminal,sections.Calibration);
                 Assert.Equal(terminal.Approach.CenterDepthSumRaw,submerged.CenterDepthSumRaw);
                 Assert.Equal((long)decimal.Ceiling(2m*fullFan[2].Incision!.DepthMicro),submerged.TargetDepthSumRaw);
@@ -375,11 +420,19 @@ internal sealed class SuefAquaticApproachAudit
                     Assert.Equal(0,strip.ChangedSeams);
                 }
                 Console.WriteLine($"GA_MOUTH_STRIP seed={seed} model={model} river={terminal.Edge.Value} status={strip.Status} turning={descent?.Status==SuefMouthFullFanSection.DescentStatus.ResolvedStation} beyond_center={submerged.TargetDepthSumRaw>submerged.CenterDepthSumRaw} changed_seams={strip.ChangedSeams} gain_pico={strip.AdditionalEffectivePico} candidate_width={strip.CandidateWidthPico} best={stripBest}");
+                }
                 long best=receiving.Outlets.Select(o=>o.ConditionalCorridorWidthPico).DefaultIfEmpty(0L).Max();
                 Console.WriteLine($"GA_MOUTH_WET_CONTINUITY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} open={receiving.Open} positive_radial={receiving.PositiveRadialContact} candidate={aperture} outlets={receiving.Outlets.Count} positive_outlets={receiving.Outlets.Count(o=>o.ConditionalCorridorWidthPico>0)} best_width={best} river_width={riverWidth}");
             }
             var work=SuefMouthDirectionalWork.Quote(p,terminal.Approach,original,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
             Assert.Equal(work.RadialRunMicro,checked(work.ExposedRunMicro+work.WetRunMicro));
+            var cutoff=SuefMouthDirectionalWork.SplitAtShoreline(terminal.Approach,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
+            Assert.Equal(work.Downstream.ReclassifiedHalfMoneyMicro,cutoff.DownHalfMicro);
+            Assert.Equal(work.Upstream.ReclassifiedHalfMoneyMicro,cutoff.UpHalfMicro);
+            Assert.Equal(terminal.Approach.CenterDepthSumRaw,cutoff.OceanDistanceNumerator);
+            Assert.Equal(checked(terminal.Approach.CenterDepthSumRaw+terminal.Approach.ExposedDropSumRaw),cutoff.OceanDistanceDenominator);
+            Assert.InRange(cutoff.OceanHalfMicro,1UL,consumers.Aquatic.SeaRate);
+            Console.WriteLine($"GA_SHORELINE_SPLIT seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} river_down={cutoff.RiverDownHalfMicro} river_up={cutoff.RiverUpHalfMicro} sea={cutoff.OceanHalfMicro} sea_distance={cutoff.OceanDistanceNumerator}/{cutoff.OceanDistanceDenominator} total_down={cutoff.DownHalfMicro} total_up={cutoff.UpHalfMicro}");
             var riverLocation=FoundationAquaticLocation.River(terminal.Edge);
             var waterLocation=FoundationAquaticLocation.Sea(terminal.Water);
             // Some hydrological receivers are not operational water.
