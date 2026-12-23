@@ -289,9 +289,11 @@ internal sealed class SuefAquaticResourceScope
 
     internal SuefExactAutonomyOpening FreezeExactOpening(SuefFrozenLandFreight land,
         ulong referenceAutonomyHalfEdges,FoundationMaritimeAutonomyLaw law,
-        SuefAquaticHistory? prior=null,uint penalty=0U)
+        SuefAquaticHistory? prior=null,uint penalty=0U,bool shorelineExperiment=false)
     {
         RequireHistory(prior);
+        if(shorelineExperiment&&(prior is not null||penalty!=0U))
+            throw new ArgumentException("Detached shoreline experiment cannot use legacy resource history.");
         if(!Matches(land))throw new ArgumentException("Foreign exact search geography.");
         _=FoundationMaritimeAutonomyPreview.Quote(_seaReference,0UL,referenceAutonomyHalfEdges,
             FoundationMaritimeAutonomyPreview.CapabilityScale,law);
@@ -318,8 +320,29 @@ internal sealed class SuefAquaticResourceScope
         // or trust a price supplied by the frontier's witness.
         var rates=graph.Links.SelectMany(l=>new[]{(From:l.A,To:l.B),(From:l.B,To:l.A)})
             .ToDictionary(p=>(p.From,p.To),p=>Directed(p.From,p.To));
+        Dictionary<FoundationSpillMixedLink,FoundationDirectAutonomyRoutePreview.SeaMeasure>? measures=null;
+        if(shorelineExperiment)
+        {
+            measures=new();
+            var splits=_waterFreight.ShorelineSplits();
+            foreach(var link in graph.Links.Where(l=>l.Kind==FoundationMixedFreightLinkKind.Aquatic&&
+                FoundationUniversalUseConsolidationPreview.Mouth(l.A,l.B)))
+            {
+                bool riverFirst=link.A.Kind==FoundationMixedLocationKind.RiverEdge;
+                if(!splits.TryGetValue((riverFirst?link.A.Ordinal:link.B.Ordinal,
+                    riverFirst?link.B.Ordinal:link.A.Ordinal),out var split))continue;
+                // The existing fixed-point length unit bounds error to
+                // less than one micro half-edge, without a hard cutoff.
+                ulong d=checked((ulong)(((UInt128)(ulong)split.OceanDistanceNumerator*
+                    FoundationMaritimeAutonomyPreview.DistanceScale+(ulong)split.OceanDistanceDenominator-1)/
+                    (ulong)split.OceanDistanceDenominator));
+                measures.Add(link,new(d,split.OceanHalfMicro));
+                rates[(link.A,link.B)]=new(riverFirst?split.DownHalfMicro:split.UpHalfMicro);
+                rates[(link.B,link.A)]=new(riverFirst?split.UpHalfMicro:split.DownHalfMicro);
+            }
+        }
         return new(this,prior,penalty,graph,_capabilities,_seaReference,referenceAutonomyHalfEdges,law,
-            RepriceScales(prior,penalty),rates,book,interior);
+            RepriceScales(prior,penalty),rates,book,interior,measures);
     }
 
     /// <summary>Detached nonlinear opening over the same admitted resources,
@@ -831,7 +854,7 @@ internal sealed class SuefAquaticResourceScope
             foreach(var pair in _scopes.OrderBy(p=>p.Key.Value))
             {
                 var seller=pair.Key;var scope=pair.Value;var service=opening.Sellers[seller];
-                if(!ReferenceEquals(service.Scope,scope)||!ReferenceEquals(service.Prior,opening.Prior?.View(seller))||
+                if(service.UsesFractionalSea||!ReferenceEquals(service.Scope,scope)||!ReferenceEquals(service.Prior,opening.Prior?.View(seller))||
                     service.Penalty!=opening.Penalty||service.Graph.Seller!=seller)
                     throw new ArgumentException("Foreign exact opening.");
                 var rows=deliveries[seller];
