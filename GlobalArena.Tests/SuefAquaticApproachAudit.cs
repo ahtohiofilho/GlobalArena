@@ -180,6 +180,18 @@ internal sealed class SuefAquaticApproachAudit
             var fullLimiting=fullFan.All(s=>s.Incision is not null)?
                 fullFan.Min(s=>s.Incision!.Section.EffectiveWidthPico!.Value):(long?)null;
             Console.WriteLine($"GA_MOUTH_FULL_FAN seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} quarter_fit={mouthSection.WithinApproachSpan} full_fit={fullLimiting.HasValue} river_effective_pico={riverWidth} quarter_effective_pico={mouthWidth} full_effective_pico={fullLimiting}");
+            if(fullLimiting is long aperture)
+            {
+                var receiving=SuefMouthReceivingWater.Read(world,terminal,aperture);
+                Assert.Equal(2,receiving.SourceFaces.Count);
+                foreach(var outlet in receiving.Outlets)
+                {
+                    Assert.InRange(outlet.ConditionalCorridorWidthPico,0L,Math.Min(aperture,outlet.NaturalBorderWidthPico));
+                    Console.WriteLine($"GA_MOUTH_WET_OUTLET seed={seed} river={terminal.Edge.Value} water={terminal.Water.Value} neighbor={outlet.Neighbor.Value} edge={outlet.Edge.Value} border={outlet.NaturalBorderWidthPico} conditional_width={outlet.ConditionalCorridorWidthPico} whole_river_width={Math.Min(riverWidth,outlet.ConditionalCorridorWidthPico)}");
+                }
+                long best=receiving.Outlets.Select(o=>o.ConditionalCorridorWidthPico).DefaultIfEmpty(0L).Max();
+                Console.WriteLine($"GA_MOUTH_WET_CONTINUITY seed={seed} model={model} river={terminal.Edge.Value} water={terminal.Water.Value} open={receiving.Open} positive_radial={receiving.PositiveRadialContact} candidate={aperture} outlets={receiving.Outlets.Count} positive_outlets={receiving.Outlets.Count(o=>o.ConditionalCorridorWidthPico>0)} best_width={best} river_width={riverWidth}");
+            }
             var work=SuefMouthDirectionalWork.Quote(p,terminal.Approach,original,edgeRate,mouthRate,consumers.Aquatic.SeaRate);
             Assert.Equal(work.RadialRunMicro,checked(work.ExposedRunMicro+work.WetRunMicro));
             var riverLocation=FoundationAquaticLocation.River(terminal.Edge);
