@@ -962,7 +962,7 @@ internal sealed class SuefAquaticResourceScope
         // including references for resources not yet discovered or used.
         internal void RequireCyclePolicy(SuefEconomicCyclePolicy policy)
         {
-            if (ShorelineResources || _land is null || _groundSensitivity!=policy.Sensitivity.GroundMicro ||
+            if (ShorelineResources!=policy.ExperimentalShorelineMarket || _land is null || _groundSensitivity!=policy.Sensitivity.GroundMicro ||
                 _scopes.Values.Any(s=>s._sensitivity!=policy.Sensitivity ||
                     s._referenceFlow!=policy.RiverReferenceFlowRaw ||
                     s._referenceCargo!=policy.RiverReferenceCargoMicro ||

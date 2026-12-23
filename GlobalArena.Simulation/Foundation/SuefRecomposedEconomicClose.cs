@@ -50,12 +50,17 @@ internal sealed class SuefRecomposedEconomicClose
             !ReferenceEquals(policy.Cargo,settlement.Cargo)||!roster.ToHashSet().SetEquals(taxes.Keys))
             throw new ArgumentException("Recomposed close requires exact opening, cargo policy and tax roster.");
         policy.RequireValid();
+        if(policy.ExperimentalShorelineMarket&&provider.World.CalibratedAquatic is null)
+            throw new ArgumentException("Experimental shoreline publication requires calibrated geometry.");
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous,
             productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders);
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
+        // Derive the experimental graph from this calendar's verified
+        // rights, never from a caller-supplied market or history.
+        var scope=policy.ExperimentalShorelineMarket?opening.Shared.ForShorelineShadow():opening.Shared;
         ulong ordinal=checked(beginning.Revision+1UL);
         var economic=policy.ExactCivilianMarket?
-            SuefEconomicCycle.CloseExactCivilian(ordinal,previous?.Close.Economic,policy,opening.Shared,opening.Land,
+            SuefEconomicCycle.CloseExactCivilian(ordinal,previous?.Close.Economic,policy,scope,opening.Land,
                 physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro):
             SuefEconomicCycle.Close(ordinal,previous?.Close.Economic,policy,opening.Shared,opening.Land,
                 physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);

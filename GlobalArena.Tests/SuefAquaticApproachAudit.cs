@@ -449,6 +449,37 @@ internal sealed class SuefAquaticApproachAudit
         // Census only physically admitted exclusive shoreline resources;
         // a world without coincident receivers is a valid holdout.
         var registeredMouths=consumers.CreateAquaticAdmission().WaterFreight.ShorelineResources();
+        // Census every actually admitted river/water join, including
+        // lake connections which are not strict downstream sea mouths.
+        var naturalProvider=consumers.CreateAquaticAdmission().WaterFreight;
+        int directContacts=0,exposedContacts=0,uncoveredContacts=0;
+        foreach(var entry in _mouths.OrderBy(p=>p.Key.River.Value).ThenBy(p=>p.Key.Water.Value))
+        {
+            var key=(entry.Key.River.Value,entry.Key.Water.Value);
+            if(registeredMouths.TryGetValue(key,out var registered))
+            {
+                Assert.True(entry.Value.Approach.RequiresContinuation);
+                Assert.True(registered.LimitingWidthPico>0);
+                Assert.Contains(registered.NaturalContacts.Values,width=>width>0);
+                exposedContacts++;
+            }
+            else if(naturalProvider.ReadDirectWetRiverContact(entry.Key.River,entry.Key.Water) is { } direct)
+            {
+                Assert.True(entry.Value.CornerDepthSumRaw>0);
+                Assert.InRange(direct.LimitingWidthPico,1L,Math.Min(entry.Value.Radial.EffectiveWidthPico!.Value,
+                    entry.Value.RiverLimiting.EffectiveWidthPico!.Value));
+                directContacts++;
+            }
+            else
+            {
+                uncoveredContacts++;
+                Console.WriteLine($"GA_SHORELINE_UNCOVERED seed={seed} river={key.Item1} water={key.Item2} corner_depth={entry.Value.CornerDepthSumRaw} ocean={world.Geography.Ocean.Contains(entry.Key.Water)}");
+            }
+        }
+        Assert.Equal(_mouths.Count,directContacts+exposedContacts+uncoveredContacts);
+        if(seed==104729UL||seed==65537UL||seed==20261223UL)
+            Assert.Equal(0,uncoveredContacts);
+        Console.WriteLine($"GA_SHORELINE_COVERAGE seed={seed} admitted={_mouths.Count} direct={directContacts} exposed={exposedContacts} uncovered={uncoveredContacts}");
         int sameWaterPairs=0,connectedPairs=0;
         foreach(var group in registeredMouths.GroupBy(p=>p.Key.Water).OrderBy(g=>g.Key))
         {

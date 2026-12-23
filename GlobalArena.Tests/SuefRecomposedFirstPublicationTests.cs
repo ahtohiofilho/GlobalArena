@@ -644,6 +644,69 @@ public sealed class SuefRecomposedFirstPublicationTests
             shadowCheckpoint=nextMemory;
         }
         if(exposedFixture)Assert.True(observedFractionalCandidates>0,"The selected real exposed mouth must occur in the verified graph.");
+
+        if(laggedFixture)
+        {
+            // Separate private, genuinely coupled branch: production,
+            // nutrition, treasury and prior work all advance from its own
+            // accepted closing state, not from fixed control inputs.
+            var coupledPolicy=exactPolicy with {ExperimentalShorelineMarket=true};
+            Assert.Throws<ArgumentException>(()=>(rules.Cycle with
+                {ExactCivilianMarket=false,ExperimentalShorelineMarket=true}).RequireValid());
+            var coupled=SuefRecomposedFirstPublication.Publish(source,commands,time,provider,rules.Settlement,coupledPolicy);
+            SuefRecomposedFirstPublication? previousCoupled=null;
+            int realizedSales=0;
+            for(int turn=1;turn<=6;turn++)
+            {
+                var baseline=closes[turn-1].Current;
+                var result=coupled.Close.Economic.Result;
+                Assert.Equal((ulong)turn,coupled.State.Revision);
+                Assert.Equal(coupledPolicy,coupled.Close.Economic.Policy);
+                Assert.True(coupled.Close.Economic.History.ShorelineResources);
+                Assert.Same(previousCoupled?.State??genesis,coupled.Close.Physical.Beginning);
+                Assert.Equal(coupled.Close.Physical.Calendar.TotalProductionMicro,result.Market.SoldGoodsMicro);
+                Assert.Equal(result.Market.GrossScaled,result.Market.FreightScaled+result.Market.TreasuryCreditScaled);
+                Assert.Equal(result.Market.TreasuryCreditScaled,coupled.Close.Credits.Values.Aggregate(BigInteger.Zero,(sum,m)=>sum+m));
+                Assert.NotNull(coupled.Nutrition);
+                Assert.Equal((ulong)turn,coupled.State.HumanEfficiency!.SourceCycle);
+                Assert.Equal(coupled.Nutrition.Records.ToArray(),coupled.State.HumanEfficiency.Records.ToArray());
+                var actualFractional=result.Market.Sales.Where(s=>s.ExactAutonomyRoute!.Steps.Any(step=>
+                    step.Link is { } link&&FoundationUniversalUseConsolidationPreview.Mouth(link.A,link.B)&&
+                    step.SeaDistance>0&&step.SeaDistance<step.SeaDistanceScale)).ToArray();
+                realizedSales+=actualFractional.Length;
+                ulong actualCargo=actualFractional.Aggregate(0UL,(sum,s)=>checked(sum+
+                    coupledPolicy.Cargo.CargoMicro(s.Commodity,s.GoodsMicro)));
+                if(turn<=2)
+                {
+                    Assert.Equal(baseline.Close.Economic.Result.Accounting.Lines.ToArray(),result.Accounting.Lines.ToArray());
+                    Assert.Equal(baseline.Nutrition!.Records.ToArray(),coupled.Nutrition.Records.ToArray());
+                }
+                if(turn==1)Assert.NotEqual(baseline.Hash,coupled.Hash); // distinct evidence domain, even before first trade
+                Console.WriteLine($"GA_COUPLED_SHORELINE seed={seed} turn={turn} fractional_sales={actualFractional.Length} fractional_cargo={actualCargo} production={result.Market.SoldGoodsMicro} control_production={baseline.Close.Economic.Result.Market.SoldGoodsMicro} remote={result.Market.RemoteGoodsMicro} freight={result.Market.FreightScaled} treasury={result.Market.TreasuryCreditScaled} cash={coupled.State.Treasury.Accounts.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.CashScaled)} nutrition_equal={baseline.Nutrition!.Records.SequenceEqual(coupled.Nutrition.Records)} loaded_seams={result.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)}");
+                if(turn<6)
+                {
+                    previousCoupled=coupled;
+                    coupled=coupled.Advance(commands);
+                    Assert.Equal(coupled.Hash,previousCoupled.Advance(commands).Hash);
+                }
+            }
+            Assert.True(realizedSales>0,"Exercise actual fractional sales in the coupled branch.");
+            using var coupledArchive=new MemoryStream();
+            SuefExactCivilianReplayArchive.Write(coupledArchive,coupled);
+            coupledArchive.Position=0;
+            var independentCoupled=SuefNewGame.ComposeFaultExploration(consumers,placement,config.Roster,rules.Nutrition);
+            var restoredCoupled=SuefExactCivilianReplayArchive.Read(coupledArchive,independentCoupled,time,provider,rules.Settlement,coupledPolicy);
+            Assert.Equal(coupled.Hash,restoredCoupled.Hash);
+            Assert.Equal(coupled.State.Treasury.Accounts.ToArray(),restoredCoupled.State.Treasury.Accounts.ToArray());
+            Assert.Equal(coupled.Nutrition!.Records.ToArray(),restoredCoupled.Nutrition!.Records.ToArray());
+            Assert.Equal(coupled.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                restoredCoupled.Close.Economic.History.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            Assert.Equal(coupled.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                restoredCoupled.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            coupledArchive.Position=0;
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(coupledArchive,independentCoupled,time,provider,rules.Settlement,exactPolicy));
+            Assert.Same(genesis,source.Current);
+        }
         if(leftWorkers==12&&!exposedFixture)
         {
             // Measure the same actual congested worker-derived opening,
