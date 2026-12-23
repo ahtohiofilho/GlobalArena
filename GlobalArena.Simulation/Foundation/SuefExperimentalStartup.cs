@@ -45,13 +45,13 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     // visual activation or military authority follows from this profile.
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
-        SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false)
+        SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false)
     {
         ArgumentNullException.ThrowIfNull(automation);
         if(!Rules.Time.PhysicalGroundEffort||!Rules.SettleExperimentalMaintenance||
             Rules.InventoryDemand is null||Rules.CapitalLossPolicy is null||resistanceReferenceRaw<=0L)
             throw new ArgumentException("Require configured recomposed civilian time and maintenance policies.");
-        var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology);
+        var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology,regionalRoughness:regionalRoughness);
         var calibration=calibratedShoreline?
             new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
         var world=SuefPreparedFaultWorld.Prepare(donor,faults,calibration);
