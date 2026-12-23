@@ -91,7 +91,7 @@ public static class SuefLakeStageConnectivity
     {
         var topology=world.Topology;
         var geo=world.Geography;
-        bool Owns(StrategicCellId c,StrategicVertexId v,int basin)=>
+        bool Owns(StrategicCellId c,StrategicVertexId v)=>
             geo.Graph.CornerNodes!.TryGetValue((v,c),out int node)&&owners.TryGetValue(node,out int owner)&&owner==basin;
         var index=keys.Select((k,i)=>(k,i)).ToDictionary(x=>x.k,x=>x.i);
         var passages=new List<Passage>();
@@ -115,7 +115,7 @@ public static class SuefLakeStageConnectivity
                 if(other.Value<=k.Cell.Value||!index.TryGetValue(k with {Cell=other},out int across))continue;
                 // Preserve the shared fringe's conservative full-bank
                 // basin certificate, including on lake-to-lake contacts.
-                if(!edge.IncidentVertexIds.All(v=>Owns(k.Cell,v,basin)&&Owns(other,v,basin)))continue;
+                if(!edge.IncidentVertexIds.All(v=>Owns(k.Cell,v)&&Owns(other,v)))continue;
                 var g=faces[across];
                 passages.Add(new(i,across,f.B,f.C,g.B,g.C));
             }
