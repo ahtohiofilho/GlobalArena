@@ -204,7 +204,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         // Detached larger census: real land and natural crop quotes,
         // existing demand, nutrition, taxes, and prior-work port rules.
         // Do not import routes, capital, money, knowledge or market lots.
-        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,1,continuousGeography:true,
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,2,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
             SuefPlanetMorphologyLab.Model.CurrentParent);
@@ -214,7 +214,9 @@ public sealed class SuefRecomposedFirstPublicationTests
         var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
         var provider=consumers.CreateCalendarProvider();
         var primary=provider.Primary;
-        var owner=Assert.Single(config.Roster.Civilizations);
+        var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
+        Assert.Equal(2,owners.Length);
+        var owner=owners[0];
         PhysicalTacticalTileId Tile(StrategicCellId id)=>new(world.Topology.Parameters,id);
         IReadOnlyList<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
         bool Land(StrategicCellId id)=>world.SurfaceAt(id)==FoundationFineSurfaceKind.Land;
@@ -248,14 +250,23 @@ public sealed class SuefRecomposedFirstPublicationTests
         var pair=candidates[0];
         StrategicCellId Region(StrategicCellId at)=>donor.Boards.OrderBy(p=>p.Key.Value).First(p=>p.Value.Contains(at)).Key;
         var workers=new List<PhysicalWorkerRuntimeRecord>();
-        void Add(StrategicCellId at,CommodityId item,ulong output,int count)
+        void Add(CivilizationId civilization,StrategicCellId at,CommodityId item,ulong output,int count)
         {
             for(int i=0;i<count;i++)
-                workers.Add(new(new PhysicalWorkerId((ulong)workers.Count+1),owner,Region(at),item,output,
+                workers.Add(new(new PhysicalWorkerId((ulong)workers.Count+1),civilization,Region(at),item,output,
                     PhysicalWorkerActivity.Producing,1_000_000U,Tile(at),PhysicalWorkerOccupation.Agriculture));
         }
-        Add(pair.Left,pair.LeftCrop.Item,pair.LeftCrop.Output,3);
-        Add(pair.Right,pair.RightCrop.Item,pair.RightCrop.Output,5);
+        Add(owner,pair.Left,pair.LeftCrop.Item,pair.LeftCrop.Output,3);
+        Add(owner,pair.Right,pair.RightCrop.Item,pair.RightCrop.Output,5);
+        // The existing candidate factory requires at least two civilizations.
+        // Place the second's real agricultural worker outside both shore
+        // observation rings, with a disjoint ring of its own.
+        var shoreKnowledge=Adjacent(pair.Left).Append(pair.Left)
+            .Concat(Adjacent(pair.Right)).Append(pair.Right).ToHashSet();
+        var isolated=crops.Where(p=>p.Value.Length>0&&!shoreKnowledge.Contains(p.Key)&&
+                !Adjacent(p.Key).Any(shoreKnowledge.Contains))
+            .OrderByDescending(p=>p.Value[0].Output).ThenBy(p=>p.Key.Value).First();
+        Add(owners[1],isolated.Key,isolated.Value[0].Item,isolated.Value[0].Output,1);
         var placement=new SuefRecomposedFounderPlacement(consumers,new PhysicalWorkerRuntimeState(workers,true,true));
         var source=SuefNewGame.ComposeFaultExploration(consumers,placement,config.Roster,rules.Nutrition);
         var genesis=source.Current;
@@ -278,6 +289,16 @@ public sealed class SuefRecomposedFirstPublicationTests
         }
         Compare(legacy,exact);
         Assert.Equal(0UL,exact.Close.Economic.Result.Market.RemoteGoodsMicro);
+        // Read the actual subsequent opening without altering knowledge,
+        // activity or lagged history. Separate admission failures from
+        // economic allocation if the positive-trade gate fails.
+        var capture=provider.Logistics.CaptureCalendarEnding(exact.Fork(),exact);
+        var restored=capture.Shared.Restore(exact.Close.Economic.History);
+        var opening=capture.Shared.FreezeExact(capture.Land,exactPolicy.ReferenceAutonomyHalfEdges,
+            exactPolicy.AutonomyLaw,restored,exactPolicy.PenaltyMicro);
+        var seller=opening.Sellers[owner];
+        var route=seller.FindKnownRoutes(seller.CreateSearch(),pair.Left,new[]{pair.Right})[pair.Right];
+        Console.WriteLine($"GA_WORKER_AQUATIC_OPENING owner={owner.Value} isolated={isolated.Key.Value} ports={seller.Graph.Links.Count(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess)} route={route is not null}");
         var legacyNext=legacy.Advance(commands);
         var next=exact.Advance(commands);
         Compare(legacyNext,next);
