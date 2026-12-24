@@ -31,8 +31,13 @@ public static class SuefRiverReliefChannel
         // or raising the bank. Retain the calibrated depth below that line.
         decimal drop=Math.Max(0m,Math.Max(-riseA,-riseB));
         decimal bed=drop+sample.DepthMicro;
-        return new(a,b,sample.DepthMicro/(bed+riseA),
-            sample.DepthMicro/(bed+riseB),drop,bed);
+        // Group the shoulder clearance first. Since drop >= -riseA/B,
+        // each clearance is nonnegative and an exactly level shoulder
+        // returns exactly 1. Adding the rise to the already rounded
+        // bed could otherwise produce a fraction slightly above one.
+        decimal clearanceA=drop+riseA,clearanceB=drop+riseB;
+        return new(a,b,sample.DepthMicro/(sample.DepthMicro+clearanceA),
+            sample.DepthMicro/(sample.DepthMicro+clearanceB),drop,bed);
     }
 
     internal static Profile? Read(StrategicEdge edge,SuefRiverTransverseGeometry.Reach section)
