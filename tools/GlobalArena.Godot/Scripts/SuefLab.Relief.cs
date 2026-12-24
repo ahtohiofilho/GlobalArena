@@ -231,10 +231,27 @@ public partial class SuefLab
         internal bool UsesDepthTestedRivers {get;private set;}
         internal int SubmittedRiverRibbonSegments {get;private set;}
         private readonly Dictionary<int,(int Start,int Count)> _physicalRiverRanges=new();
-        private readonly List<(int Start,int Count)> _simpleMouthRanges=new();
+        private readonly List<(int Start,int Count,float Stage)> _simpleMouthRanges=new();
         internal int VerifyPhysicalRiverSurface(int link)
             =>_physicalRiverRanges.TryGetValue(link,out var range)?VerifyWaterRange(range):0;
-        internal int VerifySimpleRiverMouths()=>_simpleMouthRanges.Sum(VerifyWaterRange);
+        internal int VerifySimpleRiverMouths()
+        {
+            if(_simpleMouthRanges.Count==0)return 0;
+            var mesh=_candidateRiverMesh.Mesh??throw new InvalidOperationException("Missing mouth surface.");
+            using var arrays=mesh.SurfaceGetArrays(0);
+            var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            int triangles=0;
+            foreach(var range in _simpleMouthRanges)
+            {
+                int count=VerifyWaterRange((range.Start,range.Count));
+                var contact=vertices.Skip(range.Start).Take(range.Count)
+                    .Where(p=>Mathf.Abs(p.Y-range.Stage)<=1e-5f).ToArray();
+                // A real finite contact, not merely a tip on the shoreline.
+                if(contact.Length>1&&contact.Any(p=>new Vector2(p.X-contact[0].X,p.Z-contact[0].Z).LengthSquared()>1e-12f))
+                    triangles+=count;
+            }
+            return triangles;
+        }
         private int VerifyWaterRange((int Start,int Count) range)
         {
             var mesh=_candidateRiverMesh.Mesh??throw new InvalidOperationException("Missing physical river surface.");
@@ -251,8 +268,8 @@ public partial class SuefLab
             for(int i=range.Start;i<range.Start+range.Count;i+=3)
             {
                 var a=vertices[i];var b=vertices[i+1];var c=vertices[i+2];
-                if((b-a).Cross(c-a).Y==0f)
-                    throw new InvalidOperationException("Physical river surface lost its horizontal area.");
+                if((c-a).Cross(b-a).Y<=0f)
+                    throw new InvalidOperationException("Physical river surface lost its positive area or consistent winding.");
             }
             return range.Count/3;
         }
@@ -1019,8 +1036,13 @@ public partial class SuefLab
                         var poly=stage is null?points:ClipRiver(points,p=>p.Y-stage.Value);
                         for(int k=1;k+1<poly.Count;k++)
                         {
-                            if((poly[k].P-poly[0].P).Cross(poly[k+1].P-poly[0].P).Y==0f)continue;
-                            foreach(var v in new[]{poly[0],poly[k],poly[k+1]})
+                            var a=poly[0];var b=poly[k];var c=poly[k+1];
+                            float winding=(c.P-a.P).Cross(b.P-a.P).Y;
+                            if(Mathf.Abs(winding)<1e-12f)continue;
+                            // Match the terrain mesh's clockwise front face
+                            // and constant up normal for every water patch.
+                            if(winding<0f)(b,c)=(c,b);
+                            foreach(var v in new[]{a,b,c})
                             {riverVertices.Add(v.P);riverTextures.Add(v.T);riverColors.Add(tint);}
                         }
                     }
@@ -1108,7 +1130,7 @@ public partial class SuefLab
                         int firstVertex=riverVertices.Count;
                         PaintBand(body,own,bodyCenter,width,width,0f,stage);
                         if(riverVertices.Count>firstVertex)
-                            _simpleMouthRanges.Add((firstVertex,riverVertices.Count-firstVertex));
+                            _simpleMouthRanges.Add((firstVertex,riverVertices.Count-firstVertex,stage));
                     }
                     // For an inlet or an otherwise uncertified visual
                     // contact, allow the same strip only when one local
@@ -1186,6 +1208,8 @@ public partial class SuefLab
                                 for(int i=0;i+1<cuts.Length;i++)Stroke(At(cuts[i]),At(cuts[i+1]));
                             }
                         }
+                        if(physical&&riverVertices.Count>physicalStart)
+                            _physicalRiverRanges.Add(reach.Link,(physicalStart,riverVertices.Count-physicalStart));
                         if(lines.Count>before)submitted.Add(reach.Link);
                         if(reach.Continuation is { } mouth&&mouthRows.TryGetValue(mouth.Receiver,out var receiver)&&
                             Incident(eid).All(localIds.Contains))
@@ -1220,7 +1244,6 @@ public partial class SuefLab
                         }
                         if(physical&&riverVertices.Count>physicalStart)
                         {
-                            _physicalRiverRanges.Add(reach.Link,(physicalStart,riverVertices.Count-physicalStart));
                             if(!submitted.Contains(reach.Link))submitted.Add(reach.Link);
                         }
                     }
