@@ -34,17 +34,21 @@ public sealed class SuefSummitDiversityTests
     public void DiverseSummitsPreserveIndexedSamplingAndSeedReplay()
     {
         const ulong seed=271828UL;
-        var indexed=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,
+        var indexed=TacticalIndependentScaleGenerator.CreateRawSamplerForAudit(seed,indexed:true,broadMacro:true,
             includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,diverseSummits:true);
-        var brute=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,
-            includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,useSupportIndex:false,diverseSummits:true);
+        var brute=TacticalIndependentScaleGenerator.CreateRawSamplerForAudit(seed,indexed:false,broadMacro:true,
+            includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,diverseSummits:true);
         var parent=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.CurrentParent);
         var candidate=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.DiverseSummits);
         var replay=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.DiverseSummits);
-        ulong state=seed;int changed=0;
+        // Deterministic spherical coverage independent of the generator's
+        // private random stream. Include both polar extremes explicitly.
+        int changed=0;
         for(int i=0;i<512;i++)
         {
-            var p=SuefPlanetMorphologyLab.Point(ref state);
+            double z=2d*i/511d-1d,angle=i*Math.PI*(3d-Math.Sqrt(5d));
+            double radial=Math.Sqrt(Math.Max(0d,1d-z*z));
+            var p=new SphericalPoint3(radial*Math.Cos(angle),radial*Math.Sin(angle),z);
             Assert.Equal(brute(p),indexed(p));
             double a=parent(p),b=candidate(p);
             Assert.True(double.IsFinite(b));
