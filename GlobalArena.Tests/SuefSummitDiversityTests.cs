@@ -204,11 +204,40 @@ public sealed class SuefSummitDiversityTests
                 Assert.Equal(aged.Boundaries.ToArray(),repeat.Boundaries.ToArray());
                 Assert.All(off.Boundaries,b=>Assert.False(b.IsDiscontinuous));
                 Assert.Equal(field.Tiles.Select(t=>t.CenterRaw),off.CenterElevationRaw);
-                var expected=SuefFaultBankRelief.FromProjection(world.Topology,field,aged);
+                Assert.Null(field.OutletIncisions);
+                var before=SuefFaultBankRelief.FromProjection(world.Topology,field,aged);
+                int rank=source.World.Tiles.Count(t=>t.ElevationRaw<=source.World.SeaLevelRaw)-1;
+                long sea=aged.CenterElevationRaw.OrderBy(h=>h).ElementAt(rank);
+                Assert.Equal(sea,world.Geography.SeaLevelRaw);
+                Assert.All(world.GeologicalIncisions,cut=>{
+                    Assert.False(before.IsSplit(cut.Edge));
+                    Assert.True(cut.BaseRaw>sea&&cut.DepthRaw>0&&cut.DepthRaw<=cut.CrestRaw-cut.BaseRaw);
+                });
+                var expected=before.ApplyIncisions(world.Geometry,world.GeologicalIncisions);
                 foreach(var edge in world.Topology.Edges)
+                {
+                    if(!before.IsSplit(edge.Id))Assert.False(world.Relief.IsSplit(edge.Id));
                     foreach(var c in edge.IncidentCellIds)
                         for(int q=0;q<5;q++)
-                            Assert.Equal(expected.Bank(edge.Id,c).At(q),world.Relief.Bank(edge.Id,c).At(q));
+                        {
+                            long old=before.Bank(edge.Id,c).At(q),actual=world.Relief.Bank(edge.Id,c).At(q);
+                            Assert.Equal(expected.Bank(edge.Id,c).At(q),actual);
+                            Assert.True(actual<=old);
+                            if(old<=sea)Assert.Equal(old,actual);
+                            else Assert.True(actual>sea);
+                        }
+                }
+                foreach(var c in world.Topology.Cells)
+                {
+                    long actual=world.Relief.Center(c.Id);
+                    Assert.Equal(expected.Center(c.Id),actual);
+                    Assert.Equal(actual,world.Geography.Tiles[checked((int)c.Id.Value-1)].ElevationRaw);
+                }
+                var thermal=ExperimentalIceTemperatureComposer.Generate(world.Geometry,
+                    world.Geography.Tiles.Select(t=>t.ElevationRaw).ToArray(),
+                    world.Geography.Tiles.Select(t=>t.MoistureRaw).ToArray(),true,sea);
+                Assert.Equal(thermal.ToArray(),world.Geography.Tiles.Select(t=>t.TemperatureRaw).ToArray());
+                Console.WriteLine($"GA_GEOLOGICAL_CONSOLIDATION seed={seed} donor_sea={source.World.SeaLevelRaw} final_sea={sea} incisions={world.GeologicalIncisions.Count} total_depth={world.GeologicalIncisions.Sum(c=>c.DepthRaw)}");
                 Console.WriteLine($"GA_GEOLOGICAL_EVENTS seed={seed} volcanoes={volcano.Field.Foci.Count} extinct={volcano.Field.Foci.Count(f=>f.HeatMicro==0)} heat_tiles={volcano.GeothermalMicro.Count(h=>h>0)} fault_eras={string.Join(",",aged.FaultEras)} legacy_jump_max={legacy.Boundaries.Max(b=>b.MaximumJumpRaw)} aged_jump_max={aged.Boundaries.Max(b=>b.MaximumJumpRaw)}");
             }
             foreach(var c in land)
