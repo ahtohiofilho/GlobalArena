@@ -223,6 +223,13 @@ public sealed class SuefSummitDiversityTests
             }
             var terrain=world.GeometricTerrain.Where(t=>world.SurfaceAt(t.Cell)==FoundationFineSurfaceKind.Land).ToArray();
             var lake=world.ConservedLakes!;
+            var visibleRivers=lake.RiverReview.Reaches.Where(r=>r.Exposed.Count>0).ToArray();
+            Assert.All(visibleRivers,r=>{
+                Assert.NotEmpty(r.SurfaceBanks);
+                Assert.All(r.SurfaceBanks,b=>Assert.All(b.Fractions,f=>Assert.True(f>0m&&f<=1m)));
+            });
+            Assert.All(lake.RiverReview.Reaches.Where(r=>r.Exposed.Count==0),r=>Assert.Empty(r.SurfaceBanks));
+            Console.WriteLine($"GA_PHYSICAL_RIVER_COVERAGE seed={seed} model={model} exposed={visibleRivers.Length} incised={visibleRivers.Count(r=>r.Channel is not null)} surface_fallback={visibleRivers.Count(r=>r.Channel is null&&r.SurfaceBanks.Count>0)} unsupported={lake.RiverReview.UnsupportedBanks} parallel={lake.RiverReview.ParallelEdges}");
             if(model==SuefPlanetMorphologyLab.Model.GeologicalHistory)
             {
                 var source=world.Donor.Surface.Source;
