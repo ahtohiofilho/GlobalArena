@@ -108,6 +108,7 @@ public static class SuefPhysicalGeographySignature
         {
             U(0x564F4C43414E4F31UL); // VOLCANO1
             S(FoundationPlanetaryVolcanism.AlgorithmVersion);
+            if(volcanic.Field.UsesGeologicalHistory)U(0x47454F4849535431UL); // GEOHIST1, opt-in only
             S(volcanic.Field.Foci.Count);
             foreach(var f in volcanic.Field.Foci)
             {
