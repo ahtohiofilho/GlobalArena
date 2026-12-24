@@ -234,6 +234,7 @@ public partial class SuefLab
         private readonly Dictionary<StrategicVertexId,(StrategicCellId Body,decimal Stage)> _riverShoreJoins=new();
         private readonly Dictionary<(StrategicVertexId Vertex,StrategicCellId Cell,StrategicEdgeId Edge),
             (int Start,int Count,Vector3 Bed,Vector3 Axis,Vector3 Wet)> _riverShoreFaces=new();
+        private readonly List<(int Start,int Count,Vector3 Radial,Vector3 Lateral)> _physicalShoreContacts=new();
         internal int VerifyRiverShoreJoins()
         {
             if(_riverShoreJoins.Count==0)return 0;
@@ -263,6 +264,18 @@ public partial class SuefLab
                     if(!axis||!wet||!bed||w.Axis==w.Wet||w.Axis.Y<=w.Bed.Y)
                         throw new InvalidOperationException($"Shore bank lost its positive wet section: vertex={p.Key.Vertex.Value} cell={p.Key.Cell.Value} edge={p.Key.Edge.Value} faces={w.Count} axis={axis} wet={wet} bed={bed} axis_position={w.Axis} wet_position={w.Wet} bed_position={w.Bed}.");
                 }
+            }
+            foreach(var contact in _physicalShoreContacts)
+            {
+                bool radial=false,lateral=false;
+                for(int i=contact.Start*3;i<(contact.Start+contact.Count)*3;i++)
+                {
+                    radial|=vertices[i]==contact.Radial&&uv[i].X==1f;
+                    lateral|=vertices[i]==contact.Lateral&&uv[i].X==1f;
+                }
+                if(!radial||!lateral||contact.Radial==contact.Lateral||
+                    contact.Radial.Y!=contact.Lateral.Y)
+                    throw new InvalidOperationException("Physical shore approach lost its positive shared water-plane contact.");
             }
             return _riverShoreJoins.Count;
         }
@@ -622,7 +635,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
-            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -934,10 +947,16 @@ public partial class SuefLab
                         bool joinU=junctions.TryGetValue(u,out var atU),joinV=junctions.TryGetValue(v,out var atV);
                         if(channel is not null&&fractions.Count!=5)
                             throw new InvalidOperationException("River channel requires intact canonical fan quarters.");
+                        // At an exposed receiving-side corner the whole
+                        // existing quarter is partitioned by the approach,
+                        // rather than stretching a triangular cap to shore.
+                        bool Corridor(StrategicVertexId id)=>_riverShoreJoins.TryGetValue(id,out var shore)&&
+                            shore.Body==cid&&ownCorners[id].Y>DrawHeight((float)(shore.Stage/1_000_000m));
+                        bool corridorU=Corridor(u),corridorV=Corridor(v);
                         if(channel is null)
                         {
-                            if(joinU)fractions.Add(CapFraction(u,v));
-                            if(joinV)fractions.Add(1d-CapFraction(v,u));
+                            if(joinU&&!corridorU)fractions.Add(CapFraction(u,v));
+                            if(joinV&&!corridorV)fractions.Add(1d-CapFraction(v,u));
                         }
                         var fs=fractions.ToArray();
                         SuefRiverReliefChannel.BankStation Station(double f)
@@ -961,7 +980,68 @@ public partial class SuefLab
                             var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
                             var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
                             var sa=Station(fs[j]);var sb=Station(fs[j+1]);
-                            if(channel is not null||sa.Shoulder>0m||sb.Shoulder>0m)
+                            bool approachU=corridorU&&fs[j]==0d,approachV=corridorV&&fs[j+1]==1d;
+                            if(approachU||approachV)
+                            {
+                                // O = nominal corner; E = outer quarter
+                                // endpoint; C = original radial center.
+                                // P is the exact same cap end as the dry
+                                // bank. R-Q is a nonzero segment of the
+                                // actual waterline, not a point at C.
+                                var id=approachU?u:v;var other=approachU?v:u;
+                                var o=approachU?a:b;var e=approachU?b:a;
+                                var to=approachU?ta:tb;var te=approachU?tb:ta;
+                                var station=approachU?sa:sb;
+                                double f=CapFraction(id,other);
+                                double edgeF=approachU?f:1d-f;
+                                var cap=Point(edgeF,H(edgeF));var tc=Tex(edgeF);
+                                float level=DrawHeight((float)(_riverShoreJoins[id].Stage/1_000_000m));
+                                float radial=(o.Y-level)/(o.Y-bedTop.Y);
+                                var rPoint=o.Lerp(bedTop,radial);rPoint.Y=level;
+                                var tr=to.Lerp(textureTop,radial);
+                                // Solve against the original linear fan.
+                                var crossing=SuefRiverReliefChannel.ApproachCrossing(
+                                    o.Y,bedTop.Y,e.Y,level,f*4d);
+                                var q=o+(bedTop-o)*(float)crossing.Radial+(e-o)*(float)crossing.Lateral;
+                                var tq=to+(textureTop-to)*(float)crossing.Radial+(te-to)*(float)crossing.Lateral;
+                                if(cap.Y<=level){q=cap;tq=tc;}else q.Y=level;
+                                var baseO=ChannelCenter(approachU?0d:1d,station.BedDropRaw);
+                                var axisO=ChannelCenter(approachU?0d:1d,station.WaterDropRaw);
+                                var baseR=rPoint;
+                                baseR.Y-=DrawHeight((float)((station.BedDropRaw-station.WaterDropRaw)/1_000_000m));
+                                var color=new Color(bedTint.R,bedTint.G,bedTint.B,
+                                    (float)rockWeights[approachU?0:3]*(1f-snow));
+                                int patchStart=_faces.Count;
+                                void GroundPatch(Vector3 x,Vector3 y,Vector3 z,Vector3 tx,Vector3 ty,Vector3 tz)
+                                    =>Triangle(x,y,z,color,color,color,tx,ty,tz,false,shoreBlend,landBlend);
+                                // Two cut faces and the complementary
+                                // original quarter, with common radial
+                                // bed endpoint on both body sectors.
+                                GroundPatch(baseO,cap,q,to,tc,tq);
+                                GroundPatch(baseO,q,baseR,to,tq,tr);
+                                GroundPatch(cap,e,q,tc,te,tq);
+                                GroundPatch(e,bedTop,q,te,textureTop,tq);
+                                GroundPatch(q,bedTop,baseR,tq,textureTop,tr);
+                                var tintWater=ReliefTileColor(row.Tile with {State=t with {
+                                    Terrain=SuefTerrainKind.OpenWater},LandCover=null});
+                                int surfaceStart=_faces.Count;
+                                var contact=q;var contactTex=tq;
+                                if(cap.Y<=level)
+                                {
+                                    float cut=(o.Y-level)/(o.Y-cap.Y);
+                                    contact=o.Lerp(cap,cut);contact.Y=level;
+                                    contactTex=to.Lerp(tc,cut);
+                                }
+                                else Triangle(axisO,cap,q,tintWater,tintWater,tintWater,to,tc,tq,true);
+                                Triangle(axisO,contact,rPoint,tintWater,tintWater,tintWater,to,contactTex,tr,true);
+                                _physicalShoreContacts.Add((surfaceStart,_faces.Count-surfaceStart,rPoint,contact));
+                                _riverShoreFaces.Add((id,cid,eid),(Start:patchStart,Count:_faces.Count-patchStart,
+                                    Bed:baseO,Axis:axisO,Wet:rPoint));
+                                // Fall through to submit the original
+                                // lake/ocean polygon, without duplication
+                                // of its wet half-plane.
+                            }
+                            else if(channel is not null||sa.Shoulder>0m||sb.Shoulder>0m)
                             {
                                 // Replace the original triangle, rather
                                 // than overlay a second ground surface.
