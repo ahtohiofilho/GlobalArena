@@ -344,6 +344,12 @@ public partial class SuefLab
                 _navigation.SetCenter(V(rows[witness.Key.Cell].Center),NorthAxis);
                 ReliefPresentation();
                 _playerRelief!.VerifyCandidateLakeFace(witness.Key,witness.Value);
+                var river=payload.Rivers.Where(r=>r.Channel is not null)
+                    .OrderByDescending(r=>r.Channel!.Stations[2].BedDropRaw).First();
+                _navigation.SetCenter(V(rows[river.Channel!.First].Center),NorthAxis);
+                ReliefPresentation();
+                int channelFaces=_playerRelief.VerifyRiverChannel(river.Edge);
+                GD.Print($"GA_SUEF_RIVER_RELIEF_PASS edge={river.Edge.Value} faces={channelFaces} banks={_playerRelief.SubmittedRiverChannelBanks} depth_raw={river.Channel.Stations[2].BedDropRaw-river.Channel.Stations[2].WaterDropRaw} authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
