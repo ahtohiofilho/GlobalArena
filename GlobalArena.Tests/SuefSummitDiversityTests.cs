@@ -126,7 +126,9 @@ public sealed class SuefSummitDiversityTests
     {
         const ulong seed=271828UL;
         var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(18,0));
-        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
+            WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
         var field=SuefRegionalFaultLab.SampleParent(topology,geometry,seed,SuefPlanetMorphologyLab.Model.GeologicalHistory);
         var dense=SuefRegionalFaultLab.Project(topology,geometry,field,seed,true,true);
         var before=SuefFaultBankRelief.FromProjection(topology,field,dense);
