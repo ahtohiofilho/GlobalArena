@@ -236,6 +236,7 @@ public partial class SuefLab
             (int Start,int Count,Vector3 Axis,Vector3 Bed,Vector3 Wet)> _riverShoreFaces=new();
         internal int VerifyRiverShoreJoins()
         {
+            if(_riverShoreJoins.Count==0)return 0;
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing shore channel mesh.");
             var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
@@ -1012,11 +1013,16 @@ public partial class SuefLab
                                     {
                                         var l=input[k];var r=input[(k+1)%3];
                                         bool dry=l.H>=level,next=r.H>=level;
-                                        if(dry)poly.Add((l.P,l.T));
+                                        if(dry)
+                                        {
+                                            var pos=l.P;if(l.H==level)pos.Y=level;
+                                            poly.Add((pos,l.T));
+                                        }
                                         if(dry!=next)
                                         {
                                             float f=(level-l.H)/(r.H-l.H);
-                                            poly.Add((l.P.Lerp(r.P,f),l.T.Lerp(r.T,f)));
+                                            var pos=l.P.Lerp(r.P,f);pos.Y=level;
+                                            poly.Add((pos,l.T.Lerp(r.T,f)));
                                         }
                                     }
                                     for(int k=1;k+1<poly.Count;k++)
