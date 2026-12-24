@@ -485,6 +485,19 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Equal(result.OrderBy(p=>p.Key.Value).ToArray(),reversed.OrderBy(p=>p.Key.Value).ToArray());
     }
 
+    [Theory]
+    [InlineData(1d,100d,.01d)]
+    [InlineData(2d,100d,.02d)]
+    [InlineData(2d,200d,.01d)]
+    [InlineData(25d,100d,.25d)]
+    [InlineData(50d,100d,.25d)]
+    public void RiverCornerCapUsesShoulderRadiusRatherThanFixedQuarter(
+        double radius,double run,double expected)
+    {
+        Assert.Equal(expected,SuefRiverReliefChannel.CapFraction(radius,run));
+        Assert.InRange(SuefRiverReliefChannel.CapFraction(radius,run)*run,0d,radius);
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {

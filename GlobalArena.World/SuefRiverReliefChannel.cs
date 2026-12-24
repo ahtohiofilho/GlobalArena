@@ -91,6 +91,15 @@ public static class SuefRiverReliefChannel
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,BankStation>(rows);
     }
 
+    // A cap tapers over the actual calibrated shoulder radius, bounded
+    // by the existing end quarter. Shared by inland and shore corners.
+    public static double CapFraction(double radius,double edgeRun)
+    {
+        if(!double.IsFinite(radius)||!double.IsFinite(edgeRun)||radius<=0d||edgeRun<=0d)
+            throw new ArgumentException("Require positive finite shoulder radius and edge run.");
+        return Math.Min(.25d,radius/edgeRun);
+    }
+
     internal static Profile? Read(StrategicEdge edge,SuefRiverTransverseGeometry.Reach section)
     {
         if(edge.IncidentCellIds.Count!=2||!section.WithinApproachSpan||

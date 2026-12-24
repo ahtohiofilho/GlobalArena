@@ -776,17 +776,17 @@ public partial class SuefLab
             }
             double CapFraction(StrategicVertexId vertex,StrategicVertexId other)
             {
-                // A shore transition is already bounded by a quarter
-                // of the existing fan. Use that full patch rather than
-                // a tiny sliver whose triangles can be degenerate.
-                if(_riverShoreJoins.ContainsKey(vertex))return .25d;
+                // Do not let a narrow river expand over a full quarter
+                // merely because it reaches a shore. Use only the
+                // calibrated land-bank radius, never the body-side
+                // radial distance to its physical shoreline.
                 var origin=canonicalVertices[vertex];
                 double radius=junctions[vertex].Where(p=>!_riverShoreJoins.TryGetValue(vertex,out var shore)||
                     p.Key!=shore.Body).Max(p=>(double)p.Value.Shoulder*
                     Chord(origin,materialTiles![p.Key].Center));
                 // Limit to the existing end quarter; no cap intrudes on
                 // another canonical terrain sample or wet polygon.
-                return Math.Min(.25d,radius/Chord(origin,canonicalVertices[other]));
+                return SuefRiverReliefChannel.CapFraction(radius,Chord(origin,canonicalVertices[other]));
             }
             var faultEdges=new HashSet<StrategicEdgeId>();
             var normals=new Dictionary<Vector3,Vector3>();
