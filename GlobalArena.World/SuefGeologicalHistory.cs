@@ -19,6 +19,22 @@ public static class SuefGeologicalHistory
         }
     }
 
+    // Existing volcanic age is a normalized progression index (not
+    // years). Map it to the same three abstract intervals.
+    public static Era FromAgeMicro(int ageMicro)
+    {
+        if(ageMicro is <0 or >1_000_000)throw new ArgumentOutOfRangeException(nameof(ageMicro));
+        return (Era)Math.Min(2,3L*ageMicro/1_000_000L);
+    }
+
+    // Fraction of an original displacement that survives as an abrupt
+    // jump. The rest can be expressed as a continuous nearby fold.
+    public static double FaultResidual(Era era)
+    {
+        if(!Enum.IsDefined(era))throw new ArgumentOutOfRangeException(nameof(era));
+        return 1d/(1d+(int)era);
+    }
+
     // Diffusion-inspired footprint growth, with spherical cap area as
     // the existing amplitude compensation proxy. No sediment inventory.
     public static (double Amplitude,double Radius) Weather(double amplitude,double radius,Era era)
