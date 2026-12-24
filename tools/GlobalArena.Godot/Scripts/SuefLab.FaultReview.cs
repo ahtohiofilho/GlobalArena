@@ -343,7 +343,6 @@ public partial class SuefLab
                     throw new InvalidOperationException("Candidate lake review mixed accepted rivers or lost geometry.");
                 witnessed++;
                 GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={renderer.SubmittedCandidateLakeFaces}");
-                await Capture(witness.Value.Frozen?"candidate-lake-ice":"candidate-lake-water");
             }
             if(witnessed==0)throw new InvalidOperationException("No candidate wet land witness.");
             ReliefPresentation();
