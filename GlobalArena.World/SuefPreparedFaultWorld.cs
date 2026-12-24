@@ -11,11 +11,12 @@ namespace GlobalArena.World;
 public sealed class SuefPreparedFaultWorld
 {
     public const int FormatVersion=11;
-    public const int ConservedLakeFormatVersion=12;
+    public const int ConservedLakeFormatVersion=13;
     public int PhysicalFormatVersion=>ConservedLakes is null?FormatVersion:ConservedLakeFormatVersion;
     public sealed record LakePreparation(SuefLakeFaceHypsometry.Comparison Balance,
         IReadOnlyList<SuefGeometricProductiveArea.AreaReading> ProductiveArea,
-        SuefLakeWetFaceGeometry.Reading WetGeometry,SuefLakeRiverReview.Reading RiverReview);
+        SuefLakeWetFaceGeometry.Reading WetGeometry,SuefLakeRiverReview.Reading RiverReview,
+        IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face> CoastalFaces);
     public LakePreparation? ConservedLakes {get;}
     // Explicit opt-in experimental contract; no new default calibration.
     public sealed record AquaticCalibration(SuefRiverTransverseGeometry.Reference Dimensions,ulong CargoPerGaWidth);
@@ -97,13 +98,16 @@ public sealed class SuefPreparedFaultWorld
         Retention=balance.Consumers.Retention;Rivers=balance.Consumers.Rivers;Soil=balance.Consumers.Soil;
         using(SuefPreparationProfiler.Measure("fault.lake_consumers"))
         {
-            var areas=SuefGeometricProductiveArea.ReadCandidateArea(prior,balance);
+            // The current soil classification has already been assigned.
+            // Traverse only sea-connected fringe; do not solve water again.
+            var coastal=SuefCoastalConsistencyAudit.ProjectLand(this);
+            var areas=SuefGeometricProductiveArea.ReadCandidateArea(prior,balance,coastal);
             var wet=SuefLakeWetFaceGeometry.Read(prior,balance);
             var hydraulic=SuefLakeHydraulicReplay.Read(prior,balance);
-            var review=SuefLakeRiverReview.Read(prior,balance,hydraulic);
+            var review=SuefLakeRiverReview.Read(prior,balance,hydraulic,coastal);
             WaterGeometry=SuefGeometricWater.ReadCandidateNominal(prior,balance,wet);
             RiverGeometry=hydraulic.Rivers;RiverSections=hydraulic.Sections;
-            ConservedLakes=new(balance,areas,wet,review);
+            ConservedLakes=new(balance,areas,wet,review,coastal);
         }
         using(SuefPreparationProfiler.Measure("fault.digest"))
             Sha256Hex=ComputeDigest();
@@ -238,6 +242,13 @@ public sealed class SuefPreparedFaultWorld
             S(lakes.WetGeometry.Contacts.Count);
             foreach(var c in lakes.WetGeometry.Contacts.OrderBy(c=>c.Edge.Value).ThenBy(c=>c.Quarter).ThenBy(c=>c.First.Value))
             {U(c.Edge.Value);S(c.Quarter);U(c.First.Value);U(c.Second.Value);Section(c.Cut);}
+            S(lakes.CoastalFaces.Count);
+            foreach(var p in lakes.CoastalFaces.OrderBy(p=>p.Key.Cell.Value).ThenBy(p=>p.Key.Edge.Value).ThenBy(p=>p.Key.Quarter))
+            {
+                U(p.Key.Cell.Value);U(p.Key.Edge.Value);S(p.Key.Quarter);
+                var f=p.Value;S(f.RelativeLevelSumRaw);S(f.AreaMicro);U(f.Frozen?1UL:0UL);
+                Section(f.Outer);Section(f.RadialStart);Section(f.RadialEnd);
+            }
             S(lakes.ProductiveArea.Count);
             foreach(var a in lakes.ProductiveArea)
             {S(a.WetMicro);S(a.DryMicro);S(a.CultivableMicro);S(a.DrySlopeLossMicro);}

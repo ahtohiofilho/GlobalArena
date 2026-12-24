@@ -40,7 +40,8 @@ public static class SuefLakeRiverReview
         =>Read(world,candidate,SuefLakeHydraulicReplay.Read(world,candidate));
 
     internal static Reading Read(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison candidate,
-        SuefLakeHydraulicReplay.Reading hydraulic)
+        SuefLakeHydraulicReplay.Reading hydraulic,
+        IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face>? coastal=null)
     {
         var graph=world.Geography.Graph;var topology=world.Topology;var corners=graph.CornerNodes!;
         var terminals=hydraulic.Terminals.ToDictionary(t=>t.Link);
@@ -70,6 +71,11 @@ public static class SuefLakeRiverReview
                 {
                     long level;
                     if(world.Geography.Ocean.Contains(bank))level=checked(2L*world.Geography.SeaLevelRaw);
+                    else if(coastal is not null&&coastal.ContainsKey(new(bank,edge.Id,q)))
+                    {
+                        level=checked(2L*world.Geography.SeaLevelRaw);
+                        if(wet.TryGetValue(new(bank,edge.Id,q),out var inland))level=Math.Max(level,inland.LevelSumRaw);
+                    }
                     else if(wet.TryGetValue(new(bank,edge.Id,q),out var face))level=face.LevelSumRaw;
                     else if(legacy.TryGetValue(bank,out int basin))level=stages[basin];
                     else continue;
@@ -90,7 +96,8 @@ public static class SuefLakeRiverReview
             // stroke, including the receiving radial approach.
             var channel=banks.Length==2&&!world.Relief.IsSplit(edge.Id)&&
                 exposed.Count==1&&exposed[0].Start==0m&&exposed[0].End==1m&&
-                !banks.Any(c=>Enumerable.Range(0,4).Any(q=>wet.ContainsKey(new(c,edge.Id,q))))&&
+                !banks.Any(c=>Enumerable.Range(0,4).Any(q=>wet.ContainsKey(new(c,edge.Id,q))||
+                    coastal?.ContainsKey(new(c,edge.Id,q))==true))&&
                 hydraulic.Sections is { } sections&&sections.Reaches.TryGetValue(flow.Link,out var section)?
                 SuefRiverReliefChannel.Read(edge,section):null;
             rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal){Channel=channel});

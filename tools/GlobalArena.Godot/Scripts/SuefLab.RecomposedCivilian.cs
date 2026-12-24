@@ -344,6 +344,12 @@ public partial class SuefLab
                 _navigation.SetCenter(V(rows[witness.Key.Cell].Center),NorthAxis);
                 ReliefPresentation();
                 _playerRelief!.VerifyCandidateLakeFace(witness.Key,witness.Value);
+                var coast=payload.CoastalFaces.Where(k=>payload.Faces[k].AreaMicro>0)
+                    .OrderByDescending(k=>payload.Faces[k].AreaMicro).ThenBy(k=>k.Cell.Value).First();
+                _navigation.SetCenter(V(rows[coast.Cell].Center),NorthAxis);
+                ReliefPresentation();
+                _playerRelief.VerifyCandidateLakeFace(coast,payload.Faces[coast]);
+                GD.Print($"GA_SUEF_COASTAL_FRINGE_PASS tile={coast.Cell.Value} edge={coast.Edge.Value} q={coast.Quarter} stage={payload.Faces[coast].RelativeLevelSumRaw} faces={payload.CoastalFaces.Count} authority=true");
                 var river=payload.Rivers.Where(r=>r.Channel is not null)
                     .OrderByDescending(r=>r.Channel!.Stations[2].BedDropRaw).First();
                 _navigation.SetCenter(V(rows[river.Channel!.First].Center),NorthAxis);

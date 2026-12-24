@@ -149,12 +149,14 @@ public static class SuefGeometricProductiveArea
     // Apply slope loss only to the remaining dry area. Preserve the
     // accepted full-tile slope result on unaffected land.
     public static IReadOnlyList<AreaReading> ReadCandidateArea(SuefPreparedFaultWorld world,
-        SuefLakeFaceHypsometry.Comparison candidate)
+        SuefLakeFaceHypsometry.Comparison candidate,
+        IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face>? coastal=null)
     {
         var topology=world.Topology;var geometry=world.Geometry;var relief=world.Relief;
         var wet=candidate.Support.WetFaces;
         var soil=candidate.Consumers.Soil;
         var affected=wet.Where(p=>p.Value.AreaMicro>0).Select(p=>p.Key.Cell).ToHashSet();
+        if(coastal is not null)affected.UnionWith(coastal.Where(p=>p.Value.AreaMicro>0).Select(p=>p.Key.Cell));
         var result=new AreaReading[topology.Cells.Count];
         foreach(var cell in topology.Cells)
         {
@@ -185,7 +187,12 @@ public static class SuefGeometricProductiveArea
                 for(int q=0;q<4;q++)
                 {
                     var next=d+step;
-                    long submerged=wet.TryGetValue(new(cell.Id,eid,q),out var row)?row.AreaMicro:0;
+                    var key=new SuefRetainedLakeFringe.LakeFace(cell.Id,eid,q);
+                    long submerged=wet.TryGetValue(key,out var row)?row.AreaMicro:0;
+                    // Both water planes clip the same original triangle:
+                    // their wet sets are nested, so union = larger area.
+                    if(coastal is not null&&coastal.TryGetValue(key,out var sea))
+                        submerged=Math.Max(submerged,sea.AreaMicro);
                     long remaining=weights[eid][q]-submerged;
                     if(submerged<0||remaining<0)throw new InvalidOperationException("Invalid wet face budget.");
                     water+=submerged;dry+=remaining;

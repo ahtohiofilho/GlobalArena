@@ -9,6 +9,46 @@ public static class SuefCoastalConsistencyAudit
         IReadOnlyDictionary<StrategicCellId,long> LandAreaMicro,int NonLandFaces,
         int LakeOverlapFaces,int SeedFaces,long MaximumLandDepthRaw);
 
+    // Reuse the existing barycentric clipper and actual bank heights.
+    // The new sparse field is limited to nominal land; existing nominal
+    // water locations and their hydraulic inventories remain unchanged.
+    public static IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face>
+        ProjectLand(SuefPreparedFaultWorld world)
+    {
+        var audit=Read(world);
+        long sea=checked(2L*world.Geography.SeaLevelRaw);
+        var result=new Dictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face>();
+        long? reference=world.CalibratedAquatic?.Dimensions.NavigationDepthMicro;
+        SuefGeometricWater.Section Cut(long run,long a,long b)=>reference is { } depth?
+            SuefGeometricWater.MeasureEffective(run,a,b,depth):SuefGeometricWater.Measure(run,a,b);
+        foreach(var group in audit.Reached.Where(k=>audit.LandAreaMicro.ContainsKey(k.Cell))
+            .GroupBy(k=>k.Cell).OrderBy(g=>g.Key.Value))
+        {
+            var cell=group.Key;
+            var weights=SuefGeometricProductiveArea.FaceAreaWeights(world.Topology,world.Geometry,cell);
+            var center=world.Geometry.GetCell(cell).Center;
+            bool frozen=world.Geography.Tiles[checked((int)cell.Value-1)].TemperatureRaw<=
+                FoundationFineFirstPhysicalGeography.FirmSeaIceTemperatureRaw;
+            foreach(var k in group.OrderBy(k=>k.Edge.Value).ThenBy(k=>k.Quarter))
+            {
+                var edge=world.Topology.Edges[checked((int)k.Edge.Value-1)];
+                var u=world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position;
+                var v=world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
+                var p=world.Relief.Bank(k.Edge,cell);int q=k.Quarter;
+                long a=checked(2L*world.Relief.Center(cell)),b=checked(2L*p.At(q)),c=checked(2L*p.At(q+1));
+                long da=checked(sea-a),db=checked(sea-b),dc=checked(sea-c);
+                long width=SuefGeometricCrossing.EdgeChordMicro(u,v);
+                long area=new SuefLakeFaceHypsometry.Face(a,b,c,weights[k.Edge][q]).AreaAt(sea);
+                result.Add(k,new(0L,frozen,area,SuefLakeWetFaceGeometry.Clip(a,b,c,sea),
+                    Cut(width*(q+1)/4-width*q/4,db,dc),
+                    Cut(SuefGeometricCrossing.RadialRunMicro(center,u,v,q),da,db),
+                    Cut(SuefGeometricCrossing.RadialRunMicro(center,u,v,q+1),da,dc)));
+            }
+        }
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,
+            SuefLakeWetFaceGeometry.Face>(result);
+    }
+
     public static Reading Read(SuefPreparedFaultWorld world)
     {
         var topology=world.Topology;var relief=world.Relief;
