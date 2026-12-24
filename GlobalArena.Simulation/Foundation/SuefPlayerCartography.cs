@@ -143,6 +143,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     // Locked, detached morphology review only. Never included in player
     // cartography or used to disclose a remote retained water source.
     internal SuefLakeMeshReview? LakeMeshReview {get;init;}
+    internal SuefScopedLakeReview? ScopedLakeReview {get;init;}
     internal bool CalibratedRelief {get;init;}
     internal bool UsesConnectedOcean {get;init;}
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
@@ -168,6 +169,7 @@ internal sealed class SuefPlayerCartography
     private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
     private readonly Dictionary<StrategicCellId,int> _retainedBasins=new();
     private readonly Dictionary<int,int> _cornerBasins=new();
+    private readonly SuefScopedLakeReview.Index? _conservedLakeIndex;
 
     private long? CenterElevation(StrategicCellId id)
     {
@@ -215,6 +217,7 @@ internal sealed class SuefPlayerCartography
                     .OrderBy(r=>r.Value).ToArray()));
         if(recomposed is not null)
         {
+            if(recomposed.ConservedLakes is not null)_conservedLakeIndex=new(recomposed);
             var levels=recomposed.Retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
             _retainedWaterLevels=recomposed.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain))
                 .ToDictionary(r=>r.Cell,r=>levels[r.Basin]/2d-recomposed.Geography.SeaLevelRaw);
@@ -223,13 +226,15 @@ internal sealed class SuefPlayerCartography
             foreach(var basin in recomposed.Geography.Basins.Basins)
                 foreach(int node in basin.Nodes)_cornerBasins.Add(node,basin.Id);
             _rivers=new();
-            _recomposedRivers=recomposed.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value,r=>
+            _recomposedRivers=recomposed.Rivers.Rivers
+                .Where(r=>_conservedLakeIndex is null||_conservedLakeIndex.HasExposed(r.Edge!.Value)).ToDictionary(r=>r.Edge!.Value,r=>
                 new SuefMapRiver(new(recomposed.Topology.Parameters,r.Edge!.Value),
                     recomposed.Geography.Graph.Nodes[r.Flow.From].Vertex,
                     recomposed.Geography.Graph.Nodes[r.Flow.To].Vertex,r.Flow.Raw,r.Role)
                     {Bank=recomposed.Geography.Graph.Links[r.Flow.Link].Bank});
-            _mouths=SuefRiverMouthApproach.ReadTerminals(recomposed).Contacts
-                .Where(t=>t.Approach.RequiresContinuation).ToDictionary(t=>t.Edge);
+            if(_conservedLakeIndex is null)
+                _mouths=SuefRiverMouthApproach.ReadTerminals(recomposed).Contacts
+                    .Where(t=>t.Approach.RequiresContinuation).ToDictionary(t=>t.Edge);
             return;
         }
         var world=geography.Surface.Source.World;
@@ -346,7 +351,8 @@ internal sealed class SuefPlayerCartography
             _reviewGeometry=new(0UL,topology.Parameters,_geography.RegionalTopology.Parameters,
                 Array.AsReadOnly(tiles),Array.AsReadOnly(topology.Vertices.Select(v=>PhysicalVertex(v.Id)).ToArray()),
                 Array.AsReadOnly(regions),Array.AsReadOnly(_geography.RegionalTopology.Vertices.Select(v=>new SuefMapVertex(v.Id,coarse.GetVertex(v.Id).Position)).ToArray()),
-                Array.AsReadOnly(rivers)){GeographyReview=true};
+                Array.AsReadOnly(rivers)){GeographyReview=true,
+                    ScopedLakeReview=_conservedLakeIndex?.Project(topologyIds,riverCutoffRaw)};
             _reviewCutoff=riverCutoffRaw;
         }
         var known=player.Tiles.ToDictionary(t=>t.State.Tile);
@@ -354,7 +360,8 @@ internal sealed class SuefPlayerCartography
             GeographyReview=true,
             Tiles=Array.AsReadOnly(_reviewGeometry.Tiles.Select(t=>known.GetValueOrDefault(t.State.Tile,t)).ToArray()),
             PhysicalVertices=_reviewGeometry.PhysicalVertices,Regions=_reviewGeometry.Regions,
-            RegionalVertices=_reviewGeometry.RegionalVertices,Rivers=_reviewGeometry.Rivers
+            RegionalVertices=_reviewGeometry.RegionalVertices,Rivers=_reviewGeometry.Rivers,
+            ScopedLakeReview=_reviewGeometry.ScopedLakeReview
         };
     }
 
@@ -389,6 +396,8 @@ internal sealed class SuefPlayerCartography
     // already be disclosed. Never emit an unresolved/hidden recipient.
     internal SuefMapRiver ProjectMouth(SuefMapRiver river,IReadOnlySet<StrategicCellId> disclosed)
     {
+        if(_conservedLakeIndex is not null)
+            return river with {Mouth=_conservedLakeIndex.Mouth(river.Edge.FineStrategicEdgeId,disclosed)};
         if(_recomposed is null||!_mouths.TryGetValue(river.Edge.FineStrategicEdgeId,out var terminal))
             return river with {Mouth=null};
         var edge=_recomposed.Topology.Edges[checked((int)terminal.Edge.Value-1)];
@@ -499,7 +508,7 @@ internal sealed class SuefPlayerCartography
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Array.AsReadOnly(tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(id=>id.Value).Select(PhysicalVertex).ToArray()),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers)) {CalibratedRelief=_recomposed is not null||_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_recomposed is not null||_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+            Array.AsReadOnly(rivers)) {ScopedLakeReview=_conservedLakeIndex?.Project(disclosed,riverCutoffRaw),CalibratedRelief=_recomposed is not null||_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_recomposed is not null||_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
                     snapshot.Tiles.Select(t=>t.Tile).ToHashSet(),rivers.Select(r=>r.Edge).ToHashSet()),

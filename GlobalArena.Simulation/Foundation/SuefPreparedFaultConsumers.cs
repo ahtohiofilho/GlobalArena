@@ -38,17 +38,27 @@ internal sealed class SuefPreparedFaultConsumers
     // Explicit calibrated tier pilot: retain actual own-bank reaches
     // and verified vertical hydrology without inventing navigation.
     internal SuefPreparedFaultConsumers(SuefPreparedFaultWorld world,SuefNewGameRules rules,long reference,
-        bool allowVerifiedTierHydrology=false)
+        bool allowVerifiedTierHydrology=false,bool allowConservedLakes=false)
     {
         ArgumentNullException.ThrowIfNull(world);
-        if(world.ConservedLakes is not null)
-            throw new InvalidOperationException("Conserved lake preparation requires the integrated publication gate.");
+        if(world.ConservedLakes is not null&&(!allowConservedLakes||!allowVerifiedTierHydrology||world.CalibratedAquatic is null))
+            throw new InvalidOperationException("Conserved lake preparation requires explicit calibrated publication.");
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
         ResistanceReferenceRaw=reference;LogisticsPolicy=rules.Logistics;
         Growth=rules.Growth;MarketEventThresholdBasisPoints=rules.MarketEventThresholdBasisPoints;
         InventoryDemand=rules.InventoryDemand;LossPolicy=rules.CapitalLossPolicy;
         SettleMaintenance=rules.SettleExperimentalMaintenance;
         ProductionReferences=rules.Production;_mineralYield=rules.MineralYieldMicro;
+        if(world.ConservedLakes is not null)
+        {
+            using(SuefPreparationProfiler.Measure("consumer.conserved_lakes"))
+            {
+                var composed=new SuefConservedLakeConsumers(world,rules,reference);
+                Production=composed.Production;Logistics=composed.Ground;Aquatic=composed.Aquatic;
+            }
+        }
+        else
+        {
         using(SuefPreparationProfiler.Measure("consumer.production"))
         Production=SuefTierPrimaryProductionLab.Read(world,ProductionReferences);
         using(SuefPreparationProfiler.Measure("consumer.logistics"))
@@ -56,6 +66,7 @@ internal sealed class SuefPreparedFaultConsumers
             world.Retention,world.Rivers,world.Soil,rules.Logistics,reference,world.Geometry);
         using(SuefPreparationProfiler.Measure("consumer.aquatic"))
         Aquatic=new(world.Topology,world.Relief,world.Geography,world.Retention,world.Rivers,world.Soil,rules.Logistics,world.WaterGeometry,world.RiverGeometry,allowVerifiedTierHydrology);
+        }
         // Reject an unresolvable pilot before publishing any consumer.
         // Zero effective width here is a fixed-point resolution issue,
         // not a calibrated navigability cutoff.

@@ -341,6 +341,27 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Equal(expected[i].Wood,composed.Production[i].Wood);
             Assert.Equal(expected[i].Stone,composed.Production[i].Stone);
         }
+        var live=new SuefPreparedFaultConsumers(prepared,rules,100_000,true,allowConservedLakes:true);
+        Assert.Equal(composed.Binding,live.Binding);
+        Assert.Equal(composed.Aquatic.Reaches.Keys.OrderBy(e=>e.Value).ToArray(),
+            live.Aquatic.Reaches.Keys.OrderBy(e=>e.Value).ToArray());
+        var admission=live.CreateAquaticAdmission();
+        Assert.Equal(live.Binding,admission.WaterFreight.RecomposedBinding);
+        var index=new SuefScopedLakeReview.Index(prepared);
+        var witness=lakes.WetGeometry.Faces.First(p=>p.Value.AreaMicro>0);
+        var single=index.Project(new HashSet<StrategicCellId>{witness.Key.Cell},0);
+        Assert.Equal(witness.Value,single.Faces[witness.Key]);
+        Assert.All(single.Faces.Keys,k=>Assert.Equal(witness.Key.Cell,k.Cell));
+        Assert.Empty(single.Rivers);
+        var mouth=lakes.RiverReview.Reaches.FirstOrDefault(r=>r.Continuation is not null);
+        if(mouth?.Continuation is { } m)
+        {
+            var banks=prepared.Topology.Edges[checked((int)mouth.Edge.Value-1)].IncidentCellIds;
+            var known=banks.Append(m.Receiver).ToHashSet();
+            Assert.NotNull(index.Mouth(mouth.Edge,known));
+            foreach(var hidden in known)
+                Assert.Null(index.Mouth(mouth.Edge,known.Where(c=>c!=hidden).ToHashSet()));
+        }
         var eligible=composed.EligibleRiverLinks;
         Assert.All(lakes.RiverReview.Reaches.Where(r=>eligible.Contains(r.Link)),r=>{
             var span=Assert.Single(r.Exposed);

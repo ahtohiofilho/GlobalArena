@@ -41,6 +41,7 @@ public partial class SuefLab
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
         bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
+        bool conservedLakes=System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1";
         if(shoreline&&System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is { } landText)
         {
             int land=int.Parse(landText,System.Globalization.CultureInfo.InvariantCulture);
@@ -54,7 +55,7 @@ public partial class SuefLab
             .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
                 budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
                 EnableConversion:true)).ToArray();
-        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,regionalRoughness:roughness);
+        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,regionalRoughness:roughness,conservedLakes:conservedLakes);
         if(shoreline&&(!host.Current.Close.Economic.Policy.ExperimentalShorelineMarket||
             !host.Current.Close.Economic.History.ShorelineResources))
             throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
@@ -67,6 +68,7 @@ public partial class SuefLab
         _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
+        if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
         if(roughness)GD.Print($"GA_SUEF_REGIONAL_ROUGHNESS_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn}");
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
     }
@@ -322,6 +324,38 @@ public partial class SuefLab
             if(_player is not null||_map.FaultReview is not null||_map.GeographyReview||
                 _map.Tiles.Count==0||_map.Tiles.Any(t=>t.ReliefBanks.Count==0)||ReliefPresentation().Tiles.Count==0)
                 throw new InvalidOperationException("Require actual scoped civilian scene.");
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1")
+            {
+                if(_map.ScopedLakeReview is null)throw new InvalidOperationException("Conserved lake projection missing.");
+                var known=_map.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
+                if(_map.ScopedLakeReview.Faces.Keys.Any(k=>!known.Contains(k.Cell))||
+                    _map.ScopedLakeReview.Rivers.Any(r=>r.Continuation is { } m&&!known.Contains(m.Receiver)))
+                    throw new InvalidOperationException("Conserved lake projection escaped disclosure.");
+                var normalMap=_map;
+                ToggleRecomposedReview();
+                if(!DisplayMap.GeographyReview||DisplayMap.ScopedLakeReview is not { } payload||
+                    payload.Faces.Count==0||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
+                    throw new InvalidOperationException("Conserved lake full review not isolated.");
+                var rows=DisplayMap.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
+                var witness=payload.Faces.Where(p=>p.Value.AreaMicro>0&&
+                    SuefTerrainClassifier.Surface(rows[p.Key.Cell].State.Terrain)==FoundationFineSurfaceKind.Land)
+                    .OrderByDescending(p=>p.Value.AreaMicro).First();
+                var restoreFocus=_navigation.Center(NorthAxis);
+                _navigation.SetCenter(V(rows[witness.Key.Cell].Center),NorthAxis);
+                ReliefPresentation();
+                _playerRelief!.VerifyCandidateLakeFace(witness.Key,witness.Value);
+                _navigation.SetCenter(restoreFocus,NorthAxis);
+                ToggleRecomposedReview();
+                if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
+                    throw new InvalidOperationException("Conserved lake review changed authority.");
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                Execute(AdvanceRecomposed);
+                if(_state.Turn!=turn+1UL||_civilian.Read().OpeningHash==initial||_map.ScopedLakeReview is null)
+                    throw new InvalidOperationException("Conserved lake turn did not publish.");
+                GD.Print($"GA_SUEF_CONSERVED_LAKES_PASS revision={_state.Turn} scoped=true mesh=true restored=true turn_ms={clock.ElapsedMilliseconds}");
+                GetTree().Quit();
+                return;
+            }
             var focus=_navigation.Center(NorthAxis);
             RecomposedKey(new InputEventKey{Keycode=Key.M,Pressed=true});
             if(!_atlas||_civilian.Read().OpeningHash!=initial||_navigation.Center(NorthAxis)!=focus)
