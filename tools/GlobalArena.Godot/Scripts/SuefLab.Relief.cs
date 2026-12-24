@@ -261,7 +261,7 @@ public partial class SuefLab
                         bed|=vertices[i]==w.Bed&&uv[i].X<=0f;
                     }
                     if(!axis||!wet||!bed||w.Axis==w.Wet||w.Axis.Y<=w.Bed.Y)
-                        throw new InvalidOperationException("Shore bank lost its positive wet section.");
+                        throw new InvalidOperationException($"Shore bank lost its positive wet section: vertex={p.Key.Vertex.Value} cell={p.Key.Cell.Value} edge={p.Key.Edge.Value} faces={w.Count} axis={axis} wet={wet} bed={bed} axis_position={w.Axis} wet_position={w.Wet} bed_position={w.Bed}.");
                 }
             }
             return _riverShoreJoins.Count;
@@ -776,6 +776,10 @@ public partial class SuefLab
             }
             double CapFraction(StrategicVertexId vertex,StrategicVertexId other)
             {
+                // A shore transition is already bounded by a quarter
+                // of the existing fan. Use that full patch rather than
+                // a tiny sliver whose triangles can be degenerate.
+                if(_riverShoreJoins.ContainsKey(vertex))return .25d;
                 var origin=canonicalVertices[vertex];
                 double radius=junctions[vertex].Where(p=>!_riverShoreJoins.TryGetValue(vertex,out var shore)||
                     p.Key!=shore.Body).Max(p=>(double)p.Value.Shoulder*
