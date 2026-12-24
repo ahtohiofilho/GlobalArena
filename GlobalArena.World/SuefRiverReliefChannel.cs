@@ -58,6 +58,38 @@ public static class SuefRiverReliefChannel
                 depth/(depth+(drop+b.Shoulder*b.RiseRaw)),drop,drop+depth)));
     }
 
+    // Local shore join, independent of the direction of flow. The
+    // receiving radial ray crosses the existing water plane; extend
+    // the short cap by the adjacent channel radius, not a fixed distance.
+    // Preserve the water plane and trim dry-bank shoulders only if needed.
+    public static IReadOnlyDictionary<StrategicCellId,BankStation> JoinShore(
+        IReadOnlyList<CornerBank> dry,CornerBank body,long cornerRaw,decimal levelRaw,decimal depth)
+    {
+        if(dry.Count!=2||dry.Select(b=>b.Cell).Append(body.Cell).Distinct().Count()!=3||
+            dry.Any(b=>b.Shoulder<=0m||b.Shoulder>1m)||body.Shoulder<=0m||body.Shoulder>1m||
+            depth<=0m||cornerRaw+(decimal)body.RiseRaw>=levelRaw)
+            throw new ArgumentException("Require two dry banks and a wet radial center.");
+        decimal drop=Math.Max(0m,cornerRaw-levelRaw);
+        // For a corner already under water retain the ordinary dry-bank
+        // clearance. The original body surface will occlude the bed.
+        if(drop==0m)drop=Math.Max(0m,dry.Max(b=>-b.Shoulder*b.RiseRaw));
+        var rows=new Dictionary<StrategicCellId,BankStation>();
+        foreach(var b in dry)
+        {
+            decimal width=b.RiseRaw<0&&drop>0m?Math.Min(b.Shoulder,drop/-(decimal)b.RiseRaw):b.Shoulder;
+            decimal clearance=Math.Max(0m,drop+width*b.RiseRaw);
+            rows.Add(b.Cell,new(width,depth/(depth+clearance),drop,drop+depth));
+        }
+        decimal shore=cornerRaw>levelRaw?(cornerRaw-levelRaw)/-(decimal)body.RiseRaw:0m;
+        decimal widthBody=Math.Min(1m,shore+body.Shoulder);
+        // The wet lip can be submerged. The renderer keeps that lip
+        // at its terrain height and clips the new surface against the
+        // original wet half-plane, so it never paints a second lake.
+        decimal room=drop+widthBody*body.RiseRaw;
+        rows.Add(body.Cell,new(widthBody,room<=0m?1m:depth/(depth+room),drop,drop+depth));
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,BankStation>(rows);
+    }
+
     internal static Profile? Read(StrategicEdge edge,SuefRiverTransverseGeometry.Reach section)
     {
         if(edge.IncidentCellIds.Count!=2||!section.WithinApproachSpan||
