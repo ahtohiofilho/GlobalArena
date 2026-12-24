@@ -107,7 +107,7 @@ public partial class SuefLab
         internal (int Rock,int Mixed,int Soil) VerifyLandSlopeMaterial()
         {
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing terrain mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             var weights=arrays[(int)Mesh.ArrayType.Color].AsColorArray();
             int rock=0,mixed=0,soil=0;
@@ -158,7 +158,7 @@ public partial class SuefLab
         {
             // Inspect the submitted mesh, not only its CPU face labels.
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing fault surface mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             if(selectors.Length!=_faces.Count*3)
                 throw new InvalidOperationException("Fault material vertex count mismatch.");
@@ -209,7 +209,7 @@ public partial class SuefLab
             if(!_candidateLakeTriangles.TryGetValue(key,out var range)||range.Count!=expected.Polygon.Count-2)
                 throw new InvalidOperationException("Candidate wet polygon not submitted exactly once.");
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing candidate lake mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             float stage=range.Stage;
@@ -240,7 +240,7 @@ public partial class SuefLab
         {
             if(_riverShoreJoins.Count==0)return 0;
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing shore channel mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             foreach(var join in _riverShoreJoins)
@@ -285,7 +285,7 @@ public partial class SuefLab
         internal int VerifyRiverJunctions()
         {
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing river junction mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             int count=0;
@@ -323,7 +323,7 @@ public partial class SuefLab
             var rows=_riverChannels.Where(p=>p.Key.Edge==edge).ToArray();
             if(rows.Length!=2)throw new InvalidOperationException("Require both rendered channel banks.");
             var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing terrain channel mesh.");
-            var arrays=mesh.SurfaceGetArrays(0);
+            using var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
             foreach(var row in rows)
@@ -407,10 +407,19 @@ public partial class SuefLab
             _suspended=true;
             _viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled;
         }
+        // These three meshes are generated exclusively by this renderer.
+        // Detach before disposing the managed reference; never dispose
+        // shared materials, imported meshes or tree batch resources here.
+        private static void ReplaceOwnedMesh(MeshInstance3D node,ArrayMesh? next)
+        {
+            var previous=node.Mesh;
+            node.Mesh=next;
+            previous?.Dispose();
+        }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();_mesh.Mesh=null;_candidateRiverMesh.Mesh=null;_trees.Clear();
-             _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
+            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+             ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
 
@@ -636,7 +645,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
-            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;ReplaceOwnedMesh(_candidateRiverMesh,null);_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -1416,10 +1425,10 @@ public partial class SuefLab
                     SubmittedRiverRibbonSegments=riverVertices.Count/6;
                     if(riverVertices.Count>0)
                     {
-                        var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
+                        using var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
                         arrays[(int)Mesh.ArrayType.Vertex]=riverVertices.ToArray();
                         var ribbon=new ArrayMesh();ribbon.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays);
-                        _candidateRiverMesh.Mesh=ribbon;
+                        ReplaceOwnedMesh(_candidateRiverMesh,ribbon);
                     }
                 }
                 else foreach(var eid in localIds.SelectMany(Edges).Distinct())
@@ -1472,7 +1481,7 @@ public partial class SuefLab
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
-            _mesh.Mesh=BuildReliefMesh(normals);
+            ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));
             }
             using(perf.Measure(PerfPhase.ReliefAssets))
             {
@@ -1512,7 +1521,7 @@ public partial class SuefLab
                 Add(f.B,f.CB,f.TB,f.Water,wall,f.ShoreBed,f.LandRock);
                 Add(f.C,f.CC,f.TC,f.Water,wall,f.ShoreBed,f.LandRock);
             }
-            var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
+            using var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex]=vertices;arrays[(int)Mesh.ArrayType.Normal]=normalRows;
             arrays[(int)Mesh.ArrayType.Color]=colors;arrays[(int)Mesh.ArrayType.TexUV]=uv;
             arrays[(int)Mesh.ArrayType.TexUV2]=uv2;
