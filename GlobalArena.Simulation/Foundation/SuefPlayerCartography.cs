@@ -226,7 +226,8 @@ internal sealed class SuefPlayerCartography
             foreach(var basin in recomposed.Geography.Basins.Basins)
                 foreach(int node in basin.Nodes)_cornerBasins.Add(node,basin.Id);
             _rivers=new();
-            _recomposedRivers=recomposed.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value,r=>
+            _recomposedRivers=recomposed.Rivers.Rivers
+                .Where(r=>_conservedLakeIndex is null||_conservedLakeIndex.HasExposed(r.Edge!.Value)).ToDictionary(r=>r.Edge!.Value,r=>
                 new SuefMapRiver(new(recomposed.Topology.Parameters,r.Edge!.Value),
                     recomposed.Geography.Graph.Nodes[r.Flow.From].Vertex,
                     recomposed.Geography.Graph.Nodes[r.Flow.To].Vertex,r.Flow.Raw,r.Role)
