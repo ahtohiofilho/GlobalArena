@@ -69,12 +69,12 @@ public static class SuefRiverReliefChannel
             dry.Any(b=>b.Shoulder<=0m||b.Shoulder>1m)||body.Shoulder<=0m||body.Shoulder>1m||
             depth<=0m||cornerRaw+(decimal)body.RiseRaw>=levelRaw)
             throw new ArgumentException("Require two dry banks and a wet radial center.");
-        // Keep the same nonzero shoulder as the ordinary channel.
-        // For a nearly level shore, shortening the downhill shoulder
-        // by (corner-stage)/rise can collapse its width arbitrarily.
-        // Use the lower of the shore plane and both original lips.
-        decimal drop=Math.Max(Math.Max(0m,cornerRaw-levelRaw),
-            dry.Max(b=>-b.Shoulder*b.RiseRaw));
+        // The nominal land/water vertex is not necessarily the shore.
+        // Do not lower its waterline to a distant body plane: that
+        // would squeeze the dry-bank width before contact with water.
+        // Apply the ordinary junction clearance; the receiving-side
+        // approach will meet the actual water plane at the physical shore.
+        decimal drop=Math.Max(0m,dry.Max(b=>-b.Shoulder*b.RiseRaw));
         var rows=new Dictionary<StrategicCellId,BankStation>();
         foreach(var b in dry)
         {
@@ -89,6 +89,24 @@ public static class SuefRiverReliefChannel
         decimal room=drop+widthBody*body.RiseRaw;
         rows.Add(body.Cell,new(widthBody,room<=0m?1m:depth/(depth+room),drop,drop+depth));
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,BankStation>(rows);
+    }
+
+    // Barycentric coordinates in a receiving fan quarter: origin O,
+    // radial center C, and outer quarter endpoint E. Preserve lateral
+    // offset from the approach cap P towards the physical shoreline,
+    // constrained only by the existing triangle. If necessary, follow
+    // P-C instead. No new width or shore threshold.
+    public readonly record struct ShoreCrossing(double Radial,double Lateral);
+    public static ShoreCrossing ApproachCrossing(double corner,double center,double outer,double level,double cap)
+    {
+        if(!(corner>level&&center<level&&cap>0d&&cap<=1d))
+            throw new ArgumentException("Require a dry corner, wet center and positive quarter cap.");
+        double p=corner+(outer-corner)*cap;
+        if(p<=level)return new(0d,cap); // cap already reaches the wet side
+        double s=(p-level)/(corner-center);
+        if(s+cap<=1d)return new(s,cap);
+        s=(p-level)/(p-center);
+        return new(s,cap*(1d-s));
     }
 
     // A cap tapers over the actual calibrated shoulder radius, bounded
