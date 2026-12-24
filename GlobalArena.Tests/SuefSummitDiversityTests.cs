@@ -122,6 +122,46 @@ public sealed class SuefSummitDiversityTests
     }
 
     [Fact]
+    public void BankAwareIncisionLowersCommonOutletWithoutCreatingArtificialFaults()
+    {
+        const ulong seed=271828UL;
+        var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(18,0));
+        var geometry=StrategicSphericalGeometryGenerator.Generate(topology);
+        var field=SuefRegionalFaultLab.SampleParent(topology,geometry,seed,SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        var dense=SuefRegionalFaultLab.Project(topology,geometry,field,seed,true,true);
+        var before=SuefFaultBankRelief.FromProjection(topology,field,dense);
+        var edge=topology.Edges.First(e=>!before.IsSplit(e.Id));
+        var p=before.Bank(edge.Id,edge.IncidentCellIds[0]);
+        long crest=p.MidpointRaw;
+        var cut=new SuefOutletIncision(edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
+            edge.Id,500_000,1_000_000,crest,crest-100,50);
+        var after=before.ApplyIncisions(geometry,new[]{cut});
+        Assert.Equal(crest-50,after.Bank(edge.Id,edge.IncidentCellIds[0]).MidpointRaw);
+        Assert.Equal(crest-50,after.Bank(edge.Id,edge.IncidentCellIds[1]).MidpointRaw);
+        Assert.Equal(crest,before.Bank(edge.Id,edge.IncidentCellIds[0]).MidpointRaw);
+        var corners=new Dictionary<(StrategicCellId,StrategicVertexId),long>();
+        foreach(var e in topology.Edges)
+        {
+            if(!before.IsSplit(e.Id))Assert.False(after.IsSplit(e.Id));
+            foreach(var cell in e.IncidentCellIds)
+            {
+                var a=before.Bank(e.Id,cell);var b=after.Bank(e.Id,cell);
+                for(int q=0;q<5;q++)
+                {
+                    Assert.True(b.At(q)<=a.At(q));
+                    if(a.At(q)<=cut.BaseRaw)Assert.Equal(a.At(q),b.At(q));
+                }
+                for(int q=0;q<2;q++)
+                {
+                    var key=(cell,e.IncidentVertexIds[q]);
+                    if(corners.TryGetValue(key,out long h))Assert.Equal(h,b.At(q*4));
+                    else corners.Add(key,b.At(q*4));
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void GeologicalHistoryPreservesExactIndexedReplayAfterWeathering()
     {
         const ulong seed=271828UL;
