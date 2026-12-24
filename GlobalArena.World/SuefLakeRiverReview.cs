@@ -6,7 +6,10 @@ public static class SuefLakeRiverReview
 {
     public readonly record struct Interval(decimal Start,decimal End);
     public sealed record Reach(int Link,StrategicEdgeId Edge,StrategicCellId Bank,long FlowRaw,
-        IReadOnlyList<Interval> Exposed,SuefLakeHydraulicReplay.Terminal? Continuation);
+        IReadOnlyList<Interval> Exposed,SuefLakeHydraulicReplay.Terminal? Continuation)
+    {
+        public SuefRiverReliefChannel.Profile? Channel {get;init;}
+    }
     public sealed record Reading(IReadOnlyList<Reach> Reaches,int Partial,int EntirelyWet,int Continuations,
         int UnsupportedBanks,int ParallelEdges);
 
@@ -82,7 +85,15 @@ public static class SuefLakeRiverReview
             bool endpointDry=exposed.Any(p=>endAtStart?p.Start==0m:p.End==1m);
             var terminal=endpointDry&&terminals.TryGetValue(flow.Link,out var t)&&t.Approach.RequiresContinuation?t:null;
             if(terminal is not null)continued++;
-            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal));
+            // Incise only an intact dry two-bank fan. Lake fringe, fault
+            // scarps and uncertified sections retain the accepted clipped
+            // stroke, including the receiving radial approach.
+            var channel=banks.Length==2&&!world.Relief.IsSplit(edge.Id)&&
+                exposed.Count==1&&exposed[0].Start==0m&&exposed[0].End==1m&&
+                !banks.Any(c=>Enumerable.Range(0,4).Any(q=>wet.ContainsKey(new(c,edge.Id,q))))&&
+                hydraulic.Sections is { } sections&&sections.Reaches.TryGetValue(flow.Link,out var section)?
+                SuefRiverReliefChannel.Read(edge,section):null;
+            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal){Channel=channel});
         }
         return new(rows.AsReadOnly(),partial,entire,continued,unsupported,groups.Count(g=>g.Count()!=1));
     }
