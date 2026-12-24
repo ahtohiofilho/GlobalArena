@@ -98,6 +98,30 @@ public sealed class SuefSummitDiversityTests
     }
 
     [Fact]
+    public void VolcanicChronologyPreservesFociAndDistinguishesExtinctHeatFromRelief()
+    {
+        const ulong seed=271828UL;
+        var legacy=FoundationPlanetaryVolcanism.Generate(seed);
+        var aged=FoundationPlanetaryVolcanism.Generate(seed,geologicalHistory:true);
+        Assert.True(aged.UsesGeologicalHistory);
+        Assert.False(legacy.UsesGeologicalHistory);
+        Assert.Equal(legacy.Foci.Count,aged.Foci.Count);
+        Assert.Equal(aged.Foci.ToArray(),FoundationPlanetaryVolcanism.Generate(seed,true).Foci.ToArray());
+        Assert.Contains(aged.Foci,f=>f.HeatMicro==0&&f.PeakUpliftRaw>0);
+        Assert.Contains(aged.Foci,f=>f.HeatMicro>0);
+        foreach(var (a,b) in legacy.Foci.Zip(aged.Foci))
+        {
+            Assert.Equal(a,b with {HeatMicro=a.HeatMicro});
+            Assert.InRange(b.HeatMicro,0,a.HeatMicro);
+            if(SuefGeologicalHistory.FromAgeMicro(b.AgeMicro)==SuefGeologicalHistory.Era.Ancient)
+                Assert.Equal(0,b.HeatMicro);
+        }
+        Assert.Equal(SuefGeologicalHistory.Era.Recent,SuefGeologicalHistory.FromAgeMicro(333333));
+        Assert.Equal(SuefGeologicalHistory.Era.Intermediate,SuefGeologicalHistory.FromAgeMicro(333334));
+        Assert.Equal(SuefGeologicalHistory.Era.Ancient,SuefGeologicalHistory.FromAgeMicro(666667));
+    }
+
+    [Fact]
     public void GeologicalHistoryPreservesExactIndexedReplayAfterWeathering()
     {
         const ulong seed=271828UL;
@@ -157,6 +181,36 @@ public sealed class SuefSummitDiversityTests
             }
             var terrain=world.GeometricTerrain.Where(t=>world.SurfaceAt(t.Cell)==FoundationFineSurfaceKind.Land).ToArray();
             var lake=world.ConservedLakes!;
+            if(model==SuefPlanetMorphologyLab.Model.GeologicalHistory)
+            {
+                var source=world.Donor.Surface.Source;
+                var volcano=source.World.Volcanism!;
+                Assert.True(volcano.Field.UsesGeologicalHistory);
+                var sample=volcano.Field.CreateSampler();
+                for(int i=0;i<world.Geometry.Cells.Count;i+=137)
+                {
+                    var v=sample(world.Geometry.Cells[i].Center);
+                    Assert.Equal(volcano.GeothermalMicro[i],v.GeothermalMicro);
+                    Assert.Equal(volcano.UpliftRaw[i],v.UpliftRaw);
+                    Assert.Equal(volcano.DepressionRaw[i],v.DepressionRaw);
+                }
+                var field=source.SharedRelief!;
+                var legacy=SuefRegionalFaultLab.Project(world.Topology,world.Geometry,field,seed,true);
+                var aged=SuefRegionalFaultLab.Project(world.Topology,world.Geometry,field,seed,true,true);
+                var repeat=SuefRegionalFaultLab.Project(world.Topology,world.Geometry,field,seed,true,true);
+                var off=SuefRegionalFaultLab.Project(world.Topology,world.Geometry,field,seed,false,true);
+                Assert.Equal(legacy.RegionalFaultCount,aged.RegionalFaultCount);
+                Assert.Equal(aged.FaultEras.ToArray(),repeat.FaultEras.ToArray());
+                Assert.Equal(aged.Boundaries.ToArray(),repeat.Boundaries.ToArray());
+                Assert.All(off.Boundaries,b=>Assert.False(b.IsDiscontinuous));
+                Assert.Equal(field.Tiles.Select(t=>t.CenterRaw),off.CenterElevationRaw);
+                var expected=SuefFaultBankRelief.FromProjection(world.Topology,field,aged);
+                foreach(var edge in world.Topology.Edges)
+                    foreach(var c in edge.IncidentCellIds)
+                        for(int q=0;q<5;q++)
+                            Assert.Equal(expected.Bank(edge.Id,c).At(q),world.Relief.Bank(edge.Id,c).At(q));
+                Console.WriteLine($"GA_GEOLOGICAL_EVENTS seed={seed} volcanoes={volcano.Field.Foci.Count} extinct={volcano.Field.Foci.Count(f=>f.HeatMicro==0)} heat_tiles={volcano.GeothermalMicro.Count(h=>h>0)} fault_eras={string.Join(",",aged.FaultEras)} legacy_jump_max={legacy.Boundaries.Max(b=>b.MaximumJumpRaw)} aged_jump_max={aged.Boundaries.Max(b=>b.MaximumJumpRaw)}");
+            }
             foreach(var c in land)
             {
                 var area=lake.ProductiveArea[checked((int)c.Id.Value-1)];
