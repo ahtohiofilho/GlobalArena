@@ -59,12 +59,23 @@ public static class TacticalIndependentScaleGenerator
         };
     }
 
+    // Compact summit profiles: equal peak and support endpoint, zero
+    // boundary slope. The pointed profile has nonzero radial slope at
+    // the apex; the rounded profile retains the historical polynomial.
+    public static double SummitKernel(double ratio,bool pointed)
+    {
+        if(ratio>=1d)return 0d;
+        double t=1d-ratio*ratio;
+        double smooth=t*t*(3d-2d*t);
+        return pointed?(smooth+(1d-ratio)*t)*.5d:smooth;
+    }
+
     // Exact audit reference: switch only the candidate lookup, never
     // the seed, kernel or floating-point accumulation order.
     public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier)
         =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed);
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
@@ -73,6 +84,10 @@ public static class TacticalIndependentScaleGenerator
         var intensities = GetIntensity(seed);
         ulong state = seed ^ 0xD1B54A32D192ED03UL;
         var impulses = new List<(double X, double Y, double Z, double Radius, double CosRadius, double Amplitude, int Band, int Phase)>();
+        var summitStyles=new List<(int Kind,SphericalPoint3 Across)>();
+        // Independent domain: changing summit shapes cannot move or
+        // redraw the original uplift/subsidence impulses.
+        ulong summitState=seed^0x8F4A7C159E3779B9UL;
         for (int band = 0; band < 3; band++)
         {
             int count = band == 0 ? counts.Macro : band == 1 ? counts.Medium : counts.Micro;
@@ -93,6 +108,19 @@ public static class TacticalIndependentScaleGenerator
                 int phase = 0; // one-pass candidate only
                 impulses.Add((planar * Math.Cos(longitude), planar * Math.Sin(longitude), z,
                     radius, Math.Cos(radius), amplitude, band, phase));
+                if(diverseSummits)
+                {
+                    int kind=band>0&&amplitude>0?(int)(3*Next(ref summitState)):0;
+                    SphericalPoint3 across=default;
+                    if(kind==2)
+                    {
+                        double angle=2*Math.PI*Next(ref summitState);
+                        double ca=Math.Cos(angle),sa=Math.Sin(angle);
+                        double cl=Math.Cos(longitude),sl=Math.Sin(longitude);
+                        across=new(-sl*ca-z*cl*sa,cl*ca-z*sl*sa,planar*sa);
+                    }
+                    summitStyles.Add((kind,across));
+                }
             }
         }
         // Build immutable Z slabs once, in original impulse order.
@@ -104,6 +132,7 @@ public static class TacticalIndependentScaleGenerator
         const int slabs=64;
         static int Slab(double z)=>Math.Clamp((int)((z+1.0)*(slabs/2.0)),0,slabs-1);
         var all=impulses.ToArray();
+        var styles=summitStyles.ToArray();
         int[] full=Enumerable.Range(0,all.Length).ToArray();
         int[][]? index=null;
         if(useSupportIndex)
@@ -145,8 +174,28 @@ public static class TacticalIndependentScaleGenerator
                 {
                     if (dot <= impulse.CosRadius) continue;
                     double ratio = Math.Acos(dot) / impulse.Radius;
-                    double t = Math.Clamp(1.0 - ratio * ratio, 0.0, 1.0);
-                    kernel = t * t * (3.0 - 2.0 * t);
+                    if(diverseSummits&&styles[i].Kind!=0)
+                    {
+                        var style=styles[i];
+                        if(style.Kind==2)
+                        {
+                            // Contract the cross-ridge axis inside the
+                            // original support: the existing spatial
+                            // index remains conservative. Aspect 2:1.
+                            double tangent=1d-dot*dot;
+                            if(tangent>0d)
+                            {
+                                double across=p.X*style.Across.X+p.Y*style.Across.Y+p.Z*style.Across.Z;
+                                ratio*=Math.Sqrt(1d+3d*Math.Clamp(across*across/tangent,0d,1d));
+                            }
+                        }
+                        kernel=SummitKernel(ratio,true);
+                    }
+                    else
+                    {
+                        double t = Math.Clamp(1.0 - ratio * ratio, 0.0, 1.0);
+                        kernel = t * t * (3.0 - 2.0 * t);
+                    }
                 }
                 int total = impulse.Band == 0 ? counts.Macro : impulse.Band == 1 ? counts.Medium : counts.Micro;
                 double norm = Math.Sqrt((impulse.Band == 0 ? 10.0 : impulse.Band == 1 ? 100.0 : 1000.0) / Math.Max(1, total));
