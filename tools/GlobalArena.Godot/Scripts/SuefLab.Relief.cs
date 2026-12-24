@@ -1476,11 +1476,11 @@ public partial class SuefLab
                         StrategicCellId body,long levelSumRaw,bool start)
                     {
                         var own=BankPoint(reach.Edge,reach.Bank,start?0m:1m);
-                        var center=BankCenter(body);
+                        var bodyCenter=BankCenter(body);
                         float stage=DrawHeight((float)((levelSumRaw/2d-sea)/1_000_000d));
-                        if(own.Y<=stage||center.Y>=stage)return;
+                        if(own.Y<=stage||bodyCenter.Y>=stage)return;
                         Vector2 Xz(Vector3 p)=>new(p.X,p.Z);
-                        var origin=Xz(own);var axis=Xz(center)-origin;
+                        var origin=Xz(own);var axis=Xz(bodyCenter)-origin;
                         float length=axis.Length();
                         if(length<=0f)return;
                         axis/=length;
@@ -1500,7 +1500,7 @@ public partial class SuefLab
                             for(int q=0;q<4;q++)
                             {
                                 decimal a=q/4m,b=(q+1)/4m;
-                                var triangle=new[]{(center,tc),(BankPoint(edge,body,a),BankTexture(edge,a)),
+                                var triangle=new[]{(bodyCenter,tc),(BankPoint(edge,body,a),BankTexture(edge,a)),
                                     (BankPoint(edge,body,b),BankTexture(edge,b))};
                                 var poly=ClipRiver(triangle,Along);
                                 poly=ClipRiver(poly,p=>length-Along(p));
