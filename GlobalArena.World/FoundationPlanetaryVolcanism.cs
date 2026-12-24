@@ -45,6 +45,7 @@ public sealed class FoundationPlanetaryVolcanism
     public const int Scale=1_000_000;
     public ulong Seed { get; }
     public IReadOnlyList<FoundationVolcanicFocus> Foci { get; }
+    public bool UsesGeologicalHistory { get; }
 
     private readonly record struct V(long X,long Y,long Z)
     {
@@ -52,11 +53,11 @@ public sealed class FoundationPlanetaryVolcanism
         internal V Times(long micro)=>new(X*micro/Scale,Y*micro/Scale,Z*micro/Scale);
     }
 
-    private FoundationPlanetaryVolcanism(ulong seed,FoundationVolcanicFocus[] foci)
-    {Seed=seed;Foci=Array.AsReadOnly(foci);}
+    private FoundationPlanetaryVolcanism(ulong seed,FoundationVolcanicFocus[] foci,bool geologicalHistory)
+    {Seed=seed;Foci=Array.AsReadOnly(foci);UsesGeologicalHistory=geologicalHistory;}
 
     // All parameters below are initial calibration, fixed in algorithm V1.
-    public static FoundationPlanetaryVolcanism Generate(ulong seed)
+    public static FoundationPlanetaryVolcanism Generate(ulong seed,bool geologicalHistory=false)
     {
         var rows=new List<FoundationVolcanicFocus>();
         ulong belt=Mix(seed^0xFC5574D4A1D2A2B7UL);
@@ -69,7 +70,7 @@ public sealed class FoundationPlanetaryVolcanism
             Trace(FoundationVolcanicOrigin.Hotspot,chain,Between(ref hot,3,7),ref hot);
         for(int i=1;i<=singles;i++)
             Add(FoundationVolcanicOrigin.Isolated,i,1,Direction(ref isolated),Between(ref isolated,0,Scale),ref isolated);
-        return new(seed,rows.ToArray());
+        return new(seed,rows.ToArray(),geologicalHistory);
 
         void Trace(FoundationVolcanicOrigin kind,int chain,int count,ref ulong stream)
         {
@@ -110,6 +111,11 @@ public sealed class FoundationPlanetaryVolcanism
             int peak=checked((int)((long)Between(ref stream,400_000,900_000)*maturity/Scale));
             // Heat is independent of height: youngest can be hottest.
             int heat=checked((int)((long)Between(ref stream,700_000,Scale)*(Scale-950_000L*age/Scale)/Scale));
+            // Existing maturity already sets radius and peak. Do not
+            // age those dimensions twice. Heat decays continuously to
+            // zero at entry to the ancient era, leaving residual relief.
+            if(geologicalHistory)
+                heat=(int)((long)heat*Math.Max(0L,2L*Scale-3L*age)/(2L*Scale));
             int subsidence=Between(ref stream,15_000,80_000);
             rows.Add(new(origin,chain,ordinal,(int)p.X,(int)p.Y,(int)p.Z,age,radius,peak,heat,subsidence));
         }
@@ -156,7 +162,14 @@ public sealed class FoundationPlanetaryVolcanism
                 {
                     // Compact steeper cone: quadratic falloff in chord squared.
                     long t=(row.R2-distance)*Scale/row.R2;
-                    u+=f.PeakUpliftRaw*t/Scale*t/Scale;
+                    if(UsesGeologicalHistory)
+                    {
+                        var era=SuefGeologicalHistory.FromAgeMicro(f.AgeMicro);
+                        double ratio=Math.Sqrt(distance/(double)row.R2);
+                        u+=(long)Math.Round(f.PeakUpliftRaw*SuefGeologicalHistory.Kernel(ratio,era,true),
+                            MidpointRounding.AwayFromZero);
+                    }
+                    else u+=f.PeakUpliftRaw*t/Scale*t/Scale;
                 }
                 else if(distance<row.Outer2)
                 {
