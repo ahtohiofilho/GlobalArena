@@ -1077,6 +1077,29 @@ public partial class SuefLab
                             .Select(bank=>Mathf.Abs((Xz(BankCenter(bank.Cell))-a).Dot(side))*(float)bank.Fractions[2]).ToArray();
                         return widths.Length==0?0f:widths.Average();
                     }
+                    // Reuse the disclosed fan quarters for neighboring
+                    // reaches. No per-reach terrain mesh reconstruction.
+                    var riverFans=new Dictionary<StrategicCellId,
+                        List<((Vector3 P,Vector3 T)[] Triangle,float? Stage)>>();
+                    List<((Vector3 P,Vector3 T)[] Triangle,float? Stage)> Fan(StrategicCellId cell)
+                    {
+                        if(riverFans.TryGetValue(cell,out var cached))return cached;
+                        var result=new List<((Vector3 P,Vector3 T)[] Triangle,float? Stage)>();
+                        var c=BankCenter(cell);var tc=CenterTexture(cell);
+                        foreach(var edge in Edges(cell))
+                        {
+                            var (u,v)=Ends(edge);
+                            if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v)||
+                                !textureVertices.ContainsKey(u)||!textureVertices.ContainsKey(v))continue;
+                            for(int q=0;q<4;q++)
+                            {
+                                decimal a=q/4m,b=(q+1)/4m;
+                                result.Add((new[]{(c,tc),(BankPoint(edge,cell,a),BankTexture(edge,a)),
+                                    (BankPoint(edge,cell,b),BankTexture(edge,b))},WetPlane(cell,edge,q)));
+                            }
+                        }
+                        riverFans.Add(cell,result);return result;
+                    }
                     // The only calibrated river primitive: a rectangular
                     // band clipped to the original terrain triangles and
                     // actual water plane. Overlap at a common dry vertex
@@ -1091,30 +1114,26 @@ public partial class SuefLab
                         var side=new Vector2(-axis.Y,axis.X);
                         float Along(Vector3 p)=>(Xz(p)-origin).Dot(axis);
                         float Across(Vector3 p)=>(Xz(p)-origin).Dot(side);
-                        var c=BankCenter(cell);var tc=CenterTexture(cell);var tint=RiverTint(cell);
-                        foreach(var edge in Edges(cell))
+                        var tint=RiverTint(cell);
+                        foreach(var fan in Fan(cell))
                         {
-                            var (u,v)=Ends(edge);
-                            if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v)||
-                                !textureVertices.ContainsKey(u)||!textureVertices.ContainsKey(v))continue;
-                            for(int q=0;q<4;q++)
-                            {
-                                decimal a=q/4m,b=(q+1)/4m;
-                                var triangle=new[]{(c,tc),(BankPoint(edge,cell,a),BankTexture(edge,a)),
-                                    (BankPoint(edge,cell,b),BankTexture(edge,b))};
-                                var poly=ClipRiver(triangle,p=>Along(p)+startPad);
-                                if(poly.Count<3)continue;
-                                poly=ClipRiver(poly,p=>length+endPad-Along(p));
-                                if(poly.Count<3)continue;
-                                poly=ClipRiver(poly,p=>halfWidth-Across(p));
-                                if(poly.Count<3)continue;
-                                poly=ClipRiver(poly,p=>halfWidth+Across(p));
-                                if(poly.Count<3)continue;
-                                float? stage=WetPlane(cell,edge,q);
-                                if(receivingStage is float receiver)
-                                    stage=Mathf.Max(receiver,stage??receiver);
-                                Patch(poly,stage,tint);
-                            }
+                            var triangle=fan.Triangle;
+                            float a=Along(triangle[0].P),b=Along(triangle[1].P),c=Along(triangle[2].P);
+                            if(Mathf.Max(a,Mathf.Max(b,c))<-startPad||Mathf.Min(a,Mathf.Min(b,c))>length+endPad)continue;
+                            a=Across(triangle[0].P);b=Across(triangle[1].P);c=Across(triangle[2].P);
+                            if(Mathf.Max(a,Mathf.Max(b,c))<-halfWidth||Mathf.Min(a,Mathf.Min(b,c))>halfWidth)continue;
+                            var poly=ClipRiver(triangle,p=>Along(p)+startPad);
+                            if(poly.Count<3)continue;
+                            poly=ClipRiver(poly,p=>length+endPad-Along(p));
+                            if(poly.Count<3)continue;
+                            poly=ClipRiver(poly,p=>halfWidth-Across(p));
+                            if(poly.Count<3)continue;
+                            poly=ClipRiver(poly,p=>halfWidth+Across(p));
+                            if(poly.Count<3)continue;
+                            float? stage=fan.Stage;
+                            if(receivingStage is float receiver)
+                                stage=Mathf.Max(receiver,stage??receiver);
+                            Patch(poly,stage,tint);
                         }
                     }
                     // Exposed endpoint on a disclosed water-bearing
