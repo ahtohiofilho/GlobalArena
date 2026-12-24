@@ -17,7 +17,7 @@ public static class SuefRecomposedFaultGeographyLab
     }
 
     public static Reading Read(SuefEdgeDrainageCandidate reference,StrategicSphericalGeometry geometry,
-        SuefFaultBankRelief relief,long lossCoefficientRaw,bool sampledOcean)
+        SuefFaultBankRelief relief,long lossCoefficientRaw,bool sampledOcean,long? geologicalSeaLevelRaw=null)
     {
         ArgumentNullException.ThrowIfNull(reference);ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(relief);
@@ -26,7 +26,7 @@ public static class SuefRecomposedFaultGeographyLab
         var shared=reference.SharedRelief??throw new ArgumentException("Require shared prepared relief.");
         if(!world.CalibratedRelief||!world.UsesConnectedOcean||!reference.UsesGradientRunoff)
             throw new ArgumentException("Require calibrated connected-ocean gradient reference.");
-        long sea=world.SeaLevelRaw;
+        long sea=geologicalSeaLevelRaw??world.SeaLevelRaw;
         int I(StrategicCellId id)=>checked((int)id.Value-1);
         var heights=topology.Cells.Select(c=>relief.Center(c.Id)).ToArray();
         var moisture=world.Tiles.Select(t=>t.MoistureRaw).ToArray();
