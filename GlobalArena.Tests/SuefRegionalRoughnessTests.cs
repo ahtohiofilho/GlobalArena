@@ -627,6 +627,22 @@ public sealed class SuefRegionalRoughnessTests
             // bank's water stage (liquid and frozen use the same cut).
             var edge=world.Topology.Edges[checked((int)row.Edge.Value-1)];
             var link=graphForReview.Links[row.Link];
+            if(row.Exposed.Count==0)Assert.Empty(row.SurfaceBanks);
+            else if(world.CalibratedAquatic is not null)
+            {
+                Assert.NotEmpty(row.SurfaceBanks);
+                Assert.Contains(row.SurfaceBanks,b=>b.Cell==row.Bank);
+                Assert.Equal(row.SurfaceBanks.Count,row.SurfaceBanks.Select(b=>b.Cell).Distinct().Count());
+                Assert.All(row.SurfaceBanks,b=>{
+                    Assert.Contains(b.Cell,edge.IncidentCellIds);
+                    Assert.Equal(flow.From,graphForReview.CornerNodes![(graphForReview.Nodes[flow.From].Vertex,b.Cell)]);
+                    Assert.Equal(flow.To,graphForReview.CornerNodes![(graphForReview.Nodes[flow.To].Vertex,b.Cell)]);
+                    Assert.Equal(5,b.Fractions.Count);
+                    Assert.All(b.Fractions,f=>Assert.True(f>0m&&f<=1m));
+                    Assert.Equal(b.Fractions[1],b.Fractions[0]);
+                    Assert.Equal(b.Fractions[3],b.Fractions[4]);
+                });
+            }
             foreach(var bank in edge.IncidentCellIds.Where(c=>(!link.Bank.HasValue||link.Bank.Value==c)&&
                 graphForReview.CornerNodes!.TryGetValue((graphForReview.Nodes[flow.From].Vertex,c),out int from)&&from==flow.From&&
                 graphForReview.CornerNodes.TryGetValue((graphForReview.Nodes[flow.To].Vertex,c),out int to)&&to==flow.To))
