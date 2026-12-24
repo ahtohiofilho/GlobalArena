@@ -5,8 +5,11 @@ namespace GlobalArena.World;
 public static class SuefLakeRiverReview
 {
     public readonly record struct Interval(decimal Start,decimal End);
+    public readonly record struct WaterBody(bool Ocean,int? Basin,long LevelSumRaw);
+    public readonly record struct WetSpan(Interval Interval,WaterBody Body);
     public sealed record Reach(int Link,StrategicEdgeId Edge,StrategicCellId Bank,long FlowRaw,
-        IReadOnlyList<Interval> Exposed,SuefLakeHydraulicReplay.Terminal? Continuation);
+        IReadOnlyList<Interval> Exposed,SuefLakeHydraulicReplay.Terminal? Continuation,
+        IReadOnlyList<WetSpan> WetSpans);
     public sealed record Reading(IReadOnlyList<Reach> Reaches,int Partial,int EntirelyWet,int Continuations,
         int UnsupportedBanks,int ParallelEdges);
 
@@ -34,9 +37,12 @@ public static class SuefLakeRiverReview
     }
 
     public static Reading Read(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison candidate)
+        =>Read(world,candidate,SuefLakeHydraulicReplay.Read(world,candidate));
+
+    internal static Reading Read(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison candidate,
+        SuefLakeHydraulicReplay.Reading hydraulic)
     {
         var graph=world.Geography.Graph;var topology=world.Topology;var corners=graph.CornerNodes!;
-        var hydraulic=SuefLakeHydraulicReplay.Read(world,candidate);
         var terminals=hydraulic.Terminals.ToDictionary(t=>t.Link);
         var wet=candidate.Support.WetFaces;
         var modeled=candidate.Connectivity.Select(r=>r.Basin).ToHashSet();
@@ -58,19 +64,20 @@ public static class SuefLakeRiverReview
             if(banks.Length==0){unsupported++;continue;}
             var profile=world.Relief.Bank(edge.Id,banks[0]);
             if(banks.Any(c=>world.Relief.Bank(edge.Id,c)!=profile)){unsupported++;continue;}
-            var inundated=new List<Interval>();
+            var inundated=new List<WetSpan>();
             foreach(var bank in banks)
                 for(int q=0;q<4;q++)
                 {
-                    long level;
-                    if(world.Geography.Ocean.Contains(bank))level=checked(2L*world.Geography.SeaLevelRaw);
-                    else if(wet.TryGetValue(new(bank,edge.Id,q),out var face))level=face.LevelSumRaw;
-                    else if(legacy.TryGetValue(bank,out int basin))level=stages[basin];
+                    WaterBody body;
+                    if(world.Geography.Ocean.Contains(bank))body=new(true,null,checked(2L*world.Geography.SeaLevelRaw));
+                    else if(wet.TryGetValue(new(bank,edge.Id,q),out var face))body=new(false,face.Basin,face.LevelSumRaw);
+                    else if(legacy.TryGetValue(bank,out int basin))body=new(false,basin,stages[basin]);
                     else continue;
+                    long level=body.LevelSumRaw;
                     var part=Wet(checked(level-2L*profile.At(q)),checked(level-2L*profile.At(q+1)));
-                    if(part is { } p)inundated.Add(new((q+p.Start)/4m,(q+p.End)/4m));
+                    if(part is { } p)inundated.Add(new(new((q+p.Start)/4m,(q+p.End)/4m),body));
                 }
-            var exposed=Exposed(inundated);
+            var exposed=Exposed(inundated.Select(p=>p.Interval));
             if(exposed.Count==0)entire++;
             else if(inundated.Count>0)partial++;
             // Only continue a still-exposed endpoint to the uniquely
@@ -79,7 +86,7 @@ public static class SuefLakeRiverReview
             bool endpointDry=exposed.Any(p=>endAtStart?p.Start==0m:p.End==1m);
             var terminal=endpointDry&&terminals.TryGetValue(flow.Link,out var t)&&t.Approach.RequiresContinuation?t:null;
             if(terminal is not null)continued++;
-            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal));
+            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal,inundated.AsReadOnly()));
         }
         return new(rows.AsReadOnly(),partial,entire,continued,unsupported,groups.Count(g=>g.Count()!=1));
     }

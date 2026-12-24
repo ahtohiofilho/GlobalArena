@@ -313,6 +313,30 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Empty(SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(0m,1m)}));
     }
 
+    [Fact]
+    public void CandidateRiverRegimesSeparateWaterBodiesAndPreserveFlowOrientation()
+    {
+        var lake=new SuefLakeRiverReview.WaterBody(false,7,100);
+        var ocean=new SuefLakeRiverReview.WaterBody(true,null,0);
+        var wet=new[]{
+            new SuefLakeRiverReview.WetSpan(new(.25m,.625m),lake),
+            new SuefLakeRiverReview.WetSpan(new(.5m,.75m),ocean),
+            new SuefLakeRiverReview.WetSpan(new(.25m,.5m),lake)};
+        var spans=SuefLakeRiverRegimes.Partition(wet,true);
+        Assert.Equal(new[]{
+            new SuefLakeRiverRegimes.Span(0m,.25m,SuefLakeRiverRegimes.Domain.River,null),
+            new SuefLakeRiverRegimes.Span(.25m,.5m,SuefLakeRiverRegimes.Domain.Lake,lake),
+            new SuefLakeRiverRegimes.Span(.5m,.625m,SuefLakeRiverRegimes.Domain.UnresolvedWater,null),
+            new SuefLakeRiverRegimes.Span(.625m,.75m,SuefLakeRiverRegimes.Domain.Ocean,ocean),
+            new SuefLakeRiverRegimes.Span(.75m,1m,SuefLakeRiverRegimes.Domain.River,null)},spans.ToArray());
+        Assert.Equal(spans.Reverse().Select(p=>p with {Start=1m-p.End,End=1m-p.Start}).ToArray(),
+            SuefLakeRiverRegimes.Partition(wet,false).ToArray());
+        Assert.Equal(SuefLakeRiverRegimes.Domain.River,Assert.Single(
+            SuefLakeRiverRegimes.Partition(Array.Empty<SuefLakeRiverReview.WetSpan>(),true)).Regime);
+        Assert.Equal(SuefLakeRiverRegimes.Domain.Lake,Assert.Single(
+            SuefLakeRiverRegimes.Partition(new[]{new SuefLakeRiverReview.WetSpan(new(0m,1m),lake)},false)).Regime);
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {
@@ -346,6 +370,66 @@ public sealed class SuefRegionalRoughnessTests
                 Assert.True(terminal.Approach.RequiresContinuation);
             }
         }
+        var regimes=SuefLakeRiverRegimes.Read(world,candidate);
+        var visualByLink=visual.Reaches.ToDictionary(r=>r.Link);
+        var regimeByLink=regimes.Reaches.ToDictionary(r=>r.Link);
+        Assert.Equal(visual.Reaches.Count,regimes.Reaches.Count);
+        Assert.Equal(visual.EntirelyWet,regimes.Reaches.Count(r=>r.RiverFraction==0m));
+        Assert.Equal(visual.Partial,regimes.Reaches.Count(r=>r.RiverFraction>0m&&r.RiverFraction<1m));
+        Assert.Equal(visual.UnsupportedBanks,regimes.UnsupportedBanks);
+        Assert.Equal(visual.ParallelEdges,regimes.ParallelEdges);
+        int entries=0,exits=0,noSample=0,wetSamples=0;
+        foreach(var row in regimes.Reaches)
+        {
+            var source=visualByLink[row.Link];var flow=reaches[row.Link].Flow;
+            Assert.Equal(flow.Raw,row.RoutedFlowRaw);
+            Assert.Equal(replay.Rivers[row.Link].LengthMicro,row.BankLengthMicro);
+            Assert.Equal(source.Continuation,row.RadialApproach);
+            Assert.Equal(source.Exposed.Sum(p=>p.End-p.Start),row.RiverFraction);
+            var edge=world.Topology.Edges[checked((int)source.Edge.Value-1)];
+            bool forward=graphForReview.Nodes[flow.From].Vertex==edge.IncidentVertexIds[0];
+            var samples=replay.Sections is { } sec&&sec.Reaches.TryGetValue(row.Link,out var section)?
+                section.Samples:Array.Empty<SuefRiverTransverseGeometry.Sample>();
+            decimal end=0m;
+            bool? priorRiver=null;
+            foreach(var segment in row.Segments)
+            {
+                var span=segment.Span;
+                Assert.Equal(end,span.Start);Assert.True(span.End>span.Start);end=span.End;
+                bool river=span.Regime==SuefLakeRiverRegimes.Domain.River;
+                if(priorRiver==true&&!river)entries++;
+                if(priorRiver==false&&river)exits++;
+                priorRiver=river;
+                Assert.Equal(row.BankLengthMicro*(span.End-span.Start),segment.LengthMicro);
+                if(!river)
+                {
+                    Assert.Empty(segment.Samples);Assert.Null(segment.LimitingSample);
+                    if(span.Regime==SuefLakeRiverRegimes.Domain.Lake)
+                        Assert.True(span.Body.HasValue&&!span.Body.Value.Ocean&&span.Body.Value.Basin.HasValue);
+                    else if(span.Regime==SuefLakeRiverRegimes.Domain.Ocean)
+                        Assert.True(span.Body.HasValue&&span.Body.Value.Ocean);
+                    else Assert.Null(span.Body);
+                    continue;
+                }
+                Assert.Null(span.Body);
+                var expected=samples.Where(p=>{
+                    decimal f=forward?p.Index/4m:1m-p.Index/4m;
+                    return f>span.Start&&f<span.End;
+                }).OrderBy(p=>forward?p.Index:-p.Index).ToArray();
+                Assert.Equal(expected,segment.Samples.ToArray());
+                if(expected.Length==0){noSample++;Assert.Null(segment.LimitingSample);}
+            }
+            Assert.Equal(1m,end);
+            wetSamples+=samples.Count-row.Segments.Sum(p=>p.Samples.Count);
+        }
+        foreach(var j in regimes.Junctions)
+        {
+            Assert.Equal(j.Node,reaches[j.UpstreamLink].Flow.To);
+            Assert.Equal(j.Node,reaches[j.DownstreamLink].Flow.From);
+            Assert.Equal(regimeByLink[j.UpstreamLink].Segments[^1].Span.Regime,j.Incoming);
+            Assert.Equal(regimeByLink[j.DownstreamLink].Segments[0].Span.Regime,j.Outgoing);
+        }
+        Console.WriteLine($"GA_LAKE_RIVER_REGIMES seed={seed} model={model} arm={arm} reaches={regimes.Reaches.Count} entries={entries} exits={exits} junction_transitions={regimes.Junctions.Count(j=>j.Incoming!=j.Outgoing)} lake_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.Lake))} ocean_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.Ocean))} ambiguous_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.UnresolvedWater))} samples_excluded={wetSamples} river_spans_without_sample={noSample} radial_approaches={regimes.Reaches.Count(r=>r.RadialApproach is not null)}");
         Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
         var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var wet=candidate.Support.WetFaces;
