@@ -287,11 +287,21 @@ public static class SuefGeometricWater
         SuefLakeFaceHypsometry.Comparison candidate,SuefLakeWetFaceGeometry.Reading wet)
     {
         var modeled=candidate.Connectivity.Select(b=>b.Basin).ToHashSet();
-        var cells=candidate.Consumers.Retention.Retained.Where(r=>
-            SuefRetentionTopologyAudit.IsLake(r.Terrain)&&modeled.Contains(r.Basin)).Select(r=>r.Cell).ToHashSet();
+        var owners=candidate.Consumers.Retention.Retained.Where(r=>
+            SuefRetentionTopologyAudit.IsLake(r.Terrain)&&modeled.Contains(r.Basin)).ToDictionary(r=>r.Cell,r=>r.Basin);
+        var cells=owners.Keys.ToHashSet();
+        // A nominal lake only projects its own retained body. Another
+        // body's face must not introduce a seam or border into it.
+        var faces=wet.Faces.Where(p=>owners.TryGetValue(p.Key.Cell,out int owner)&&
+            candidate.Support.WetFaces[p.Key].Basin==owner).ToDictionary(p=>p.Key,p=>p.Value);
+        var contacts=wet.Contacts.Where(c=>faces.ContainsKey(new(c.First,c.Edge,c.Quarter))&&
+            faces.ContainsKey(new(c.Second,c.Edge,c.Quarter))).ToArray();
+        var ownWet=new SuefLakeWetFaceGeometry.Reading(
+            new ReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,SuefLakeWetFaceGeometry.Face>(faces),
+            Array.AsReadOnly(contacts));
         return ReadCore(world.Topology,world.Geometry,world.Relief,world.Geography,
             candidate.Consumers.Retention,candidate.Consumers.Soil,
-            world.CalibratedAquatic?.Dimensions.NavigationDepthMicro,true,world.WaterGeometry,cells,wet);
+            world.CalibratedAquatic?.Dimensions.NavigationDepthMicro,true,world.WaterGeometry,cells,ownWet);
     }
 
     private static Reading ReadCore(StrategicTopology topology,StrategicSphericalGeometry geometry,
@@ -363,7 +373,7 @@ public static class SuefGeometricWater
                     // Same physical quarter, same five bank samples and
                     // same water datum: the integral is exactly identical.
                     SuefLakeWetFaceGeometry.Face? admitted=null;
-                    if(Modeled(c.Id)&&wet!.Faces.TryGetValue(new(c.Id,eid,q),out var face))
+                    if(Modeled(c.Id)&&wet!.Faces.TryGetValue(new(c.Id,eid,q),out var face)&&(!open||!face.Frozen))
                         admitted=face;
                     var outer=Modeled(c.Id)?admitted?.Outer??zero:
                         sharedTile is null?OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1]):
@@ -410,7 +420,9 @@ public static class SuefGeometricWater
                 // A modeled basin must have a shared physical certificate.
                 // Do not extend its new domain into legacy or ocean water.
                 for(int q=0;q<4;q++)parts[q]=Modeled(a)&&Modeled(b)&&
-                    certified!.TryGetValue((e.Id,q),out var cut)?cut:zero;
+                    certified!.TryGetValue((e.Id,q),out var cut)&&
+                    (!ta.Open||!wet!.Faces[new(a,e.Id,q)].Frozen)&&
+                    (!tb.Open||!wet!.Faces[new(b,e.Id,q)].Frozen)?cut:zero;
             }
             else if(optimize&&ta.LevelSumRaw==tb.LevelSumRaw&&pa==pb)
             {
