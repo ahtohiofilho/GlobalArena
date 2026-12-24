@@ -470,6 +470,17 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Equal(300m,row.BedDropRaw-row.WaterDropRaw);
             Assert.True(row.Shoulder>0m&&row.WaterFraction>0m&&row.WaterFraction<=1m);
         });
+        // At a nearly level shore the original calibrated shoulder
+        // remains intact rather than tending to zero from above.
+        var nearLevel=SuefRiverReliefChannel.JoinShore(dry,body,1000,999.999m,300m);
+        foreach(var b in dry)
+        {
+            Assert.Equal(b.Shoulder,nearLevel[b.Cell].Shoulder);
+            Assert.Equal(200m,nearLevel[b.Cell].WaterDropRaw);
+            Assert.Equal(500m,nearLevel[b.Cell].BedDropRaw);
+            Assert.True(nearLevel[b.Cell].WaterFraction>0m);
+        }
+        Assert.Equal(1m,nearLevel[dry[0].Cell].WaterFraction);
         var reversed=SuefRiverReliefChannel.JoinShore(dry.Reverse().ToArray(),body,1000,600m,300m);
         Assert.Equal(result.OrderBy(p=>p.Key.Value).ToArray(),reversed.OrderBy(p=>p.Key.Value).ToArray());
     }
