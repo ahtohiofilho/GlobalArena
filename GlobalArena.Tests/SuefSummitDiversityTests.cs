@@ -122,6 +122,48 @@ public sealed class SuefSummitDiversityTests
     }
 
     [Fact]
+    public void BankAwareIncisionLowersCommonOutletWithoutCreatingArtificialFaults()
+    {
+        const ulong seed=271828UL;
+        var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(18,0));
+        IWorldGenerator generator=new DeterministicWorldGenerator();
+        var geometry=generator.Generate(new WorldGenerationRequest(new WorldSeed(seed),
+            WorldGenerationVersion.Initial,topology.Parameters)).StrategicSphericalGeometry;
+        var field=SuefRegionalFaultLab.SampleParent(topology,geometry,seed,SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        var dense=SuefRegionalFaultLab.Project(topology,geometry,field,seed,true,true);
+        var before=SuefFaultBankRelief.FromProjection(topology,field,dense);
+        var edge=topology.Edges.First(e=>!before.IsSplit(e.Id));
+        var p=before.Bank(edge.Id,edge.IncidentCellIds[0]);
+        long crest=p.MidpointRaw;
+        var cut=new SuefOutletIncision(edge.IncidentVertexIds[0],edge.IncidentVertexIds[1],
+            edge.Id,500_000,1_000_000,crest,crest-100,50);
+        var after=before.ApplyIncisions(geometry,new[]{cut});
+        Assert.Equal(crest-50,after.Bank(edge.Id,edge.IncidentCellIds[0]).MidpointRaw);
+        Assert.Equal(crest-50,after.Bank(edge.Id,edge.IncidentCellIds[1]).MidpointRaw);
+        Assert.Equal(crest,before.Bank(edge.Id,edge.IncidentCellIds[0]).MidpointRaw);
+        var corners=new Dictionary<(StrategicCellId,StrategicVertexId),long>();
+        foreach(var e in topology.Edges)
+        {
+            if(!before.IsSplit(e.Id))Assert.False(after.IsSplit(e.Id));
+            foreach(var cell in e.IncidentCellIds)
+            {
+                var a=before.Bank(e.Id,cell);var b=after.Bank(e.Id,cell);
+                for(int q=0;q<5;q++)
+                {
+                    Assert.True(b.At(q)<=a.At(q));
+                    if(a.At(q)<=cut.BaseRaw)Assert.Equal(a.At(q),b.At(q));
+                }
+                for(int q=0;q<2;q++)
+                {
+                    var key=(cell,e.IncidentVertexIds[q]);
+                    if(corners.TryGetValue(key,out long h))Assert.Equal(h,b.At(q*4));
+                    else corners.Add(key,b.At(q*4));
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void GeologicalHistoryPreservesExactIndexedReplayAfterWeathering()
     {
         const ulong seed=271828UL;
@@ -204,11 +246,40 @@ public sealed class SuefSummitDiversityTests
                 Assert.Equal(aged.Boundaries.ToArray(),repeat.Boundaries.ToArray());
                 Assert.All(off.Boundaries,b=>Assert.False(b.IsDiscontinuous));
                 Assert.Equal(field.Tiles.Select(t=>t.CenterRaw),off.CenterElevationRaw);
-                var expected=SuefFaultBankRelief.FromProjection(world.Topology,field,aged);
+                Assert.Null(field.OutletIncisions);
+                var before=SuefFaultBankRelief.FromProjection(world.Topology,field,aged);
+                int rank=source.World.Tiles.Count(t=>t.ElevationRaw<=source.World.SeaLevelRaw)-1;
+                long sea=aged.CenterElevationRaw.OrderBy(h=>h).ElementAt(rank);
+                Assert.Equal(sea,world.Geography.SeaLevelRaw);
+                Assert.All(world.GeologicalIncisions,cut=>{
+                    Assert.False(before.IsSplit(cut.Edge));
+                    Assert.True(cut.BaseRaw>sea&&cut.DepthRaw>0&&cut.DepthRaw<=cut.CrestRaw-cut.BaseRaw);
+                });
+                var expected=before.ApplyIncisions(world.Geometry,world.GeologicalIncisions);
                 foreach(var edge in world.Topology.Edges)
+                {
+                    if(!before.IsSplit(edge.Id))Assert.False(world.Relief.IsSplit(edge.Id));
                     foreach(var c in edge.IncidentCellIds)
                         for(int q=0;q<5;q++)
-                            Assert.Equal(expected.Bank(edge.Id,c).At(q),world.Relief.Bank(edge.Id,c).At(q));
+                        {
+                            long old=before.Bank(edge.Id,c).At(q),actual=world.Relief.Bank(edge.Id,c).At(q);
+                            Assert.Equal(expected.Bank(edge.Id,c).At(q),actual);
+                            Assert.True(actual<=old);
+                            if(old<=sea)Assert.Equal(old,actual);
+                            else Assert.True(actual>sea);
+                        }
+                }
+                foreach(var c in world.Topology.Cells)
+                {
+                    long actual=world.Relief.Center(c.Id);
+                    Assert.Equal(expected.Center(c.Id),actual);
+                    Assert.Equal(actual,world.Geography.Tiles[checked((int)c.Id.Value-1)].ElevationRaw);
+                }
+                var thermal=ExperimentalIceTemperatureComposer.Generate(world.Geometry,
+                    world.Geography.Tiles.Select(t=>t.ElevationRaw).ToArray(),
+                    world.Geography.Tiles.Select(t=>t.MoistureRaw).ToArray(),true,sea);
+                Assert.Equal(thermal.ToArray(),world.Geography.Tiles.Select(t=>t.TemperatureRaw).ToArray());
+                Console.WriteLine($"GA_GEOLOGICAL_CONSOLIDATION seed={seed} donor_sea={source.World.SeaLevelRaw} final_sea={sea} incisions={world.GeologicalIncisions.Count} total_depth={world.GeologicalIncisions.Sum(c=>c.DepthRaw)}");
                 Console.WriteLine($"GA_GEOLOGICAL_EVENTS seed={seed} volcanoes={volcano.Field.Foci.Count} extinct={volcano.Field.Foci.Count(f=>f.HeatMicro==0)} heat_tiles={volcano.GeothermalMicro.Count(h=>h>0)} fault_eras={string.Join(",",aged.FaultEras)} legacy_jump_max={legacy.Boundaries.Max(b=>b.MaximumJumpRaw)} aged_jump_max={aged.Boundaries.Max(b=>b.MaximumJumpRaw)}");
             }
             foreach(var c in land)

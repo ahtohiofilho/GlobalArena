@@ -138,6 +138,12 @@ public static class SuefHistoricalTerrainAudit
         }
         var heights=field.Tiles.Select(t=>t.CenterRaw).ToArray();
         var world=SuefFineTerrainCandidate.RecomposeForAudit(topology,seed,geometry,heights,moisture,sea,extendedElevation:mountains,volcanism:projection,calibratedRelief:calibrated);
+        // Chronological geology keeps this donor as the pre-incision
+        // continuous field. The bank-aware preparation owns the final
+        // datum and maturation, after all fault displacements.
+        if(morphology==SuefPlanetMorphologyLab.Model.GeologicalHistory&&connectedOcean)
+            return SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world.WithConnectedOcean(),field,
+                FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
         var initial=SuefEdgeDrainageCandidate.GenerateWithSharedReliefForAudit(world,field,
             FoundationThermalRunoffProfile.SnowTransitionAudit,gradientRunoff:true,preferDownhill:false);
         if(!matured)return initial;

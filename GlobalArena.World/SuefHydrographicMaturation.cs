@@ -73,6 +73,53 @@ public static class SuefHydrographicMaturation
         return Array.AsReadOnly(cuts.OrderBy(c=>c.Edge.Value).ToArray());
     }
 
+    // The chronological recipe plans the same bounded incision only
+    // after actual fault banks, climate and connected ocean are known.
+    // A vertical or split-bank outlet is not a certified common notch.
+    internal static IReadOnlyList<SuefOutletIncision> PlanBankAware(StrategicTopology topology,
+        StrategicSphericalGeometry geometry,SuefFaultBankRelief relief,
+        SuefRecomposedFaultGeographyLab.Reading geography,ulong seed)
+    {
+        var graph=geography.Graph;
+        var routes=geography.Balance.Flows.ToDictionary(f=>f.From,f=>f.To);
+        var systems=new Dictionary<int,StrategicVertexId>();
+        foreach(var n in graph.Nodes.Where(n=>n.Coast))systems.Add(n.Index,n.Vertex);
+        StrategicVertexId SystemAt(int at)
+        {
+            var path=new List<int>();
+            while(!systems.ContainsKey(at))
+            {
+                path.Add(at);at=routes[at];
+            }
+            var system=systems[at];
+            foreach(int n in path)systems.Add(n,system);
+            return system;
+        }
+        var basins=geography.Basins.Basins.ToDictionary(b=>b.Id);
+        var cuts=new List<SuefOutletIncision>();
+        foreach(var row in geography.Balance.Basins)
+        {
+            var balance=row.Balance;
+            if(balance.OutletRaw<=0||balance.AreaMicro<=0||balance.StorageSumRaw<=0)continue;
+            var b=basins[row.Basin];var link=graph.Links[b.OutletLink];
+            if(link.Edge is not { } eid||link.SeaContact||relief.IsSplit(eid))continue;
+            var e=topology.Edges[checked((int)eid.Value-1)];
+            var profile=relief.Bank(eid,e.IncidentCellIds[0]);
+            long crest=Enumerable.Range(0,5).Max(profile.At);
+            long downstream=geography.Drainage.EscapeLevels[b.OutletTo];
+            long floor=Math.Max(geography.SeaLevelRaw+1,downstream/2+(downstream>0&&downstream%2!=0?1:0));
+            long head=Math.Max(0,crest-floor);
+            var system=SystemAt(b.OutletFrom);
+            long maturity=MaturityMicro(seed,system);
+            var p=geometry.GetVertex(e.IncidentVertexIds[0]).Position;
+            var q=geometry.GetVertex(e.IncidentVertexIds[1]).Position;
+            double angle=Math.Acos(Math.Clamp(p.X*q.X+p.Y*q.Y+p.Z*q.Z,-1d,1d));
+            long depth=IncisionDepth(head,balance.OutletRaw,maturity,angle,topology.Cells.Count);
+            if(depth>0)cuts.Add(new(graph.Nodes[b.Id].Vertex,system,eid,maturity,balance.OutletRaw,crest,floor,depth));
+        }
+        return Array.AsReadOnly(cuts.OrderBy(c=>c.Edge.Value).ThenBy(c=>c.Basin.Value).ToArray());
+    }
+
     // Compact continuous notches: plateau covers the complete sampled
     // outlet edge, smooth falloff outside. Overlaps take maximum incision,
     // not summed erosion. Original ocean samples and sea datum stay fixed.

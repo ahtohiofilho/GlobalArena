@@ -90,6 +90,40 @@ public sealed class SuefFaultBankRelief
         return result;
     }
 
+    // Apply one existing continuous incision transform to each actual
+    // bank, not to a collapsed corner. Recompress against the same donor.
+    public SuefFaultBankRelief ApplyIncisions(StrategicSphericalGeometry geometry,
+        IReadOnlyList<SuefOutletIncision> cuts)
+    {
+        if(cuts.Count==0)return this;
+        var transform=SuefHydrographicMaturation.CreateHeightTransform(_topology,geometry,cuts);
+        var result=new SuefFaultBankRelief(_topology,_shared);
+        foreach(var cell in _topology.Cells)
+        {
+            long h=transform(geometry.GetCell(cell.Id).Center,Center(cell.Id));
+            if(h!=_shared.Tiles[I(cell.Id.Value)].CenterRaw)result._centers.Add(cell.Id,h);
+        }
+        foreach(var edge in _topology.Edges)
+        {
+            var u=geometry.GetVertex(edge.IncidentVertexIds[0]).Position;
+            var v=geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
+            SphericalPoint3 At(double f)=>new(u.X*(1d-f)+v.X*f,u.Y*(1d-f)+v.Y*f,u.Z*(1d-f)+v.Z*f);
+            // Match the existing continuous field incision sample
+            // positions, including its midpoint representation.
+            var q=At(.25d);var m=new SphericalPoint3(u.X+v.X,u.Y+v.Y,u.Z+v.Z);var t=At(.75d);
+            Profile Read(StrategicCellId cell)
+            {
+                var p=Bank(edge.Id,cell);
+                return new(transform(u,p.StartRaw),transform(q,p.QuarterRaw),
+                    transform(m,p.MidpointRaw),transform(t,p.ThreeQuarterRaw),transform(v,p.EndRaw));
+            }
+            var a=Read(edge.IncidentCellIds[0]);var b=Read(edge.IncidentCellIds[1]);
+            if(a!=result.Original(edge.Id))result._commonOverrides.Add(edge.Id,a);
+            if(a!=b)result._secondBanks.Add(edge.Id,b);
+        }
+        return result;
+    }
+
     public long Center(StrategicCellId cell)=>_centers.TryGetValue(cell,out long value)?
         value:_shared.Tiles[I(cell.Value)].CenterRaw;
 

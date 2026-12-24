@@ -25,6 +25,7 @@ public sealed class SuefPreparedFaultWorld
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public SuefFaultBankRelief Relief {get;}
+    public IReadOnlyList<SuefOutletIncision> GeologicalIncisions {get;}=Array.Empty<SuefOutletIncision>();
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
     public IReadOnlyList<int> SlopeLossMicro {get;}
     public SuefGeometricWater.Reading WaterGeometry {get;}
@@ -51,7 +52,28 @@ public sealed class SuefPreparedFaultWorld
                 geologicalHistory:source.World.Volcanism?.Field.UsesGeologicalHistory==true));
         using(SuefPreparationProfiler.Measure("fault.geography"))
         {
-            var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled);
+            bool history=source.World.Volcanism?.Field.UsesGeologicalHistory==true;
+            long? sea=null;
+            if(history)
+            {
+                if(shared.OutletIncisions is not null)
+                    throw new InvalidOperationException("Chronological geology requires an unincised donor.");
+                // Carry the donor's sampled sea percentile, not its
+                // absolute datum, through the final deformation.
+                int rank=source.World.Tiles.Count(t=>t.ElevationRaw<=source.World.SeaLevelRaw)-1;
+                sea=Topology.Cells.Select(c=>Relief.Center(c.Id)).OrderBy(h=>h)
+                    .ElementAt(Math.Clamp(rank,0,Topology.Cells.Count-1));
+            }
+            var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled,sea);
+            if(history)
+            {
+                GeologicalIncisions=SuefHydrographicMaturation.PlanBankAware(Topology,Geometry,Relief,geography,source.World.Seed);
+                if(GeologicalIncisions.Count>0)
+                {
+                    Relief=Relief.ApplyIncisions(Geometry,GeologicalIncisions);
+                    geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled,sea);
+                }
+            }
             Geography=geography with {Ocean=geography.Ocean.ToFrozenSet()};
         }
         using(SuefPreparationProfiler.Measure("fault.retention"))
@@ -92,6 +114,7 @@ public sealed class SuefPreparedFaultWorld
     {
         Donor=prior.Donor;FaultsEnabled=prior.FaultsEnabled;CalibratedAquatic=prior.CalibratedAquatic;
         Relief=prior.Relief;Geography=prior.Geography;GeometricTerrain=prior.GeometricTerrain;
+        GeologicalIncisions=prior.GeologicalIncisions;
         SlopeLossMicro=prior.SlopeLossMicro;
         SuefLakeFaceHypsometry.Comparison balance;
         using(SuefPreparationProfiler.Measure("fault.lake_equilibrium"))
@@ -138,6 +161,16 @@ public sealed class SuefPreparedFaultWorld
         // fractions are signed below, alongside the existing inputs.
         S(PhysicalFormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
+        if(Donor.Surface.Source.World.Volcanism?.Field.UsesGeologicalHistory==true)
+        {
+            U(0x47454F434F4E5331UL); // GEOCONS1
+            S(GeologicalIncisions.Count);
+            foreach(var cut in GeologicalIncisions)
+            {
+                U(cut.Basin.Value);U(cut.System.Value);U(cut.Edge.Value);
+                S(cut.MaturityMicro);S(cut.OutletFlowRaw);S(cut.CrestRaw);S(cut.BaseRaw);S(cut.DepthRaw);
+            }
+        }
         U(CalibratedAquatic is null?0UL:1UL);
         if(CalibratedAquatic is { } cal)
         {S(cal.Dimensions.WidthMicro);S(cal.Dimensions.DepthMicro);S(cal.Dimensions.NavigationDepthMicro);U(cal.CargoPerGaWidth);}

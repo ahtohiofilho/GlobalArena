@@ -1,0 +1,21 @@
+# WORLDGEN-20C — Consolidated geological preparation
+
+Base #1810 90497d6: all four workflows green, 55 focused tests. In the two matched G48 worlds, seed 65537 has 107 volcanic foci including 31 extinct, and fault eras Recent/Ancient/Recent/Intermediate; seed 271828 has 78 including 27 extinct, and an intermediate fault whose maximum step decreased from 231610 to 115805 raw. The unchanged recent maximum in 65537 is expected. These are descriptive witnesses, not geological quotas.
+
+## Order of authority
+
+The GeologicalHistory opt-in donor now retains its unincised continuous field (all three relief ages plus chronological volcanism). The donor still has a compatible provisional sea/climate/drainage/retention calculation for the existing immutable donor and region contract; it is not the final physical authority. No redundant pre-fault maturation. The actual prepared world projects the aged faults once, determines the final sea datum from the consolidated center heights using the donor's sampled percentile rank (including ties), computes climate and connected-ocean bank-aware drainage, then plans at most one bounded maturation pass. No per-era full world generation.
+
+Reuse the existing maturity index, incision depth law, spherical notch transform and preliminary tier basin balance. Only overflowing basins with positive area/storage and an actual common unsplit physical outlet edge qualify; vertical, sea-contact and split-bank outlets retain their physical barriers. Derive crest and downstream floor from actual bank samples and tier escape levels, not a stale donor. Use the already oriented balance routes to identify the downstream system. Apply the same bounded transform to both physical banks at their original sample positions, retaining shared corner identity and ordinary bank continuity. Overlapping notches use the existing maximum lowering, not cumulative subtraction. The chosen datum stays fixed through this one erosion pass; existing ocean-floor samples remain unchanged and no above-datum sample is incised below it. When there are cuts, recompose final temperature, runoff, ocean connectivity and basin graph once on the altered banks. If none, reuse the preliminary reading. The established retention, rivers, geometric production, conserved lake and coastal fringe pipeline then consumes this final authority.
+
+The preliminary balance remains the existing whole-tile witness (not a new exact transient erosion solver). This intentionally does not model sediment, tectonic movement over turns or incision of vertical walls. The donor remains required by the present architecture, so this is not a claim that climate/routing is computed only once. Geological incisions and final physical state are bound in the opt-in digest; old models retain their original paths and streams. No new physical coefficients or mesh resolution.
+
+## Validation
+
+Matched G48 tests assert donor has no incision, exact consolidated datum rank, actual bank/center samples, no new artificial faults, no lowering of already submerged terrain, closed water and dry-area budgets, and final thermal recomputation. A bounded nonzero synthetic common-bank notch exercises the transform even if sampled worlds have no qualified overflowing outlets. Existing deterministic state and actual playable Godot regression remain in scope; the existing Godot run uses the prior model. Report incision count and preparation cost rather than inventing targets. No local visual test until the integrated river presentation gate. No merge or default activation.
+
+20D: generalize river presentation using the same physical boundary and section data; do not reopen fine coastal or peak aesthetics. 20E: integrated visual and computational acceptance. Aim for sufficient coherent graphics, not extreme realism.
+
+## CI correction
+
+Head fbf3799: Godot runtime smoke and depth workflow green. Focused CI and both state-hash platform builds stopped at CS0122 in the new synthetic incision test: StrategicSphericalGeometryGenerator is internal. Obtain spherical geometry through IWorldGenerator/DeterministicWorldGenerator, exactly as the existing SuefFaultBankReliefTests do. No production change, no assertion removed, no widening of public API. The new geological tests have not yet run; do not advance to 20D until the corrected head is validated.
