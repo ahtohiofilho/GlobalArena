@@ -326,6 +326,23 @@ public partial class SuefLab
             if(lakeMap.Rivers.Count!=0||lakeMap.LakeMeshReview is null||
                 lakeMap.Tiles.Any(t=>t.State.KnownByScouts||t.State.UnitVisible||t.State.CommercialVisible))
                 throw new InvalidOperationException("Candidate geometry escaped locked review.");
+            SuefPlayerMap CandidateScope(IReadOnlySet<StrategicCellId> ids)
+            {
+                // Synthetic disclosure mask in the locked smoke only.
+                // It is not written to actual player observations.
+                var disclosed=scoped with {Tiles=on.Tiles.Where(t=>ids.Contains(t.State.Tile.FineStrategicCellId))
+                    .Select(t=>t with {State=t.State with {KnownByScouts=true,UnitVisible=true}}).ToArray()};
+                var result=SuefScopedLakeReview.Read(lakeMap,disclosed);
+                var payload=result.ScopedLakeReview??throw new InvalidOperationException("Missing scoped lake payload.");
+                if(result.FaultReview is not null||result.LakeMeshReview is not null||result.GeographyReview||
+                    result.Tiles.Count!=ids.Count||payload.Faces.Keys.Any(k=>!ids.Contains(k.Cell))||
+                    payload.ModeledLakeTiles.Any(c=>!ids.Contains(c))||
+                    result.Regions.SelectMany(r=>r.DisclosedTiles).Any(t=>!ids.Contains(t.FineStrategicCellId))||
+                    payload.Rivers.Any(r=>!ids.Contains(r.Bank)||r.WetSpans.Count!=0||
+                        (r.Continuation is { } m&&!ids.Contains(m.Receiver))))
+                    throw new InvalidOperationException("Scoped candidate contains undisclosed geography.");
+                return result;
+            }
             var wetFaces=lakeMap.LakeMeshReview.Geometry.Faces;
             var landFaces=wetFaces.Where(p=>p.Value.AreaMicro>0&&
                 SuefTerrainClassifier.Surface(lakeCandidate.Consumers.Soil[checked((int)p.Key.Cell.Value-1)].Terrain)==FoundationFineSurfaceKind.Land)
@@ -340,8 +357,16 @@ public partial class SuefLab
                 int triangles=renderer.VerifyCandidateLakeFace(witness.Key,witness.Value);
                 if(renderer.SubmittedCandidateLakeFaces==0)
                     throw new InvalidOperationException("Candidate lake review lost geometry.");
+                int fullSubmitted=renderer.SubmittedCandidateLakeFaces;
+                var singleCandidate=CandidateScope(new HashSet<StrategicCellId>{witness.Key.Cell});
+                var localFrame=ScopedFrame(singleCandidate);
+                if(localFrame.Tiles.Count!=1||renderer.FaultWallFaces!=0||
+                    renderer.VerifyCandidateLakeFace(witness.Key,witness.Value)!=triangles||
+                    renderer.SubmittedCandidateRiverLinks.Count!=0||renderer.SubmittedMouthLinks.Count!=0)
+                    throw new InvalidOperationException("Single disclosed candidate tile lost its local wet polygon or exposed remote geometry.");
+                GD.Print($"GA_SUEF_SCOPED_LAKE_FACE tile={witness.Key.Cell.Value} frozen={witness.Value.Frozen} triangles={triangles} hidden_banks=false");
                 witnessed++;
-                GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={renderer.SubmittedCandidateLakeFaces}");
+                GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={fullSubmitted}");
             }
             if(witnessed==0)throw new InvalidOperationException("No candidate wet land witness.");
             var riverReview=lakeMap.LakeMeshReview.RiverReview;
@@ -363,6 +388,23 @@ public partial class SuefLab
                 if(!renderer.SubmittedMouthLinks.Contains(mouthWitness.Link))
                     throw new InvalidOperationException("Candidate shoreline continuation was not submitted.");
                 GD.Print($"GA_SUEF_CANDIDATE_RIVER_MOUTH link={mouthWitness.Link} receiver={candidateMouth.Receiver.Value} shore={candidateMouth.Approach.ShoreFraction}");
+                var participants=prepared.Topology.Edges[checked((int)mouthWitness.Edge.Value-1)].IncidentCellIds
+                    .Append(candidateMouth.Receiver).ToHashSet();
+                ScopedFrame(CandidateScope(participants));
+                if(!renderer.SubmittedMouthLinks.Contains(mouthWitness.Link))
+                    throw new InvalidOperationException("Scoped candidate lost disclosed physical mouth.");
+                var candidateLines=renderer.FaultRiverLines.ToArray();
+                foreach(var hidden in participants)
+                {
+                    ScopedFrame(CandidateScope(participants.Where(id=>id!=hidden).ToHashSet()));
+                    if(renderer.SubmittedMouthLinks.Contains(mouthWitness.Link))
+                        throw new InvalidOperationException("Scoped candidate exposed an undisclosed receiving participant.");
+                }
+                ScopedFrame(CandidateScope(participants));
+                if(!renderer.SubmittedMouthLinks.Contains(mouthWitness.Link)||
+                    !renderer.FaultRiverLines.SequenceEqual(candidateLines))
+                    throw new InvalidOperationException("Scoped candidate mouth was not restored.");
+                GD.Print($"GA_SUEF_SCOPED_CANDIDATE_MOUTH_PASS link={mouthWitness.Link} participants={participants.Count} each_hidden=false restored=true");
             }
             ReliefPresentation();
             if(renderer.SubmittedCandidateLakeFaces!=0||renderer.SubmittedCandidateRiverSegments!=0||!ReferenceEquals(DisplayMap,on)||
