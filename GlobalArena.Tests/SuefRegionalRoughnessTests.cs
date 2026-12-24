@@ -444,6 +444,36 @@ public sealed class SuefRegionalRoughnessTests
                 .OrderBy(p=>p.Key.Value).ToArray());
     }
 
+    [Fact]
+    public void RiverShoreJoinRetainsPositiveSectionPastThePhysicalShore()
+    {
+        var dry=new[]{
+            new SuefRiverReliefChannel.CornerBank(new StrategicCellId(1),.2m,-1000),
+            new SuefRiverReliefChannel.CornerBank(new StrategicCellId(2),.1m,500)};
+        var body=new SuefRiverReliefChannel.CornerBank(new StrategicCellId(3),.1m,-2000);
+        var result=SuefRiverReliefChannel.JoinShore(dry,body,1000,600m,300m);
+        var shore=result[body.Cell];
+        Assert.Equal(.3m,shore.Shoulder); // original shore at .2, plus local radius
+        Assert.Equal(1m,shore.WaterFraction);
+        Assert.Equal(400m,shore.WaterDropRaw);
+        foreach(var row in result.Values)
+        {
+            Assert.Equal(shore.WaterDropRaw,row.WaterDropRaw);
+            Assert.Equal(300m,row.BedDropRaw-row.WaterDropRaw);
+            Assert.True(row.Shoulder>0m&&row.WaterFraction>0m&&row.WaterFraction<=1m);
+        }
+        // A level/submerged original corner also retains a common bed;
+        // the existing water plane owns the already inundated surface.
+        var submerged=SuefRiverReliefChannel.JoinShore(dry,body,1000,1100m,300m);
+        Assert.All(submerged.Values,row=>{
+            Assert.Equal(200m,row.WaterDropRaw);
+            Assert.Equal(300m,row.BedDropRaw-row.WaterDropRaw);
+            Assert.True(row.Shoulder>0m&&row.WaterFraction>0m&&row.WaterFraction<=1m);
+        });
+        var reversed=SuefRiverReliefChannel.JoinShore(dry.Reverse().ToArray(),body,1000,600m,300m);
+        Assert.Equal(result.OrderBy(p=>p.Key.Value).ToArray(),reversed.OrderBy(p=>p.Key.Value).ToArray());
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {
