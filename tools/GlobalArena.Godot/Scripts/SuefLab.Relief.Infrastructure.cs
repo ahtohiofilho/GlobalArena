@@ -65,7 +65,7 @@ public partial class SuefLab
             IReadOnlyDictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]> halves)
         {
             _activeSites.Clear();_activeEdges.Clear();ClearAdvanced();
-            var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
+            using var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
             // Projected rows already filter ownership, knowledge and
             // surviving commissioned capital. No direct ledger reads.
             foreach(var group in source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active)
@@ -129,7 +129,7 @@ public partial class SuefLab
                 _activeEdges.Add((asset.Edge,asset.RiverBank));
             }
             BuildAdvanced(tool,source,sites,halves);
-            _infrastructureMesh.Mesh=_activeSites.Count+_activeEdges.Count+_factorySites.Count+_generatorSites.Count+_powerLines.Count>0?tool.Commit():null;
+            ReplaceOwnedMesh(_infrastructureMesh,_activeSites.Count+_activeEdges.Count+_factorySites.Count+_generatorSites.Count+_powerLines.Count>0?tool.Commit():null);
         }
 
         private static Vector3 SiteAnchor(SiteGeometry site,int sector)
