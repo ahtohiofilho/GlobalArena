@@ -104,7 +104,8 @@ public static class SuefHistoricalTerrainAudit
         // Compose the existing volcanic field after background mountain
         // amplification, before the final sea percentile and hydrology.
         // Do not amplify volcanic cones again or clip the shared surface.
-        var geology=volcanic?FoundationPlanetaryVolcanism.Generate(seed):null;
+        var geology=volcanic?FoundationPlanetaryVolcanism.Generate(seed,
+            geologicalHistory:morphology==SuefPlanetMorphologyLab.Model.GeologicalHistory):null;
         var volcanicSample=geology?.CreateSampler();
         var projection=Phase("terrain.volcanic_projection",()=>geology?.Project(geometry));
         // PhysicalSample closes over the original sea reference; keep that
