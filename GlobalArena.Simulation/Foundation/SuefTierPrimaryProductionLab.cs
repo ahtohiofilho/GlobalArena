@@ -20,8 +20,10 @@ internal static class SuefTierPrimaryProductionLab
         {
             var t=world.Geography.Tiles[i];var s=world.Soil[i];
             if(t.Cell!=s.Cell)throw new ArgumentException("Mismatched production tile.");
-            result[i]=GeometricTile(references,t.TemperatureRaw,s.EffectiveMoistureRaw,
-                world.SurfaceAt(t.Cell)==FoundationFineSurfaceKind.Land,world.SlopeLossMicro[i]);
+            bool land=world.SurfaceAt(t.Cell)==FoundationFineSurfaceKind.Land;
+            result[i]=world.ConservedLakes is { } lakes?
+                GeometricTileWithArea(references,t.TemperatureRaw,s.EffectiveMoistureRaw,land,lakes.ProductiveArea[i]):
+                GeometricTile(references,t.TemperatureRaw,s.EffectiveMoistureRaw,land,world.SlopeLossMicro[i]);
         }
         return Array.AsReadOnly(result);
     }
