@@ -15,3 +15,7 @@ The preliminary balance remains the existing whole-tile witness (not a new exact
 Matched G48 tests assert donor has no incision, exact consolidated datum rank, actual bank/center samples, no new artificial faults, no lowering of already submerged terrain, closed water and dry-area budgets, and final thermal recomputation. A bounded nonzero synthetic common-bank notch exercises the transform even if sampled worlds have no qualified overflowing outlets. Existing deterministic state and actual playable Godot regression remain in scope; the existing Godot run uses the prior model. Report incision count and preparation cost rather than inventing targets. No local visual test until the integrated river presentation gate. No merge or default activation.
 
 20D: generalize river presentation using the same physical boundary and section data; do not reopen fine coastal or peak aesthetics. 20E: integrated visual and computational acceptance. Aim for sufficient coherent graphics, not extreme realism.
+
+## CI correction
+
+Head fbf3799: Godot runtime smoke and depth workflow green. Focused CI and both state-hash platform builds stopped at CS0122 in the new synthetic incision test: StrategicSphericalGeometryGenerator is internal. Obtain spherical geometry through IWorldGenerator/DeterministicWorldGenerator, exactly as the existing SuefFaultBankReliefTests do. No production change, no assertion removed, no widening of public API. The new geological tests have not yet run; do not advance to 20D until the corrected head is validated.
