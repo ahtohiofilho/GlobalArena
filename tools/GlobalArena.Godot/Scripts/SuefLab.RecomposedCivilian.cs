@@ -398,6 +398,17 @@ public partial class SuefLab
                 }
                 if(shoreJoins==0)throw new InvalidOperationException("No certified liquid shore junction in matched review.");
                 GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} physical_contacts={physicalContacts} matched_seams=true authority=true");
+                int surfaceTriangles=0;int surfaceLink=-1;
+                foreach(var fallback in payload.Rivers.Where(r=>r.Channel is null&&r.SurfaceBanks.Count>0)
+                    .OrderByDescending(r=>r.Continuation is not null).ThenByDescending(r=>r.FlowRaw).ThenBy(r=>r.Link))
+                {
+                    _navigation.SetCenter(V(rows[fallback.Bank].Center),NorthAxis);
+                    ReliefPresentation();
+                    surfaceTriangles=_playerRelief.VerifyPhysicalRiverSurface(fallback.Link);
+                    if(surfaceTriangles>0){surfaceLink=fallback.Link;break;}
+                }
+                if(surfaceTriangles==0)throw new InvalidOperationException("No physical-width fallback river surface in matched review.");
+                GD.Print($"GA_SUEF_PHYSICAL_RIVER_PASS link={surfaceLink} triangles={surfaceTriangles} positive_area=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
