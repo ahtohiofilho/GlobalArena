@@ -22,7 +22,7 @@ public static class TacticalRadialElevationGenerator
     }
 
     // The actual October 14 strategic preview field before clipping.
-    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36,bool diffuseDepressions=false,bool elongatedUplift=false)
+    internal static Func<SphericalPoint3,double> CreateRadialSampler(ulong seed,int deformationCount=36,bool diffuseDepressions=false,bool elongatedUplift=false,bool geologicalHistory=false)
     {
         if (deformationCount is < 1 or > 256)
             throw new ArgumentOutOfRangeException(nameof(deformationCount));
@@ -32,6 +32,7 @@ public static class TacticalRadialElevationGenerator
         // Separate orientation domain; do not perturb the original focus draws.
         var orientationState=seed^0xA43C7E812B69D5F0UL;
         var crossAxes=new SphericalPoint3[deformationCount];
+        var eras=new SuefGeologicalHistory.Era[deformationCount];
         for (var i = 0; i < deformationCount; i++)
         {
             var longitude = 2.0 * Math.PI * NextUnit(ref state);
@@ -43,6 +44,11 @@ public static class TacticalRadialElevationGenerator
             var amplitude = (i % 4 == 0 ? -1.0 : 1.0) * (0.28 + 0.72 * NextUnit(ref state));
             var influenceRadius = 0.18 + 0.72 * NextUnit(ref state);
             if(diffuseDepressions)(amplitude,influenceRadius)=SuefDepressionProfile.Distribute(amplitude,influenceRadius);
+            if(geologicalHistory)
+            {
+                eras[i]=SuefGeologicalHistory.EraAt(seed^0x9B61231DFA470E35UL,i);
+                (amplitude,influenceRadius)=SuefGeologicalHistory.Weather(amplitude,influenceRadius,eras[i]);
+            }
             centers[i] = (point, amplitude, influenceRadius);
             if(elongatedUplift&&amplitude>0)
             {
@@ -80,7 +86,10 @@ public static class TacticalRadialElevationGenerator
                 }
                 if (ratio >= 1.0) continue;
                 var fade = 1.0 - ratio * ratio;
-                total += center.Amplitude * fade * fade;
+                if(geologicalHistory)
+                    total += center.Amplitude*SuefGeologicalHistory.Kernel(ratio,eras[i],center.Amplitude>0d);
+                else
+                    total += center.Amplitude * fade * fade;
             }
             // Preserve the former 36-center baseline; prevent center-count changes
             // from unintentionally exploding the total field amplitude.
