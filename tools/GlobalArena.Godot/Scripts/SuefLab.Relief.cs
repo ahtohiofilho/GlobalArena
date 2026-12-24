@@ -225,6 +225,8 @@ public partial class SuefLab
             return range.Count;
         }
         internal int SubmittedCandidateLakeFaces=>_candidateLakeTriangles.Count;
+        internal IReadOnlyList<int> SubmittedCandidateRiverLinks {get;private set;}=Array.Empty<int>();
+        internal int SubmittedCandidateRiverSegments {get;private set;}
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -515,6 +517,7 @@ public partial class SuefLab
 
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
+            SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -903,7 +906,59 @@ public partial class SuefLab
                 var mouthRows=local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId);
                 var submittedMouths=new List<int>();
                 var submittedMouthEdges=new List<StrategicEdgeId>();
-                foreach(var eid in localIds.SelectMany(Edges).Distinct())
+                if(lakeReview is not null)
+                {
+                    var localEdges=localIds.SelectMany(Edges).ToHashSet();
+                    var submitted=new List<int>();
+                    foreach(var reach in lakeReview.RiverReview.Reaches)
+                    {
+                        var eid=reach.Edge;
+                        if(!localEdges.Contains(eid)||!localIds.Contains(reach.Bank))continue;
+                        var (u,v)=Ends(eid);
+                        if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v))continue;
+                        var p=Bank(eid,reach.Bank);
+                        Vector2 At(decimal f)
+                        {
+                            int q=Math.Min(3,(int)(f*4m));
+                            double h=p.At(q)+(p.At(q+1)-(double)p.At(q))*(double)(f*4m-q);
+                            return Screen(Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d)));
+                        }
+                        int before=lines.Count;
+                        foreach(var interval in reach.Exposed)
+                        {
+                            // Keep the original quarter breakpoints: a
+                            // clipped line may still span several slopes.
+                            var cuts=Enumerable.Range(1,3).Select(q=>q/4m)
+                                .Where(f=>f>interval.Start&&f<interval.End)
+                                .Prepend(interval.Start).Append(interval.End).ToArray();
+                            for(int i=0;i+1<cuts.Length;i++){lines.Add(At(cuts[i]));lines.Add(At(cuts[i+1]));}
+                        }
+                        if(lines.Count>before)submitted.Add(reach.Link);
+                        if(reach.Continuation is { } mouth&&mouthRows.TryGetValue(mouth.Receiver,out var receiver)&&
+                            Incident(eid).All(localIds.Contains))
+                        {
+                            bool start=mouth.Vertex==u;
+                            if(!start&&mouth.Vertex!=v)throw new InvalidOperationException("Invalid candidate mouth vertex.");
+                            long corner=p.At(start?0:4);
+                            long level=mouth.LevelSumRaw;
+                            var ownCorners=Edges(mouth.Receiver).Where(e=>{
+                                var ends=Ends(e);return ends.U==mouth.Vertex||ends.V==mouth.Vertex;
+                            }).Select(e=>Bank(e,mouth.Receiver).At(Ends(e).U==mouth.Vertex?0:4)).ToArray();
+                            if(ownCorners.Length!=2||ownCorners.Any(h=>h!=corner)||
+                                checked(level-2L*corner)!=mouth.Approach.CornerDepthSumRaw)
+                                throw new InvalidOperationException("Candidate mouth must stay on the actual hydraulic tier.");
+                            decimal fraction=mouth.Approach.ShoreFraction!.Value;
+                            if(fraction<=0m||fraction>=1m)throw new InvalidOperationException("Invalid candidate shore fraction.");
+                            lines.Add(At(start?0m:1m));
+                            lines.Add(Screen(Position(flat.Vertices[mouth.Vertex].Lerp(receiver.Center,(float)fraction),
+                                (float)((level/2d-sea)/1_000_000d))));
+                            submittedMouths.Add(reach.Link);submittedMouthEdges.Add(eid);
+                        }
+                    }
+                    SubmittedCandidateRiverLinks=submitted.AsReadOnly();
+                    SubmittedCandidateRiverSegments=lines.Count/2;
+                }
+                else foreach(var eid in localIds.SelectMany(Edges).Distinct())
                 {
                     if(!riverByEdge.TryGetValue(eid,out var river))continue;
                     var (u,v)=Ends(eid);
