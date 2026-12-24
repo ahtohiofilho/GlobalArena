@@ -352,9 +352,11 @@ public partial class SuefLab
             ScopedFrame(lakeMap);
             if(!renderer.SubmittedCandidateRiverLinks.Contains(riverWitness.Link)||
                 renderer.SubmittedCandidateRiverSegments==0||
-                renderer.FaultRiverLines.Length!=2*renderer.SubmittedCandidateRiverSegments)
+                renderer.FaultRiverLines.Length!=2*renderer.SubmittedCandidateRiverSegments||
+                !renderer.UsesDepthTestedRivers||renderer.SubmittedRiverRibbonSegments==0||
+                renderer.SubmittedRiverRibbonSegments>renderer.SubmittedCandidateRiverSegments)
                 throw new InvalidOperationException("Exposed candidate river was not submitted.");
-            GD.Print($"GA_SUEF_CANDIDATE_RIVER_REVIEW link={riverWitness.Link} intervals={riverWitness.Exposed.Count} segments={renderer.SubmittedCandidateRiverSegments} partial={riverReview.Partial} entirely_wet={riverReview.EntirelyWet}");
+            GD.Print($"GA_SUEF_CANDIDATE_RIVER_REVIEW link={riverWitness.Link} intervals={riverWitness.Exposed.Count} segments={renderer.SubmittedCandidateRiverSegments} partial={riverReview.Partial} entirely_wet={riverReview.EntirelyWet} depth_ribbons={renderer.SubmittedRiverRibbonSegments}");
             var mouthWitness=riverReview.Reaches.FirstOrDefault(r=>r.Continuation is not null);
             if(mouthWitness?.Continuation is { } candidateMouth)
             {
@@ -365,7 +367,8 @@ public partial class SuefLab
                 GD.Print($"GA_SUEF_CANDIDATE_RIVER_MOUTH link={mouthWitness.Link} receiver={candidateMouth.Receiver.Value} shore={candidateMouth.Approach.ShoreFraction}");
             }
             ReliefPresentation();
-            if(renderer.SubmittedCandidateLakeFaces!=0||renderer.SubmittedCandidateRiverSegments!=0||!ReferenceEquals(DisplayMap,on)||
+            if(renderer.SubmittedCandidateLakeFaces!=0||renderer.SubmittedCandidateRiverSegments!=0||
+                renderer.UsesDepthTestedRivers||renderer.SubmittedRiverRibbonSegments!=0||!ReferenceEquals(DisplayMap,on)||
                 _player.CaptureContinuation().OpeningHash!=before)
                 throw new InvalidOperationException("Candidate lake review did not restore accepted state.");
             GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH_PASS phases={witnessed} restored=true authority=true");

@@ -2200,7 +2200,10 @@ public partial class SuefLab : Control
         if(_geographyReview||bankRivers)
         {
             var segments=bankRivers?_playerRelief!.FaultRiverLines:RiverLines(rivers,view);
-            if(segments.Length>0)_canvas.DrawMultiline(segments,new Color("#53c5ef"),2.5f,true);
+            // Candidate strokes are already in the relief texture with
+            // terrain depth testing; never paint them again above water.
+            if(segments.Length>0&&(!bankRivers||!_playerRelief!.UsesDepthTestedRivers))
+                _canvas.DrawMultiline(segments,new Color("#53c5ef"),2.5f,true);
         }
         else foreach(var river in rivers)
             if(view.Vertices.TryGetValue(river.From,out var from)&&view.Vertices.TryGetValue(river.To,out var to))

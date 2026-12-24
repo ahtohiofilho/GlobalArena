@@ -61,7 +61,7 @@ public partial class SuefLab
             throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
         _civilian=new(host);
         long kernelMs=clock.ElapsedMilliseconds;
-        GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"");
+        GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"")+(conservedLakes?" | CONSERVED LAKES":" | BASELINE LAKES");
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
