@@ -61,6 +61,68 @@ public sealed class SuefSummitDiversityTests
         Assert.True(changed>0);
     }
 
+    [Fact]
+    public void GeologicalEpochsWeatherTheSameEventWithoutMovingItsCenter()
+    {
+        var recent=SuefGeologicalHistory.Era.Recent;
+        var middle=SuefGeologicalHistory.Era.Intermediate;
+        var old=SuefGeologicalHistory.Era.Ancient;
+        foreach(double sign in new[]{-1d,1d})
+        {
+            var r=SuefGeologicalHistory.Weather(sign,.1d,recent);
+            var m=SuefGeologicalHistory.Weather(sign,.1d,middle);
+            var a=SuefGeologicalHistory.Weather(sign,.1d,old);
+            Assert.Equal((sign,.1d),r);
+            Assert.True(r.Radius<m.Radius&&m.Radius<a.Radius);
+            Assert.True(Math.Abs(r.Amplitude)>Math.Abs(m.Amplitude)&&Math.Abs(m.Amplitude)>Math.Abs(a.Amplitude));
+            foreach(var p in new[]{r,m,a})
+                Assert.Equal(sign*Math.Pow(Math.Sin(.05d),2),p.Amplitude*Math.Pow(Math.Sin(p.Radius/2d),2),12);
+        }
+        foreach(var era in Enum.GetValues<SuefGeologicalHistory.Era>())
+        {
+            Assert.Equal(1d,SuefGeologicalHistory.Kernel(0d,era,true));
+            Assert.Equal(0d,SuefGeologicalHistory.Kernel(1d,era,true));
+            double prior=1d;
+            for(int i=1;i<=100;i++)
+            {
+                double h=SuefGeologicalHistory.Kernel(i/100d,era,true);
+                Assert.InRange(h,0d,prior);prior=h;
+            }
+        }
+        const double h0=.001d;
+        double Slope(SuefGeologicalHistory.Era e)=>(1d-SuefGeologicalHistory.Kernel(h0,e,true))/h0;
+        Assert.True(Slope(recent)>Slope(middle)&&Slope(middle)>Slope(old));
+        var epochs=Enumerable.Range(0,400).Select(i=>SuefGeologicalHistory.EraAt(271828UL,i)).ToArray();
+        Assert.Equal(3,epochs.Distinct().Count());
+        Assert.Equal(epochs,Enumerable.Range(0,400).Select(i=>SuefGeologicalHistory.EraAt(271828UL,i)).ToArray());
+    }
+
+    [Fact]
+    public void GeologicalHistoryPreservesExactIndexedReplayAfterWeathering()
+    {
+        const ulong seed=271828UL;
+        var indexed=TacticalIndependentScaleGenerator.CreateRawSamplerForAudit(seed,indexed:true,broadMacro:true,
+            includeMacro:true,diffuseDepressions:true,microCountMultiplier:2,geologicalHistory:true);
+        var brute=TacticalIndependentScaleGenerator.CreateRawSamplerForAudit(seed,indexed:false,broadMacro:true,
+            includeMacro:true,diffuseDepressions:true,microCountMultiplier:2,geologicalHistory:true);
+        var history=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        var replay=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        var parent=SuefPlanetMorphologyLab.CreateSampler(seed,SuefPlanetMorphologyLab.Model.CurrentParent);
+        int changed=0;
+        for(int i=0;i<512;i++)
+        {
+            double z=2d*i/511d-1d,angle=i*Math.PI*(3d-Math.Sqrt(5d));
+            double radius=Math.Sqrt(Math.Max(0d,1d-z*z));
+            var p=new SphericalPoint3(radius*Math.Cos(angle),radius*Math.Sin(angle),z);
+            Assert.Equal(brute(p),indexed(p));
+            double value=history(p);
+            Assert.True(double.IsFinite(value));
+            Assert.Equal(value,replay(p));
+            if(value!=parent(p))changed++;
+        }
+        Assert.True(changed>0);
+    }
+
     [Theory]
     [InlineData(271828UL)]
     [InlineData(65537UL)]
@@ -70,7 +132,7 @@ public sealed class SuefSummitDiversityTests
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var calibration=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
         var results=new List<SuefPreparedFaultWorld>();
-        foreach(var model in new[]{SuefPlanetMorphologyLab.Model.CurrentParent,SuefPlanetMorphologyLab.Model.DiverseSummits})
+        foreach(var model in new[]{SuefPlanetMorphologyLab.Model.CurrentParent,SuefPlanetMorphologyLab.Model.DiverseSummits,SuefPlanetMorphologyLab.Model.GeologicalHistory})
         {
             var watch=System.Diagnostics.Stopwatch.StartNew();
             var world=SuefPreparedFaultWorld.Prepare(SuefNewGame.PrepareMorphologyAudit(config.World,model),true,calibration)
@@ -103,9 +165,13 @@ public sealed class SuefSummitDiversityTests
             }
             Console.WriteLine(FormattableString.Invariant($"GA_SUMMIT_WORLD seed={seed} model={model} land={land.Length} ocean={world.Geography.Ocean.Count} peaks={peaks.Length} peak_contrast50={Q(peaks.Select(Contrast),.5):F0} peak_contrast90={Q(peaks.Select(Contrast),.9):F0} peak_spread90={Q(peaks.Select(Spread),.9):F0} height95={Q(land.Select(c=>(double)H(c.Id)),.95):F0} height_max={land.Max(c=>H(c.Id))} steep60={terrain.Count(t=>t.MaximumAngleDegrees>60)} rock_pct={100*terrain.Sum(t=>t.HorizontalArea*t.RockFraction)/terrain.Sum(t=>t.HorizontalArea):F3} rivers={world.Rivers.Rivers.Count} lake_faces={lake.WetGeometry.Faces.Count} coast_faces={lake.CoastalFaces.Count} prepare_ms={ms}"));
         }
-        Assert.Equal(results[0].Topology.Parameters,results[1].Topology.Parameters);
-        Assert.NotEqual(results[0].Sha256Hex,results[1].Sha256Hex);
-        int changed=results[0].Topology.Cells.Count(c=>results[0].Geography.Ocean.Contains(c.Id)!=results[1].Geography.Ocean.Contains(c.Id));
-        Console.WriteLine($"GA_SUMMIT_COMPARISON seed={seed} changed_ocean_cells={changed}");
+        foreach(var (world,model) in results.Skip(1).Zip(new[]{SuefPlanetMorphologyLab.Model.DiverseSummits,
+            SuefPlanetMorphologyLab.Model.GeologicalHistory}))
+        {
+            Assert.Equal(results[0].Topology.Parameters,world.Topology.Parameters);
+            Assert.NotEqual(results[0].Sha256Hex,world.Sha256Hex);
+            int changed=results[0].Topology.Cells.Count(c=>results[0].Geography.Ocean.Contains(c.Id)!=world.Geography.Ocean.Contains(c.Id));
+            Console.WriteLine($"GA_SUMMIT_COMPARISON seed={seed} model={model} changed_ocean_cells={changed}");
+        }
     }
 }

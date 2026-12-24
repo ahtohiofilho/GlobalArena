@@ -7,7 +7,7 @@ namespace GlobalArena.World;
 /// </summary>
 public static class SuefPlanetMorphologyLab
 {
-    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains, EllipticalMultiscale, DiverseSummits }
+    public enum Model { CurrentParent, BalancedMultiscale, RiftedMultiscale, ArcBelts, IslandChains, EllipticalMultiscale, DiverseSummits, GeologicalHistory }
 
     private readonly record struct Focus(SphericalPoint3 Center,double Radius,double CosRadius,double Amplitude,bool Fine,bool Detail);
 
@@ -45,11 +45,13 @@ public static class SuefPlanetMorphologyLab
     internal static Func<SphericalPoint3,double> CreateSampler(ulong seed,Model model,Func<SphericalPoint3,double>? fineRetention,Func<SphericalPoint3,double>? detailGain=null)
     {
         if(!Enum.IsDefined(model))throw new ArgumentOutOfRangeException(nameof(model));
-        if(model is Model.CurrentParent or Model.DiverseSummits)
+        if(model is Model.CurrentParent or Model.DiverseSummits or Model.GeologicalHistory)
         {
-            var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:true);
+            var radial=TacticalRadialElevationGenerator.CreateRadialSampler(seed,diffuseDepressions:true,
+                geologicalHistory:model==Model.GeologicalHistory);
             var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,
-                includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,fineRetention:fineRetention,detailGain:detailGain,diverseSummits:model==Model.DiverseSummits);
+                includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,fineRetention:fineRetention,detailGain:detailGain,diverseSummits:model==Model.DiverseSummits,
+                geologicalHistory:model==Model.GeologicalHistory);
             return p=>radial(p)+detail(p)+0.08;
         }
         var foci=new List<Focus>();
