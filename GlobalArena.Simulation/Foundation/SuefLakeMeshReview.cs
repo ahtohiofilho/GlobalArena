@@ -5,7 +5,7 @@ namespace GlobalArena.Simulation.Foundation;
 // Explicit detached full-world diagnostic. The accepted world remains
 // the bed/relief authority, never a mixed river or gameplay projection.
 internal sealed record SuefLakeMeshReview(SuefLakeWetFaceGeometry.Reading Geometry,
-    IReadOnlySet<StrategicCellId> ModeledLakeTiles)
+    IReadOnlySet<StrategicCellId> ModeledLakeTiles,SuefLakeRiverReview.Reading RiverReview)
 {
     internal static SuefPlayerMap Read(SuefPreparedFaultWorld world,SuefPlayerMap lockedReview,
         SuefLakeFaceHypsometry.Comparison candidate)
@@ -35,9 +35,9 @@ internal sealed record SuefLakeMeshReview(SuefLakeWetFaceGeometry.Reading Geomet
                     SuefLandCoverReading.FromClimate(soil.EffectiveMoistureRaw,climate.TemperatureRaw):null
             };
         }).ToArray();
-        // Rivers and mouths are intentionally absent: the accepted-world
-        // mouth projection must not be drawn against a candidate stage.
+        // Candidate rivers use the separate clipped diagnostic payload.
+        // Never expose uncut legacy map rivers in this review.
         return lockedReview with {Tiles=Array.AsReadOnly(tiles),Rivers=Array.Empty<SuefMapRiver>(),
-            LakeMeshReview=new(geometry,modeledTiles)};
+            LakeMeshReview=new(geometry,modeledTiles,SuefLakeRiverReview.Read(world,candidate))};
     }
 }
