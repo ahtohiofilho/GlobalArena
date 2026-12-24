@@ -229,6 +229,32 @@ public partial class SuefLab
         internal int SubmittedCandidateRiverSegments {get;private set;}
         internal bool UsesDepthTestedRivers {get;private set;}
         internal int SubmittedRiverRibbonSegments {get;private set;}
+        private readonly Dictionary<(StrategicEdgeId Edge,StrategicCellId Cell),(int Start,int Count,Vector3 Bed,Vector3 Water)> _riverChannels=new();
+        internal int SubmittedRiverChannelBanks=>_riverChannels.Count;
+        internal int VerifyRiverChannel(StrategicEdgeId edge)
+        {
+            var rows=_riverChannels.Where(p=>p.Key.Edge==edge).ToArray();
+            if(rows.Length!=2)throw new InvalidOperationException("Require both rendered channel banks.");
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing terrain channel mesh.");
+            var arrays=mesh.SurfaceGetArrays(0);
+            var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            foreach(var row in rows)
+            {
+                var w=row.Value;
+                bool bed=false,water=false;
+                for(int i=w.Start*3;i<(w.Start+w.Count)*3;i++)
+                {
+                    bed|=vertices[i]==w.Bed&&uv[i].X<=0f;
+                    water|=vertices[i]==w.Water&&uv[i].X==1f;
+                }
+                if(w.Bed.Y>=w.Water.Y||!bed||!water)
+                    throw new InvalidOperationException("Channel must contain lowered bed and separate water surface in actual terrain mesh.");
+            }
+            if(rows[0].Value.Bed!=rows[1].Value.Bed||rows[0].Value.Water!=rows[1].Value.Water)
+                throw new InvalidOperationException("Channel banks disagree at the shared thalweg.");
+            return rows.Sum(p=>p.Value.Count);
+        }
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -523,7 +549,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
-            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;_riverChannels.Clear();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -589,6 +615,11 @@ public partial class SuefLab
             long Center(SuefMapTile tile)=>fault is not null?
                 fault.Relief.Center(tile.State.Tile.FineStrategicCellId):tile.RelativeElevationRaw!.Value;
             var localIds=local.Select(t=>t.Tile.State.Tile.FineStrategicCellId).ToHashSet();
+            // Reuse the scoped immutable sections. A channel is rendered
+            // only when both of its ordinary banks are in this local mesh.
+            var channels=scopedLake?.Rivers.Where(r=>r.Channel is { } c&&
+                localIds.Contains(c.First)&&localIds.Contains(c.Second))
+                .ToDictionary(r=>r.Edge,r=>r.Channel!)??new Dictionary<StrategicEdgeId,SuefRiverReliefChannel.Profile>();
             var faultEdges=new HashSet<StrategicEdgeId>();
             var normals=new Dictionary<Vector3,Vector3>();
             var rendered=new List<ViewTile>();
@@ -731,11 +762,51 @@ public partial class SuefLab
                             slopeLosses[k]=face.SlopeLoss;
                         }
                         var fs=fractions.ToArray();
+                        channels.TryGetValue(eid,out var channel);
+                        int channelStart=_faces.Count;
+                        Vector3 ChannelCenter(int sample,decimal drop)
+                        {
+                            var point=Point(sample/4d,p.At(sample));
+                            point.Y-=DrawHeight((float)(drop/1_000_000m));
+                            return point;
+                        }
                         for(int j=0;j+1<fs.Length;j++)
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
                             var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
                             var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
+                            if(channel is not null)
+                            {
+                                // Replace the original triangle, rather
+                                // than overlay a second ground surface.
+                                int i=j,k=j+1;
+                                var sa=channel.Stations[i];var sb=channel.Stations[k];
+                                float fa=(float)channel.Shoulder(cid,i),fb=(float)channel.Shoulder(cid,k);
+                                var lipA=a.Lerp(bedTop,fa);var lipB=b.Lerp(bedTop,fb);
+                                var lipTA=ta.Lerp(textureTop,fa);var lipTB=tb.Lerp(textureTop,fb);
+                                var baseA=ChannelCenter(i,sa.BedDropRaw);var baseB=ChannelCenter(k,sb.BedDropRaw);
+                                var axisA=ChannelCenter(i,sa.WaterDropRaw);var axisB=ChannelCenter(k,sb.WaterDropRaw);
+                                float wa=(float)channel.WaterFraction(cid,i),wb=(float)channel.WaterFraction(cid,k);
+                                var wetA=baseA.Lerp(lipA,wa);wetA.Y=axisA.Y;
+                                var wetB=baseB.Lerp(lipB,wb);wetB.Y=axisB.Y;
+                                var wetTA=ta.Lerp(lipTA,wa);var wetTB=tb.Lerp(lipTB,wb);
+                                var landColor=new Color(bedTint.R,bedTint.G,bedTint.B,(float)rockWeights[j]*(1f-snow));
+                                var cutColor=new Color(bedTint.R,bedTint.G,bedTint.B,
+                                    (float)SuefGeometricTerrain.Coverage(
+                                        Math.Max(0d,(double)(sa.BedDropRaw+sb.BedDropRaw)/
+                                            Math.Max(1d,(double)(sa.BedDropRaw+sb.BedDropRaw))))*(1f-snow));
+                                void Ground(Vector3 x,Vector3 y,Vector3 z,Vector3 tx,Vector3 ty,Vector3 tz,Color color)
+                                    =>Triangle(x,y,z,color,color,color,tx,ty,tz,false,false,landBlend);
+                                Ground(bedTop,lipA,lipB,textureTop,lipTA,lipTB,landColor);
+                                Ground(lipA,wetA,wetB,lipTA,wetTA,wetTB,cutColor);
+                                Ground(lipA,wetB,lipB,lipTA,wetTB,lipTB,cutColor);
+                                Ground(wetA,baseA,baseB,wetTA,ta,tb,cutColor);
+                                Ground(wetA,baseB,wetB,wetTA,tb,wetTB,cutColor);
+                                var riverTint=ReliefTileColor(row.Tile with {State=t with {Terrain=SuefTerrainKind.OpenWater},LandCover=null});
+                                Triangle(axisA,wetA,wetB,riverTint,riverTint,riverTint,ta,wetTA,wetTB,true);
+                                Triangle(axisA,wetB,axisB,riverTint,riverTint,riverTint,ta,wetTB,tb,true);
+                                continue;
+                            }
                             int bedIndex=_faces.Count;
                             Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,shoreBlend,landBlend);
                             if(blend is not null&&_faces.Count>bedIndex)
@@ -814,6 +885,12 @@ public partial class SuefLab
                                         poly[0].T,poly[k].T,poly[k+1].T,liquid);
                             }
                         }
+                        if(channel is not null)
+                        {
+                            var middle=channel.Stations[2];
+                            _riverChannels.Add((eid,cid),(channelStart,_faces.Count-channelStart,
+                                ChannelCenter(2,middle.BedDropRaw),ChannelCenter(2,middle.WaterDropRaw)));
+                        }
                         // Each half follows its own bank. A port may use
                         // just one side; a road never invents a common height.
                         if(scoped)
@@ -840,7 +917,7 @@ public partial class SuefLab
                             bool dryTree=sharedLake?candidateTreeStage is null||
                                 ground.Y>=DrawHeight((float)(candidateTreeStage.RelativeLevelSumRaw/2_000_000d)):
                                 treeStage is null||ground.Y>=DrawHeight((float)(treeStage.Value.LevelRaw/1_000_000d));
-                            if(dryTree&&
+                            if(dryTree&&(channel is null||channel.Shoulder(cid,segment+1)<0.22m)&&
                                 Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a
@@ -967,7 +1044,8 @@ public partial class SuefLab
                             return Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d));
                         }
                         int before=lines.Count;
-                        foreach(var interval in reach.Exposed)
+                        if(channels.ContainsKey(eid))submitted.Add(reach.Link);
+                        else foreach(var interval in reach.Exposed)
                         {
                             // Keep the original quarter breakpoints: a
                             // clipped line may still span several slopes.
