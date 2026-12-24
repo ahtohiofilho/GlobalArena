@@ -914,6 +914,7 @@ jobs:
           grep -q 'GA_SUEF_CONSERVED_LAKES_PASS .* scoped=true mesh=true restored=true turn_ms=' "$log"
           grep -q 'GA_SUEF_RIVER_RELIEF_PASS .* authority=true' "$log"
           grep -q 'GA_SUEF_RIVER_JUNCTION_PASS .* matched_seams=true authority=true' "$log"
+          grep -q 'GA_SUEF_RIVER_SHORE_PASS .* matched_seams=true authority=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Render unified fault candidate in locked tactical viewer
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-relief-player' || steps.impact.outputs.scope == 'suef-fault-review')

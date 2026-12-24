@@ -370,6 +370,26 @@ public partial class SuefLab
                 }
                 if(junctions==0)throw new InvalidOperationException("No continuous river junction in matched review.");
                 GD.Print($"GA_SUEF_RIVER_JUNCTION_PASS junctions={junctions} matched_seams=true authority=true");
+                int shoreJoins=_playerRelief.VerifyRiverShoreJoins();
+                if(shoreJoins==0)
+                {
+                    // First try the already certified radial mouths, then
+                    // other channel endpoints at nominal liquid bodies.
+                    var waterCorners=rows.Values.Where(t=>t.State.Terrain==SuefTerrainKind.OpenWater)
+                        .SelectMany(t=>t.Boundary).ToHashSet();
+                    foreach(var r in payload.Rivers.Where(r=>r.Channel is not null)
+                        .OrderByDescending(r=>r.Continuation is not null).ThenBy(r=>r.Edge.Value))
+                    {
+                        var bank=rows[r.Channel!.First].ReliefBanks.Single(b=>b.Edge.FineStrategicEdgeId==r.Edge);
+                        if(r.Continuation is null&&!waterCorners.Contains(bank.From)&&!waterCorners.Contains(bank.To))continue;
+                        _navigation.SetCenter(V(rows[r.Channel.First].Center),NorthAxis);
+                        ReliefPresentation();
+                        shoreJoins=_playerRelief.VerifyRiverShoreJoins();
+                        if(shoreJoins>0)break;
+                    }
+                }
+                if(shoreJoins==0)throw new InvalidOperationException("No certified liquid shore junction in matched review.");
+                GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} matched_seams=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
