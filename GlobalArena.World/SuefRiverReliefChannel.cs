@@ -134,7 +134,8 @@ public static class SuefRiverReliefChannel
     {
         var u=world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position;
         var v=world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
-        var first=banks[0];var second=banks.Count==2?banks[1]:first;
+        var first=banks.Count==2?edge.IncidentCellIds[0]:banks[0];
+        var second=banks.Count==2?edge.IncidentCellIds[1]:first;
         SuefRiverTransverseGeometry.Bank Approach(StrategicCellId cell,int i)=>new(
             SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(cell).Center,u,v,i),
             checked(world.Relief.Center(cell)-world.Relief.Bank(edge.Id,cell).At(i)));
