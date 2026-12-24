@@ -11,6 +11,13 @@ namespace GlobalArena.World;
 public sealed class SuefPreparedFaultWorld
 {
     public const int FormatVersion=11;
+    public const int ConservedLakeFormatVersion=12;
+    public int PhysicalFormatVersion=>ConservedLakes is null?FormatVersion:ConservedLakeFormatVersion;
+    public sealed record LakePreparation(SuefLakeFaceHypsometry.Comparison Balance,
+        IReadOnlyList<SuefGeometricProductiveArea.AreaReading> ProductiveArea,
+        SuefLakeWetFaceGeometry.Reading WetGeometry,SuefLakeRiverReview.Reading RiverReview,
+        SuefLakeRiverRegimes.Reading Regimes);
+    public LakePreparation? ConservedLakes {get;}
     // Explicit opt-in experimental contract; no new default calibration.
     public sealed record AquaticCalibration(SuefRiverTransverseGeometry.Reference Dimensions,ulong CargoPerGaWidth);
     public AquaticCalibration? CalibratedAquatic {get;}
@@ -71,6 +78,39 @@ public sealed class SuefPreparedFaultWorld
         Sha256Hex=ComputeDigest();
     }
 
+    // Explicit, versioned alternate preparation. The immutable accepted
+    // planet is reused, not regenerated; never iterate the new balance
+    // as if it were a chronologically advancing flood simulation.
+    public SuefPreparedFaultWorld PrepareConservedLakes()
+    {
+        if(ConservedLakes is not null)throw new InvalidOperationException("Already prepared conserved lakes.");
+        return new(this);
+    }
+
+    private SuefPreparedFaultWorld(SuefPreparedFaultWorld prior)
+    {
+        Donor=prior.Donor;FaultsEnabled=prior.FaultsEnabled;CalibratedAquatic=prior.CalibratedAquatic;
+        Relief=prior.Relief;Geography=prior.Geography;GeometricTerrain=prior.GeometricTerrain;
+        SlopeLossMicro=prior.SlopeLossMicro;
+        SuefLakeFaceHypsometry.Comparison balance;
+        using(SuefPreparationProfiler.Measure("fault.lake_equilibrium"))
+            balance=SuefLakeFaceHypsometry.Compare(prior,expandWetlands:true);
+        Retention=balance.Consumers.Retention;Rivers=balance.Consumers.Rivers;Soil=balance.Consumers.Soil;
+        using(SuefPreparationProfiler.Measure("fault.lake_consumers"))
+        {
+            var areas=SuefGeometricProductiveArea.ReadCandidateArea(prior,balance);
+            var wet=SuefLakeWetFaceGeometry.Read(prior,balance);
+            var hydraulic=SuefLakeHydraulicReplay.Read(prior,balance);
+            var review=SuefLakeRiverReview.Read(prior,balance,hydraulic);
+            var regimes=SuefLakeRiverRegimes.Read(prior,balance,hydraulic,review);
+            WaterGeometry=SuefGeometricWater.ReadCandidateNominal(prior,balance,wet);
+            RiverGeometry=hydraulic.Rivers;RiverSections=hydraulic.Sections;
+            ConservedLakes=new(balance,areas,wet,review,regimes);
+        }
+        using(SuefPreparationProfiler.Measure("fault.digest"))
+            Sha256Hex=ComputeDigest();
+    }
+
     public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration=null)
     {
         ArgumentNullException.ThrowIfNull(donor);
@@ -93,7 +133,7 @@ public sealed class SuefPreparedFaultWorld
         // Bind the geometric recipe and fixed length reference, not
         // floating point diagnostic summaries. The actual integer slope-loss
         // fractions are signed below, alongside the existing inputs.
-        S(FormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
+        S(PhysicalFormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
         U(CalibratedAquatic is null?0UL:1UL);
         if(CalibratedAquatic is { } cal)
@@ -181,6 +221,29 @@ public sealed class SuefPreparedFaultWorld
         S(Rivers.Mouths.Count);
         foreach(var p in Rivers.Mouths.OrderBy(p=>p.Key))
         {S(p.Key);S(p.Value.Link);S(p.Value.TerminalRaw);S(p.Value.BranchRaw);U(p.Value.Lake?1UL:0UL);}
+        if(ConservedLakes is { } lakes)
+        {
+            // Bind the conserved ownership/stage and area budgets. Polygon
+            // coordinates and regime partitions are deterministic derived
+            // views of these signed inputs and the versioned physical recipe.
+            var modeled=lakes.Balance.Connectivity.Select(b=>b.Basin).OrderBy(b=>b).ToArray();
+            S(modeled.Length);foreach(int basin in modeled)S(basin);
+            var wet=lakes.Balance.Support.WetFaces;
+            S(wet.Count);
+            foreach(var p in wet.OrderBy(p=>p.Key.Cell.Value).ThenBy(p=>p.Key.Edge.Value).ThenBy(p=>p.Key.Quarter))
+            {
+                U(p.Key.Cell.Value);U(p.Key.Edge.Value);S(p.Key.Quarter);
+                S(p.Value.Basin);S(p.Value.LevelSumRaw);S(p.Value.AreaMicro);S(p.Value.StorageSumRaw);
+                var f=lakes.WetGeometry.Faces[p.Key];U(f.Frozen?1UL:0UL);
+                Section(f.Outer);Section(f.RadialStart);Section(f.RadialEnd);
+            }
+            S(lakes.WetGeometry.Contacts.Count);
+            foreach(var c in lakes.WetGeometry.Contacts.OrderBy(c=>c.Edge.Value).ThenBy(c=>c.Quarter).ThenBy(c=>c.First.Value))
+            {U(c.Edge.Value);S(c.Quarter);U(c.First.Value);U(c.Second.Value);Section(c.Cut);}
+            S(lakes.ProductiveArea.Count);
+            foreach(var a in lakes.ProductiveArea)
+            {S(a.WetMicro);S(a.DryMicro);S(a.CultivableMicro);S(a.DrySlopeLossMicro);}
+        }
         return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
     }
 }
