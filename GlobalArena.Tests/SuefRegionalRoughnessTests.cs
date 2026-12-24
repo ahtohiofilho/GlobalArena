@@ -401,6 +401,22 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Equal(1m-approach.ShoreFraction.Value,Assert.Single(SuefLakeRiverReview.Exposed(new[]{outward})).Start);
     }
 
+    [Fact]
+    public void RiverReliefProfilePreservesOriginalShouldersAndCalibratedDepth()
+    {
+        var reference=new SuefRiverTransverseGeometry.Reference(10_000,1_000,10_000);
+        var sample=SuefRiverTransverseGeometry.Measure(2,FoundationSpillNavigation.NavigationReferenceFlowRaw,
+            new(100_000,-10_000),new(100_000,20_000),reference);
+        var station=SuefRiverReliefChannel.FromSample(sample);
+        Assert.Equal((decimal)sample.FirstWidthMicro/sample.First.RunMicro,station.FirstShoulder);
+        Assert.Equal((decimal)sample.SecondWidthMicro/sample.Second.RunMicro,station.SecondShoulder);
+        Assert.Equal((decimal)sample.DepthMicro,decimal.Round(station.BedDropRaw-station.WaterDropRaw,0));
+        Assert.True(station.WaterDropRaw>0m);
+        Assert.Equal(1m,station.FirstWater);
+        Assert.InRange(station.SecondWater,0m,1m);
+        Assert.True(station.SecondWater<1m);
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {
@@ -413,7 +429,7 @@ public sealed class SuefRegionalRoughnessTests
         var legacy=candidate.Consumers.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)&&
             !modeled.Contains(r.Basin)).ToDictionary(r=>r.Cell,r=>r.Basin);
         var levels=candidate.Candidate.Basins.ToDictionary(r=>r.Basin,r=>r.Balance.LevelSumRaw);
-        int checkedWetCuts=0;
+        int checkedWetCuts=0,channels=0;
         Assert.Equal(visual.Reaches.Count,visual.Reaches.Select(r=>r.Edge).Distinct().Count());
         Assert.Equal(visual.Continuations,visual.Reaches.Count(r=>r.Continuation is not null));
         Assert.Equal(visual.EntirelyWet,visual.Reaches.Count(r=>r.Exposed.Count==0));
@@ -457,13 +473,37 @@ public sealed class SuefRegionalRoughnessTests
                         "Exposed river overlaps a certified positive-depth bank interval."));
                 }
             }
+            if(row.Channel is { } channelProfile)
+            {
+                channels++;
+                Assert.False(world.Relief.IsSplit(edge.Id));
+                Assert.Equal(edge.IncidentCellIds[0],channelProfile.First);
+                Assert.Equal(edge.IncidentCellIds[1],channelProfile.Second);
+                Assert.Equal(5,channelProfile.Stations.Count);
+                Assert.Equal(default(SuefRiverReliefChannel.Station),channelProfile.Stations[0]);
+                Assert.Equal(default(SuefRiverReliefChannel.Station),channelProfile.Stations[4]);
+                Assert.Equal(new SuefLakeRiverReview.Interval(0m,1m),Assert.Single(row.Exposed));
+                Assert.All(edge.IncidentCellIds,c=>Assert.All(Enumerable.Range(0,4),
+                    q=>Assert.False(candidate.Support.WetFaces.ContainsKey(new(c,row.Edge,q)))));
+                var section=replay.Sections!.Reaches[row.Link];
+                foreach(var sample in section.Samples)
+                {
+                    var station=channelProfile.Stations[sample.Index];
+                    Assert.Equal(SuefRiverReliefChannel.FromSample(sample),station);
+                    Assert.Equal((decimal)sample.DepthMicro,decimal.Round(station.BedDropRaw-station.WaterDropRaw,0));
+                    Assert.InRange(station.FirstShoulder,0m,1m);
+                    Assert.InRange(station.SecondShoulder,0m,1m);
+                    Assert.InRange(station.FirstWater,0m,1m);
+                    Assert.InRange(station.SecondWater,0m,1m);
+                }
+            }
             if(row.Continuation is { } terminal)
             {
                 Assert.Contains(terminal,replay.Terminals);
                 Assert.True(terminal.Approach.RequiresContinuation);
             }
         }
-        Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} wet_cuts_checked={checkedWetCuts} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
+        Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} wet_cuts_checked={checkedWetCuts} channels={channels} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
         var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var wet=candidate.Support.WetFaces;
         Assert.Equal(reaches.Count,replay.Rivers.Count);
