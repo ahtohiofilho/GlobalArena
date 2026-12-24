@@ -524,6 +524,23 @@ public partial class SuefLab
             var lakeReview=source.LakeMeshReview;
             if(lakeReview is not null&&(!source.GeographyReview||fault is null||source.Tiles.Count!=fault.Topology.Cells.Count))
                 throw new InvalidOperationException("Candidate lake mesh is restricted to locked full review.");
+            var scopedLake=source.ScopedLakeReview;
+            if(scopedLake is not null)
+            {
+                var disclosed=source.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
+                var banks=source.Tiles.SelectMany(t=>t.ReliefBanks.Select(b=>b.Edge.FineStrategicEdgeId))
+                    .GroupBy(e=>e).ToDictionary(g=>g.Key,g=>g.Count());
+                if(source.GeographyReview||fault is not null||lakeReview is not null||
+                    source.Rivers.Count!=0||source.Tiles.Any(t=>!t.State.KnownByScouts&&!t.State.UnitVisible&&!t.State.CommercialVisible)||
+                    scopedLake.Faces.Keys.Any(k=>!disclosed.Contains(k.Cell))||
+                    scopedLake.ModeledLakeTiles.Any(c=>!disclosed.Contains(c))||
+                    scopedLake.Rivers.Any(r=>!disclosed.Contains(r.Bank)||banks.GetValueOrDefault(r.Edge)!=2||
+                        r.WetSpans.Count!=0||(r.Continuation is { } m&&!disclosed.Contains(m.Receiver))))
+                    throw new InvalidOperationException("Candidate lake payload exceeds disclosed scope.");
+            }
+            var candidateFaces=lakeReview?.Geometry.Faces??scopedLake?.Faces;
+            var candidateLakeTiles=lakeReview?.ModeledLakeTiles??scopedLake?.ModeledLakeTiles;
+            var candidateRivers=lakeReview?.RiverReview.Reaches??scopedLake?.Rivers;
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
                 _faultWalls=SuefFaultWallGeometry.Build(fault.Topology,fault.Geometry,fault.Relief).ToDictionary(w=>w.Edge);
@@ -599,8 +616,9 @@ public partial class SuefLab
                 if(bankRelief)
                 {
                     var cid=t.Tile.FineStrategicCellId;
-                    bool sharedLake=lakeReview is not null&&!fault!.Geography.Ocean.Contains(cid)&&
-                        (!water||lakeReview.ModeledLakeTiles.Contains(cid));
+                    bool sharedLake=candidateFaces is not null&&
+                        (fault is null||!fault.Geography.Ocean.Contains(cid))&&
+                        (!water||candidateLakeTiles!.Contains(cid));
                     var bedTop=Position(row.Center,(Center(row.Tile)-sea)/1_000_000f);
                     // Frozen aquatic tiles share their frozen state with
                     // the exposed ground. Snow is an opaque terrestrial
@@ -678,9 +696,9 @@ public partial class SuefLab
                         ownCorners[u]=Point(0,p.At(0));ownCorners[v]=Point(1,p.At(4));
                         Outline(u,ownCorners[u]);Outline(v,ownCorners[v]);
                         SuefRetainedLakeFringe.LakeStage? Fringe(int q)=>
-                            !water&&scopedRelief is not null&&scopedRelief.LakeFringe.TryGetValue(new(cid,eid,q),out var stage)?stage:null;
+                            !sharedLake&&!water&&scopedRelief is not null&&scopedRelief.LakeFringe.TryGetValue(new(cid,eid,q),out var stage)?stage:null;
                         SuefLakeWetFaceGeometry.Face? CandidateFace(int q)=>
-                            sharedLake&&lakeReview!.Geometry.Faces.TryGetValue(new(cid,eid,q),out var face)?face:null;
+                            sharedLake&&candidateFaces!.TryGetValue(new(cid,eid,q),out var face)?face:null;
                         if(water)
                         {
                             var left=ownCorners[u];var right=ownCorners[v];
@@ -906,11 +924,11 @@ public partial class SuefLab
                 var mouthRows=local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId);
                 var submittedMouths=new List<int>();
                 var submittedMouthEdges=new List<StrategicEdgeId>();
-                if(lakeReview is not null)
+                if(candidateRivers is not null)
                 {
                     var localEdges=localIds.SelectMany(Edges).ToHashSet();
                     var submitted=new List<int>();
-                    foreach(var reach in lakeReview.RiverReview.Reaches)
+                    foreach(var reach in candidateRivers)
                     {
                         var eid=reach.Edge;
                         if(!localEdges.Contains(eid)||!localIds.Contains(reach.Bank))continue;
