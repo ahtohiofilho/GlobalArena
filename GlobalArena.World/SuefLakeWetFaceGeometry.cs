@@ -60,6 +60,11 @@ public static class SuefLakeWetFaceGeometry
         long sea=checked(2L*world.Geography.SeaLevelRaw);
         var faces=new Dictionary<SuefRetainedLakeFringe.LakeFace,Face>();
         var contacts=new List<Contact>();
+        var owners=world.Geography.Basins.Basins.SelectMany(b=>b.Nodes.Select(n=>(Node:n,Basin:b.Id)))
+            .ToDictionary(x=>x.Node,x=>x.Basin);
+        bool Owns(StrategicCellId cell,StrategicVertexId vertex,int basin)=>
+            world.Geography.Graph.CornerNodes!.TryGetValue((vertex,cell),out int node)&&
+            owners.TryGetValue(node,out int owner)&&owner==basin;
         long? reference=world.CalibratedAquatic?.Dimensions.NavigationDepthMicro;
         SuefGeometricWater.Section Cut(long width,long a,long b,long c,long d)=>reference is { } r?
             SuefGeometricWater.MeasureEffective(width,a,b,c,d,r):SuefGeometricWater.Measure(width,a,b,c,d);
@@ -86,6 +91,7 @@ public static class SuefLakeWetFaceGeometry
             {
                 if(other.Value<=k.Cell.Value||!wet.TryGetValue(k with {Cell=other},out var far)||
                     far.Basin!=row.Basin||far.LevelSumRaw!=level)continue;
+                if(!edge.IncidentVertexIds.All(vtx=>Owns(k.Cell,vtx,row.Basin)&&Owns(other,vtx,row.Basin)))continue;
                 var opposite=relief.Bank(k.Edge,other);
                 long f0=checked(level-2L*opposite.At(q)),f1=checked(level-2L*opposite.At(q+1));
                 // Strict positive-length overlap on the two actual banks.
