@@ -1423,8 +1423,8 @@ public partial class SuefLab
                             if(!localIds.Contains(bank.Cell))continue;
                             float Width(decimal f)
                             {
-                                int q=Math.Min(3,(int)(f*4m));
-                                return (float)(bank.Fractions[q]+(bank.Fractions[q+1]-bank.Fractions[q])*(f*4m-q));
+                                int i=Math.Min(3,(int)(f*4m));
+                                return (float)(bank.Fractions[i]+(bank.Fractions[i+1]-bank.Fractions[i])*(f*4m-i));
                             }
                             var p=BankPoint(reach.Edge,bank.Cell,a);var q=BankPoint(reach.Edge,bank.Cell,b);
                             var c=BankCenter(bank.Cell);
@@ -1456,7 +1456,8 @@ public partial class SuefLab
                             var crossing=SuefRiverReliefChannel.ApproachCrossing(o.Y,c.Y,e.Y,stage,cap*4d);
                             var q=o+(c-o)*(float)crossing.Radial+(e-o)*(float)crossing.Lateral;
                             if(p.Y<=stage)q=p;else q.Y=stage;
-                            Patch(new[]{o,p,q,r},stage);
+                            float cut=Mathf.Max(stage,WetPlane(body,edge,atStart?0:3)??stage);
+                            Patch(new[]{o,p,q,r},cut);
                         }
                     }
                     void Stroke(Vector3 a,Vector3 b)
