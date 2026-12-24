@@ -72,10 +72,10 @@ public static class TacticalIndependentScaleGenerator
 
     // Exact audit reference: switch only the candidate lookup, never
     // the seed, kernel or floating-point accumulation order.
-    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier,bool diverseSummits=false)
-        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed,diverseSummits:diverseSummits);
+    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier,bool diverseSummits=false,bool geologicalHistory=false)
+        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed,diverseSummits:diverseSummits,geologicalHistory:geologicalHistory);
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false,bool geologicalHistory=false)
     {
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
@@ -85,6 +85,9 @@ public static class TacticalIndependentScaleGenerator
         ulong state = seed ^ 0xD1B54A32D192ED03UL;
         var impulses = new List<(double X, double Y, double Z, double Radius, double CosRadius, double Amplitude, int Band, int Phase)>();
         var summitStyles=new List<(int Kind,SphericalPoint3 Across)>();
+        var history=new List<(SuefGeologicalHistory.Era Era,SphericalPoint3 Across,double AspectSquared)>();
+        ulong historyDomain=seed^0x5E3D23A1B70F9C61UL;
+        ulong historyOrientation=seed^0xDE2517C09B68FA43UL;
         // Independent domain: changing summit shapes cannot move or
         // redraw the original uplift/subsidence impulses.
         ulong summitState=seed^0x8F4A7C159E3779B9UL;
@@ -105,6 +108,23 @@ public static class TacticalIndependentScaleGenerator
                 double sign = Next(ref state) < (band == 0 ? 0.50 : 0.50) ? -1.0 : 1.0;
                 var amplitude = weight * sign * (0.35 + 0.65 * Next(ref state));
                 if(diffuseDepressions)(amplitude,radius)=SuefDepressionProfile.Distribute(amplitude,radius);
+                if(geologicalHistory)
+                {
+                    var era=SuefGeologicalHistory.EraAt(historyDomain,impulses.Count);
+                    (amplitude,radius)=SuefGeologicalHistory.Weather(amplitude,radius,era);
+                    SphericalPoint3 across=default;double aspect=1d;
+                    if(band>0&&amplitude>0&&era!=SuefGeologicalHistory.Era.Ancient)
+                    {
+                        double angle=2*Math.PI*Next(ref historyOrientation);
+                        double ca=Math.Cos(angle),sa=Math.Sin(angle);
+                        double cl=Math.Cos(longitude),sl=Math.Sin(longitude);
+                        across=new(-sl*ca-z*cl*sa,cl*ca-z*sl*sa,planar*sa);
+                        // Recent folds span a range from radial to 2:1.
+                        // Intermediate folds have partially relaxed.
+                        aspect=1d+Next(ref historyOrientation)/(1d+(int)era);
+                    }
+                    history.Add((era,across,aspect*aspect));
+                }
                 int phase = 0; // one-pass candidate only
                 impulses.Add((planar * Math.Cos(longitude), planar * Math.Sin(longitude), z,
                     radius, Math.Cos(radius), amplitude, band, phase));
@@ -133,6 +153,7 @@ public static class TacticalIndependentScaleGenerator
         static int Slab(double z)=>Math.Clamp((int)((z+1.0)*(slabs/2.0)),0,slabs-1);
         var all=impulses.ToArray();
         var styles=summitStyles.ToArray();
+        var aged=history.ToArray();
         int[] full=Enumerable.Range(0,all.Length).ToArray();
         int[][]? index=null;
         if(useSupportIndex)
@@ -174,7 +195,21 @@ public static class TacticalIndependentScaleGenerator
                 {
                     if (dot <= impulse.CosRadius) continue;
                     double ratio = Math.Acos(dot) / impulse.Radius;
-                    if(diverseSummits&&styles[i].Kind!=0)
+                    if(geologicalHistory)
+                    {
+                        var age=aged[i];
+                        if(age.AspectSquared>1d)
+                        {
+                            double tangent=1d-dot*dot;
+                            if(tangent>0d)
+                            {
+                                double across=p.X*age.Across.X+p.Y*age.Across.Y+p.Z*age.Across.Z;
+                                ratio*=Math.Sqrt(1d+(age.AspectSquared-1d)*Math.Clamp(across*across/tangent,0d,1d));
+                            }
+                        }
+                        kernel=SuefGeologicalHistory.Kernel(ratio,age.Era,impulse.Amplitude>0d);
+                    }
+                    else if(diverseSummits&&styles[i].Kind!=0)
                     {
                         var style=styles[i];
                         if(style.Kind==2)
