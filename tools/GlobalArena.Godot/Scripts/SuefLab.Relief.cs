@@ -233,7 +233,7 @@ public partial class SuefLab
         internal int SubmittedRiverChannelBanks=>_riverChannels.Count;
         private readonly Dictionary<StrategicVertexId,(StrategicCellId Body,decimal Stage)> _riverShoreJoins=new();
         private readonly Dictionary<(StrategicVertexId Vertex,StrategicCellId Cell,StrategicEdgeId Edge),
-            (int Start,int Count,Vector3 Axis,Vector3 Bed,Vector3 Wet)> _riverShoreFaces=new();
+            (int Start,int Count,Vector3 Bed,Vector3 Axis,Vector3 Wet)> _riverShoreFaces=new();
         internal int VerifyRiverShoreJoins()
         {
             if(_riverShoreJoins.Count==0)return 0;
@@ -1039,12 +1039,12 @@ public partial class SuefLab
                                 int count=_faces.Count-patchStart;
                                 if(fs[j]==0d&&joinU)
                                 {
-                                    if(shoreA)_riverShoreFaces.Add((u,cid,eid),(patchStart,count,baseA,axisA,wetA));
+                                    if(shoreA)_riverShoreFaces.Add((u,cid,eid),(Start:patchStart,Count:count,Bed:baseA,Axis:axisA,Wet:wetA));
                                     else _riverJunctionFaces.Add((u,cid,eid),(patchStart,count,baseA,axisA,wetA));
                                 }
                                 if(fs[j+1]==1d&&joinV)
                                 {
-                                    if(shoreB)_riverShoreFaces.Add((v,cid,eid),(patchStart,count,baseB,axisB,wetB));
+                                    if(shoreB)_riverShoreFaces.Add((v,cid,eid),(Start:patchStart,Count:count,Bed:baseB,Axis:axisB,Wet:wetB));
                                     else _riverJunctionFaces.Add((v,cid,eid),(patchStart,count,baseB,axisB,wetB));
                                 }
                                 // Ordinary dry channels have no original
