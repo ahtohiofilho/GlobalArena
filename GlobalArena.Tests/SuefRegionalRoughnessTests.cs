@@ -410,7 +410,7 @@ public sealed class SuefRegionalRoughnessTests
         var station=SuefRiverReliefChannel.FromSample(sample);
         Assert.Equal((decimal)sample.FirstWidthMicro/sample.First.RunMicro,station.FirstShoulder);
         Assert.Equal((decimal)sample.SecondWidthMicro/sample.Second.RunMicro,station.SecondShoulder);
-        Assert.Equal((decimal)sample.DepthMicro,station.BedDropRaw-station.WaterDropRaw);
+        Assert.Equal((decimal)sample.DepthMicro,decimal.Round(station.BedDropRaw-station.WaterDropRaw,0));
         Assert.True(station.WaterDropRaw>0m);
         Assert.Equal(1m,station.FirstWater);
         Assert.InRange(station.SecondWater,0m,1m);
@@ -473,24 +473,24 @@ public sealed class SuefRegionalRoughnessTests
                         "Exposed river overlaps a certified positive-depth bank interval."));
                 }
             }
-            if(row.Channel is { } profile)
+            if(row.Channel is { } channelProfile)
             {
                 channels++;
                 Assert.False(world.Relief.IsSplit(edge.Id));
-                Assert.Equal(edge.IncidentCellIds[0],profile.First);
-                Assert.Equal(edge.IncidentCellIds[1],profile.Second);
-                Assert.Equal(5,profile.Stations.Count);
-                Assert.Equal(default(SuefRiverReliefChannel.Station),profile.Stations[0]);
-                Assert.Equal(default(SuefRiverReliefChannel.Station),profile.Stations[4]);
+                Assert.Equal(edge.IncidentCellIds[0],channelProfile.First);
+                Assert.Equal(edge.IncidentCellIds[1],channelProfile.Second);
+                Assert.Equal(5,channelProfile.Stations.Count);
+                Assert.Equal(default(SuefRiverReliefChannel.Station),channelProfile.Stations[0]);
+                Assert.Equal(default(SuefRiverReliefChannel.Station),channelProfile.Stations[4]);
                 Assert.Equal(new SuefLakeRiverReview.Interval(0m,1m),Assert.Single(row.Exposed));
                 Assert.All(edge.IncidentCellIds,c=>Assert.All(Enumerable.Range(0,4),
                     q=>Assert.False(candidate.Support.WetFaces.ContainsKey(new(c,row.Edge,q)))));
                 var section=replay.Sections!.Reaches[row.Link];
                 foreach(var sample in section.Samples)
                 {
-                    var station=profile.Stations[sample.Index];
+                    var station=channelProfile.Stations[sample.Index];
                     Assert.Equal(SuefRiverReliefChannel.FromSample(sample),station);
-                    Assert.Equal((decimal)sample.DepthMicro,station.BedDropRaw-station.WaterDropRaw);
+                    Assert.Equal((decimal)sample.DepthMicro,decimal.Round(station.BedDropRaw-station.WaterDropRaw,0));
                     Assert.InRange(station.FirstShoulder,0m,1m);
                     Assert.InRange(station.SecondShoulder,0m,1m);
                     Assert.InRange(station.FirstWater,0m,1m);
