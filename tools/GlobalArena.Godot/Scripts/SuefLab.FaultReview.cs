@@ -338,15 +338,34 @@ public partial class SuefLab
                 nav.SetCenter(V(prepared.Geometry.GetCell(witness.Key.Cell).Center),NorthAxis);
                 ScopedFrame(lakeMap);
                 int triangles=renderer.VerifyCandidateLakeFace(witness.Key,witness.Value);
-                if(renderer.SubmittedCandidateLakeFaces==0||renderer.SubmittedMouthLinks.Count!=0||
-                    renderer.SubmittedMouthEdges.Count!=0)
-                    throw new InvalidOperationException("Candidate lake review mixed accepted rivers or lost geometry.");
+                if(renderer.SubmittedCandidateLakeFaces==0)
+                    throw new InvalidOperationException("Candidate lake review lost geometry.");
                 witnessed++;
                 GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={renderer.SubmittedCandidateLakeFaces}");
             }
             if(witnessed==0)throw new InvalidOperationException("No candidate wet land witness.");
+            var riverReview=lakeMap.LakeMeshReview.RiverReview;
+            var riverWitness=riverReview.Reaches.FirstOrDefault(r=>r.Exposed.Count>0&&
+                !(r.Exposed.Count==1&&r.Exposed[0].Start==0m&&r.Exposed[0].End==1m))
+                ??riverReview.Reaches.First(r=>r.Exposed.Count>0);
+            nav.SetCenter(V(prepared.Geometry.GetCell(riverWitness.Bank).Center),NorthAxis);
+            ScopedFrame(lakeMap);
+            if(!renderer.SubmittedCandidateRiverLinks.Contains(riverWitness.Link)||
+                renderer.SubmittedCandidateRiverSegments==0||
+                renderer.FaultRiverLines.Length!=2*renderer.SubmittedCandidateRiverSegments)
+                throw new InvalidOperationException("Exposed candidate river was not submitted.");
+            GD.Print($"GA_SUEF_CANDIDATE_RIVER_REVIEW link={riverWitness.Link} intervals={riverWitness.Exposed.Count} segments={renderer.SubmittedCandidateRiverSegments} partial={riverReview.Partial} entirely_wet={riverReview.EntirelyWet}");
+            var mouthWitness=riverReview.Reaches.FirstOrDefault(r=>r.Continuation is not null);
+            if(mouthWitness?.Continuation is { } candidateMouth)
+            {
+                nav.SetCenter(V(prepared.Geometry.GetCell(candidateMouth.Receiver).Center),NorthAxis);
+                ScopedFrame(lakeMap);
+                if(!renderer.SubmittedMouthLinks.Contains(mouthWitness.Link))
+                    throw new InvalidOperationException("Candidate shoreline continuation was not submitted.");
+                GD.Print($"GA_SUEF_CANDIDATE_RIVER_MOUTH link={mouthWitness.Link} receiver={candidateMouth.Receiver.Value} shore={candidateMouth.Approach.ShoreFraction}");
+            }
             ReliefPresentation();
-            if(renderer.SubmittedCandidateLakeFaces!=0||!ReferenceEquals(DisplayMap,on)||
+            if(renderer.SubmittedCandidateLakeFaces!=0||renderer.SubmittedCandidateRiverSegments!=0||!ReferenceEquals(DisplayMap,on)||
                 _player.CaptureContinuation().OpeningHash!=before)
                 throw new InvalidOperationException("Candidate lake review did not restore accepted state.");
             GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH_PASS phases={witnessed} restored=true authority=true");
