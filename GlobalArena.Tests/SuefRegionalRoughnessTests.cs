@@ -455,7 +455,7 @@ public sealed class SuefRegionalRoughnessTests
         var shore=result[body.Cell];
         Assert.Equal(.3m,shore.Shoulder); // original shore at .2, plus local radius
         Assert.Equal(1m,shore.WaterFraction);
-        Assert.Equal(400m,shore.WaterDropRaw);
+        Assert.Equal(200m,shore.WaterDropRaw); // nominal boundary uses ordinary bank clearance
         foreach(var row in result.Values)
         {
             Assert.Equal(shore.WaterDropRaw,row.WaterDropRaw);
@@ -481,8 +481,29 @@ public sealed class SuefRegionalRoughnessTests
             Assert.True(nearLevel[b.Cell].WaterFraction>0m);
         }
         Assert.Equal(1m,nearLevel[dry[0].Cell].WaterFraction);
+        foreach(var bank in dry)
+        {
+            Assert.Equal(result[bank.Cell],nearLevel[bank.Cell]);
+            Assert.Equal(result[bank.Cell],submerged[bank.Cell]);
+        }
         var reversed=SuefRiverReliefChannel.JoinShore(dry.Reverse().ToArray(),body,1000,600m,300m);
         Assert.Equal(result.OrderBy(p=>p.Key.Value).ToArray(),reversed.OrderBy(p=>p.Key.Value).ToArray());
+    }
+
+    [Theory]
+    [InlineData(100d,-100d,100d,0d,.1d,.5d,.1d)]
+    [InlineData(100d,-10d,100d,0d,.2d,100d/110d,.2d*(1d-100d/110d))]
+    [InlineData(100d,-100d,-100d,0d,.75d,0d,.75d)]
+    public void PhysicalShoreApproachPreservesLateralOffsetWithinOriginalFan(
+        double corner,double center,double outer,double level,double cap,double expectedRadial,double expectedLateral)
+    {
+        var q=SuefRiverReliefChannel.ApproachCrossing(corner,center,outer,level,cap);
+        Assert.Equal(expectedRadial,q.Radial,12);
+        Assert.Equal(expectedLateral,q.Lateral,12);
+        Assert.True(q.Lateral>0d&&q.Radial>=0d&&q.Radial+q.Lateral<=1d);
+        double height=corner+(center-corner)*q.Radial+(outer-corner)*q.Lateral;
+        if(q.Radial>0d)Assert.Equal(level,height,10);
+        else Assert.True(height<=level);
     }
 
     [Theory]
