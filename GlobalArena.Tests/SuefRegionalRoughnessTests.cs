@@ -449,6 +449,7 @@ public sealed class SuefRegionalRoughnessTests
         var wetGeometry=SuefLakeWetFaceGeometry.Read(world,candidate);
         var navigation=SuefLakeNavigationDomain.Read(world,candidate,regimes,wetGeometry);
         AuditLakeFaceNetwork(world,candidate,wetGeometry,navigation,arm,seed,model);
+        AuditNominalWaterProjection(world,candidate,wetGeometry,arm,seed,model);
         Assert.Equal(regimes.Reaches.Count,navigation.Reaches.Count);
         var calibration=world.CalibratedAquatic;
         foreach(var row in navigation.Reaches)
@@ -547,6 +548,79 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Contains(wet,p=>p.Key.Cell==contact.Bank&&p.Key.Edge==contact.Edge&&p.Value.Basin==contact.Basin);
         }
         Console.WriteLine($"GA_LAKE_HYDRAULIC_REPLAY seed={seed} model={model} arm={arm} rivers={replay.Rivers.Count} sections={replay.Sections?.Reaches.Count??0} unsupported={replay.Sections?.UnsupportedLinks.Count??0} terminals={replay.Terminals.Count} ocean={replay.Terminals.Count(t=>t.Ocean)} lake={replay.Terminals.Count(t=>!t.Ocean)} land_receivers={replay.Terminals.Count(t=>t.NominalLand)} continued={replay.Terminals.Count(t=>t.Approach.RequiresContinuation)} missing={replay.MissingReceiver} ambiguous={replay.AmbiguousReceiver} dry={replay.NoPositiveWater} inland_bank_contacts={replay.InlandBankContacts.Count} replay_ms={clock.ElapsedMilliseconds}");
+    }
+
+    private static void AuditNominalWaterProjection(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,SuefLakeWetFaceGeometry.Reading wet,
+        string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var projected=SuefGeometricWater.ReadCandidateNominal(world,candidate,wet);
+        var modeled=candidate.Connectivity.Select(b=>b.Basin).ToHashSet();
+        var owners=candidate.Consumers.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)&&
+            modeled.Contains(r.Basin)).ToDictionary(r=>r.Cell,r=>r.Basin);
+        var support=candidate.Support.WetFaces;
+        var certificates=wet.Contacts.ToDictionary(c=>(c.Edge,c.Quarter));
+        var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
+        var transit=new SuefInteriorWaterTransit(projected,world.CalibratedAquatic!.CargoPerGaWidth);
+        int reused=0,nominal=0,zeroFaces=0,comparisons=0,passages=0,changedBorders=0;
+        var direct=projected.Borders.Values.Where(b=>b.DirectPassage&&b.Wet.EffectiveWidthPico>0)
+            .SelectMany(b=>new[]{(Cell:b.First,Border:b),(Cell:b.Second,Border:b)}).ToLookup(p=>p.Cell,p=>p.Border);
+        foreach(var tile in projected.Tiles.Values)
+        {
+            var surface=SuefTerrainClassifier.Surface(candidate.Consumers.Soil[checked((int)tile.Cell.Value-1)].Terrain);
+            Assert.NotEqual(FoundationFineSurfaceKind.Land,surface);
+            if(world.WaterGeometry.Tiles.TryGetValue(tile.Cell,out var prior)&&ReferenceEquals(prior,tile))reused++;
+            if(world.Geography.Ocean.Contains(tile.Cell))Assert.Same(world.WaterGeometry.Tiles[tile.Cell],tile);
+            if(!owners.TryGetValue(tile.Cell,out int basin))continue;
+            nominal++;Assert.Equal(stages[basin],tile.LevelSumRaw);
+            Assert.Equal(world.Topology.Cells[checked((int)tile.Cell.Value-1)].IncidentEdgeIds.Count*4,tile.Faces.Count);
+            Assert.Equal(tile.Faces.Count,tile.Seams.Count);
+            foreach(var f in tile.Faces)
+            {
+                var key=new SuefRetainedLakeFringe.LakeFace(tile.Cell,f.Edge,f.Quarter);
+                if(wet.Faces.TryGetValue(key,out var face)&&support[key].Basin==basin&&(!tile.Open||!face.Frozen))
+                    Assert.Equal(face.Outer,f.Outer);
+                else {Assert.Equal(0L,f.Outer.EffectiveWidthPico);zeroFaces++;}
+            }
+            var borders=direct[tile.Cell].OrderBy(b=>b.Edge.Value).ToArray();
+            StrategicCellId Other(SuefGeometricWater.Border b)=>b.First==tile.Cell?b.Second:b.First;
+            for(int i=0;i<borders.Length;i++)for(int j=i+1;j<borders.Length;j++)
+            {
+                var a=borders[i];var b=borders[j];
+                bool reachable=transit.CanPass(Other(a),tile.Cell,Other(b));
+                Assert.Equal(reachable,transit.CanPass(Other(b),tile.Cell,Other(a)));
+                comparisons++;if(reachable)passages++;
+                // Local max flow uses only the same masked cuts, with
+                // no global all-pairs route computation.
+                var quote=transit.Quote(Other(a),tile.Cell,Other(b));
+                Assert.Equal(reachable,quote is not null);
+                if(quote is { } q)
+                {
+                    Assert.InRange(q.Geometry.WidthQuanta,1L,Math.Min(a.Wet.EffectiveWidthPico!.Value,b.Wet.EffectiveWidthPico!.Value));
+                    Assert.Equal(q.Geometry.WidthQuanta,q.Geometry.Channels.Sum(c=>c.WidthQuanta));
+                }
+            }
+        }
+        foreach(var border in projected.Borders.Values)
+        {
+            if(world.Geography.Ocean.Contains(border.First)&&world.Geography.Ocean.Contains(border.Second))
+                Assert.Same(world.WaterGeometry.Borders[border.Edge],border);
+            if(!owners.ContainsKey(border.First)&&!owners.ContainsKey(border.Second))continue;
+            if(!world.WaterGeometry.Borders.TryGetValue(border.Edge,out var prior)||prior.Wet!=border.Wet||
+                prior.DirectPassage!=border.DirectPassage)changedBorders++;
+            for(int q=0;q<4;q++)
+            {
+                if(owners.TryGetValue(border.First,out int a)&&owners.TryGetValue(border.Second,out int b)&&a==b&&
+                    certificates.TryGetValue((border.Edge,q),out var c)&&
+                    support[new(border.First,border.Edge,q)].Basin==a&&
+                    (!projected.Tiles[border.First].Open||!wet.Faces[new(border.First,border.Edge,q)].Frozen)&&
+                    (!projected.Tiles[border.Second].Open||!wet.Faces[new(border.Second,border.Edge,q)].Frozen))
+                    Assert.Equal(c.Cut,border.Quarters[q]);
+                else Assert.Equal(0L,border.Quarters[q].EffectiveWidthPico);
+            }
+        }
+        Console.WriteLine($"GA_LAKE_NOMINAL_WATER seed={seed} model={model} arm={arm} nominal_tiles={nominal} reused_tiles={reused} excluded_faces={zeroFaces} changed_borders={changedBorders} local_pairs={comparisons} connected_pairs={passages} projection_ms={clock.ElapsedMilliseconds}");
     }
 
     private static void AuditLakeFaceNetwork(SuefPreparedFaultWorld world,
