@@ -279,6 +279,26 @@ public static class SuefGeometricWater
         SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
         SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
         long? depthReferenceMicro,bool optimize)
+        =>ReadCore(topology,geometry,relief,geography,retention,soil,depthReferenceMicro,optimize);
+
+    // Detached nominal-water projection. Preserve existing ocean geometry
+    // and canonical full fan indices; no land tile becomes a water location.
+    public static Reading ReadCandidateNominal(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,SuefLakeWetFaceGeometry.Reading wet)
+    {
+        var modeled=candidate.Connectivity.Select(b=>b.Basin).ToHashSet();
+        var cells=candidate.Consumers.Retention.Retained.Where(r=>
+            SuefRetentionTopologyAudit.IsLake(r.Terrain)&&modeled.Contains(r.Basin)).Select(r=>r.Cell).ToHashSet();
+        return ReadCore(world.Topology,world.Geometry,world.Relief,world.Geography,
+            candidate.Consumers.Retention,candidate.Consumers.Soil,
+            world.CalibratedAquatic?.Dimensions.NavigationDepthMicro,true,world.WaterGeometry,cells,wet);
+    }
+
+    private static Reading ReadCore(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
+        SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
+        long? depthReferenceMicro,bool optimize,Reading? accepted=null,
+        IReadOnlySet<StrategicCellId>? modeled=null,SuefLakeWetFaceGeometry.Reading? wet=null)
     {
         if(depthReferenceMicro.HasValue&&depthReferenceMicro.Value<=0)throw new ArgumentOutOfRangeException(nameof(depthReferenceMicro));
         Section Cut(long length,long a0,long a1,long b0,long b1)=>
@@ -288,6 +308,10 @@ public static class SuefGeometricWater
         var levels=retention.Balance.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var tiles=new Dictionary<StrategicCellId,Tile>();
         var borders=new Dictionary<StrategicEdgeId,Border>();
+        bool Modeled(StrategicCellId cell)=>modeled?.Contains(cell)==true;
+        var certified=wet?.Contacts.ToDictionary(c=>(c.Edge,c.Quarter),c=>c.Cut);
+        var zero=new Section(0,0,0){EffectiveWidthMicro=depthReferenceMicro.HasValue?0L:null,
+            EffectiveWidthPico=depthReferenceMicro.HasValue?0L:null};
         int I(ulong id)=>checked((int)id-1);
         var widths=new Dictionary<StrategicEdgeId,long>();
         long Width(StrategicEdgeId id)
@@ -311,6 +335,10 @@ public static class SuefGeometricWater
             var terrain=soil[I(c.Id.Value)].Terrain;
             if(terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater))continue;
             long level=geography.Ocean.Contains(c.Id)?checked(2L*geography.SeaLevelRaw):levels[lakes[c.Id].Basin];
+            bool open=terrain==SuefTerrainKind.OpenWater;
+            if(accepted is not null&&!Modeled(c.Id)&&accepted.Tiles.TryGetValue(c.Id,out var unchanged)&&
+                unchanged.LevelSumRaw==level&&unchanged.Open==open)
+            {tiles.Add(c.Id,unchanged);continue;}
             long centerDepth=checked(level-2L*relief.Center(c.Id));
             var faces=new List<Face>();var seams=new List<Seam>();
             var endpoints=new Dictionary<(ulong Vertex,ulong Edge,int Sample),(int Face,Section Cut)>();
@@ -320,12 +348,12 @@ public static class SuefGeometricWater
                 var a=geometry.GetVertex(u).Position;var b=geometry.GetVertex(v).Position;
                 var center=geometry.GetCell(c.Id).Center;var bank=relief.Bank(eid,c.Id);
                 var depth=Enumerable.Range(0,5).Select(i=>checked(level-2L*bank.At(i))).ToArray();
-                var cuts=Enumerable.Range(0,5).Select(i=>OwnCut(
+                var cuts=Modeled(c.Id)?Array.Empty<Section>():Enumerable.Range(0,5).Select(i=>OwnCut(
                     SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i])).ToArray();
                 (ulong,ulong,int) Key(int i)=>i==0?(u.Value,0UL,0):i==4?(v.Value,0UL,0):(0UL,eid.Value,i);
                 Tile? sharedTile=null;int sharedStart=0;
                 var other=e.IncidentCellIds[0]==c.Id?e.IncidentCellIds[1]:e.IncidentCellIds[0];
-                if(optimize&&!relief.IsSplit(eid)&&tiles.TryGetValue(other,out var previous)&&previous.LevelSumRaw==level)
+                if(optimize&&!Modeled(c.Id)&&!Modeled(other)&&!relief.IsSplit(eid)&&tiles.TryGetValue(other,out var previous)&&previous.LevelSumRaw==level)
                 {
                     sharedTile=previous;sharedStart=FirstQuarter(previous,eid);
                 }
@@ -334,25 +362,30 @@ public static class SuefGeometricWater
                     int index=faces.Count;
                     // Same physical quarter, same five bank samples and
                     // same water datum: the integral is exactly identical.
-                    var outer=sharedTile is null?OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1]):
+                    SuefLakeWetFaceGeometry.Face? admitted=null;
+                    if(Modeled(c.Id)&&wet!.Faces.TryGetValue(new(c.Id,eid,q),out var face))
+                        admitted=face;
+                    var outer=Modeled(c.Id)?admitted?.Outer??zero:
+                        sharedTile is null?OwnCut(QuarterWidth(eid,q),depth[q],depth[q+1]):
                         sharedTile.Faces[sharedStart+q].Outer;
                     faces.Add(new(index,eid,q,outer));
                     void Link(int i)
                     {
+                        var radial=Modeled(c.Id)?(i==q?admitted?.RadialStart:admitted?.RadialEnd)??zero:cuts[i];
                         if(endpoints.Remove(Key(i),out var old))
                         {
                             // Same physical ray at a shared corner, with
                             // no communication through an isolated wet point.
-                            var cut=new Section(Math.Min(old.Cut.WidthMicro,cuts[i].WidthMicro),
-                                Math.Min(old.Cut.MaximumDepthSumRaw,cuts[i].MaximumDepthSumRaw),
-                                Math.Min(old.Cut.AreaMicro,cuts[i].AreaMicro))
+                            var cut=new Section(Math.Min(old.Cut.WidthMicro,radial.WidthMicro),
+                                Math.Min(old.Cut.MaximumDepthSumRaw,radial.MaximumDepthSumRaw),
+                                Math.Min(old.Cut.AreaMicro,radial.AreaMicro))
                             {EffectiveWidthMicro=depthReferenceMicro.HasValue?
-                                Math.Min(old.Cut.EffectiveWidthMicro!.Value,cuts[i].EffectiveWidthMicro!.Value):null,
+                                Math.Min(old.Cut.EffectiveWidthMicro!.Value,radial.EffectiveWidthMicro!.Value):null,
                                 EffectiveWidthPico=depthReferenceMicro.HasValue?
-                                    Math.Min(old.Cut.EffectiveWidthPico!.Value,cuts[i].EffectiveWidthPico!.Value):null};
+                                    Math.Min(old.Cut.EffectiveWidthPico!.Value,radial.EffectiveWidthPico!.Value):null};
                             seams.Add(new(old.Face,index,cut));
                         }
-                        else endpoints.Add(Key(i),(index,cuts[i]));
+                        else endpoints.Add(Key(i),(index,radial));
                     }
                     Link(q);Link(q+1);
                 }
@@ -364,10 +397,22 @@ public static class SuefGeometricWater
         {
             var a=e.IncidentCellIds[0];var b=e.IncidentCellIds[1];
             if(!tiles.TryGetValue(a,out var ta)||!tiles.TryGetValue(b,out var tb))continue;
+            if(accepted is not null&&!Modeled(a)&&!Modeled(b)&&
+                accepted.Tiles.TryGetValue(a,out var oldA)&&ReferenceEquals(oldA,ta)&&
+                accepted.Tiles.TryGetValue(b,out var oldB)&&ReferenceEquals(oldB,tb)&&
+                accepted.Borders.TryGetValue(e.Id,out var oldBorder))
+            {borders.Add(e.Id,oldBorder);continue;}
             var pa=relief.Bank(e.Id,a);var pb=relief.Bank(e.Id,b);
             long Depth(long level,long height)=>checked(level-2L*height);
             var parts=new Section[4];
-            if(optimize&&ta.LevelSumRaw==tb.LevelSumRaw&&pa==pb)
+            if(Modeled(a)||Modeled(b))
+            {
+                // A modeled basin must have a shared physical certificate.
+                // Do not extend its new domain into legacy or ocean water.
+                for(int q=0;q<4;q++)parts[q]=Modeled(a)&&Modeled(b)&&
+                    certified!.TryGetValue((e.Id,q),out var cut)?cut:zero;
+            }
+            else if(optimize&&ta.LevelSumRaw==tb.LevelSumRaw&&pa==pb)
             {
                 // The lower envelope of identical profiles is that
                 // profile itself, including every original cut boundary.
