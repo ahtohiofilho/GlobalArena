@@ -34,9 +34,12 @@ public static class SuefLakeRiverReview
     }
 
     public static Reading Read(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison candidate)
+        =>Read(world,candidate,SuefLakeHydraulicReplay.Read(world,candidate));
+
+    internal static Reading Read(SuefPreparedFaultWorld world,SuefLakeFaceHypsometry.Comparison candidate,
+        SuefLakeHydraulicReplay.Reading hydraulic)
     {
         var graph=world.Geography.Graph;var topology=world.Topology;var corners=graph.CornerNodes!;
-        var hydraulic=SuefLakeHydraulicReplay.Read(world,candidate);
         var terminals=hydraulic.Terminals.ToDictionary(t=>t.Link);
         var wet=candidate.Support.WetFaces;
         var modeled=candidate.Connectivity.Select(r=>r.Basin).ToHashSet();
