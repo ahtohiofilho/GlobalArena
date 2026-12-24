@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
 
 uniform sampler2D grain_atlas : repeat_enable, filter_linear_mipmap;
+// Same water material for the bank overlay; bias only coplanar fragments.
+uniform bool river_overlay = false;
 varying vec3 terrain_pos;
 varying vec4 terrain_tint;
 varying float open_water;
@@ -10,6 +12,12 @@ void vertex() {
     terrain_pos = vec3(UV.y, UV2.x, UV2.y);
     terrain_tint = COLOR;
     open_water = UV.x;
+    if (river_overlay) {
+        POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+        POSITION.z += 0.000001 * POSITION.w;
+    } else {
+        POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+    }
 }
 void fragment() {
     // Blend the three globe-fixed projections smoothly, including at
