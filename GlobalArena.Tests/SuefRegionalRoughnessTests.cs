@@ -429,6 +429,59 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Equal(regimeByLink[j.UpstreamLink].Segments[^1].Span.Regime,j.Incoming);
             Assert.Equal(regimeByLink[j.DownstreamLink].Segments[0].Span.Regime,j.Outgoing);
         }
+        var navigation=SuefLakeNavigationDomain.Read(world,candidate,regimes,
+            SuefLakeWetFaceGeometry.Read(world,candidate));
+        Assert.Equal(regimes.Reaches.Count,navigation.Reaches.Count);
+        var calibration=world.CalibratedAquatic;
+        foreach(var row in navigation.Reaches)
+        {
+            var source=regimeByLink[row.Link];
+            Assert.Equal(source.Segments.Count,row.Spans.Count);
+            if(source.RiverFraction!=1m)
+            {
+                Assert.False(row.WholeEdgeCompatible);
+                Assert.Null(row.WholeEdgeReferenceCargo);
+            }
+            for(int i=0;i<row.Spans.Count;i++)
+            {
+                var span=row.Spans[i];var segment=source.Segments[i];
+                Assert.Equal(segment.Span,span.Span);
+                if(span.Span.Regime!=SuefLakeRiverRegimes.Domain.River)
+                    Assert.Equal(SuefLakeNavigationDomain.Status.WaterDomain,span.State);
+                if(span.State==SuefLakeNavigationDomain.Status.RiverReference)
+                {
+                    Assert.NotNull(calibration);
+                    Assert.NotNull(segment.LimitingSample);
+                    Assert.Equal(segment.LimitingSample!.Value.Section.EffectiveWidthPico,span.WidthPico);
+                    Assert.Equal((ulong?)SuefAquaticWidthCapacity.ForPreciseSection(
+                        segment.LimitingSample.Value.Section,calibration!.CargoPerGaWidth),span.ReferenceCargo);
+                    Assert.True(span.ReferenceCargo>0UL);
+                }
+                else
+                {
+                    Assert.Null(span.WidthPico);
+                    Assert.Null(span.ReferenceCargo);
+                }
+            }
+            if(row.WholeEdgeCompatible)
+            {
+                Assert.Equal(1m,source.RiverFraction);
+                Assert.Equal(Assert.Single(row.Spans).ReferenceCargo,row.WholeEdgeReferenceCargo);
+            }
+        }
+        foreach(var cut in navigation.LakeCuts)
+        {
+            if(cut.ReferenceCargo is { } cargo)
+            {
+                Assert.True(cut.Open);
+                Assert.True(cargo>0UL);
+                Assert.Equal(cut.Contact.Cut.EffectiveWidthPico,cut.WidthPico);
+                Assert.Equal(SuefAquaticWidthCapacity.ForPreciseSection(cut.Contact.Cut,
+                    calibration!.CargoPerGaWidth),cargo);
+            }
+            if(!cut.Open)Assert.Null(cut.ReferenceCargo);
+        }
+        Console.WriteLine($"GA_LAKE_NAVIGATION_DOMAIN seed={seed} model={model} arm={arm} whole_edge={navigation.Reaches.Count(r=>r.WholeEdgeCompatible)} mixed_edges={regimes.Reaches.Count(r=>r.RiverFraction>0m&&r.RiverFraction<1m)} entirely_water={regimes.Reaches.Count(r=>r.RiverFraction==0m)} river_references={navigation.Reaches.Sum(r=>r.Spans.Count(s=>s.State==SuefLakeNavigationDomain.Status.RiverReference))} uncalibrated={navigation.Reaches.Sum(r=>r.Spans.Count(s=>s.State==SuefLakeNavigationDomain.Status.Uncalibrated))} frozen_river_spans={navigation.Reaches.Sum(r=>r.Spans.Count(s=>s.State==SuefLakeNavigationDomain.Status.Frozen))} outside_approach={navigation.Reaches.Sum(r=>r.Spans.Count(s=>s.State==SuefLakeNavigationDomain.Status.OutsideApproach))} lake_cuts={navigation.LakeCuts.Count} open_references={navigation.LakeCuts.Count(c=>c.ReferenceCargo.HasValue)} nominal_land_contacts={navigation.LakeCuts.Count(c=>!c.NominalWaterPair&&c.ReferenceCargo.HasValue)}");
         Console.WriteLine($"GA_LAKE_RIVER_REGIMES seed={seed} model={model} arm={arm} reaches={regimes.Reaches.Count} entries={entries} exits={exits} junction_transitions={regimes.Junctions.Count(j=>j.Incoming!=j.Outgoing)} lake_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.Lake))} ocean_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.Ocean))} ambiguous_spans={regimes.Reaches.Sum(r=>r.Segments.Count(s=>s.Span.Regime==SuefLakeRiverRegimes.Domain.UnresolvedWater))} samples_excluded={wetSamples} river_spans_without_sample={noSample} radial_approaches={regimes.Reaches.Count(r=>r.RadialApproach is not null)}");
         Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
         var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
