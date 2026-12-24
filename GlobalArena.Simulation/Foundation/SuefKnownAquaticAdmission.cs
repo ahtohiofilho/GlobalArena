@@ -46,8 +46,8 @@ public sealed class SuefKnownAquaticAdmission
     private SuefKnownAquaticAdmission(SuefPreparedFaultConsumers consumers)
     {
         _faultWorld=consumers.World;_topology=_faultWorld.Topology;
-        _positiveRiverEdges=_faultWorld.Rivers.Rivers.Where(r=>r.Edge.HasValue)
-            .Select(r=>r.Edge!.Value).ToHashSet();
+        _positiveRiverEdges=_faultWorld.ConservedLakes is not null?consumers.Aquatic.Reaches.Keys.ToHashSet():
+            _faultWorld.Rivers.Rivers.Where(r=>r.Edge.HasValue).Select(r=>r.Edge!.Value).ToHashSet();
         _ownRiverBanks=consumers.Aquatic.Reaches.Values.Where(r=>r.OwnBank.HasValue)
             .ToDictionary(r=>r.Edge,r=>r.OwnBank!.Value);
         LandTopology=SuefPreparedLandTopology.FromPreparedFault(_faultWorld);
