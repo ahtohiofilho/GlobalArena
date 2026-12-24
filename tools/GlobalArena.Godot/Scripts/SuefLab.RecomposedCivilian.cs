@@ -371,7 +371,8 @@ public partial class SuefLab
                 if(junctions==0)throw new InvalidOperationException("No continuous river junction in matched review.");
                 GD.Print($"GA_SUEF_RIVER_JUNCTION_PASS junctions={junctions} matched_seams=true authority=true");
                 int shoreJoins=_playerRelief.VerifyRiverShoreJoins();
-                if(shoreJoins==0)
+                int physicalContacts=_playerRelief.SubmittedPhysicalShoreContacts;
+                if(shoreJoins==0||physicalContacts==0)
                 {
                     // First try the already certified radial mouths, then
                     // other channel endpoints at nominal liquid bodies.
@@ -384,12 +385,13 @@ public partial class SuefLab
                         if(r.Continuation is null&&!waterCorners.Contains(bank.From)&&!waterCorners.Contains(bank.To))continue;
                         _navigation.SetCenter(V(rows[r.Channel.First].Center),NorthAxis);
                         ReliefPresentation();
-                        shoreJoins=_playerRelief.VerifyRiverShoreJoins();
-                        if(shoreJoins>0)break;
+                        shoreJoins=Math.Max(shoreJoins,_playerRelief.VerifyRiverShoreJoins());
+                        physicalContacts=Math.Max(physicalContacts,_playerRelief.SubmittedPhysicalShoreContacts);
+                        if(physicalContacts>0)break;
                     }
                 }
                 if(shoreJoins==0)throw new InvalidOperationException("No certified liquid shore junction in matched review.");
-                GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} matched_seams=true authority=true");
+                GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} physical_contacts={physicalContacts} matched_seams=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
