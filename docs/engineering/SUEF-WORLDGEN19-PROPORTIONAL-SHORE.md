@@ -1,0 +1,9 @@
+# WORLDGEN-19 — Proportional shore finish
+
+Base #1803 7efff3c: all four workflows green, 34 focused tests, actual Godot verified 11 ordinary junctions and one shore join, then published a real turn. Operator screenshots of CurrentParent 271828 confirm ordinary channel continuity, but show a triangular expansion near a mouth.
+
+The preceding CI investigation introduced an unconditional full-quarter shore cap to avoid suspected tiny triangles. The subsequent detailed mesh diagnostic established that the failure was an inverted bed/water witness tuple. That tuple is now fixed. Remove the unconditional full-quarter rule, and use the same existing geometric relationship as ordinary junctions: cap fraction = min(1/4, calibrated dry shoulder radius / incident edge run). Exclude the receiving-body radial distance from the radius. Thus a narrow channel is not assigned a wide cap just because it reaches a shore. Keep the same body-side clipping, original water stage, positive section, material, ordinary channel profile, eligibility and strict mesh witness.
+
+Test proportionality and upper bound at multiple widths/runs; existing Godot smoke must still verify actual shore and ordinary junction vertices and complete a playable turn. No additional thresholds, hydrology, navigation, resolution or global computation. The screenshot is not a measured mesh trace: natural shoreline geometry may still create a wedge, and the size correction does not guarantee a perfectly uniform mouth. The intended change is local visual proportionality, not a new estuary model.
+
+One targeted local comparison on seed 271828 after green CI, then close WORLDGEN-19 if no substantive defect remains. Preserve smooth and steep terrain as-is; next distinct cycle WORLDGEN-20 will evaluate diversity of summit/crista profiles using the existing multiscale sampler and fixed resolution. No merge or default activation.
