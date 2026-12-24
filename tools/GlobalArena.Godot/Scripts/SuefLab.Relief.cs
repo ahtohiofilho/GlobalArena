@@ -763,6 +763,8 @@ public partial class SuefLab
                         }
                         var fs=fractions.ToArray();
                         channels.TryGetValue(eid,out var channel);
+                        if(channel is not null&&fs.Length!=5)
+                            throw new InvalidOperationException("River channel requires intact canonical fan quarters.");
                         int channelStart=_faces.Count;
                         Vector3 ChannelCenter(int sample,decimal drop)
                         {
@@ -791,10 +793,14 @@ public partial class SuefLab
                                 var wetB=baseB.Lerp(lipB,wb);wetB.Y=axisB.Y;
                                 var wetTA=ta.Lerp(lipTA,wa);var wetTB=tb.Lerp(lipTB,wb);
                                 var landColor=new Color(bedTint.R,bedTint.G,bedTint.B,(float)rockWeights[j]*(1f-snow));
+                                double Grade(Vector3 lip,Vector3 bottom)
+                                {
+                                    double run=new Vector2(lip.X-bottom.X,lip.Z-bottom.Z).Length();
+                                    return run>0d?Math.Abs(lip.Y-bottom.Y)/run:0d;
+                                }
                                 var cutColor=new Color(bedTint.R,bedTint.G,bedTint.B,
                                     (float)SuefGeometricTerrain.Coverage(
-                                        Math.Max(0d,(double)(sa.BedDropRaw+sb.BedDropRaw)/
-                                            Math.Max(1d,(double)(sa.BedDropRaw+sb.BedDropRaw))))*(1f-snow));
+                                        Math.Max(Grade(lipA,baseA),Grade(lipB,baseB)))*(1f-snow));
                                 void Ground(Vector3 x,Vector3 y,Vector3 z,Vector3 tx,Vector3 ty,Vector3 tz,Color color)
                                     =>Triangle(x,y,z,color,color,color,tx,ty,tz,false,false,landBlend);
                                 Ground(bedTop,lipA,lipB,textureTop,lipTA,lipTB,landColor);
@@ -917,7 +923,12 @@ public partial class SuefLab
                             bool dryTree=sharedLake?candidateTreeStage is null||
                                 ground.Y>=DrawHeight((float)(candidateTreeStage.RelativeLevelSumRaw/2_000_000d)):
                                 treeStage is null||ground.Y>=DrawHeight((float)(treeStage.Value.LevelRaw/1_000_000d));
-                            if(dryTree&&(channel is null||channel.Shoulder(cid,segment+1)<0.22m)&&
+                            // The existing tree site is 78% of the way
+                            // from center to bank: keep it outside the cut.
+                            double treeShoulder=channel is null?0d:
+                                (double)channel.Shoulder(cid,segment)*(1d-(4d*fraction-segment))+
+                                (double)channel.Shoulder(cid,segment+1)*(4d*fraction-segment);
+                            if(dryTree&&treeShoulder<1d-.78d&&
                                 Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a
