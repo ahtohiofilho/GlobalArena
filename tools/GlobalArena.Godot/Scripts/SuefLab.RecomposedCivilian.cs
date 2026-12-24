@@ -350,55 +350,27 @@ public partial class SuefLab
                 ReliefPresentation();
                 _playerRelief.VerifyCandidateLakeFace(coast,payload.Faces[coast]);
                 GD.Print($"GA_SUEF_COASTAL_FRINGE_PASS tile={coast.Cell.Value} edge={coast.Edge.Value} q={coast.Quarter} stage={payload.Faces[coast].RelativeLevelSumRaw} faces={payload.CoastalFaces.Count} authority=true");
-                var river=payload.Rivers.Where(r=>r.Channel is not null)
-                    .OrderByDescending(r=>r.Channel!.Stations[2].BedDropRaw).First();
-                _navigation.SetCenter(V(rows[river.Channel!.First].Center),NorthAxis);
-                ReliefPresentation();
-                int channelFaces=_playerRelief.VerifyRiverChannel(river.Edge);
-                GD.Print($"GA_SUEF_RIVER_RELIEF_PASS edge={river.Edge.Value} faces={channelFaces} banks={_playerRelief.SubmittedRiverChannelBanks} depth_raw={river.Channel.Stations[2].BedDropRaw-river.Channel.Stations[2].WaterDropRaw} authority=true");
-                int junctions=_playerRelief.VerifyRiverJunctions();
-                if(junctions==0)
+                // Both formerly incised and formerly fallback reaches
+                // must now submit the same water-band mesh. Channel is
+                // retained in the physical payload, not a renderer choice.
+                int ordinaryTriangles=0,fallbackTriangles=0,mouthTriangles=0;
+                foreach(bool hadChannel in new[]{true,false})
                 {
-                    // Prefer an actual shared vertex of two calibrated
-                    // reaches. The renderer independently certifies all
-                    // three dry banks and the submitted six sector seams.
-                    var ends=payload.Rivers.Where(r=>r.Channel is not null).SelectMany(r=>{
-                        var b=rows[r.Channel!.First].ReliefBanks.Single(b=>b.Edge.FineStrategicEdgeId==r.Edge);
-                        return new[]{(Vertex:b.From,Cell:r.Channel.First),(Vertex:b.To,Cell:r.Channel.First)};
-                    }).GroupBy(p=>p.Vertex).Where(g=>g.Count()>=2).OrderBy(g=>g.Key.Value);
-                    foreach(var group in ends)
+                    int count=0;
+                    foreach(var r in payload.Rivers.Where(r=>r.SurfaceBanks.Count>0&&(r.Channel is not null)==hadChannel)
+                        .OrderByDescending(r=>r.Continuation is not null).ThenByDescending(r=>r.FlowRaw))
                     {
-                        _navigation.SetCenter(V(rows[group.First().Cell].Center),NorthAxis);
+                        _navigation.SetCenter(V(rows[r.Bank].Center),NorthAxis);
                         ReliefPresentation();
-                        junctions=_playerRelief.VerifyRiverJunctions();
-                        if(junctions>0)break;
+                        count=_playerRelief.VerifyPhysicalRiverSurface(r.Link);
+                        if(_playerRelief.SubmittedCandidateRiverSegments!=0)
+                            throw new InvalidOperationException("Calibrated rivers must not use screen strokes.");
+                        mouthTriangles=Math.Max(mouthTriangles,_playerRelief.VerifySimpleRiverMouths());
+                        if(count>0)break;
                     }
+                    if(count==0)throw new InvalidOperationException("Missing unified river band on formerly distinct reach class.");
+                    if(hadChannel)ordinaryTriangles=count;else fallbackTriangles=count;
                 }
-                if(junctions==0)throw new InvalidOperationException("No continuous river junction in matched review.");
-                GD.Print($"GA_SUEF_RIVER_JUNCTION_PASS junctions={junctions} matched_seams=true authority=true");
-                int shoreJoins=_playerRelief.VerifyRiverShoreJoins();
-                int physicalContacts=_playerRelief.SubmittedPhysicalShoreContacts;
-                if(shoreJoins==0||physicalContacts==0)
-                {
-                    // First try the already certified radial mouths, then
-                    // other channel endpoints at nominal liquid bodies.
-                    var waterCorners=rows.Values.Where(t=>t.State.Terrain==SuefTerrainKind.OpenWater)
-                        .SelectMany(t=>t.Boundary).ToHashSet();
-                    foreach(var r in payload.Rivers.Where(r=>r.Channel is not null)
-                        .OrderByDescending(r=>r.Continuation is not null).ThenBy(r=>r.Edge.Value))
-                    {
-                        var bank=rows[r.Channel!.First].ReliefBanks.Single(b=>b.Edge.FineStrategicEdgeId==r.Edge);
-                        if(r.Continuation is null&&!waterCorners.Contains(bank.From)&&!waterCorners.Contains(bank.To))continue;
-                        _navigation.SetCenter(V(rows[r.Channel.First].Center),NorthAxis);
-                        ReliefPresentation();
-                        shoreJoins=Math.Max(shoreJoins,_playerRelief.VerifyRiverShoreJoins());
-                        physicalContacts=Math.Max(physicalContacts,_playerRelief.SubmittedPhysicalShoreContacts);
-                        if(physicalContacts>0)break;
-                    }
-                }
-                if(shoreJoins==0)throw new InvalidOperationException("No certified liquid shore junction in matched review.");
-                GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} physical_contacts={physicalContacts} matched_seams=true authority=true");
-                int mouthTriangles=_playerRelief.VerifySimpleRiverMouths();
                 if(mouthTriangles==0)
                 {
                     foreach(var r in payload.Rivers.Where(r=>r.Continuation is not null&&r.SurfaceBanks.Count>0))
@@ -409,19 +381,8 @@ public partial class SuefLab
                         if(mouthTriangles>0)break;
                     }
                 }
-                if(mouthTriangles==0)throw new InvalidOperationException("No submitted straight-width mouth surface.");
-                GD.Print($"GA_SUEF_SIMPLE_MOUTH_PASS triangles={mouthTriangles} water_material=true authority=true");
-                int surfaceTriangles=0;int surfaceLink=-1;
-                foreach(var fallback in payload.Rivers.Where(r=>r.Channel is null&&r.SurfaceBanks.Count>0)
-                    .OrderByDescending(r=>r.Continuation is not null).ThenByDescending(r=>r.FlowRaw).ThenBy(r=>r.Link))
-                {
-                    _navigation.SetCenter(V(rows[fallback.Bank].Center),NorthAxis);
-                    ReliefPresentation();
-                    surfaceTriangles=_playerRelief.VerifyPhysicalRiverSurface(fallback.Link);
-                    if(surfaceTriangles>0){surfaceLink=fallback.Link;break;}
-                }
-                if(surfaceTriangles==0)throw new InvalidOperationException("No physical-width fallback river surface in matched review.");
-                GD.Print($"GA_SUEF_PHYSICAL_RIVER_PASS link={surfaceLink} triangles={surfaceTriangles} positive_area=true authority=true");
+                if(mouthTriangles==0)throw new InvalidOperationException("No finite-width mouth contact on the actual water plane.");
+                GD.Print($"GA_SUEF_UNIFIED_RIVER_PASS ordinary_triangles={ordinaryTriangles} fallback_triangles={fallbackTriangles} mouth_triangles={mouthTriangles} screen_strokes=0 common_material=true finite_contact=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
