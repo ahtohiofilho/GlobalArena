@@ -417,6 +417,33 @@ public sealed class SuefRegionalRoughnessTests
         Assert.True(station.SecondWater<1m);
     }
 
+    [Fact]
+    public void RiverJunctionHasOneWaterlineAndPositiveRadialSections()
+    {
+        var banks=new[]{
+            new SuefRiverReliefChannel.CornerBank(new StrategicCellId(1),.2m,-1000),
+            new SuefRiverReliefChannel.CornerBank(new StrategicCellId(2),.1m,500),
+            new SuefRiverReliefChannel.CornerBank(new StrategicCellId(3),.3m,1000)};
+        var result=SuefRiverReliefChannel.Join(banks,new[]{200m,400m});
+        Assert.Equal(3,result.Count);
+        foreach(var b in banks)
+        {
+            var station=result[b.Cell];
+            Assert.Equal(b.Shoulder,station.Shoulder);
+            Assert.Equal(200m,station.WaterDropRaw);
+            Assert.Equal(500m,station.BedDropRaw);
+            Assert.Equal(300m,station.BedDropRaw-station.WaterDropRaw);
+            Assert.InRange(station.WaterFraction,0m,1m);
+            Assert.True(station.WaterFraction>0m);
+        }
+        Assert.Equal(1m,result[banks[0].Cell].WaterFraction);
+        Assert.Equal(300m/550m,result[banks[1].Cell].WaterFraction);
+        Assert.Equal(300m/800m,result[banks[2].Cell].WaterFraction);
+        Assert.Equal(result.OrderBy(p=>p.Key.Value).ToArray(),
+            SuefRiverReliefChannel.Join(banks.Reverse().ToArray(),new[]{400m,200m})
+                .OrderBy(p=>p.Key.Value).ToArray());
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {

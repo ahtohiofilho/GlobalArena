@@ -350,6 +350,26 @@ public partial class SuefLab
                 ReliefPresentation();
                 int channelFaces=_playerRelief.VerifyRiverChannel(river.Edge);
                 GD.Print($"GA_SUEF_RIVER_RELIEF_PASS edge={river.Edge.Value} faces={channelFaces} banks={_playerRelief.SubmittedRiverChannelBanks} depth_raw={river.Channel.Stations[2].BedDropRaw-river.Channel.Stations[2].WaterDropRaw} authority=true");
+                int junctions=_playerRelief.VerifyRiverJunctions();
+                if(junctions==0)
+                {
+                    // Prefer an actual shared vertex of two calibrated
+                    // reaches. The renderer independently certifies all
+                    // three dry banks and the submitted six sector seams.
+                    var ends=payload.Rivers.Where(r=>r.Channel is not null).SelectMany(r=>{
+                        var b=rows[r.Channel!.First].ReliefBanks.Single(b=>b.Edge.FineStrategicEdgeId==r.Edge);
+                        return new[]{(Vertex:b.From,Cell:r.Channel.First),(Vertex:b.To,Cell:r.Channel.First)};
+                    }).GroupBy(p=>p.Vertex).Where(g=>g.Count()>=2).OrderBy(g=>g.Key.Value);
+                    foreach(var group in ends)
+                    {
+                        _navigation.SetCenter(V(rows[group.First().Cell].Center),NorthAxis);
+                        ReliefPresentation();
+                        junctions=_playerRelief.VerifyRiverJunctions();
+                        if(junctions>0)break;
+                    }
+                }
+                if(junctions==0)throw new InvalidOperationException("No continuous river junction in matched review.");
+                GD.Print($"GA_SUEF_RIVER_JUNCTION_PASS junctions={junctions} matched_seams=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)

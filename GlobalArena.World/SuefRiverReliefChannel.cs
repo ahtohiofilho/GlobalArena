@@ -40,6 +40,24 @@ public static class SuefRiverReliefChannel
             sample.DepthMicro/(sample.DepthMicro+clearanceB),drop,bed);
     }
 
+    // One common water/bed level at a junction, and one radial shoulder
+    // per incident cell. Mean of the existing adjacent samples, not a
+    // new width law. All input comes from the disclosed local fan.
+    public readonly record struct CornerBank(StrategicCellId Cell,decimal Shoulder,long RiseRaw);
+    public readonly record struct BankStation(decimal Shoulder,decimal WaterFraction,decimal WaterDropRaw,decimal BedDropRaw);
+    public static IReadOnlyDictionary<StrategicCellId,BankStation> Join(
+        IReadOnlyList<CornerBank> banks,IReadOnlyList<decimal> depths)
+    {
+        if(banks.Count!=3||banks.Select(b=>b.Cell).Distinct().Count()!=3||
+            banks.Any(b=>b.Shoulder<=0m||b.Shoulder>1m)||depths.Count<2||depths.Any(d=>d<=0m))
+            throw new ArgumentException("Require three intact corner banks and connected positive sections.");
+        decimal depth=depths.Average();
+        decimal drop=Math.Max(0m,banks.Max(b=>-b.Shoulder*b.RiseRaw));
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,BankStation>(
+            banks.ToDictionary(b=>b.Cell,b=>new BankStation(b.Shoulder,
+                depth/(depth+(drop+b.Shoulder*b.RiseRaw)),drop,drop+depth)));
+    }
+
     internal static Profile? Read(StrategicEdge edge,SuefRiverTransverseGeometry.Reach section)
     {
         if(edge.IncidentCellIds.Count!=2||!section.WithinApproachSpan||
