@@ -72,8 +72,8 @@ public static class TacticalIndependentScaleGenerator
 
     // Exact audit reference: switch only the candidate lookup, never
     // the seed, kernel or floating-point accumulation order.
-    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier)
-        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed);
+    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier,bool diverseSummits=false)
+        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed,diverseSummits:diverseSummits);
 
     internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false)
     {
