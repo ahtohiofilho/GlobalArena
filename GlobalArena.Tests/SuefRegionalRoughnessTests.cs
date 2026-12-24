@@ -21,6 +21,29 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Equal(expected,SuefGeometricProductiveArea.WetAreaMicro(c,a,b,stage));
     }
 
+    [Theory]
+    [InlineData(0,10,20,0,0)]
+    [InlineData(0,10,20,5,125000)]
+    [InlineData(0,10,20,10,500000)]
+    [InlineData(0,10,20,15,875000)]
+    [InlineData(0,10,20,20,1000000)]
+    [InlineData(0,0,10,5,750000)]
+    [InlineData(10,10,10,10,0)]
+    [InlineData(10,10,10,11,1000000)]
+    public void CandidateLakePolygonFollowsThePhysicalStage(long a,long b,long c,long level,int expected)
+    {
+        var polygon=SuefLakeWetFaceGeometry.Clip(a,b,c,level);
+        Assert.Equal((decimal)expected,SuefLakeWetFaceGeometry.AreaFraction(polygon)*1_000_000m);
+        Assert.All(polygon,p=>{
+            Assert.InRange(p.U,0m,1m);
+            Assert.InRange(p.V,0m,1m);
+            Assert.InRange(p.U+p.V,0m,1m);
+            Assert.True((decimal)a+(b-a)*p.U+(c-a)*p.V<=level);
+        });
+        if(expected==0)Assert.Empty(polygon);
+        else Assert.InRange(polygon.Count,3,4);
+    }
+
     [Fact]
     public void GeometricLakeAreaAndStorageFollowSameTriangle()
     {
@@ -271,8 +294,59 @@ public sealed class SuefRegionalRoughnessTests
             Assert.InRange(b.LossRaw,0,b.PotentialLossRaw);
         }
         AuditCandidateProduction(world,expanded,references,arm,seed,model);
+        AuditWetFaceGeometry(world,expanded,arm,seed,model);
         var old=baseline.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
         Console.WriteLine($"GA_LAKE_SUPPORT_EXPANSION seed={seed} model={model} arm={arm} added_faces={support.AddedFaces} added_wet_faces={support.AddedWetFaces} added_area={support.AddedAreaMicro} added_storage={support.AddedStorageRaw} wet_faces={support.WetFaces.Count} area_old_support={baseline.Consumers.CandidateAreaMicro} area_expanded={expanded.Consumers.CandidateAreaMicro} omitted_before={baseline.Consumers.OmittedWetlandAreaMicro} omitted_after={expanded.Consumers.OmittedWetlandAreaMicro} support_only={expanded.Consumers.SupportOnlyAreaMicro} projection_only={expanded.Consumers.ProjectionOnlyAreaMicro} other_owner={expanded.Consumers.OtherOwnerFaces} split_basins={expanded.Connectivity.Count(r=>r.AtCandidate.SplitSpillComponents>0)} multi_spill={expanded.Connectivity.Count(r=>r.AtSpill.Components>1)} changed_levels={expanded.Candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=old[b.Basin].LevelSumRaw)} loss_before={baseline.Candidate.LossRaw} loss_after={expanded.Candidate.LossRaw} replay_ms={clock.ElapsedMilliseconds}");
+    }
+
+    private static void AuditWetFaceGeometry(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        var reading=SuefLakeWetFaceGeometry.Read(world,candidate);
+        var wet=candidate.Support.WetFaces;
+        Assert.Equal(wet.Count,reading.Faces.Count);
+        Assert.Equal(wet.Values.Sum(r=>r.AreaMicro),reading.Faces.Values.Sum(r=>r.AreaMicro));
+        long sea=checked(2L*world.Geography.SeaLevelRaw);
+        int land=0,frozen=0;long maximumError=0;
+        foreach(var p in reading.Faces)
+        {
+            var k=p.Key;var f=p.Value;var source=wet[k];
+            Assert.Equal(source.LevelSumRaw-sea,f.RelativeLevelSumRaw);
+            Assert.Equal(source.AreaMicro,f.AreaMicro);
+            var bank=world.Relief.Bank(k.Edge,k.Cell);
+            long a=checked(2L*world.Relief.Center(k.Cell)),b=checked(2L*bank.At(k.Quarter)),
+                c=checked(2L*bank.At(k.Quarter+1));
+            long exact=SuefGeometricProductiveArea.WetAreaMicro(a,b,c,source.LevelSumRaw);
+            decimal fraction=SuefLakeWetFaceGeometry.AreaFraction(f.Polygon);
+            long error=checked((long)decimal.Ceiling(Math.Abs(fraction*1_000_000m-exact)));
+            maximumError=Math.Max(maximumError,error);
+            Assert.InRange(error,0L,2L);
+            Assert.InRange(f.Polygon.Count,3,4);
+            Assert.True(f.Outer.WidthMicro>=0&&f.RadialStart.WidthMicro>=0&&f.RadialEnd.WidthMicro>=0);
+            if(f.Frozen)frozen++;
+            if(SuefTerrainClassifier.Surface(candidate.Consumers.Soil[checked((int)k.Cell.Value-1)].Terrain)==FoundationFineSurfaceKind.Land)land++;
+        }
+        foreach(var contact in reading.Contacts)
+        {
+            var a=new SuefRetainedLakeFringe.LakeFace(contact.First,contact.Edge,contact.Quarter);
+            var b=new SuefRetainedLakeFringe.LakeFace(contact.Second,contact.Edge,contact.Quarter);
+            Assert.Equal(wet[a].Basin,wet[b].Basin);
+            Assert.Equal(wet[a].LevelSumRaw,wet[b].LevelSumRaw);
+            Assert.InRange(contact.Cut.WidthMicro,0L,Math.Min(reading.Faces[a].Outer.WidthMicro,reading.Faces[b].Outer.WidthMicro));
+            Assert.InRange(contact.Cut.MaximumDepthSumRaw,0L,Math.Min(reading.Faces[a].Outer.MaximumDepthSumRaw,reading.Faces[b].Outer.MaximumDepthSumRaw));
+        }
+        if(seed==104729UL&&model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        {
+            var ice=new StrategicCellId(20822);var shore=new StrategicCellId(20823);
+            var edge=new StrategicEdgeId(62741);
+            for(int q=0;q<4;q++)
+            {
+                var f=reading.Faces[new(shore,edge,q)];
+                Assert.Equal(reading.Faces[new(ice,edge,q)].RelativeLevelSumRaw,f.RelativeLevelSumRaw);
+            }
+        }
+        Console.WriteLine($"GA_LAKE_WET_GEOMETRY seed={seed} model={model} arm={arm} faces={reading.Faces.Count} land_faces={land} frozen_faces={frozen} contacts={reading.Contacts.Count} polygon_error_micro={maximumError} geometry_ms={watch.ElapsedMilliseconds}");
     }
 
     private static void AuditCandidateProduction(SuefPreparedFaultWorld world,
