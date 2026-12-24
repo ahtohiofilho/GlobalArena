@@ -118,6 +118,55 @@ public static class SuefRiverReliefChannel
         return Math.Min(.25d,radius/edgeRun);
     }
 
+    // A physical-width surface on an original bank, for reaches where
+    // a shared incised bed cannot be certified. No new hydraulic section
+    // or navigation permission. Width is bounded by the actual fan.
+    public sealed record SurfaceBank(StrategicCellId Cell,IReadOnlyList<decimal> Fractions);
+    public static decimal SurfaceFraction(long width,long run)
+    {
+        if(width<=0||run<=0)throw new ArgumentException("Require positive section width and bank run.");
+        return Math.Min(1m,(decimal)width/run);
+    }
+
+    internal static IReadOnlyList<SurfaceBank> ReadSurface(SuefPreparedFaultWorld world,
+        StrategicEdge edge,IReadOnlyList<StrategicCellId> banks,long flow,
+        SuefRiverTransverseGeometry.Reference reference,SuefRiverTransverseGeometry.Reach? measured)
+    {
+        var u=world.Geometry.GetVertex(edge.IncidentVertexIds[0]).Position;
+        var v=world.Geometry.GetVertex(edge.IncidentVertexIds[1]).Position;
+        var first=banks[0];var second=banks.Count==2?banks[1]:first;
+        SuefRiverTransverseGeometry.Bank Approach(StrategicCellId cell,int i)=>new(
+            SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(cell).Center,u,v,i),
+            checked(world.Relief.Center(cell)-world.Relief.Bank(edge.Id,cell).At(i)));
+        // The transport solver may decline a section on a nominal water
+        // tile. Measure only a presentation proxy on the actual occupied
+        // bank(s); do not add it to the authoritative section collection.
+        var samples=measured?.Samples??Enumerable.Range(1,3).Select(i=>
+            SuefRiverTransverseGeometry.Measure(i,flow,Approach(first,i),Approach(second,i),reference)).ToArray();
+        SurfaceBank ReadBank(StrategicCellId cell)
+        {
+            var values=new decimal[5];
+            foreach(var s in samples)
+            {
+                bool left=banks.Count==1||cell==edge.IncidentCellIds[0];
+                var width=left?s.FirstWidthMicro:s.SecondWidthMicro;
+                var run=left?s.First.RunMicro:s.Second.RunMicro;
+                // Match the actual wet part of the ordinary channel
+                // when representable, rather than its wider dry lip.
+                decimal fraction=SurfaceFraction(width,run);
+                if(s.WithinApproachSpan)
+                {
+                    var station=FromSample(s);
+                    fraction*=left?station.FirstWater:station.SecondWater;
+                }
+                values[s.Index]=fraction;
+            }
+            values[0]=values[1];values[4]=values[3];
+            return new(cell,Array.AsReadOnly(values));
+        }
+        return Array.AsReadOnly(banks.Select(ReadBank).ToArray());
+    }
+
     internal static Profile? Read(StrategicEdge edge,SuefRiverTransverseGeometry.Reach section)
     {
         if(edge.IncidentCellIds.Count!=2||!section.WithinApproachSpan||
