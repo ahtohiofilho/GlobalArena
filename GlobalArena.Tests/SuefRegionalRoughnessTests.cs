@@ -230,6 +230,28 @@ public sealed class SuefRegionalRoughnessTests
         Assert.True(audit.MaximumLandDepthRaw>=0);
         Assert.Equal(audit.Reached.Count,audit.NonLandFaces+
             audit.Reached.Count(k=>audit.LandAreaMicro.ContainsKey(k.Cell)));
+        var lakes=world.ConservedLakes!;
+        Assert.NotEmpty(lakes.CoastalFaces);
+        Assert.Equal(audit.Reached.Where(k=>audit.LandAreaMicro.ContainsKey(k.Cell))
+            .OrderBy(k=>k.Cell.Value).ThenBy(k=>k.Edge.Value).ThenBy(k=>k.Quarter).ToArray(),
+            lakes.CoastalFaces.Keys.OrderBy(k=>k.Cell.Value).ThenBy(k=>k.Edge.Value).ThenBy(k=>k.Quarter).ToArray());
+        var union=lakes.WetGeometry.Faces.ToDictionary(p=>p.Key,p=>p.Value.AreaMicro);
+        foreach(var p in lakes.CoastalFaces)
+        {
+            Assert.Equal(0L,p.Value.RelativeLevelSumRaw);
+            Assert.InRange(p.Value.Polygon.Count,3,4);
+            Assert.True(SuefLakeWetFaceGeometry.AreaFraction(p.Value.Polygon)>0m);
+            union[p.Key]=Math.Max(union.GetValueOrDefault(p.Key),p.Value.AreaMicro);
+        }
+        var perCell=union.GroupBy(p=>p.Key.Cell).ToDictionary(g=>g.Key,g=>g.Sum(p=>p.Value));
+        foreach(var cell in world.Topology.Cells.Where(c=>world.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land))
+        {
+            var area=lakes.ProductiveArea[checked((int)cell.Id.Value-1)];
+            Assert.Equal(perCell.GetValueOrDefault(cell.Id),(long)area.WetMicro);
+            Assert.Equal(1_000_000,area.WetMicro+area.DryMicro);
+            Assert.Equal(area.DryMicro,area.CultivableMicro+area.DrySlopeLossMicro);
+        }
+        Assert.Equal(audit.LandAreaMicro.Values.Sum(),lakes.CoastalFaces.Values.Sum(f=>f.AreaMicro));
         var witness=new StrategicCellId(13394);
         var neighborhood=world.Topology.Cells[checked((int)witness.Value-1)].AdjacentCellIds
             .Append(witness).OrderBy(c=>c.Value).ToArray();
@@ -388,11 +410,21 @@ public sealed class SuefRegionalRoughnessTests
         var admission=live.CreateAquaticAdmission();
         Assert.Equal(live.Binding,admission.WaterFreight.RecomposedBinding);
         var index=new SuefScopedLakeReview.Index(prepared);
-        var witness=lakes.WetGeometry.Faces.First(p=>p.Value.AreaMicro>0);
+        var witness=lakes.WetGeometry.Faces.First(p=>p.Value.AreaMicro>0&&!lakes.CoastalFaces.ContainsKey(p.Key));
         var single=index.Project(new HashSet<StrategicCellId>{witness.Key.Cell},0);
         Assert.Equal(witness.Value,single.Faces[witness.Key]);
         Assert.All(single.Faces.Keys,k=>Assert.Equal(witness.Key.Cell,k.Cell));
         Assert.Empty(single.Rivers);
+        var coast=lakes.CoastalFaces.FirstOrDefault(p=>p.Value.AreaMicro>0&&
+            (!lakes.WetGeometry.Faces.TryGetValue(p.Key,out var f)||f.RelativeLevelSumRaw<=0L));
+        if(coast.Value is not null)
+        {
+            var projected=index.Project(new HashSet<StrategicCellId>{coast.Key.Cell},0);
+            Assert.Contains(coast.Key,projected.CoastalFaces);
+            Assert.Equal(coast.Value,projected.Faces[coast.Key]);
+            Assert.All(projected.CoastalFaces,k=>Assert.Equal(coast.Key.Cell,k.Cell));
+            Assert.Empty(index.Project(new HashSet<StrategicCellId>(),0).CoastalFaces);
+        }
         var mouth=lakes.RiverReview.Reaches.FirstOrDefault(r=>r.Continuation is not null);
         if(mouth?.Continuation is { } m)
         {
