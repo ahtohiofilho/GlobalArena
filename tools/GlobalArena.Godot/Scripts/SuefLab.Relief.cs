@@ -64,7 +64,7 @@ public partial class SuefLab
     {
         private readonly SubViewport _viewport;
         private readonly Camera3D _camera;
-        private readonly MeshInstance3D _mesh;
+        private readonly MeshInstance3D _mesh,_candidateRiverMesh;
         private readonly MultiMeshInstance3D _trunks,_conifers,_broadleaf;
         private sealed record TreeSite(PhysicalTacticalTileId Tile,Vector3 Ground,float Scale,float Rotation,bool Broadleaf,Color Tint);
         private readonly List<TreeSite> _trees=new();
@@ -227,6 +227,8 @@ public partial class SuefLab
         internal int SubmittedCandidateLakeFaces=>_candidateLakeTriangles.Count;
         internal IReadOnlyList<int> SubmittedCandidateRiverLinks {get;private set;}=Array.Empty<int>();
         internal int SubmittedCandidateRiverSegments {get;private set;}
+        internal bool UsesDepthTestedRivers {get;private set;}
+        internal int SubmittedRiverRibbonSegments {get;private set;}
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -273,6 +275,9 @@ public partial class SuefLab
             material.SetShaderParameter("grain_atlas",CreateGrainAtlas());
             _mesh=new MeshInstance3D{MaterialOverride=material};
             _viewport.AddChild(_mesh);
+            _candidateRiverMesh=new MeshInstance3D{MaterialOverride=new ShaderMaterial{
+                Shader=GD.Load<Shader>("res://Shaders/SuefRiverSurface.gdshader")}};
+            _viewport.AddChild(_candidateRiverMesh);
             _infrastructureMesh=CreateInfrastructureMesh();
             _militaryLayer=new Node3D();_viewport.AddChild(_militaryLayer);
             _trunks=Batch(new CylinderMesh{TopRadius=0.023f,BottomRadius=0.03f,Height=0.13f,RadialSegments=5,Rings=0},
@@ -291,7 +296,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();_mesh.Mesh=null;_trees.Clear();
+            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();_mesh.Mesh=null;_candidateRiverMesh.Mesh=null;_trees.Clear();
              _infrastructureMesh.Mesh=null;_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -518,6 +523,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_candidateRiverMesh.Mesh=null;
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -926,6 +932,25 @@ public partial class SuefLab
                 var submittedMouthEdges=new List<StrategicEdgeId>();
                 if(candidateRivers is not null)
                 {
+                    // The same clipped centerlines are now rasterized in
+                    // the terrain's depth buffer rather than painted above
+                    // water/ice in screen space. No extra hydraulic work.
+                    UsesDepthTestedRivers=true;
+                    var riverVertices=new List<Vector3>();
+                    void Stroke(Vector3 a,Vector3 b)
+                    {
+                        var pa=_camera.UnprojectPosition(a);var pb=_camera.UnprojectPosition(b);
+                        lines.Add(ToCanvas(pa));lines.Add(ToCanvas(pb));
+                        var d=pb-pa;
+                        if(d.LengthSquared()==0f)return;
+                        var n=new Vector2(-d.Y,d.X).Normalized()*1.25f; // existing 2.5 px stroke
+                        var forward=-_camera.GlobalTransform.Basis.Z;
+                        float da=forward.Dot(a-_camera.GlobalPosition),db=forward.Dot(b-_camera.GlobalPosition);
+                        if(da<=_camera.Near||db<=_camera.Near)return;
+                        var al=_camera.ProjectPosition(pa+n,da);var ar=_camera.ProjectPosition(pa-n,da);
+                        var bl=_camera.ProjectPosition(pb+n,db);var br=_camera.ProjectPosition(pb-n,db);
+                        riverVertices.AddRange(new[]{al,ar,bl,bl,ar,br});
+                    }
                     var localEdges=localIds.SelectMany(Edges).ToHashSet();
                     var submitted=new List<int>();
                     foreach(var reach in candidateRivers)
@@ -935,11 +960,11 @@ public partial class SuefLab
                         var (u,v)=Ends(eid);
                         if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v))continue;
                         var p=Bank(eid,reach.Bank);
-                        Vector2 At(decimal f)
+                        Vector3 At(decimal f)
                         {
                             int q=Math.Min(3,(int)(f*4m));
                             double h=p.At(q)+(p.At(q+1)-(double)p.At(q))*(double)(f*4m-q);
-                            return Screen(Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d)));
+                            return Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d));
                         }
                         int before=lines.Count;
                         foreach(var interval in reach.Exposed)
@@ -949,7 +974,7 @@ public partial class SuefLab
                             var cuts=Enumerable.Range(1,3).Select(q=>q/4m)
                                 .Where(f=>f>interval.Start&&f<interval.End)
                                 .Prepend(interval.Start).Append(interval.End).ToArray();
-                            for(int i=0;i+1<cuts.Length;i++){lines.Add(At(cuts[i]));lines.Add(At(cuts[i+1]));}
+                            for(int i=0;i+1<cuts.Length;i++)Stroke(At(cuts[i]),At(cuts[i+1]));
                         }
                         if(lines.Count>before)submitted.Add(reach.Link);
                         if(reach.Continuation is { } mouth&&mouthRows.TryGetValue(mouth.Receiver,out var receiver)&&
@@ -967,14 +992,21 @@ public partial class SuefLab
                                 throw new InvalidOperationException("Candidate mouth must stay on the actual hydraulic tier.");
                             decimal fraction=mouth.Approach.ShoreFraction!.Value;
                             if(fraction<=0m||fraction>=1m)throw new InvalidOperationException("Invalid candidate shore fraction.");
-                            lines.Add(At(start?0m:1m));
-                            lines.Add(Screen(Position(flat.Vertices[mouth.Vertex].Lerp(receiver.Center,(float)fraction),
-                                (float)((level/2d-sea)/1_000_000d))));
+                            Stroke(At(start?0m:1m),Position(flat.Vertices[mouth.Vertex].Lerp(receiver.Center,(float)fraction),
+                                (float)((level/2d-sea)/1_000_000d)));
                             submittedMouths.Add(reach.Link);submittedMouthEdges.Add(eid);
                         }
                     }
                     SubmittedCandidateRiverLinks=submitted.AsReadOnly();
                     SubmittedCandidateRiverSegments=lines.Count/2;
+                    SubmittedRiverRibbonSegments=riverVertices.Count/6;
+                    if(riverVertices.Count>0)
+                    {
+                        var arrays=new global::Godot.Collections.Array();arrays.Resize((int)Mesh.ArrayType.Max);
+                        arrays[(int)Mesh.ArrayType.Vertex]=riverVertices.ToArray();
+                        var ribbon=new ArrayMesh();ribbon.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles,arrays);
+                        _candidateRiverMesh.Mesh=ribbon;
+                    }
                 }
                 else foreach(var eid in localIds.SelectMany(Edges).Distinct())
                 {
