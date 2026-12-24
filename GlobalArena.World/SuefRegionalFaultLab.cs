@@ -26,13 +26,14 @@ public sealed class SuefRegionalFaultLab
     public IReadOnlyList<long> CenterElevationRaw {get;}
     public IReadOnlyList<Boundary> Boundaries {get;}
     public int RegionalFaultCount {get;}
+    public IReadOnlyList<SuefGeologicalHistory.Era> FaultEras {get;}
 
-    private SuefRegionalFaultLab(long[] centers,Boundary[] boundaries,int count)
+    private SuefRegionalFaultLab(long[] centers,Boundary[] boundaries,int count,SuefGeologicalHistory.Era[] eras)
     {
-        CenterElevationRaw=Array.AsReadOnly(centers);Boundaries=Array.AsReadOnly(boundaries);RegionalFaultCount=count;
+        CenterElevationRaw=Array.AsReadOnly(centers);Boundaries=Array.AsReadOnly(boundaries);RegionalFaultCount=count;FaultEras=Array.AsReadOnly(eras);
     }
 
-    private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw);
+    private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw,double Residual,double InverseWidth);
 
     // Shared physical sampling of the exact competing parent, before
     // sea selection, volcanism and drainage. Compare faults on/off on
@@ -49,7 +50,7 @@ public sealed class SuefRegionalFaultLab
     }
 
     public static SuefRegionalFaultLab Project(StrategicTopology topology,StrategicSphericalGeometry geometry,
-        SuefPhysicalReliefProjection field,ulong seed,bool enableFaults)
+        SuefPhysicalReliefProjection field,ulong seed,bool enableFaults,bool geologicalHistory=false)
     {
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(geometry);
@@ -63,6 +64,7 @@ public sealed class SuefRegionalFaultLab
         // domain. No random edge decisions, no target count of cliffs.
         int count=enableFaults?1+(int)(4*SuefPlanetMorphologyLab.Next(ref state)):0;
         var faults=new Fault[count];
+        var eras=new SuefGeologicalHistory.Era[count];
         for(int i=0;i<count;i++)
         {
             var center=SuefPlanetMorphologyLab.Point(ref state);
@@ -70,7 +72,9 @@ public sealed class SuefRegionalFaultLab
             double length=0.24+0.36*SuefPlanetMorphologyLab.Next(ref state);
             double width=length*(0.22+0.20*SuefPlanetMorphologyLab.Next(ref state));
             long height=60_000L+(long)(140_000*SuefPlanetMorphologyLab.Next(ref state));
-            faults[i]=new(new(center,orientation,length,width),height);
+            eras[i]=geologicalHistory?SuefGeologicalHistory.EraAt(seed^0x2A47C13FB8D09465UL,i):
+                SuefGeologicalHistory.Era.Recent;
+            faults[i]=new(new(center,orientation,length,width),height,SuefGeologicalHistory.FaultResidual(eras[i]),1d/Math.Sin(width));
         }
         int I(ulong id)=>checked((int)id-1);
         var side=new bool[topology.Cells.Count,count];
@@ -80,7 +84,20 @@ public sealed class SuefRegionalFaultLab
         {
             double offset=0;
             for(int j=0;j<count;j++)
-                offset+=(side[bank,j]?1:-1)*faults[j].HalfHeightRaw*faults[j].Shape.Weight(p);
+            {
+                var f=faults[j];
+                double sign=side[bank,j]?1d:-1d;
+                if(f.Residual!=1d)
+                {
+                    // The continuous part has the same value on both
+                    // banks. Only the surviving step contributes to a
+                    // discontinuity. Existing shape sets transition scale.
+                    double x=Math.Clamp(SuefSphericalEllipse.Dot(f.Shape.Minor,p)*f.InverseWidth,-1d,1d);
+                    double relaxed=x*(3d-x*x)*.5d;
+                    sign=f.Residual*sign+(1d-f.Residual)*relaxed;
+                }
+                offset+=sign*f.HalfHeightRaw*f.Shape.Weight(p);
+            }
             return checked(original+(long)Math.Round(offset,MidpointRounding.AwayFromZero));
         }
         var centers=field.Tiles.Select((row,i)=>Height(i,geometry.Cells[i].Center,row.CenterRaw)).ToArray();
@@ -102,6 +119,6 @@ public sealed class SuefRegionalFaultLab
             }
             boundaries[i]=new(edge.Id,Read(edge.IncidentCellIds[0]),Read(edge.IncidentCellIds[1]));
         }
-        return new(centers,boundaries,count);
+        return new(centers,boundaries,count,eras);
     }
 }

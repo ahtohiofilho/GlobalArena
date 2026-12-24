@@ -47,7 +47,8 @@ public sealed class SuefPreparedFaultWorld
         var shared=source.SharedRelief??throw new ArgumentException("Require prepared continuous relief.");
         using(SuefPreparationProfiler.Measure("fault.relief"))
         Relief=SuefFaultBankRelief.FromProjection(Topology,shared,
-            SuefRegionalFaultLab.Project(Topology,Geometry,shared,source.World.Seed,enabled));
+            SuefRegionalFaultLab.Project(Topology,Geometry,shared,source.World.Seed,enabled,
+                geologicalHistory:source.World.Volcanism?.Field.UsesGeologicalHistory==true));
         using(SuefPreparationProfiler.Measure("fault.geography"))
         {
             var geography=SuefRecomposedFaultGeographyLab.Read(source,Geometry,Relief,surface.Loss.CoefficientRaw,enabled);

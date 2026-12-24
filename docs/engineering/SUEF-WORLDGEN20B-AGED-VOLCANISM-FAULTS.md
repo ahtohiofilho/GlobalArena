@@ -1,0 +1,17 @@
+# WORLDGEN-20B — Aged volcanic and fault events
+
+Base #1809 48a428b: all four workflows green; 49 focused tests. GeologicalHistory at G48 preserves complete drainage and water/area budgets. On seeds 271828/65537, median summit contrast was 91446/129410 against CurrentParent 101054/146099, whereas 90th-percentile contrast was 270490/300859 against 225896/299737. Older contributions soften the general relief; stronger individual peaks are not visually established. Preparation times 5.782/8.132 s against 6.100/10.300 s, uncontrolled CI measurements. Do not compensate by arbitrary mountain height targets.
+
+## Existing volcanic events
+
+Reuse the same volcanic foci, origins, chains, normalized ages, radius and peak maturity, and subsidence draws. Map normalized age to the three geological intervals (equal thirds). The existing maturity already grows then wears down cones: do not apply a second radius/peak weathering operator. Use the shared age-dependent uplift kernel, preserving a rounded old remnant and sharper younger cones. The existing heat coefficient is attenuated by max(0,1-3 age/2), reaching zero when the ancient interval begins. Extinct here means zero contribution to the heat field, not disappearance of the mountain or absence of heat from overlapping nearby active foci. Low and high activity are continuous degrees of heat, not arbitrary new resources. Preserve the max-composed geothermal field and existing energy-site consumer contract. This is an initial simplified cooling law, not a geothermal simulation. Existing historical recipes and signature streams are unchanged; the alternate chronology adds an explicit identity marker and binds actual foci, sampled heat and heights.
+
+## Existing regional faults
+
+Use identical seeded regional locations, shapes, displacement magnitudes and count; assign ages in an independent domain. Fraction 1/(1+age) survives as the original two-bank step. The rest is expressed as a shared smooth signed fold across the original minor-axis scale (x(3-x²)/2 for x clamped to [-1,1]). The continuous part agrees on both banks; only the surviving step creates a discontinuity. No additional fault zones, geology grid or per-turn calculation. The width factor is precomputed once. Faults disabled still reproduce the unmodified field. Existing models retain full original displacement. The geological-history flag travels on the existing volcanic field in this opt-in pipeline, which always includes volcanism; no separate random or duplicated fault authority.
+
+## Validation and boundaries
+
+Test preserved volcanic identities, extinct-but-positive residual uplift, deterministic age and heat, sample parity at actual centers. Compare fault ages and bank samples on the same donor, repeat deterministically, verify disabled parity and actual prepared bank geometry; log counts and maximum jumps, not a target for cliff frequency. Run the matched G48 conservation tests and old-model focused regression, actual Godot smoke and accepted-state hash. No new calibration, no simulation of eruptions, no change to river fallback here.
+
+20C remains necessary: the current recipe still applies the regional fault projection after donor hydrological maturation, then recomposes geography. The complete chronology should consolidate physical deformation before final climate, sea selection and drainage, without running three complete worlds. Do not claim the whole geological pipeline is unified yet. 20D addresses general river geometry; 20E is the one integrated visual gate. No merge or default activation.
