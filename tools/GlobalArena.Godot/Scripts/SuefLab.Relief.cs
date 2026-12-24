@@ -203,7 +203,7 @@ public partial class SuefLab
             }
             return fringe.Length;
         }
-        private readonly Dictionary<SuefRetainedLakeFringe.LakeFace,(int Start,int Count)> _candidateLakeTriangles=new();
+        private readonly Dictionary<SuefRetainedLakeFringe.LakeFace,(int Start,int Count,float Stage)> _candidateLakeTriangles=new();
         internal int VerifyCandidateLakeFace(SuefRetainedLakeFringe.LakeFace key,SuefLakeWetFaceGeometry.Face expected)
         {
             if(!_candidateLakeTriangles.TryGetValue(key,out var range)||range.Count!=expected.Polygon.Count-2)
@@ -212,7 +212,7 @@ public partial class SuefLab
             var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-            float stage=_faces[range.Start].A.Y;
+            float stage=range.Stage;
             for(int i=range.Start;i<range.Start+range.Count;i++)
             {
                 var f=_faces[i];
@@ -753,7 +753,7 @@ public partial class SuefLab
                                     for(int k=1;k+1<poly.Length;k++)
                                         Triangle(poly[0].P,poly[k].P,poly[k+1].P,waterTint,waterTint,waterTint,
                                             poly[0].T,poly[k].T,poly[k+1].T,!candidateFace.Frozen);
-                                    if(_faces.Count>start)_candidateLakeTriangles.Add(new(cid,eid,quarter),(start,_faces.Count-start));
+                                    if(_faces.Count>start)_candidateLakeTriangles.Add(new(cid,eid,quarter),(start,_faces.Count-start,y));
                                     if(bedTop.Y<y)surfaceTop.Y=Mathf.Max(surfaceTop.Y,y);
                                     if(quarter==0){var corner=first;corner.Y=Mathf.Max(corner.Y,y);Outline(u,corner);}
                                     if(quarter==3){var corner=second;corner.Y=Mathf.Max(corner.Y,y);Outline(v,corner);}
