@@ -9,6 +9,8 @@ public static class SuefLakeRiverReview
         IReadOnlyList<Interval> Exposed,SuefLakeHydraulicReplay.Terminal? Continuation)
     {
         public SuefRiverReliefChannel.Profile? Channel {get;init;}
+        public IReadOnlyList<SuefRiverReliefChannel.SurfaceBank> SurfaceBanks {get;init;}=
+            Array.Empty<SuefRiverReliefChannel.SurfaceBank>();
     }
     public sealed record Reading(IReadOnlyList<Reach> Reaches,int Partial,int EntirelyWet,int Continuations,
         int UnsupportedBanks,int ParallelEdges);
@@ -100,7 +102,13 @@ public static class SuefLakeRiverReview
                     coastal?.ContainsKey(new(c,edge.Id,q))==true))&&
                 hydraulic.Sections is { } sections&&sections.Reaches.TryGetValue(flow.Link,out var section)?
                 SuefRiverReliefChannel.Read(edge,section):null;
-            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal){Channel=channel});
+            IReadOnlyList<SuefRiverReliefChannel.SurfaceBank> surface=Array.Empty<SuefRiverReliefChannel.SurfaceBank>();
+            if(exposed.Count>0&&world.CalibratedAquatic is { } calibration)
+            {
+                var measured=hydraulic.Sections?.Reaches.GetValueOrDefault(flow.Link);
+                surface=SuefRiverReliefChannel.ReadSurface(world,edge,banks,flow.Raw,calibration.Dimensions,measured);
+            }
+            rows.Add(new(flow.Link,edge.Id,banks[0],flow.Raw,exposed,terminal){Channel=channel,SurfaceBanks=surface});
         }
         return new(rows.AsReadOnly(),partial,entire,continued,unsupported,groups.Count(g=>g.Count()!=1));
     }

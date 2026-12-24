@@ -229,6 +229,23 @@ public partial class SuefLab
         internal int SubmittedCandidateRiverSegments {get;private set;}
         internal bool UsesDepthTestedRivers {get;private set;}
         internal int SubmittedRiverRibbonSegments {get;private set;}
+        private readonly Dictionary<int,(int Start,int Count)> _physicalRiverRanges=new();
+        internal int VerifyPhysicalRiverSurface(int link)
+        {
+            if(!_physicalRiverRanges.TryGetValue(link,out var range))return 0;
+            var mesh=_candidateRiverMesh.Mesh??throw new InvalidOperationException("Missing physical river surface.");
+            using var arrays=mesh.SurfaceGetArrays(0);
+            var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            if(range.Count<=0||range.Count%3!=0||range.Start+range.Count>vertices.Length)
+                throw new InvalidOperationException("Invalid physical river surface range.");
+            for(int i=range.Start;i<range.Start+range.Count;i+=3)
+            {
+                var a=vertices[i];var b=vertices[i+1];var c=vertices[i+2];
+                if((b-a).Cross(c-a).Y==0f)
+                    throw new InvalidOperationException("Physical river surface lost its horizontal area.");
+            }
+            return range.Count/3;
+        }
         private readonly Dictionary<(StrategicEdgeId Edge,StrategicCellId Cell),(int Start,int Count,Vector3 Bed,Vector3 Water)> _riverChannels=new();
         internal int SubmittedRiverChannelBanks=>_riverChannels.Count;
         private readonly Dictionary<StrategicVertexId,(StrategicCellId Body,decimal Stage)> _riverShoreJoins=new();
@@ -645,7 +662,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
-            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;ReplaceOwnedMesh(_candidateRiverMesh,null);_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_physicalRiverRanges.Clear();ReplaceOwnedMesh(_candidateRiverMesh,null);_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -1357,6 +1374,92 @@ public partial class SuefLab
                     // water/ice in screen space. No extra hydraulic work.
                     UsesDepthTestedRivers=true;
                     var riverVertices=new List<Vector3>();
+                    // The calibrated playable view uses world-space
+                    // patches on the very same fan as the ground, not
+                    // camera-facing strokes. Clip by the original water
+                    // plane; never paint over a lake or sea (even ice).
+                    float? WetPlane(StrategicCellId cell,StrategicEdgeId edge,int quarter)
+                    {
+                        var tile=materialTiles![cell];
+                        if(candidateFaces!.TryGetValue(new(cell,edge,quarter),out var wet))
+                            return DrawHeight((float)(wet.RelativeLevelSumRaw/2_000_000d));
+                        if(Water(tile.State.Terrain)&&!candidateLakeTiles!.Contains(cell))
+                            return DrawHeight((float)((tile.RelativeWaterLevelRaw??0d)/1_000_000d));
+                        return null;
+                    }
+                    void Patch(IReadOnlyList<Vector3> points,float? stage)
+                    {
+                        var poly=new List<Vector3>();
+                        for(int k=0;k<points.Count;k++)
+                        {
+                            var a=points[k];var b=points[(k+1)%points.Count];
+                            bool dry=stage is null||a.Y>=stage.Value;
+                            bool next=stage is null||b.Y>=stage.Value;
+                            if(dry)poly.Add(a);
+                            if(dry!=next)
+                            {
+                                var p=a.Lerp(b,(stage!.Value-a.Y)/(b.Y-a.Y));p.Y=stage.Value;
+                                poly.Add(p);
+                            }
+                        }
+                        for(int k=1;k+1<poly.Count;k++)
+                            if((poly[k]-poly[0]).Cross(poly[k+1]-poly[0]).Y!=0f)
+                                riverVertices.AddRange(new[]{poly[0],poly[k],poly[k+1]});
+                    }
+                    Vector3 BankPoint(StrategicEdgeId edge,StrategicCellId cell,decimal f)
+                    {
+                        var (u,v)=Ends(edge);var p=Bank(edge,cell);
+                        int q=Math.Min(3,(int)(f*4m));
+                        double h=p.At(q)+(p.At(q+1)-(double)p.At(q))*(double)(f*4m-q);
+                        return Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d));
+                    }
+                    Vector3 BankCenter(StrategicCellId cell)=>Position(mouthRows[cell].Center,
+                        (Center(mouthRows[cell].Tile)-sea)/1_000_000f);
+                    void Surface(SuefLakeRiverReview.Reach reach,decimal a,decimal b)
+                    {
+                        int quarter=Math.Min(3,(int)(a*4m));
+                        foreach(var bank in reach.SurfaceBanks)
+                        {
+                            if(!localIds.Contains(bank.Cell))continue;
+                            float Width(decimal f)
+                            {
+                                int i=Math.Min(3,(int)(f*4m));
+                                return (float)(bank.Fractions[i]+(bank.Fractions[i+1]-bank.Fractions[i])*(f*4m-i));
+                            }
+                            var p=BankPoint(reach.Edge,bank.Cell,a);var q=BankPoint(reach.Edge,bank.Cell,b);
+                            var c=BankCenter(bank.Cell);
+                            Patch(new[]{p,q,q.Lerp(c,Width(b)),p.Lerp(c,Width(a))},
+                                WetPlane(bank.Cell,reach.Edge,quarter));
+                        }
+                    }
+                    void RadialSurface(SuefLakeRiverReview.Reach reach,SuefLakeHydraulicReplay.Terminal mouth,bool start)
+                    {
+                        var vertex=mouth.Vertex;var body=mouth.Receiver;
+                        var origin=canonicalVertices[vertex];
+                        double radius=reach.SurfaceBanks.Where(b=>materialTiles!.ContainsKey(b.Cell))
+                            .Max(b=>(double)b.Fractions[start?0:4]*Chord(origin,materialTiles![b.Cell].Center));
+                        var c=BankCenter(body);
+                        float stage=DrawHeight((float)((mouth.LevelSumRaw/2d-sea)/1_000_000d));
+                        foreach(var edge in Edges(body))
+                        {
+                            var (u,v)=Ends(edge);
+                            if(u!=vertex&&v!=vertex)continue;
+                            bool atStart=u==vertex;var other=atStart?v:u;
+                            if(!flat.Vertices.ContainsKey(other)||!canonicalVertices.ContainsKey(other))continue;
+                            double cap=SuefRiverReliefChannel.CapFraction(radius,Chord(origin,canonicalVertices[other]));
+                            var o=BankPoint(edge,body,atStart?0m:1m);
+                            var e=BankPoint(edge,body,atStart?.25m:.75m);
+                            var p=o.Lerp(e,(float)(cap*4d));
+                            if(o.Y<=stage||c.Y>=stage)continue;
+                            float radial=(o.Y-stage)/(o.Y-c.Y);
+                            var r=o.Lerp(c,radial);r.Y=stage;
+                            var crossing=SuefRiverReliefChannel.ApproachCrossing(o.Y,c.Y,e.Y,stage,cap*4d);
+                            var q=o+(c-o)*(float)crossing.Radial+(e-o)*(float)crossing.Lateral;
+                            if(p.Y<=stage)q=p;else q.Y=stage;
+                            float cut=Mathf.Max(stage,WetPlane(body,edge,atStart?0:3)??stage);
+                            Patch(new[]{o,p,q,r},cut);
+                        }
+                    }
                     void Stroke(Vector3 a,Vector3 b)
                     {
                         var pa=_camera.UnprojectPosition(a);var pb=_camera.UnprojectPosition(b);
@@ -1386,7 +1489,8 @@ public partial class SuefLab
                             double h=p.At(q)+(p.At(q+1)-(double)p.At(q))*(double)(f*4m-q);
                             return Position(flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),(float)((h-sea)/1_000_000d));
                         }
-                        int before=lines.Count;
+                        int before=lines.Count,physicalStart=riverVertices.Count;
+                        bool physical=scopedLake is not null&&reach.SurfaceBanks.Count>0;
                         if(channels.ContainsKey(eid))submitted.Add(reach.Link);
                         else foreach(var interval in reach.Exposed)
                         {
@@ -1395,7 +1499,11 @@ public partial class SuefLab
                             var cuts=Enumerable.Range(1,3).Select(q=>q/4m)
                                 .Where(f=>f>interval.Start&&f<interval.End)
                                 .Prepend(interval.Start).Append(interval.End).ToArray();
-                            for(int i=0;i+1<cuts.Length;i++)Stroke(At(cuts[i]),At(cuts[i+1]));
+                            for(int i=0;i+1<cuts.Length;i++)
+                            {
+                                if(physical)Surface(reach,cuts[i],cuts[i+1]);
+                                else Stroke(At(cuts[i]),At(cuts[i+1]));
+                            }
                         }
                         if(lines.Count>before)submitted.Add(reach.Link);
                         if(reach.Continuation is { } mouth&&mouthRows.TryGetValue(mouth.Receiver,out var receiver)&&
@@ -1415,9 +1523,17 @@ public partial class SuefLab
                             if(fraction<=0m||fraction>=1m)throw new InvalidOperationException("Invalid candidate shore fraction.");
                             if(!_riverShoreJoins.TryGetValue(mouth.Vertex,out var joined)||joined.Body!=mouth.Receiver||
                                 !channels.ContainsKey(eid))
-                                Stroke(At(start?0m:1m),Position(flat.Vertices[mouth.Vertex].Lerp(receiver.Center,(float)fraction),
-                                (float)((level/2d-sea)/1_000_000d)));
+                            {
+                                if(physical)RadialSurface(reach,mouth,start);
+                                else Stroke(At(start?0m:1m),Position(flat.Vertices[mouth.Vertex].Lerp(receiver.Center,(float)fraction),
+                                    (float)((level/2d-sea)/1_000_000d)));
+                            }
                             submittedMouths.Add(reach.Link);submittedMouthEdges.Add(eid);
+                        }
+                        if(physical&&riverVertices.Count>physicalStart)
+                        {
+                            _physicalRiverRanges.Add(reach.Link,(physicalStart,riverVertices.Count-physicalStart));
+                            if(!submitted.Contains(reach.Link))submitted.Add(reach.Link);
                         }
                     }
                     SubmittedCandidateRiverLinks=submitted.AsReadOnly();
