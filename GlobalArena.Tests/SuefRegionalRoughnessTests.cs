@@ -391,6 +391,14 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Equal(new[]{new SuefLakeRiverReview.Interval(0m,.25m),new SuefLakeRiverReview.Interval(.75m,1m)},
             SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(.5m,.75m),new SuefLakeRiverReview.Interval(.25m,.625m)}).ToArray());
         Assert.Empty(SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(0m,1m)}));
+        // The ocean-style radial extension and the inverse longitudinal
+        // lake cut meet at exactly the same zero-depth crossing.
+        var approach=SuefRiverMouthApproach.Measure(100, -30, 70);
+        var inward=SuefLakeRiverReview.Wet(-30,70)!.Value;
+        var outward=SuefLakeRiverReview.Wet(70,-30)!.Value;
+        Assert.Equal(approach.ShoreFraction!.Value,inward.Start);
+        Assert.Equal(approach.ShoreFraction.Value,Assert.Single(SuefLakeRiverReview.Exposed(new[]{inward})).End);
+        Assert.Equal(1m-approach.ShoreFraction.Value,Assert.Single(SuefLakeRiverReview.Exposed(new[]{outward})).Start);
     }
 
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
@@ -401,6 +409,11 @@ public sealed class SuefRegionalRoughnessTests
         var reaches=candidate.Consumers.Rivers.Rivers.ToDictionary(r=>r.Flow.Link);
         var visual=SuefLakeRiverReview.Read(world,candidate);
         var graphForReview=world.Geography.Graph;
+        var modeled=candidate.Connectivity.Select(r=>r.Basin).ToHashSet();
+        var legacy=candidate.Consumers.Retention.Retained.Where(r=>SuefRetentionTopologyAudit.IsLake(r.Terrain)&&
+            !modeled.Contains(r.Basin)).ToDictionary(r=>r.Cell,r=>r.Basin);
+        var levels=candidate.Candidate.Basins.ToDictionary(r=>r.Basin,r=>r.Balance.LevelSumRaw);
+        int checkedWetCuts=0;
         Assert.Equal(visual.Reaches.Count,visual.Reaches.Select(r=>r.Edge).Distinct().Count());
         Assert.Equal(visual.Continuations,visual.Reaches.Count(r=>r.Continuation is not null));
         Assert.Equal(visual.EntirelyWet,visual.Reaches.Count(r=>r.Exposed.Count==0));
@@ -420,13 +433,37 @@ public sealed class SuefRegionalRoughnessTests
                 Assert.True(interval.End>interval.Start);
                 end=interval.End;
             }
+            // Reconcile each visible interval with the actual occupied
+            // bank's water stage (liquid and frozen use the same cut).
+            var edge=world.Topology.Edges[checked((int)row.Edge.Value-1)];
+            var link=graphForReview.Links[row.Link];
+            foreach(var bank in edge.IncidentCellIds.Where(c=>(!link.Bank.HasValue||link.Bank.Value==c)&&
+                graphForReview.CornerNodes!.TryGetValue((graphForReview.Nodes[flow.From].Vertex,c),out int from)&&from==flow.From&&
+                graphForReview.CornerNodes.TryGetValue((graphForReview.Nodes[flow.To].Vertex,c),out int to)&&to==flow.To))
+            {
+                var profile=world.Relief.Bank(row.Edge,bank);
+                for(int q=0;q<4;q++)
+                {
+                    long stage;
+                    if(world.Geography.Ocean.Contains(bank))stage=checked(2L*world.Geography.SeaLevelRaw);
+                    else if(candidate.Support.WetFaces.TryGetValue(new(bank,row.Edge,q),out var wetFace))stage=wetFace.LevelSumRaw;
+                    else if(legacy.TryGetValue(bank,out int basin))stage=levels[basin];
+                    else continue;
+                    var wetCut=SuefLakeRiverReview.Wet(checked(stage-2L*profile.At(q)),checked(stage-2L*profile.At(q+1)));
+                    if(wetCut is not { } w)continue;
+                    checkedWetCuts++;
+                    decimal start=(q+w.Start)/4m,finish=(q+w.End)/4m;
+                    Assert.All(row.Exposed,p=>Assert.True(p.End<=start||p.Start>=finish,
+                        "Exposed river overlaps a certified positive-depth bank interval."));
+                }
+            }
             if(row.Continuation is { } terminal)
             {
                 Assert.Contains(terminal,replay.Terminals);
                 Assert.True(terminal.Approach.RequiresContinuation);
             }
         }
-        Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
+        Console.WriteLine($"GA_LAKE_RIVER_REVIEW seed={seed} model={model} arm={arm} wet_cuts_checked={checkedWetCuts} reaches={visual.Reaches.Count} partial={visual.Partial} entirely_wet={visual.EntirelyWet} continuations={visual.Continuations} unsupported_banks={visual.UnsupportedBanks} parallel_edges={visual.ParallelEdges}");
         var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
         var wet=candidate.Support.WetFaces;
         Assert.Equal(reaches.Count,replay.Rivers.Count);
