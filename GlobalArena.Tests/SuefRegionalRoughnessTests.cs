@@ -308,8 +308,8 @@ public sealed class SuefRegionalRoughnessTests
         Assert.Equal(new SuefLakeRiverReview.Interval(0m,1m),SuefLakeRiverReview.Wet(0,10)!.Value);
         Assert.Equal(new SuefLakeRiverReview.Interval(.5m,1m),SuefLakeRiverReview.Wet(-10,10)!.Value);
         Assert.Equal(new SuefLakeRiverReview.Interval(0m,.5m),SuefLakeRiverReview.Wet(10,-10)!.Value);
-        Assert.Equal(new[]{new SuefLakeRiverReview.Interval(0m,.25m),new(.75m,1m)},
-            SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(.5m,.75m),new(.25m,.625m)}).ToArray());
+        Assert.Equal(new[]{new SuefLakeRiverReview.Interval(0m,.25m),new SuefLakeRiverReview.Interval(.75m,1m)},
+            SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(.5m,.75m),new SuefLakeRiverReview.Interval(.25m,.625m)}).ToArray());
         Assert.Empty(SuefLakeRiverReview.Exposed(new[]{new SuefLakeRiverReview.Interval(0m,1m)}));
     }
 
