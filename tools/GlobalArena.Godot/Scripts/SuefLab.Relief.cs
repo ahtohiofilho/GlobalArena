@@ -231,14 +231,23 @@ public partial class SuefLab
         internal bool UsesDepthTestedRivers {get;private set;}
         internal int SubmittedRiverRibbonSegments {get;private set;}
         private readonly Dictionary<int,(int Start,int Count)> _physicalRiverRanges=new();
+        private readonly List<(int Start,int Count)> _simpleMouthRanges=new();
         internal int VerifyPhysicalRiverSurface(int link)
+            =>_physicalRiverRanges.TryGetValue(link,out var range)?VerifyWaterRange(range):0;
+        internal int VerifySimpleRiverMouths()=>_simpleMouthRanges.Sum(VerifyWaterRange);
+        private int VerifyWaterRange((int Start,int Count) range)
         {
-            if(!_physicalRiverRanges.TryGetValue(link,out var range))return 0;
             var mesh=_candidateRiverMesh.Mesh??throw new InvalidOperationException("Missing physical river surface.");
             using var arrays=mesh.SurfaceGetArrays(0);
             var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            if(range.Count<=0||range.Count%3!=0||range.Start+range.Count>vertices.Length)
-                throw new InvalidOperationException("Invalid physical river surface range.");
+            var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            var colors=arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+            if(range.Count<=0||range.Count%3!=0||range.Start+range.Count>vertices.Length||
+                uv.Length!=vertices.Length||colors.Length!=vertices.Length||
+                _candidateRiverMesh.MaterialOverride!=_riverWaterMaterial)
+                throw new InvalidOperationException("Invalid physical river surface or shared water material.");
+            for(int i=range.Start;i<range.Start+range.Count;i++)
+                if(uv[i].X!=1f)throw new InvalidOperationException("River surface must use water material selector.");
             for(int i=range.Start;i<range.Start+range.Count;i+=3)
             {
                 var a=vertices[i];var b=vertices[i+1];var c=vertices[i+2];
@@ -667,7 +676,7 @@ public partial class SuefLab
             _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
-            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_physicalRiverRanges.Clear();ReplaceOwnedMesh(_candidateRiverMesh,null);_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
+            UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_physicalRiverRanges.Clear();_simpleMouthRanges.Clear();ReplaceOwnedMesh(_candidateRiverMesh,null);_riverChannels.Clear();_riverJunctionFaces.Clear();_riverShoreJoins.Clear();_riverShoreFaces.Clear();_physicalShoreContacts.Clear();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
@@ -1482,6 +1491,7 @@ public partial class SuefLab
                         float Along(Vector3 p)=>(Xz(p)-origin).Dot(axis);
                         float Across(Vector3 p)=>(Xz(p)-origin).Dot(side);
                         var tc=CenterTexture(body);var tint=RiverTint(body);
+                        int firstVertex=riverVertices.Count;
                         foreach(var edge in Edges(body))
                         {
                             var (u,v)=Ends(edge);
@@ -1500,6 +1510,8 @@ public partial class SuefLab
                                     Patch(poly,Mathf.Max(stage,WetPlane(body,edge,q)??stage),tint);
                             }
                         }
+                        if(riverVertices.Count>firstVertex)
+                            _simpleMouthRanges.Add((firstVertex,riverVertices.Count-firstVertex));
                     }
                     void Stroke(Vector3 a,Vector3 b)
                     {
@@ -1518,7 +1530,7 @@ public partial class SuefLab
                     }
                     var localEdges=localIds.SelectMany(Edges).ToHashSet();
                     var submitted=new List<int>();
-                    var exposedEnds=candidateRivers.Where(r=>r.SurfaceBanks.Count>0).SelectMany(r=>{
+                    var exposedEnds=candidateRivers.Where(r=>r.SurfaceBanks.Count>0&&localEdges.Contains(r.Edge)).SelectMany(r=>{
                         var ends=Ends(r.Edge);
                         return new[]{(Vertex:ends.U,Visible:r.Exposed.Any(p=>p.Start==0m)),
                             (Vertex:ends.V,Visible:r.Exposed.Any(p=>p.End==1m))};
@@ -1543,12 +1555,10 @@ public partial class SuefLab
                             submitted.Add(reach.Link);
                             // Do not let an incised reach taper to a point
                             // at an ordinary transition to a surface reach.
-                            if(physical&&!junctions.ContainsKey(u)&&exposedEnds[u].Count()>1)
-                                Surface(reach,0m,.25m);
+                            if(physical&&!junctions.ContainsKey(u)&&(exposedEnds[u].Count()>1||
+                                reach.Continuation?.Vertex==u))Surface(reach,0m,.25m);
                             if(physical&&!junctions.ContainsKey(v)&&(exposedEnds[v].Count()>1||
                                 reach.Continuation?.Vertex==v))Surface(reach,.75m,1m);
-                            if(physical&&!junctions.ContainsKey(u)&&exposedEnds[u].Count()<=1&&
-                                reach.Continuation?.Vertex==u)Surface(reach,0m,.25m);
                         }
                         else foreach(var interval in reach.Exposed)
                         {
@@ -1594,6 +1604,7 @@ public partial class SuefLab
                             // mouths. Do not replace the physical ground.
                             foreach(var vertex in new[]{u,v})
                             {
+                                if(!reach.Exposed.Any(p=>vertex==u?p.Start==0m:p.End==1m))continue;
                                 if(_riverShoreJoins.TryGetValue(vertex,out var shore)&&localIds.Contains(shore.Body))
                                     RadialSurface(reach,vertex,shore.Body,checked((long)(2m*shore.Stage)+2L*sea),vertex==u);
                                 else if(reach.Continuation is { } m&&m.Vertex==vertex&&localIds.Contains(m.Receiver))
