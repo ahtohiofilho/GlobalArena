@@ -78,14 +78,18 @@ public static class SuefRiverTransverseGeometry
     }
 
     public static Reading Read(SuefPreparedFaultWorld world,Reference reference)
+        =>Read(world,reference,world.Rivers,world.Soil);
+
+    internal static Reading Read(SuefPreparedFaultWorld world,Reference reference,
+        SuefTierRiverMaterializationLab.Result rivers,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil)
     {
         ArgumentNullException.ThrowIfNull(world);Validate(reference);
         var reaches=new Dictionary<int,Reach>();var unsupported=new List<int>();
-        var selected=world.Rivers.Rivers.ToLookup(r=>r.Edge!.Value);
-        foreach(var r in world.Rivers.Rivers.OrderBy(r=>r.Flow.Link))
+        var selected=rivers.Rivers.ToLookup(r=>r.Edge!.Value);
+        foreach(var r in rivers.Rivers.OrderBy(r=>r.Flow.Link))
         {
             var id=r.Edge!.Value;var edge=world.Topology.Edges[checked((int)id.Value-1)];
-            if(!edge.IncidentCellIds.All(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land)||
+            if(!edge.IncidentCellIds.All(c=>SuefTerrainClassifier.Surface(soil[checked((int)c.Value-1)].Terrain)==FoundationFineSurfaceKind.Land)||
                 selected[id].Count()!=1)
             {unsupported.Add(r.Flow.Link);continue;}
             var first=edge.IncidentCellIds[0];var second=edge.IncidentCellIds[1];

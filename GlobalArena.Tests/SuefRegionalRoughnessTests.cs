@@ -295,8 +295,62 @@ public sealed class SuefRegionalRoughnessTests
         }
         AuditCandidateProduction(world,expanded,references,arm,seed,model);
         AuditWetFaceGeometry(world,expanded,arm,seed,model);
+        AuditLakeHydraulicReplay(world,expanded,arm,seed,model);
         var old=baseline.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance);
         Console.WriteLine($"GA_LAKE_SUPPORT_EXPANSION seed={seed} model={model} arm={arm} added_faces={support.AddedFaces} added_wet_faces={support.AddedWetFaces} added_area={support.AddedAreaMicro} added_storage={support.AddedStorageRaw} wet_faces={support.WetFaces.Count} area_old_support={baseline.Consumers.CandidateAreaMicro} area_expanded={expanded.Consumers.CandidateAreaMicro} omitted_before={baseline.Consumers.OmittedWetlandAreaMicro} omitted_after={expanded.Consumers.OmittedWetlandAreaMicro} support_only={expanded.Consumers.SupportOnlyAreaMicro} projection_only={expanded.Consumers.ProjectionOnlyAreaMicro} other_owner={expanded.Consumers.OtherOwnerFaces} split_basins={expanded.Connectivity.Count(r=>r.AtCandidate.SplitSpillComponents>0)} multi_spill={expanded.Connectivity.Count(r=>r.AtSpill.Components>1)} changed_levels={expanded.Candidate.Basins.Count(b=>b.Balance.LevelSumRaw!=old[b.Basin].LevelSumRaw)} loss_before={baseline.Candidate.LossRaw} loss_after={expanded.Candidate.LossRaw} replay_ms={clock.ElapsedMilliseconds}");
+    }
+
+    private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var replay=SuefLakeHydraulicReplay.Read(world,candidate);
+        var reaches=candidate.Consumers.Rivers.Rivers.ToDictionary(r=>r.Flow.Link);
+        var stages=candidate.Candidate.Basins.ToDictionary(b=>b.Basin,b=>b.Balance.LevelSumRaw);
+        var wet=candidate.Support.WetFaces;
+        Assert.Equal(reaches.Count,replay.Rivers.Count);
+        foreach(var p in replay.Rivers)
+        {
+            Assert.Equal(reaches[p.Key].Flow.Raw,p.Value.FlowRaw);
+            Assert.Equal(reaches[p.Key].Edge!.Value,p.Value.Edge);
+            if(world.RiverGeometry.TryGetValue(p.Key,out var old)&&old.FlowRaw==p.Value.FlowRaw)
+                Assert.Equal(old,p.Value);
+        }
+        if(replay.Sections is { } sections)
+        {
+            Assert.Equal(reaches.Count,sections.Reaches.Count+sections.UnsupportedLinks.Count);
+            Assert.All(sections.Reaches,p=>Assert.Equal(reaches[p.Key].Flow.Raw,p.Value.FlowRaw));
+        }
+        Assert.Equal(replay.Terminals.Count,replay.Terminals.Select(t=>t.Link).Distinct().Count());
+        foreach(var terminal in replay.Terminals)
+        {
+            var flow=reaches[terminal.Link].Flow;
+            Assert.Equal(world.Geography.Graph.Nodes[flow.To].Vertex,terminal.Vertex);
+            Assert.Equal(flow.To,world.Geography.Graph.CornerNodes![(terminal.Vertex,terminal.Receiver)]);
+            Assert.True(terminal.Approach.HasPositiveWater);
+            Assert.InRange(terminal.Approach.ShoreFraction!.Value,0m,1m);
+            Assert.Equal(world.Geography.Ocean.Contains(terminal.Receiver),terminal.Ocean);
+            if(terminal.Ocean)
+                Assert.Equal(2L*world.Geography.SeaLevelRaw,terminal.LevelSumRaw);
+            else
+                Assert.Contains(stages.Values,h=>h==terminal.LevelSumRaw);
+            if(terminal.NominalLand)
+            {
+                Assert.False(terminal.Ocean);
+                Assert.Contains(wet,p=>p.Key.Cell==terminal.Receiver&&p.Value.LevelSumRaw==terminal.LevelSumRaw);
+            }
+        }
+        foreach(var contact in replay.InlandBankContacts)
+        {
+            Assert.InRange(contact.FirstWetFraction,0m,1m);
+            Assert.False(world.Geography.Ocean.Contains(contact.Bank));
+            var flow=reaches[contact.Link].Flow;
+            var graph=world.Geography.Graph;
+            Assert.Equal(flow.From,graph.CornerNodes![(graph.Nodes[flow.From].Vertex,contact.Bank)]);
+            Assert.Equal(flow.To,graph.CornerNodes![(graph.Nodes[flow.To].Vertex,contact.Bank)]);
+            Assert.Contains(wet,p=>p.Key.Cell==contact.Bank&&p.Key.Edge==contact.Edge&&p.Value.Basin==contact.Basin);
+        }
+        Console.WriteLine($"GA_LAKE_HYDRAULIC_REPLAY seed={seed} model={model} arm={arm} rivers={replay.Rivers.Count} sections={replay.Sections?.Reaches.Count??0} unsupported={replay.Sections?.UnsupportedLinks.Count??0} terminals={replay.Terminals.Count} ocean={replay.Terminals.Count(t=>t.Ocean)} lake={replay.Terminals.Count(t=>!t.Ocean)} land_receivers={replay.Terminals.Count(t=>t.NominalLand)} continued={replay.Terminals.Count(t=>t.Approach.RequiresContinuation)} missing={replay.MissingReceiver} ambiguous={replay.AmbiguousReceiver} dry={replay.NoPositiveWater} inland_bank_contacts={replay.InlandBankContacts.Count} replay_ms={clock.ElapsedMilliseconds}");
     }
 
     private static void AuditWetFaceGeometry(SuefPreparedFaultWorld world,
