@@ -401,6 +401,15 @@ public partial class SuefLab
                 if(_state.Turn!=turn+1UL||_civilian.Read().OpeningHash==initial||_map.ScopedLakeReview is null)
                     throw new InvalidOperationException("Conserved lake turn did not publish.");
                 GD.Print($"GA_SUEF_CONSERVED_LAKES_PASS revision={_state.Turn} scoped=true mesh=true restored=true turn_ms={clock.ElapsedMilliseconds}");
+                // Complete the queued post-turn redraw before retiring
+                // the generated meshes. Do not shut Mono/GL down with a
+                // pending redraw or deferred render resource release.
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                _canvas.Draw-=DrawMap;
+                _playerRelief!.Suspend();
+                _playerRelief.Invalidate();
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                GD.Print("GA_SUEF_CONSERVED_LAKES_RELEASED mesh=true");
                 GetTree().Quit();
                 return;
             }
