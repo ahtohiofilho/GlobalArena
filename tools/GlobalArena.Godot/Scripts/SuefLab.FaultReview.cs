@@ -357,6 +357,7 @@ public partial class SuefLab
                 int triangles=renderer.VerifyCandidateLakeFace(witness.Key,witness.Value);
                 if(renderer.SubmittedCandidateLakeFaces==0)
                     throw new InvalidOperationException("Candidate lake review lost geometry.");
+                int fullSubmitted=renderer.SubmittedCandidateLakeFaces;
                 var singleCandidate=CandidateScope(new HashSet<StrategicCellId>{witness.Key.Cell});
                 var localFrame=ScopedFrame(singleCandidate);
                 if(localFrame.Tiles.Count!=1||renderer.FaultWallFaces!=0||
@@ -365,7 +366,7 @@ public partial class SuefLab
                     throw new InvalidOperationException("Single disclosed candidate tile lost its local wet polygon or exposed remote geometry.");
                 GD.Print($"GA_SUEF_SCOPED_LAKE_FACE tile={witness.Key.Cell.Value} frozen={witness.Value.Frozen} triangles={triangles} hidden_banks=false");
                 witnessed++;
-                GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={renderer.SubmittedCandidateLakeFaces}");
+                GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={fullSubmitted}");
             }
             if(witnessed==0)throw new InvalidOperationException("No candidate wet land witness.");
             var riverReview=lakeMap.LakeMeshReview.RiverReview;
