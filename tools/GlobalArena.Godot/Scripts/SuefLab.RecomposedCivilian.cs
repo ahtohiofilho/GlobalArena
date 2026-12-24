@@ -398,6 +398,19 @@ public partial class SuefLab
                 }
                 if(shoreJoins==0)throw new InvalidOperationException("No certified liquid shore junction in matched review.");
                 GD.Print($"GA_SUEF_RIVER_SHORE_PASS joins={shoreJoins} physical_contacts={physicalContacts} matched_seams=true authority=true");
+                int mouthTriangles=_playerRelief.VerifySimpleRiverMouths();
+                if(mouthTriangles==0)
+                {
+                    foreach(var r in payload.Rivers.Where(r=>r.Continuation is not null&&r.SurfaceBanks.Count>0))
+                    {
+                        _navigation.SetCenter(V(rows[r.Bank].Center),NorthAxis);
+                        ReliefPresentation();
+                        mouthTriangles=_playerRelief.VerifySimpleRiverMouths();
+                        if(mouthTriangles>0)break;
+                    }
+                }
+                if(mouthTriangles==0)throw new InvalidOperationException("No submitted straight-width mouth surface.");
+                GD.Print($"GA_SUEF_SIMPLE_MOUTH_PASS triangles={mouthTriangles} water_material=true authority=true");
                 int surfaceTriangles=0;int surfaceLink=-1;
                 foreach(var fallback in payload.Rivers.Where(r=>r.Channel is null&&r.SurfaceBanks.Count>0)
                     .OrderByDescending(r=>r.Continuation is not null).ThenByDescending(r=>r.FlowRaw).ThenBy(r=>r.Link))
