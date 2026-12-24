@@ -31,7 +31,7 @@ public sealed record SuefRecomposedGeographyBinding
         }
         U(0x53554546464C5431UL); // SUEFFLT1: distinct session domain
         U(SignatureFormatVersion);
-        U(world.PhysicalFormatVersion);
+        U(checked((ulong)world.PhysicalFormatVersion));
         U(SuefPreparedWorldGeography.SignatureFormatVersion);
         hash.AppendData(Convert.FromHexString(PhysicalSha256Hex));
         // The native session digest includes actual regional topology and
