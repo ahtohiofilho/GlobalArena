@@ -9,7 +9,7 @@ public static class SuefLakeConsumerReplay
         int ModeledWetlandCells,int OmittedWetlandCells,long OmittedWetlandAreaMicro,
         long CandidateAreaMicro,long SharedAreaMicro,long SupportOnlyAreaMicro,long ProjectionOnlyAreaMicro,
         int OtherOwnerFaces,int LakeTiles,int FringeFaces,long ReplayMilliseconds,
-        IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> Soil,SuefTierRetentionFootprintLab.Result Retention);
+        IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> Soil,SuefTierRetentionFootprintLab.Result Retention,SuefTierRiverMaterializationLab.Result Rivers);
 
     internal static Reading Read(SuefPreparedFaultWorld world,
         IReadOnlyDictionary<SuefRetainedLakeFringe.LakeFace,int> support,
@@ -101,6 +101,6 @@ public static class SuefLakeConsumerReplay
         int removed=oldRivers.Keys.Count(k=>!newRivers.ContainsKey(k));
         int changed=newRivers.Count(p=>oldRivers.TryGetValue(p.Key,out var old)&&old.Flow.Raw!=p.Value.Flow.Raw);
         return new(terrain,surfaces,moisture,flow,added,removed,changed,wetlands.Length,omitted,omittedArea,
-            total,shared,onlySupport,onlyProjection,otherOwner,lakes.Length,fringe.Count,watch.ElapsedMilliseconds,soil,retained);
+            total,shared,onlySupport,onlyProjection,otherOwner,lakes.Length,fringe.Count,watch.ElapsedMilliseconds,soil,retained,rivers);
     }
 }
