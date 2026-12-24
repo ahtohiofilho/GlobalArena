@@ -143,6 +143,9 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     // Locked, detached morphology review only. Never included in player
     // cartography or used to disclose a remote retained water source.
     internal SuefLakeMeshReview? LakeMeshReview {get;init;}
+    // Detached scope-only candidate rendering contract. No world, full
+    // basin graph, other-bank geometry or global review counts.
+    internal SuefScopedLakeReview? ScopedLakeReview {get;init;}
     internal bool CalibratedRelief {get;init;}
     internal bool UsesConnectedOcean {get;init;}
     internal IReadOnlyList<SuefMapProductiveAsset> ProductiveAssets { get; init; }=Array.Empty<SuefMapProductiveAsset>();
