@@ -41,6 +41,8 @@ internal sealed class SuefPreparedFaultConsumers
         bool allowVerifiedTierHydrology=false)
     {
         ArgumentNullException.ThrowIfNull(world);
+        if(world.ConservedLakes is not null)
+            throw new InvalidOperationException("Conserved lake preparation requires the integrated publication gate.");
         World=world;Binding=SuefRecomposedGeographyBinding.FromPrepared(world);
         ResistanceReferenceRaw=reference;LogisticsPolicy=rules.Logistics;
         Growth=rules.Growth;MarketEventThresholdBasisPoints=rules.MarketEventThresholdBasisPoints;
