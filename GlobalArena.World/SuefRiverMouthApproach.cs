@@ -40,6 +40,11 @@ public static class SuefRiverMouthApproach
         ArgumentNullException.ThrowIfNull(world);
         if(!world.WaterGeometry.Tiles.TryGetValue(cell,out var water))
             throw new ArgumentException("Require actual receiving water tile.",nameof(cell));
+        return ReadAtStage(world,cell,vertex,water.LevelSumRaw);
+    }
+
+    internal static Reading ReadAtStage(SuefPreparedFaultWorld world,StrategicCellId cell,StrategicVertexId vertex,long level)
+    {
         var topology=world.Topology;
         var tile=topology.Cells[checked((int)cell.Value-1)];
         if(!tile.IncidentVertexIds.Contains(vertex))
@@ -49,11 +54,11 @@ public static class SuefRiverMouthApproach
         var edges=tile.IncidentEdgeIds.Select(id=>topology.Edges[checked((int)id.Value-1)])
             .Where(e=>e.IncidentVertexIds.Contains(vertex)).ToArray();
         if(edges.Length!=2)throw new InvalidOperationException("Incomplete water fan corner.");
-        long Depth(StrategicEdge e)=>checked(water.LevelSumRaw-2L*world.Relief.Bank(e.Id,cell)
+        long Depth(StrategicEdge e)=>checked(level-2L*world.Relief.Bank(e.Id,cell)
             .At(e.IncidentVertexIds[0]==vertex?0:4));
         long depth=Depth(edges[0]);
         if(depth!=Depth(edges[1]))throw new InvalidOperationException("Inconsistent own-bank corner.");
-        long centerDepth=checked(water.LevelSumRaw-2L*world.Relief.Center(cell));
+        long centerDepth=checked(level-2L*world.Relief.Center(cell));
         var point=world.Geometry.GetVertex(vertex).Position;
         long run=SuefGeometricCrossing.RadialRunMicro(world.Geometry.GetCell(cell).Center,point,point,0);
         return Measure(run,depth,centerDepth);
