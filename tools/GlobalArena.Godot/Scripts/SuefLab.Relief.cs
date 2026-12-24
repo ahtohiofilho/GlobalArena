@@ -203,6 +203,28 @@ public partial class SuefLab
             }
             return fringe.Length;
         }
+        private readonly Dictionary<SuefRetainedLakeFringe.LakeFace,(int Start,int Count,float Stage)> _candidateLakeTriangles=new();
+        internal int VerifyCandidateLakeFace(SuefRetainedLakeFringe.LakeFace key,SuefLakeWetFaceGeometry.Face expected)
+        {
+            if(!_candidateLakeTriangles.TryGetValue(key,out var range)||range.Count!=expected.Polygon.Count-2)
+                throw new InvalidOperationException("Candidate wet polygon not submitted exactly once.");
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing candidate lake mesh.");
+            var arrays=mesh.SurfaceGetArrays(0);
+            var vertices=arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var selectors=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            float stage=range.Stage;
+            for(int i=range.Start;i<range.Start+range.Count;i++)
+            {
+                var f=_faces[i];
+                if(f.Tile.FineStrategicCellId!=key.Cell||f.Water==expected.Frozen||f.Wall||f.ShoreBed||f.LandRock||
+                    f.A.Y!=stage||f.B.Y!=stage||f.C.Y!=stage||
+                    vertices[i*3]!=f.A||vertices[i*3+1]!=f.B||vertices[i*3+2]!=f.C||
+                    Enumerable.Range(0,3).Any(j=>selectors[i*3+j].X!=(expected.Frozen?0f:1f)))
+                    throw new InvalidOperationException("Candidate wet face mesh or phase differs from projection.");
+            }
+            return range.Count;
+        }
+        internal int SubmittedCandidateLakeFaces=>_candidateLakeTriangles.Count;
         internal int SubmittedFaces=>_faces.Count;
         internal int FaultWallFaces {get;private set;}
         internal Vector2[] FaultRiverLines {get;private set;}=Array.Empty<Vector2>();
@@ -210,6 +232,7 @@ public partial class SuefLab
         internal IReadOnlyList<StrategicEdgeId> SubmittedMouthEdges {get;private set;}=Array.Empty<StrategicEdgeId>();
         private Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal>? _faultMouths;
         private SuefPreparedFaultWorld? _faultWallSource;
+        private SuefPlayerMap? _faultMaterialSource;
         private SuefPlayerMap? _scopedReliefSource;
         private SuefScopedRelief? _scopedRelief;
         private Dictionary<StrategicEdgeId,SuefFaultWallGeometry.Wall>? _faultWalls;
@@ -490,18 +513,25 @@ public partial class SuefLab
                 }
             }
 
-            _faces.Clear();_trees.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
+            _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             ExposedSandFaces=ExposedRockFaces=0;
             SlopeSuppressedTrees=SlopeTreeCandidates=0;
             var fault=source.FaultReview;
+            var lakeReview=source.LakeMeshReview;
+            if(lakeReview is not null&&(!source.GeographyReview||fault is null||source.Tiles.Count!=fault.Topology.Cells.Count))
+                throw new InvalidOperationException("Candidate lake mesh is restricted to locked full review.");
             if(fault is not null&&!ReferenceEquals(_faultWallSource,fault))
             {
                 _faultWalls=SuefFaultWallGeometry.Build(fault.Topology,fault.Geometry,fault.Relief).ToDictionary(w=>w.Edge);
-                _faultMaterialTiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
                 _faultMouths=SuefRiverMouthApproach.ReadTerminals(fault).Contacts
                     .Where(m=>m.Approach.RequiresContinuation).ToDictionary(m=>m.Edge);
                 _faultWallSource=fault;
+            }
+            if(fault is not null&&!ReferenceEquals(_faultMaterialSource,source))
+            {
+                _faultMaterialTiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
+                _faultMaterialSource=source;
             }
             bool scoped=fault is null&&source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
             if(scoped&&!ReferenceEquals(_scopedReliefSource,source))
@@ -566,6 +596,8 @@ public partial class SuefLab
                 if(bankRelief)
                 {
                     var cid=t.Tile.FineStrategicCellId;
+                    bool sharedLake=lakeReview is not null&&!fault!.Geography.Ocean.Contains(cid)&&
+                        (!water||lakeReview.ModeledLakeTiles.Contains(cid));
                     var bedTop=Position(row.Center,(Center(row.Tile)-sea)/1_000_000f);
                     // Frozen aquatic tiles share their frozen state with
                     // the exposed ground. Snow is an opaque terrestrial
@@ -644,6 +676,8 @@ public partial class SuefLab
                         Outline(u,ownCorners[u]);Outline(v,ownCorners[v]);
                         SuefRetainedLakeFringe.LakeStage? Fringe(int q)=>
                             !water&&scopedRelief is not null&&scopedRelief.LakeFringe.TryGetValue(new(cid,eid,q),out var stage)?stage:null;
+                        SuefLakeWetFaceGeometry.Face? CandidateFace(int q)=>
+                            sharedLake&&lakeReview!.Geometry.Faces.TryGetValue(new(cid,eid,q),out var face)?face:null;
                         if(water)
                         {
                             var left=ownCorners[u];var right=ownCorners[v];
@@ -694,8 +728,38 @@ public partial class SuefLab
                                 if(_faces[bedIndex].B!=a)(ka,kb)=(kb,ka);
                                 shoreFaces!.Add((bedIndex,centerKey,ka,kb));
                             }
-                            var fringe=Fringe(Math.Min(3,(int)((fs[j]+fs[j+1])*2d)));
-                            if(water||fringe.HasValue)
+                            int quarter=Math.Min(3,(int)((fs[j]+fs[j+1])*2d));
+                            var fringe=Fringe(quarter);
+                            if(sharedLake)
+                            {
+                                // Submit the conserved quarter polygon only once, even
+                                // when the bed has extra fault-wall subdivisions.
+                                if(fs[j]==quarter/4d&&CandidateFace(quarter) is { } candidateFace)
+                                {
+                                    float y=DrawHeight((float)(candidateFace.RelativeLevelSumRaw/2_000_000d));
+                                    var waterTint=ReliefTileColor(row.Tile with {State=t with {
+                                        Terrain=candidateFace.Frozen?SuefTerrainKind.FrozenWater:SuefTerrainKind.OpenWater},LandCover=null});
+                                    var first=Point(quarter/4d,p.At(quarter));
+                                    var second=Point((quarter+1)/4d,p.At(quarter+1));
+                                    var texFirst=Tex(quarter/4d);var texSecond=Tex((quarter+1)/4d);
+                                    (Vector3 P,Vector3 T) WetPoint(SuefLakeWetFaceGeometry.Point bary)
+                                    {
+                                        float f=(float)bary.U,g=(float)bary.V;
+                                        var pos=bedTop+(first-bedTop)*f+(second-bedTop)*g;pos.Y=y;
+                                        return (pos,textureTop+(texFirst-textureTop)*f+(texSecond-textureTop)*g);
+                                    }
+                                    var poly=candidateFace.Polygon.Select(WetPoint).ToArray();
+                                    int start=_faces.Count;
+                                    for(int k=1;k+1<poly.Length;k++)
+                                        Triangle(poly[0].P,poly[k].P,poly[k+1].P,waterTint,waterTint,waterTint,
+                                            poly[0].T,poly[k].T,poly[k+1].T,!candidateFace.Frozen);
+                                    if(_faces.Count>start)_candidateLakeTriangles.Add(new(cid,eid,quarter),(start,_faces.Count-start,y));
+                                    if(bedTop.Y<y)surfaceTop.Y=Mathf.Max(surfaceTop.Y,y);
+                                    if(quarter==0){var corner=first;corner.Y=Mathf.Max(corner.Y,y);Outline(u,corner);}
+                                    if(quarter==3){var corner=second;corner.Y=Mathf.Max(corner.Y,y);Outline(v,corner);}
+                                }
+                            }
+                            else if(water||fringe.HasValue)
                             {
                                 // Same clipper for retained water and connected sub-stage land.
                                 float y=DrawHeight((float)((water?(row.Tile.RelativeWaterLevelRaw??0d):fringe!.Value.LevelRaw)/1_000_000d));
@@ -745,7 +809,11 @@ public partial class SuefLab
                             var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
                             double slopeLoss=slopeLosses[segment];
                             var treeStage=Fringe(segment);
-                            if((treeStage is null||ground.Y>=DrawHeight((float)(treeStage.Value.LevelRaw/1_000_000d)))&&
+                            var candidateTreeStage=CandidateFace(segment);
+                            bool dryTree=sharedLake?candidateTreeStage is null||
+                                ground.Y>=DrawHeight((float)(candidateTreeStage.RelativeLevelSumRaw/2_000_000d)):
+                                treeStage is null||ground.Y>=DrawHeight((float)(treeStage.Value.LevelRaw/1_000_000d));
+                            if(dryTree&&
                                 Tree(t.Tile,t.Terrain,visible,sector,ground,ground,footprint,row.Tile.LandCover,ids.Count) is { } tree)
                             {
                                 // Existing stable seed is reused, with a

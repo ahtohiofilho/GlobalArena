@@ -319,6 +319,37 @@ public partial class SuefLab
             GD.Print($"GA_SUEF_SCOPED_MOUTH_PASS edge={terminal.Edge.Value} receiver={terminal.Water.Value} disclosed=true each_hidden=false restored=true");
             ReliefPresentation();
             GD.Print("GA_SUEF_SCOPED_RELIEF_PASS pair=true hidden_bank=false restored=true");
+            // Locked review only: exercise the same Godot mesh submission
+            // on the conserved candidate face field, not a second world.
+            var lakeCandidate=SuefLakeFaceHypsometry.Compare(prepared,expandWetlands:true);
+            var lakeMap=SuefLakeMeshReview.Read(prepared,on,lakeCandidate);
+            if(lakeMap.Rivers.Count!=0||lakeMap.LakeMeshReview is null||
+                lakeMap.Tiles.Any(t=>t.State.KnownByScouts||t.State.UnitVisible||t.State.CommercialVisible))
+                throw new InvalidOperationException("Candidate geometry escaped locked review.");
+            var wetFaces=lakeMap.LakeMeshReview.Geometry.Faces;
+            var landFaces=wetFaces.Where(p=>p.Value.AreaMicro>0&&
+                SuefTerrainClassifier.Surface(lakeCandidate.Consumers.Soil[checked((int)p.Key.Cell.Value-1)].Terrain)==FoundationFineSurfaceKind.Land)
+                .ToArray();
+            int witnessed=0;
+            foreach(var phase in landFaces.GroupBy(p=>p.Value.Frozen))
+            {
+                var witness=phase.OrderByDescending(p=>p.Value.AreaMicro).ThenBy(p=>p.Key.Cell.Value)
+                    .ThenBy(p=>p.Key.Edge.Value).ThenBy(p=>p.Key.Quarter).First();
+                nav.SetCenter(V(prepared.Geometry.GetCell(witness.Key.Cell).Center),NorthAxis);
+                ScopedFrame(lakeMap);
+                int triangles=renderer.VerifyCandidateLakeFace(witness.Key,witness.Value);
+                if(renderer.SubmittedCandidateLakeFaces==0||renderer.SubmittedMouthLinks.Count!=0||
+                    renderer.SubmittedMouthEdges.Count!=0)
+                    throw new InvalidOperationException("Candidate lake review mixed accepted rivers or lost geometry.");
+                witnessed++;
+                GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH tile={witness.Key.Cell.Value} edge={witness.Key.Edge.Value} quarter={witness.Key.Quarter} frozen={witness.Value.Frozen} triangles={triangles} stage2={witness.Value.RelativeLevelSumRaw} submitted={renderer.SubmittedCandidateLakeFaces}");
+            }
+            if(witnessed==0)throw new InvalidOperationException("No candidate wet land witness.");
+            ReliefPresentation();
+            if(renderer.SubmittedCandidateLakeFaces!=0||!ReferenceEquals(DisplayMap,on)||
+                _player.CaptureContinuation().OpeningHash!=before)
+                throw new InvalidOperationException("Candidate lake review did not restore accepted state.");
+            GD.Print($"GA_SUEF_CANDIDATE_LAKE_MESH_PASS phases={witnessed} restored=true authority=true");
             GetTree().Quit();
         }
         catch(Exception e){Fail(e);}
