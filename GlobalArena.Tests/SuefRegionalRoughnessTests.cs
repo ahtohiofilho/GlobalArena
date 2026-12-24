@@ -337,6 +337,23 @@ public sealed class SuefRegionalRoughnessTests
             SuefLakeRiverRegimes.Partition(new[]{new SuefLakeRiverReview.WetSpan(new(0m,1m),lake)},false)).Regime);
     }
 
+    [Fact]
+    public void LiquidLakeFaceConnectivityRequiresPositiveCutsAndAdmittedFaces()
+    {
+        var cuts=new[]{
+            new SuefLakeFaceNetwork.Cut(0,1,5L,false),
+            new SuefLakeFaceNetwork.Cut(1,2,7L,true),
+            new SuefLakeFaceNetwork.Cut(2,3,0L,false),
+            new SuefLakeFaceNetwork.Cut(3,4,9L,true),
+            new SuefLakeFaceNetwork.Cut(4,5,4L,false)};
+        Assert.Equal(new[]{0,0,0,3,-1,5},SuefLakeFaceNetwork.ComponentsOf(6,cuts,
+            new[]{true,true,true,true,false,true}));
+        Assert.Equal(new[]{0,-1,2,3,-1,5},SuefLakeFaceNetwork.ComponentsOf(6,cuts,
+            new[]{true,false,true,true,false,true}));
+        Assert.Equal(new[]{0,0,0,3,3,3},SuefLakeFaceNetwork.ComponentsOf(6,cuts.Reverse(),
+            new[]{true,true,true,true,true,true}));
+    }
+
     private static void AuditLakeHydraulicReplay(SuefPreparedFaultWorld world,
         SuefLakeFaceHypsometry.Comparison candidate,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
     {
@@ -429,8 +446,9 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Equal(regimeByLink[j.UpstreamLink].Segments[^1].Span.Regime,j.Incoming);
             Assert.Equal(regimeByLink[j.DownstreamLink].Segments[0].Span.Regime,j.Outgoing);
         }
-        var navigation=SuefLakeNavigationDomain.Read(world,candidate,regimes,
-            SuefLakeWetFaceGeometry.Read(world,candidate));
+        var wetGeometry=SuefLakeWetFaceGeometry.Read(world,candidate);
+        var navigation=SuefLakeNavigationDomain.Read(world,candidate,regimes,wetGeometry);
+        AuditLakeFaceNetwork(world,candidate,wetGeometry,navigation,arm,seed,model);
         Assert.Equal(regimes.Reaches.Count,navigation.Reaches.Count);
         var calibration=world.CalibratedAquatic;
         foreach(var row in navigation.Reaches)
@@ -529,6 +547,66 @@ public sealed class SuefRegionalRoughnessTests
             Assert.Contains(wet,p=>p.Key.Cell==contact.Bank&&p.Key.Edge==contact.Edge&&p.Value.Basin==contact.Basin);
         }
         Console.WriteLine($"GA_LAKE_HYDRAULIC_REPLAY seed={seed} model={model} arm={arm} rivers={replay.Rivers.Count} sections={replay.Sections?.Reaches.Count??0} unsupported={replay.Sections?.UnsupportedLinks.Count??0} terminals={replay.Terminals.Count} ocean={replay.Terminals.Count(t=>t.Ocean)} lake={replay.Terminals.Count(t=>!t.Ocean)} land_receivers={replay.Terminals.Count(t=>t.NominalLand)} continued={replay.Terminals.Count(t=>t.Approach.RequiresContinuation)} missing={replay.MissingReceiver} ambiguous={replay.AmbiguousReceiver} dry={replay.NoPositiveWater} inland_bank_contacts={replay.InlandBankContacts.Count} replay_ms={clock.ElapsedMilliseconds}");
+    }
+
+    private static void AuditLakeFaceNetwork(SuefPreparedFaultWorld world,
+        SuefLakeFaceHypsometry.Comparison candidate,SuefLakeWetFaceGeometry.Reading geometry,
+        SuefLakeNavigationDomain.Reading navigation,string arm,ulong seed,SuefPlanetMorphologyLab.Model model)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var graph=SuefLakeFaceNetwork.Read(world,candidate,geometry,navigation);
+        var wet=candidate.Support.WetFaces;
+        Assert.Equal(geometry.Faces.Count,graph.Faces.Count);
+        Assert.Equal(graph.Faces.Count,graph.ComponentIds.Count);
+        Assert.Equal(graph.Faces.Count-graph.FrozenFaces,graph.Components.Sum(c=>c.Faces));
+        Assert.Equal(graph.Cuts.Count,graph.Cuts.Select(c=>(c.First,c.Second)).Distinct().Count());
+        Assert.Equal(graph.Components.Count,graph.ComponentIds.Where(i=>i>=0).Distinct().Count());
+        var components=graph.Components.ToDictionary(c=>c.Id);
+        var faceIndex=graph.Faces.Select((k,i)=>(k,i)).ToDictionary(p=>p.k,p=>p.i);
+        for(int i=0;i<graph.Faces.Count;i++)
+        {
+            var key=graph.Faces[i];var root=graph.ComponentIds[i];
+            if(geometry.Faces[key].Frozen)Assert.Equal(-1,root);
+            else
+            {
+                Assert.InRange(root,0,i);
+                Assert.Equal(root,graph.ComponentIds[root]);
+                Assert.Equal(wet[key].Basin,components[root].Basin);
+            }
+        }
+        foreach(var cut in graph.Cuts)
+        {
+            Assert.True(cut.WidthPico>0);
+            var first=graph.Faces[cut.First];var second=graph.Faces[cut.Second];
+            Assert.Equal(wet[first].Basin,wet[second].Basin);
+            Assert.Equal(wet[first].LevelSumRaw,wet[second].LevelSumRaw);
+            Assert.Equal(graph.ComponentIds[cut.First],graph.ComponentIds[cut.Second]);
+            Assert.False(geometry.Faces[first].Frozen);Assert.False(geometry.Faces[second].Frozen);
+            if(cut.Border)
+            {
+                Assert.NotEqual(first.Cell,second.Cell);
+                Assert.Equal(first.Edge,second.Edge);Assert.Equal(first.Quarter,second.Quarter);
+            }
+            else Assert.Equal(first.Cell,second.Cell);
+        }
+        var positive=navigation.LakeCuts.Where(c=>c.ReferenceCargo.HasValue).ToArray();
+        Assert.Equal(positive.Length,graph.Cuts.Count(c=>c.Border));
+        Assert.Equal(positive.Length,graph.Borders.Sum(b=>b.Quarters));
+        Assert.Equal(positive.Sum(c=>c.WidthPico!.Value),graph.Borders.Sum(b=>b.WidthPico));
+        var borderCuts=positive.ToLookup(c=>c.Contact.Edge);
+        foreach(var border in graph.Borders)
+        {
+            var group=borderCuts[border.Edge].ToArray();
+            Assert.InRange(border.Quarters,1,4);
+            Assert.Equal(group.Length,border.Quarters);
+            Assert.Equal(group.Sum(c=>c.WidthPico!.Value),border.WidthPico);
+            Assert.Equal(group.Select(c=>graph.ComponentIds[faceIndex[
+                new(c.Contact.First,c.Contact.Edge,c.Contact.Quarter)]]).Distinct().Count(),border.Components);
+            Assert.Equal(SuefAquaticWidthCapacity.ForQuanta(border.WidthPico,SuefGeometricWater.EffectiveScale,
+                world.CalibratedAquatic!.CargoPerGaWidth),border.ReferenceCargo);
+        }
+        Assert.InRange(graph.NominalComponentsJoined,0,graph.Faces.Count);
+        Console.WriteLine($"GA_LAKE_FACE_NETWORK seed={seed} model={model} arm={arm} faces={graph.Faces.Count} frozen={graph.FrozenFaces} liquid_components={graph.Components.Count} radial_cuts={graph.Cuts.Count(c=>!c.Border)} border_quarters={graph.Cuts.Count(c=>c.Border)} borders={graph.Borders.Count} land_borders={graph.Borders.Count(b=>!b.NominalWaterPair)} multi_component_borders={graph.Borders.Count(b=>b.Components>1)} river_overlap_borders={graph.Borders.Count(b=>b.SharesSelectedRiverEdge)} land_only_components={graph.Components.Count(c=>c.NominalWaterFaces==0)} land_faces_linked_to_nominal_water={graph.Components.Where(c=>c.NominalWaterFaces>0).Sum(c=>c.LandFaces)} nominal_components_joined={graph.NominalComponentsJoined} network_ms={clock.ElapsedMilliseconds}");
     }
 
     private static void AuditWetFaceGeometry(SuefPreparedFaultWorld world,
