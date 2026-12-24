@@ -206,6 +206,46 @@ public sealed class SuefRegionalRoughnessTests
         Console.WriteLine($"GA_ROUGHNESS_COMPARE seed={seed} model={model} surface_changed={flips} cells={ordinary.Topology.Cells.Count}");
     }
 
+    [Fact]
+    public void ReportSeaConnectedLandOnVisualReviewSeed()
+    {
+        const ulong seed=271828UL;
+        var model=SuefPlanetMorphologyLab.Model.CurrentParent;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var calibration=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(SuefNewGame.PrepareMorphologyAudit(config.World,model),true,calibration)
+            .PrepareConservedLakes();
+        string before=world.Sha256Hex;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var audit=SuefCoastalConsistencyAudit.Read(world);
+        long elapsed=clock.ElapsedMilliseconds;
+        Assert.Equal(before,world.Sha256Hex);
+        Assert.All(audit.Reached,k=>Assert.False(world.Geography.Ocean.Contains(k.Cell)));
+        Assert.All(audit.LandAreaMicro,p=>{
+            Assert.Equal(FoundationFineSurfaceKind.Land,world.SurfaceAt(p.Key));
+            Assert.InRange(p.Value,0L,1_000_000L);
+        });
+        Assert.True(audit.SeedFaces<=audit.Reached.Count);
+        Assert.True(audit.MaximumLandDepthRaw>=0);
+        Assert.Equal(audit.Reached.Count,audit.NonLandFaces+
+            audit.Reached.Count(k=>audit.LandAreaMicro.ContainsKey(k.Cell)));
+        var witness=new StrategicCellId(13394);
+        var neighborhood=world.Topology.Cells[checked((int)witness.Value-1)].AdjacentCellIds
+            .Append(witness).OrderBy(c=>c.Value).ToArray();
+        Console.WriteLine($"GA_COAST_CONSISTENCY seed={seed} model={model} land_target={config.World.LandTargetPercent} ocean={world.Geography.Ocean.Count} seed_faces={audit.SeedFaces} reached_faces={audit.Reached.Count} land_cells={audit.LandAreaMicro.Count} land_area_micro={audit.LandAreaMicro.Values.Sum()} max_land_depth_raw={audit.MaximumLandDepthRaw} non_land_faces={audit.NonLandFaces} lake_overlap_faces={audit.LakeOverlapFaces} audit_ms={elapsed}");
+        foreach(var c in neighborhood)
+        {
+            long center=world.Relief.Center(c)-world.Geography.SeaLevelRaw;
+            long minimum=world.Topology.Cells[checked((int)c.Value-1)].IncidentEdgeIds
+                .SelectMany(e=>Enumerable.Range(0,5).Select(q=>world.Relief.Bank(e,c).At(q)))
+                .Append(world.Relief.Center(c)).Min()-world.Geography.SeaLevelRaw;
+            Console.WriteLine($"GA_COAST_WITNESS selected={witness.Value} cell={c.Value} terrain={world.Soil[checked((int)c.Value-1)].Terrain} ocean={world.Geography.Ocean.Contains(c)} center_relative={center} minimum_relative={minimum} connected_land_area={audit.LandAreaMicro.GetValueOrDefault(c)} reached_faces={audit.Reached.Count(k=>k.Cell==c)}");
+        }
+        foreach(var p in audit.LandAreaMicro.OrderByDescending(p=>p.Value).ThenBy(p=>p.Key.Value).Take(5))
+            Console.WriteLine($"GA_COAST_LARGEST cell={p.Key.Value} connected_land_area={p.Value}");
+    }
+
     private static void AuditGeometricBalance(SuefPreparedFaultWorld world,string arm,ulong seed,SuefPlanetMorphologyLab.Model model,SuefNewGameRules rules)
     {
         var clock=System.Diagnostics.Stopwatch.StartNew();
