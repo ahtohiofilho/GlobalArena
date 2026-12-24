@@ -33,7 +33,7 @@ public sealed class SuefRegionalFaultLab
         CenterElevationRaw=Array.AsReadOnly(centers);Boundaries=Array.AsReadOnly(boundaries);RegionalFaultCount=count;FaultEras=Array.AsReadOnly(eras);
     }
 
-    private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw,double Residual);
+    private readonly record struct Fault(SuefSphericalEllipse Shape,long HalfHeightRaw,double Residual,double InverseWidth);
 
     // Shared physical sampling of the exact competing parent, before
     // sea selection, volcanism and drainage. Compare faults on/off on
@@ -74,7 +74,7 @@ public sealed class SuefRegionalFaultLab
             long height=60_000L+(long)(140_000*SuefPlanetMorphologyLab.Next(ref state));
             eras[i]=geologicalHistory?SuefGeologicalHistory.EraAt(seed^0x2A47C13FB8D09465UL,i):
                 SuefGeologicalHistory.Era.Recent;
-            faults[i]=new(new(center,orientation,length,width),height,SuefGeologicalHistory.FaultResidual(eras[i]));
+            faults[i]=new(new(center,orientation,length,width),height,SuefGeologicalHistory.FaultResidual(eras[i]),1d/Math.Sin(width));
         }
         int I(ulong id)=>checked((int)id-1);
         var side=new bool[topology.Cells.Count,count];
@@ -92,8 +92,7 @@ public sealed class SuefRegionalFaultLab
                     // The continuous part has the same value on both
                     // banks. Only the surviving step contributes to a
                     // discontinuity. Existing shape sets transition scale.
-                    double x=Math.Clamp(SuefSphericalEllipse.Dot(f.Shape.Minor,p)/
-                        Math.Sin(f.Shape.MinorRadius),-1d,1d);
+                    double x=Math.Clamp(SuefSphericalEllipse.Dot(f.Shape.Minor,p)*f.InverseWidth,-1d,1d);
                     double relaxed=x*(3d-x*x)*.5d;
                     sign=f.Residual*sign+(1d-f.Residual)*relaxed;
                 }
