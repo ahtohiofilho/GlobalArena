@@ -235,6 +235,7 @@ public partial class SuefLab
         private readonly Dictionary<(StrategicVertexId Vertex,StrategicCellId Cell,StrategicEdgeId Edge),
             (int Start,int Count,Vector3 Bed,Vector3 Axis,Vector3 Wet)> _riverShoreFaces=new();
         private readonly List<(int Start,int Count,Vector3 Radial,Vector3 Lateral)> _physicalShoreContacts=new();
+        internal int SubmittedPhysicalShoreContacts=>_physicalShoreContacts.Count;
         internal int VerifyRiverShoreJoins()
         {
             if(_riverShoreJoins.Count==0)return 0;
@@ -951,7 +952,8 @@ public partial class SuefLab
                         // existing quarter is partitioned by the approach,
                         // rather than stretching a triangular cap to shore.
                         bool Corridor(StrategicVertexId id)=>_riverShoreJoins.TryGetValue(id,out var shore)&&
-                            shore.Body==cid&&ownCorners[id].Y>DrawHeight((float)(shore.Stage/1_000_000m));
+                            shore.Body==cid&&bedTop.Y<DrawHeight((float)(shore.Stage/1_000_000m))&&
+                            ownCorners[id].Y>DrawHeight((float)(shore.Stage/1_000_000m));
                         bool corridorU=Corridor(u),corridorV=Corridor(v);
                         if(channel is null)
                         {
