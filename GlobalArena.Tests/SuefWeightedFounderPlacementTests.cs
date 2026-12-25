@@ -24,7 +24,35 @@ public sealed class SuefWeightedFounderPlacementTests
         var crop=new ulong[]{400,400,400,400,400,100,100,100,100};
         var profile=new SuefFounderDistributionProfile(125,0);
         Assert.Equal(new[]{0,8,4},SuefWeightedFounderPlacement.Select(Path(9),land,uniform,uniform,3,8,profile));
-        Assert.Equal(new[]{0,8,3},SuefWeightedFounderPlacement.Select(Path(9),land,crop,crop,3,8,profile));
+        Assert.Equal(new[]{0,4,2},SuefWeightedFounderPlacement.Select(Path(9),land,crop,crop,3,8,profile));
+    }
+
+    [Fact]
+    public void FertileNearbySiteCanDefeatDistantMarginalSiteButDistanceStillMatters()
+    {
+        var land=Enumerable.Repeat(true,5).ToArray();
+        var crop=new ulong[]{100,100,100,400,100};
+        var profile=new SuefFounderDistributionProfile(125,0);
+        // From 0, tile 4 is farther than tile 3. Tile 3 wins by its local
+        // fertility, not a distance tie. Next, separation favors tile 0.
+        Assert.Equal(new[]{3,0},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,2,0,profile));
+        Assert.Equal(new[]{3,0,1},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,3,0,profile));
+    }
+
+    [Fact]
+    public void ProductUsesExactWideArithmeticAndStableFertilityTieBreak()
+    {
+        // All local outputs equal: ordinary distance and index order remain.
+        var land=Enumerable.Repeat(true,5).ToArray();
+        var crop=Enumerable.Repeat(ulong.MaxValue,5).ToArray();
+        var profile=new SuefFounderDistributionProfile(125,0);
+        Assert.Equal(new[]{4,0,2},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,3,0,profile));
+        // Symmetric path distances with equal products: prefer higher local
+        // output, then index. The eligibility field is independent here
+        // solely to construct an exact numerical tie in the unit fixture.
+        var uniform=Enumerable.Repeat(100UL,5).ToArray();
+        var eligible=new ulong[]{0,400,200,0,0};
+        Assert.Equal(new[]{1,2},SuefWeightedFounderPlacement.Select(Path(5),land,uniform,eligible,2,0,profile));
     }
 
     [Fact]

@@ -923,13 +923,13 @@ jobs:
         env:
           GA_FOUNDATION_GODOT_SMOKE: '0'
           GA_SUEF_RECOMPOSED_SMOKE: '1'
-          GA_SUEF_NAMING_G12: '1'
+          GA_SUEF_NAMING_G96: '1'
           GA_SUEF_MANUAL_CIVS: '24'
           GA_SUEF_FOUNDER_STYLE: 'Seeded'
           GA_SUEF_MANUAL_FOUNDER_REVIEW: '1'
           GA_SUEF_MANUAL_FOUNDER_SMOKE: '1'
           GA_SUEF_MILITARY_SEED: '104729'
-          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+          GA_SUEF_MORPHOLOGY_MODEL: GeologicalHistory
           GA_SUEF_CALIBRATED_SHORELINE: '1'
           GA_SUEF_CONSERVED_LAKES: '1'
         run: |

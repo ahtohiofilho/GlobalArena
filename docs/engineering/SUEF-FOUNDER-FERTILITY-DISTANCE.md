@@ -1,0 +1,7 @@
+# FOUNDER — Local fertility × weighted separation
+
+Owner approved S_i = F_i D_i after inspecting founder 16 in GeologicalHistory / seed 104729 / G96 / 24 / Seeded. Prior algorithm used local output only as tie-break after maximizing distance; this failed the intended joint objective.
+
+Use the existing exact best natural crop quote for F_i (same field that determines eligibility); D_i remains the minimum existing fertility-weighted graph distance to selected founders. First use the seeded terrestrial reference, discard it immediately after first founder. Score with UInt128 exact multiplication, higher fertility then stable index on equal product. Keep existing water coefficients, eligibility safety floor, ring ordering, and all geography/economic laws. No percentile threshold, local relocation, additional parameter or extra runtime world scan. Legacy (null weighted style) unchanged. Weighted experimental opening identities may differ from earlier branches; archives bound to old weighted genesis are not promised backward compatible.
+
+Tests: exact product and wide arithmetic, reference discard, unchanged uniform behavior, marine sensitivity, actual G96 24-founder comparison with independent full Dijkstra per source and old distance-only baseline, reporting all 24 old/new tile outputs and terrestrial percentiles. Compare rather than impose an arbitrary fertility quota. Actual Godot 24-founder smoke uses the owner's exact morphology/seed/resolution. No merge.

@@ -59,8 +59,9 @@ internal static class SuefWeightedFounderPlacement
     }
 
     // The adjacency graph includes water, with positive symmetric weights.
-    // Eligible output is zero for a forbidden founding site. It also supplies
-    // the stable productivity tie-break after the distance criterion.
+    // Eligible output is zero for a forbidden founding site. Otherwise
+    // maximize local best-crop output times the minimum weighted distance.
+    // Equal scores prefer higher local output, then the stable tile index.
     internal static int[] Select(IReadOnlyList<int[]> neighbors,bool[] land,ulong[] crop,
         ulong[] eligibleOutput,int count,int reference,SuefFounderDistributionProfile profile)
     {
@@ -95,13 +96,16 @@ internal static class SuefWeightedFounderPlacement
         var result=new int[count];
         for(int k=0;k<count;k++)
         {
-            int chosen=-1;long best=-1;
+            int chosen=-1;UInt128 best=0;
             foreach(int i in candidates)
             {
                 if(selected[i])continue;
                 if(distance[i]==long.MaxValue)throw new InvalidOperationException("Disconnected founder metric graph.");
-                if(distance[i]<=best)continue;
-                chosen=i;best=distance[i];
+                // Exact product: no floating rounding, extra coefficient or
+                // overflow of a 64-bit product. Distances are nonnegative.
+                UInt128 score=(UInt128)eligibleOutput[i]*(ulong)distance[i];
+                if(chosen>=0&&score<=best)continue;
+                chosen=i;best=score;
             }
             if(chosen<0)throw new InvalidOperationException("No remaining founder site.");
             result[k]=chosen;selected[chosen]=true;

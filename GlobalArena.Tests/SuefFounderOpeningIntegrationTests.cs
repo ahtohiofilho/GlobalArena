@@ -21,6 +21,80 @@ public sealed class SuefFounderOpeningIntegrationTests
     }
 
     [Fact]
+    public void ActualG96GeologicalOpeningReportsFounderFertilityAndExactJointScore()
+    {
+        const ulong seed=104729;
+        const int count=24;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,96,count,true,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true,manualRoster:true);
+        config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
+        var (genesis,provider,_)=config.PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model.GeologicalHistory,
+            true,100_000,calibratedShoreline:true,conservedLakes:true,founderStyle:SuefFounderOpeningStyle.Seeded);
+        var world=provider.World;
+        var cells=world.Topology.Cells;
+        int Index(StrategicCellId id)=>checked((int)id.Value-1);
+        var land=cells.Select(c=>world.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land).ToArray();
+        var neighbors=cells.Select(c=>c.AdjacentCellIds.Select(Index).ToArray()).ToArray();
+        var primary=provider.Primary;
+        var crop=cells.Select(c=>land[Index(c.Id)]?primary.Crops.Values.Max(item=>primary.Quote(
+            new PhysicalTacticalTileId(world.Topology.Parameters,c.Id),PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput):0UL).ToArray();
+        var eligible=crop.Select((q,j)=>land[j]&&neighbors[j].Any(k=>land[k])&&q>=config.Rules.FounderMinimumCropOutputMicro?q:0UL).ToArray();
+        var profile=SuefFounderOpeningCatalogue.Profile(SuefFounderOpeningStyle.Seeded,seed);
+        var weights=SuefWeightedFounderPlacement.Weights(land,crop,profile);
+        var reference=SuefWeightedFounderPlacement.Reference(land,seed);
+        // Independent full Dijkstra per source, no incremental shared
+        // frontier. Compare exact winner at every founding step to both
+        // the accepted kernel records and the previous distance-only law.
+        long[] Distances(int start)
+        {
+            var d=Enumerable.Repeat(long.MaxValue,cells.Count).ToArray();
+            var queue=new PriorityQueue<int,long>();
+            d[start]=0;queue.Enqueue(start,0);
+            while(queue.TryDequeue(out int at,out long value))
+            {
+                if(d[at]!=value)continue;
+                foreach(int next in neighbors[at])
+                {
+                    long trial=checked(value+SuefWeightedFounderPlacement.EdgeWeight(weights[at],weights[next],land[at],land[next],profile));
+                    if(trial>=d[next])continue;
+                    d[next]=trial;queue.Enqueue(next,trial);
+                }
+            }
+            return d;
+        }
+        var candidates=Enumerable.Range(0,cells.Count).Where(j=>eligible[j]>0).ToArray();
+        int[] Select(bool joint)
+        {
+            var chosen=new List<int>();
+            var d=Distances(reference);
+            for(int k=0;k<count;k++)
+            {
+                int next=candidates.Where(j=>!chosen.Contains(j))
+                    .OrderByDescending(j=>joint?(UInt128)eligible[j]*(ulong)d[j]:(UInt128)(ulong)d[j])
+                    .ThenByDescending(j=>eligible[j]).ThenBy(j=>j).First();
+                chosen.Add(next);
+                if(k+1==count)break;
+                var added=Distances(next);
+                if(k==0)d=added;
+                else for(int j=0;j<d.Length;j++)d[j]=Math.Min(d[j],added[j]);
+            }
+            return chosen.ToArray();
+        }
+        var actual=genesis.Current.Workers.Workers.OrderBy(x=>x.Owner.Value).ToArray();
+        var actualSites=actual.Select(x=>Index(x.TacticalTileId!.Value.FineStrategicCellId)).ToArray();
+        var previous=Select(false);
+        var expected=Select(true);
+        Assert.Equal(expected,actualSites);
+        Assert.Equal(count,actualSites.Distinct().Count());
+        Assert.All(actual,x=>Assert.Equal(crop[Index(x.TacticalTileId!.Value.FineStrategicCellId)],x.OutputMicroPerTurn));
+        var sorted=crop.Where((q,j)=>land[j]).OrderBy(q=>q).ToArray();
+        double Percentile(ulong q)=>100.0*sorted.Count(v=>v<=q)/sorted.Length;
+        for(int k=0;k<count;k++)
+            Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY seed={seed} owner={k+1} old_tile={previous[k]+1} old_crop={crop[previous[k]]} old_percentile={Percentile(crop[previous[k]]):F2} new_tile={actualSites[k]+1} new_crop={crop[actualSites[k]]} new_percentile={Percentile(crop[actualSites[k]]):F2}"));
+        Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY_PASS seed={seed} physical=96 model=GeologicalHistory count={count} marine={profile.MarineMilli} old_mean={previous.Average(j=>(double)crop[j]):F2} new_mean={actualSites.Average(j=>(double)crop[j]):F2} old_min={previous.Min(j=>crop[j])} new_min={actualSites.Min(j=>crop[j])} exact=true"));
+    }
+
+    [Fact]
     public void CatalogueHasFourDistinctReproducibleStyles()
     {
         Assert.Equal(new[]{25,250,500,1000},SuefFounderOpeningCatalogue.Styles.Select(s=>(int)s).ToArray());
