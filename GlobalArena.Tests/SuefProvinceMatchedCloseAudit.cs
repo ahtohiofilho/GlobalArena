@@ -25,8 +25,8 @@ internal static class SuefProvinceMatchedCloseAudit
             market.TotalCommodityDemandMicro,market.TotalActiveCapacityMicroPerTurn);
         Assert.Equal(market.SupplyLots.Count,ordered.Length);
         Assert.True(market.SupplyLots.ToHashSet().SetEquals(ordered));
-        string[] modes={"fine","fine_global_reference","pooled","order_only","joint"};
-        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference";
+        string[] modes={"fine","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
+        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference";
         var globalDemand=market.MarketDemand.ToLookup(d=>d.Commodity);
         long globalRows=0,knownRows=0,globalTargets=0,knownTargets=0;
         foreach(var lot in market.SupplyLots)
@@ -50,12 +50,13 @@ internal static class SuefProvinceMatchedCloseAudit
         {
             var diagnostic=IsFine(mode)?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
             return SuefEconomicClose.EvaluateExact(opening,mode=="order_only"?reordered:market,cargo,taxes,owners,
-                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference");
+                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference");
         }
-        // One untimed warm-up per mode and five balanced rotations:
+        // One untimed warm-up per mode and six balanced rotations:
         // each mode occupies every ordinal once, on the same frozen input.
         foreach(var mode in modes)reference.Add(mode,Close(mode));
         VerifyRepeat("fine_global_reference",reference["fine"]);
+        VerifyRepeat("fine_witness_reference",reference["fine"]);
         for(int round=0;round<modes.Length;round++)
             for(int offset=0;offset<modes.Length;offset++)
             {
@@ -109,7 +110,7 @@ internal static class SuefProvinceMatchedCloseAudit
                     Assert.All(g,s=>Assert.Equal(price,s.PriceMicro));
                 }
             }
-            Console.WriteLine($"GA_PROVINCE_MATCHED_SUMMARY physical={physical} stock={stock} mode={mode} samples={ts.Length} median_us={ts[ts.Length/2]} min_us={ts[0]} max_us={ts[^1]} median_alloc_bytes={bs[bs.Length/2]} lots={market.SupplyLots.Count} physical_markets={market.MarketDemand.Count} pools={partition.PoolCount} order_changed={!ordered.SequenceEqual(market.SupplyLots)} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} cross_region={cross} short_parallel={parallel} international={international} delivery_l1_micro={delta} order_control_l1_micro={orderDelta} owner_net_l1_scaled={ownerNetL1} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled}");
+            Console.WriteLine($"GA_PROVINCE_MATCHED_SUMMARY physical={physical} stock={stock} mode={mode} samples={ts.Length} median_us={(ts[(ts.Length-1)/2]+ts[ts.Length/2])/2} min_us={ts[0]} max_us={ts[^1]} median_alloc_bytes={(bs[(bs.Length-1)/2]+bs[bs.Length/2])/2} lots={market.SupplyLots.Count} physical_markets={market.MarketDemand.Count} pools={partition.PoolCount} order_changed={!ordered.SequenceEqual(market.SupplyLots)} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} cross_region={cross} short_parallel={parallel} international={international} delivery_l1_micro={delta} order_control_l1_micro={orderDelta} owner_net_l1_scaled={ownerNetL1} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled}");
             // Profile a separate replay, never mix instrumentation with timing.
             using var phases=FoundationTurnProfiler.Begin(true)!;
             VerifyRepeat(mode,Close(mode));
