@@ -27,6 +27,38 @@ public sealed class SuefFounderOpeningIntegrationTests
     }
 
     [Fact]
+    public void NativeWeightedMilitaryOpeningUsesTrustedRingAndReplayRejectsNeutralRecipe()
+    {
+        const ulong seed=104729UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var rules=config.Rules with {FounderStyle=SuefFounderOpeningStyle.Mixed};
+        var geography=SuefNewGame.Prepare(config.World);
+        var game=SuefNewGame.StartPrepared(geography,rules,config.Roster,config.Human,config.Ai);
+        var before=game.Session.Current;
+        Assert.Equal(7,before.Diplomacy.MandatoryWarRing.Count);
+        Assert.Equal(7,before.Diplomacy.Relations.Count);
+        Assert.All(before.Workers.Workers,w=>Assert.True(w.OutputMicroPerTurn>=rules.FounderMinimumCropOutputMicro));
+        var founders=SuefNewGame.PlaceFounders(geography,game.Session.CurrentProvider.PrimaryProduction!,config.Roster,true,
+            rules.FounderMinimumCropOutputMicro,SuefFounderOpeningCatalogue.Profile(SuefFounderOpeningStyle.Mixed,seed));
+        // Player session may publish an opening close on construction;
+        // actual founding nodes remain unchanged in that stationary close.
+        Assert.Equal(founders.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray(),
+            before.Workers.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray());
+        using var archive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(archive,game.Session);
+        byte[] bytes=archive.ToArray();
+        var restored=SuefNewGame.RestoreAcceptedPrepared(new MemoryStream(bytes),geography,rules,config.Roster,config.Human);
+        var hasher=new CanonicalWorldStateHasher();
+        Assert.Equal(hasher.Compute(before),hasher.Compute(restored.Session.Current));
+        Assert.Equal(before.Diplomacy.MandatoryWarRing.ToArray(),restored.Session.Current.Diplomacy.MandatoryWarRing.ToArray());
+        Assert.Throws<InvalidDataException>(()=>SuefNewGame.RestoreAcceptedPrepared(new MemoryStream(bytes),geography,
+            config.Rules,config.Roster,config.Human));
+        Assert.Equal(game.Session.Advance(Array.Empty<SuefFounderStep>()).Hash,
+            restored.Session.Advance(Array.Empty<SuefFounderStep>()).Hash);
+    }
+
+    [Fact]
     public void WeightedCivilianOpeningRetainsMandatoryRingThroughAcceptedClosesAndExactReplay()
     {
         const ulong seed=104729UL;
