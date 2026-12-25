@@ -297,8 +297,70 @@ public partial class SuefLab
         internal int TreeCount=>_trees.Count;
         internal IReadOnlySet<PhysicalTacticalTileId> TreeTiles=>_trees.Select(t=>t.Tile).ToHashSet();
         private SuefPlayerMap? _source;
-        private Dictionary<StrategicVertexId,Vector3>? _reviewTextureVertices;
-        private Dictionary<StrategicVertexId,float>? _reviewPhysicalHeights;
+        // Immutable, disclosed map rows only. Validate the complete scoped
+        // payload once per source identity, not on every camera rebuild.
+        private sealed class ReliefSourceIndex
+        {
+            internal SuefPlayerMap Source {get;}
+            internal bool HasBanks {get;}
+            internal Dictionary<StrategicVertexId,SuefMapVertex> Vertices {get;}
+            internal Dictionary<StrategicEdgeId,SuefMapRiver>? RiversByEdge {get;}
+            private readonly ILookup<StrategicCellId,(SuefLakeRiverReview.Reach Reach,int Ordinal)>? _reaches;
+            internal ReliefSourceIndex(SuefPlayerMap source)
+            {
+                Source=source;
+                HasBanks=source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
+                Vertices=source.PhysicalVertices.ToDictionary(v=>v.Id);
+                var scopedLake=source.ScopedLakeReview;
+                if(scopedLake is not null)
+                {
+                    var disclosed=source.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
+                    var banks=source.Tiles.SelectMany(t=>t.ReliefBanks.Select(b=>b.Edge.FineStrategicEdgeId))
+                        .GroupBy(e=>e).ToDictionary(g=>g.Key,g=>g.Count());
+                    if(source.FaultReview is not null||source.LakeMeshReview is not null||
+                        (!source.GeographyReview&&source.Tiles.Any(t=>!t.State.KnownByScouts&&!t.State.UnitVisible&&!t.State.CommercialVisible))||
+                        scopedLake.Faces.Keys.Any(k=>!disclosed.Contains(k.Cell))||
+                        scopedLake.ModeledLakeTiles.Any(c=>!disclosed.Contains(c))||
+                        scopedLake.Rivers.Any(r=>!disclosed.Contains(r.Bank)||banks.GetValueOrDefault(r.Edge)!=2||
+                            (r.Continuation is { } m&&!disclosed.Contains(m.Receiver))))
+                        throw new InvalidOperationException("Candidate lake payload exceeds disclosed scope.");
+                }
+                var reaches=source.LakeMeshReview?.RiverReview.Reaches??scopedLake?.Rivers;
+                if(reaches is not null)
+                    _reaches=reaches.Select((reach,i)=>(Reach:reach,Ordinal:i)).ToLookup(x=>x.Reach.Bank);
+                else if(HasBanks||source.FaultReview is not null)
+                    RiversByEdge=source.Rivers.ToDictionary(r=>r.Edge.FineStrategicEdgeId);
+            }
+            // Match the original full-scan predicate and exact order,
+            // including distinct reaches sharing one edge.
+            internal SuefLakeRiverReview.Reach[] LocalReaches(IReadOnlySet<StrategicCellId> cells,
+                IReadOnlySet<StrategicEdgeId> edges)
+                =>cells.SelectMany(cell=>_reaches![cell]).Where(x=>edges.Contains(x.Reach.Edge))
+                    .OrderBy(x=>x.Ordinal).Select(x=>x.Reach).ToArray();
+        }
+        private ReliefSourceIndex? _reliefIndex;
+        private long _reliefIndexBuilds;
+        private bool _verifyIndexedReaches;
+        internal void VerifyIndexedRebuild(Func<LocalView> build)
+        {
+            _verifyIndexedReaches=true;
+            try
+            {
+                _frame=null;build();
+                var first=CoastalGeometryWitness(true);
+                var links=SubmittedCandidateRiverLinks.ToArray();
+                var mouths=SubmittedMouthLinks.ToArray();
+                int ribbons=SubmittedRiverRibbonSegments,trees=TreeCount;
+                long indexes=_reliefIndexBuilds;
+                _frame=null;build();
+                if(indexes!=_reliefIndexBuilds||first!=CoastalGeometryWitness(true)||
+                    !links.SequenceEqual(SubmittedCandidateRiverLinks)||!mouths.SequenceEqual(SubmittedMouthLinks)||
+                    ribbons!=SubmittedRiverRibbonSegments||trees!=TreeCount)
+                    throw new InvalidOperationException("Same immutable relief source changed index or geometry on rebuild.");
+                GD.Print("GA_SUEF_PERF01_PASS indexed=true order=true repeat_geometry=true trees=true");
+            }
+            finally{_verifyIndexedReaches=false;}
+        }
         private bool _continuousAmplitudeInitialized;
         private Vector2 _size;
         private Vector3 _center,_north;
@@ -440,7 +502,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -605,6 +667,14 @@ public partial class SuefLab
             if(TryMoveWithinWindow(source,size,center,north,zoom,perf))return _frame!;
             using var rebuild=perf.Measure(PerfPhase.ReliefBuild);
             MeshBuilds++;
+            var preparePerf=perf.Measure(PerfPhase.ReliefPrepare);
+            if(_reliefIndex is null||!ReferenceEquals(source,_reliefIndex.Source))
+            {
+                using var indexPerf=perf.Measure(PerfPhase.ReliefSourceIndex);
+                _reliefIndex=new(source);
+                _reliefIndexBuilds++;
+            }
+            var sourceIndex=_reliefIndex;
             _reviewGeography=source.GeographyReview;
             bool continuous=source.Tiles.Count>0&&source.Tiles[0].RelativeElevationRaw.HasValue;
             if(continuous&&!_continuousAmplitudeInitialized)
@@ -632,7 +702,7 @@ public partial class SuefLab
                 new Vector3(0,0.70710678f*distance,0.70710678f*distance);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
             _meshCenter=center;_meshNorth=north;_baseCameraPosition=_camera.Position;
-            bool geometric=source.FaultReview is not null||source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
+            bool geometric=source.FaultReview is not null||sourceIndex.HasBanks;
             float heightScale=geometric?flat.Scale/tilePixels/(float)SuefGeometricTerrain.PlanetRadius:1f;
             float DrawHeight(float height)=>height*ReliefAmplitude*heightScale;
             Vector3 Position(Vector2 p,float height)=>new((p.X-flat.Origin.X)/tilePixels,DrawHeight(height),(p.Y-flat.Origin.Y)/tilePixels);
@@ -657,21 +727,15 @@ public partial class SuefLab
             // Canonical unit-sphere positions are independent of camera,
             // zoom, screen, world-window origin and terrain visibility.
             float textureScale=source.Physical.M/1.1f;
-            var canonicalVertices=geometric?source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>v.Position):new Dictionary<StrategicVertexId,SphericalPoint3>();
-            if(_reviewGeography&&(!ReferenceEquals(source,_source)||_reviewTextureVertices is null))
-                _reviewTextureVertices=source.PhysicalVertices.ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
-            if(!_reviewGeography)_reviewTextureVertices=null;
-            var textureVertices=_reviewTextureVertices is not null?
-                needed.ToDictionary(id=>id,id=>_reviewTextureVertices[id]):
-                source.PhysicalVertices.Where(v=>needed.Contains(v.Id)).ToDictionary(v=>v.Id,v=>V(v.Position)*textureScale);
-            // Only the disclosed physical vertex rows carry height data.
-            // No hidden tile query or generation work in the renderer.
-            if(_reviewGeography&&continuous&&(!ReferenceEquals(source,_source)||_reviewPhysicalHeights is null))
-                _reviewPhysicalHeights=source.PhysicalVertices.Where(v=>v.RelativeElevationRaw.HasValue)
-                    .ToDictionary(v=>v.Id,v=>(source.UsesConnectedOcean?v.RelativeElevationRaw!.Value:Math.Max(0L,v.RelativeElevationRaw!.Value))/1_000_000f);
-            if(!_reviewGeography||!continuous)_reviewPhysicalHeights=null;
-            var physicalHeights=continuous?(_reviewPhysicalHeights??source.PhysicalVertices.Where(v=>needed.Contains(v.Id)&&v.RelativeElevationRaw.HasValue)
-                .ToDictionary(v=>v.Id,v=>(source.UsesConnectedOcean?v.RelativeElevationRaw!.Value:Math.Max(0L,v.RelativeElevationRaw!.Value))/1_000_000f)):null;
+            var canonicalVertices=geometric?needed.ToDictionary(id=>id,id=>sourceIndex.Vertices[id].Position):
+                new Dictionary<StrategicVertexId,SphericalPoint3>();
+            var textureVertices=needed.ToDictionary(id=>id,id=>V(sourceIndex.Vertices[id].Position)*textureScale);
+            // Exact original height conversion on local disclosed vertices.
+            var physicalHeights=continuous?needed.Where(id=>sourceIndex.Vertices[id].RelativeElevationRaw.HasValue)
+                .ToDictionary(id=>id,id=>{
+                    long raw=sourceIndex.Vertices[id].RelativeElevationRaw!.Value;
+                    return (source.UsesConnectedOcean?raw:Math.Max(0L,raw))/1_000_000f;
+                }):null;
             var colors=new Dictionary<(StrategicVertexId,bool,bool,bool),Color>();
             foreach(var id in needed)
             {
@@ -704,19 +768,7 @@ public partial class SuefLab
             if(lakeReview is not null&&(!source.GeographyReview||fault is null||source.Tiles.Count!=fault.Topology.Cells.Count))
                 throw new InvalidOperationException("Candidate lake mesh is restricted to locked full review.");
             var scopedLake=source.ScopedLakeReview;
-            if(scopedLake is not null)
-            {
-                var disclosed=source.Tiles.Select(t=>t.State.Tile.FineStrategicCellId).ToHashSet();
-                var banks=source.Tiles.SelectMany(t=>t.ReliefBanks.Select(b=>b.Edge.FineStrategicEdgeId))
-                    .GroupBy(e=>e).ToDictionary(g=>g.Key,g=>g.Count());
-                if(fault is not null||lakeReview is not null||
-                    (!source.GeographyReview&&source.Tiles.Any(t=>!t.State.KnownByScouts&&!t.State.UnitVisible&&!t.State.CommercialVisible))||
-                    scopedLake.Faces.Keys.Any(k=>!disclosed.Contains(k.Cell))||
-                    scopedLake.ModeledLakeTiles.Any(c=>!disclosed.Contains(c))||
-                    scopedLake.Rivers.Any(r=>!disclosed.Contains(r.Bank)||banks.GetValueOrDefault(r.Edge)!=2||
-                        (r.Continuation is { } m&&!disclosed.Contains(m.Receiver))))
-                    throw new InvalidOperationException("Candidate lake payload exceeds disclosed scope.");
-            }
+            // Scoped payload already validated by the immutable source index.
             var candidateFaces=lakeReview?.Geometry.Faces??scopedLake?.Faces;
             var candidateLakeTiles=lakeReview?.ModeledLakeTiles??scopedLake?.ModeledLakeTiles;
             var candidateRivers=lakeReview?.RiverReview.Reaches??scopedLake?.Rivers;
@@ -732,9 +784,10 @@ public partial class SuefLab
                 _faultMaterialTiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
                 _faultMaterialSource=source;
             }
-            bool scoped=fault is null&&source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
+            bool scoped=fault is null&&sourceIndex.HasBanks;
             if(scoped&&!ReferenceEquals(_scopedReliefSource,source))
             {
+                using var scopePerf=perf.Measure(PerfPhase.ReliefScope);
                 _scopedRelief=new(source);
                 _scopedReliefSource=source;
             }
@@ -767,6 +820,8 @@ public partial class SuefLab
             var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
+            preparePerf.Dispose();
+            var terrainPerf=perf.Measure(PerfPhase.ReliefTerrain);
             foreach(var row in local)
             {
                 var t=row.Tile.State;
@@ -1074,8 +1129,10 @@ public partial class SuefLab
                 }
                 rendered.Add(new(row.Tile,top,ids.Select(id=>positions[id]).ToArray()));
             }
+            terrainPerf.Dispose();
             if(bankRelief)
             {
+                var wallPerf=perf.Measure(PerfPhase.ReliefWalls);
                 foreach(var eid in faultEdges.OrderBy(id=>id.Value))
                 {
                     var (u,v)=Ends(eid);
@@ -1095,10 +1152,12 @@ public partial class SuefLab
                         FaultWallFaces++;
                     }
                 }
+                wallPerf.Dispose();
+                using var riverPerf=perf.Measure(PerfPhase.ReliefRivers);
                 var lines=new List<Vector2>();
-                // Local actual bank profiles, not a collapsed common vertex.
-                var riverByEdge=source.Rivers.ToDictionary(r=>r.Edge.FineStrategicEdgeId);
-                var reviewRivers=fault?.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value);
+                // No whole-world river dictionary allocation on each frame.
+                var riverByEdge=sourceIndex.RiversByEdge;
+                var reviewRivers=candidateRivers is null?fault?.Rivers.Rivers.ToDictionary(r=>r.Edge!.Value):null;
                 // Only disclosed receiving rows in play; no hidden world
                 // access or inferred receiver from a shared vertex.
                 var mouthRows=local.ToDictionary(t=>t.Tile.State.Tile.FineStrategicCellId);
@@ -1320,10 +1379,13 @@ public partial class SuefLab
                     }
                     var localEdges=localIds.SelectMany(Edges).ToHashSet();
                     var submitted=new List<int>();
-                    foreach(var reach in candidateRivers)
+                    var localReaches=sourceIndex.LocalReaches(localIds,localEdges);
+                    if(_verifyIndexedReaches&&!localReaches.SequenceEqual(candidateRivers.Where(reach=>
+                        localEdges.Contains(reach.Edge)&&localIds.Contains(reach.Bank))))
+                        throw new InvalidOperationException("Indexed river selection differs from full scan or original order.");
+                    foreach(var reach in localReaches)
                     {
                         var eid=reach.Edge;
-                        if(!localEdges.Contains(eid)||!localIds.Contains(reach.Bank))continue;
                         var (u,v)=Ends(eid);
                         if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v))continue;
                         var p=Bank(eid,reach.Bank);
@@ -1411,7 +1473,7 @@ public partial class SuefLab
                 }
                 else foreach(var eid in localIds.SelectMany(Edges).Distinct())
                 {
-                    if(!riverByEdge.TryGetValue(eid,out var river))continue;
+                    if(!riverByEdge!.TryGetValue(eid,out var river))continue;
                     var (u,v)=Ends(eid);
                     if(!flat.Vertices.ContainsKey(u)||!flat.Vertices.ContainsKey(v))continue;
                     var bank=(fault is not null?fault.Geography.Graph.Links[reviewRivers![eid].Flow.Link].Bank:river.Bank)??Incident(eid)[0];
@@ -1467,8 +1529,11 @@ public partial class SuefLab
                  BuildInfrastructure(source,sites,halves);
                 BuildMilitary(source,sites,positions);
             }
-            _residentTiles=rendered;_residentVertices=positions;
-            _frame=ProjectResident(flat.Origin,flat.Scale);
+            using(perf.Measure(PerfPhase.ReliefResident))
+            {
+                _residentTiles=rendered;_residentVertices=positions;
+                _frame=ProjectResident(flat.Origin,flat.Scale);
+            }
             perf.ReliefSubmission(rendered.Count,SubmittedFaces,SubmittedTreeInstances);
             _source=source;_center=center;_north=north;_zoom=zoom;
             // Diagnostic view is static between input events; water animation
