@@ -614,13 +614,13 @@ public static class FoundationRiverShadowMarket
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false,bool referenceAuditStorage=false)
     {
         ArgumentNullException.ThrowIfNull(openings);
         if(openings.Any(p=>p.Value is null||p.Key!=p.Value.Graph.Seller))
             throw new ArgumentException("Exact market requires registered seller openings.");
         return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),null,
-            exact:openings,provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace);
+            exact:openings,provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace,referenceAuditStorage:referenceAuditStorage);
     }
 
     private static FoundationRiverShadowArm EvaluateSuefCore(
@@ -630,7 +630,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? scales=null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? exact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false,bool referenceAuditStorage=false)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -657,7 +657,7 @@ public static class FoundationRiverShadowMarket
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
             true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales,suefExact:exact,
-            provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace);
+            provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace,referenceAuditStorage:referenceAuditStorage);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -669,7 +669,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? suefScales = null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? suefExact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false,bool referenceAuditStorage=false)
     {
         if(provinceDiagnostic is not null&&suefExact is null)
             throw new ArgumentException("Provincial diagnostic requires detached exact seller openings.");
@@ -932,7 +932,7 @@ public static class FoundationRiverShadowMarket
                 return FoundationMixedRouteAuditor.AuditSuefExact(suefExact[g.Key],cargo.CargoUnitCode,
                     allocations.Where(a=>a.Lot.Owner==g.Key).Select(a=>new FoundationExactAutonomyDeliveryEvidence(
                         a.Ordinal,a.Lot.Commodity,cargo.CargoMicro(a.Lot.Commodity,a.Goods),cargo.CargoUnitCode,
-                        Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Exact??throw new InvalidOperationException("Missing exact route."))));
+                        Ground(a.Lot.Tile),Ground(a.Destination),a.Route.Exact??throw new InvalidOperationException("Missing exact route."))),referenceAuditStorage);
             if (suefScales is not null)
                 return FoundationMixedRouteAuditor.AuditSuefCoastalScales(suefScales[g.Key],
                     cargo.CargoUnitCode,AutonomyEvidence(g.Key));
