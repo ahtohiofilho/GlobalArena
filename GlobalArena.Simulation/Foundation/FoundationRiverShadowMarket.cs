@@ -614,13 +614,13 @@ public static class FoundationRiverShadowMarket
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false)
     {
         ArgumentNullException.ThrowIfNull(openings);
         if(openings.Any(p=>p.Value is null||p.Key!=p.Value.Graph.Seller))
             throw new ArgumentException("Exact market requires registered seller openings.");
         return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),null,
-            exact:openings,provinceDiagnostic:provinceDiagnostic);
+            exact:openings,provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets);
     }
 
     private static FoundationRiverShadowArm EvaluateSuefCore(
@@ -630,7 +630,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? scales=null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? exact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -657,7 +657,7 @@ public static class FoundationRiverShadowMarket
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
             true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales,suefExact:exact,
-            provinceDiagnostic:provinceDiagnostic);
+            provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -669,7 +669,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? suefScales = null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? suefExact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false)
     {
         if(provinceDiagnostic is not null&&suefExact is null)
             throw new ArgumentException("Provincial diagnostic requires detached exact seller openings.");
@@ -711,12 +711,23 @@ public static class FoundationRiverShadowMarket
         var allocations = new List<Allocation>();
         var routes = new Dictionary<(CivilizationId,PhysicalTacticalTileId,PhysicalTacticalTileId),MarketRoute?>();
         var demandByCommodity = market.MarketDemand.ToLookup(d => d.Commodity);
-        // Exactly the union of endpoint queries previously made by all lots
-        // at this seller/origin. No candidate pruning or cross-turn cache.
+        // Unknown ground targets always received null from FindKnownRoutes.
+        // Index only admitted ground endpoints once per productive seller,
+        // retaining native demand order and all actual known destinations.
+        // No distance cutoff, price screening or cross-turn cache.
+        var knownDemand=exactSearch is null||referenceGlobalTargets?null:
+            market.SupplyLots.Select(l=>l.Owner).Distinct().ToDictionary(owner=>owner,
+                owner=>market.MarketDemand.Where(d=>suefExact![owner].KnowsGround(d.Tile.FineStrategicCellId))
+                    .ToLookup(d=>d.Commodity));
+        IEnumerable<FoundationPhysicalCommodityMarketDemand> DemandFor(CivilizationId seller,CommodityId commodity)
+            =>knownDemand is null?demandByCommodity[commodity]:knownDemand[seller][commodity];
+        if(knownDemand is not null&&market.SupplyLots.Any(l=>!suefExact![l.Owner].KnowsGround(l.Tile.FineStrategicCellId)))
+            throw new ArgumentException("Unknown detached origin.");
+        // Same union of admitted endpoint queries per seller/origin.
         var targetsByOrigin = direct is null && suef is null ? null : market.SupplyLots
             .GroupBy(l => (l.Owner, l.Tile))
             .ToDictionary(g => g.Key, g => g.Select(l => l.Commodity).Distinct()
-                .SelectMany(c => demandByCommodity[c]).Select(d => d.Tile).Distinct().ToArray());
+                .SelectMany(c => DemandFor(g.Key.Owner,c)).Select(d => d.Tile).Distinct().ToArray());
         FoundationMixedLocation Ground(PhysicalTacticalTileId tile) => FoundationMixedLocation.Ground(tile.FineStrategicCellId);
         var localRemaining = useBoundedSafeRoutes ? market.SupplyLots.GroupBy(l => (l.Tile,l.Commodity))
             .ToDictionary(g => g.Key, g => g.Aggregate(0UL, (sum,l) => checked(sum+l.CapacityMicroPerTurn))) : null;
@@ -728,7 +739,7 @@ public static class FoundationRiverShadowMarket
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
             ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
-            foreach (var d in demandByCommodity[lot.Commodity])
+            foreach (var d in DemandFor(lot.Owner,lot.Commodity))
             {
                 var key = (lot.Owner,lot.Tile,d.Tile);
                 if (!routes.TryGetValue(key,out var route))
