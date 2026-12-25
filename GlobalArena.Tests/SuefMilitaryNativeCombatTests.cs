@@ -214,10 +214,10 @@ public sealed class SuefMilitaryNativeCombatTests
                     before.Treasury.Get(owners[0]).TotalDemographicPurchaseDebitsScaled);
                 using var lineageArchive=new MemoryStream();
                 SuefEconomicReplayArchive.Write(lineageArchive,session);lineageArchive.Position=0;
-                var restored=SuefEconomicReplayArchive.Read(lineageArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
-                Assert.Equal(born.Hash,new CanonicalWorldStateHasher().Compute(restored.Current));
+                var restoredLineage=SuefEconomicReplayArchive.Read(lineageArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                Assert.Equal(born.Hash,new CanonicalWorldStateHasher().Compute(restoredLineage.Current));
                 Assert.Equal(born.State.SuefExploration!.Observations.Select(o=>SuefPersonalNameAssignment.Worker(seed,o)).ToArray(),
-                    restored.Current.SuefExploration!.Observations.Select(o=>SuefPersonalNameAssignment.Worker(seed,o)).ToArray());
+                    restoredLineage.Current.SuefExploration!.Observations.Select(o=>SuefPersonalNameAssignment.Worker(seed,o)).ToArray());
                 Console.WriteLine($"GA_NATIVE_CAPTURE_LINEAGE births={children.Length} inherited={inherited} paid=true replay=true");
             }
             Console.WriteLine($"GA_SHARED_GROUND_ADVANCE arrivals={arrived.Length} cargo={militaryCargo} commercial={civilian} surcharge={quote.ForwardNextSurchargeHalfMicro}");
