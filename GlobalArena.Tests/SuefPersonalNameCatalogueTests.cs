@@ -16,9 +16,9 @@ public sealed class SuefPersonalNameCatalogueTests
         foreach(var matrix in matrices)
         {
             bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French,exists);
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian,exists);
             if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French?1:0,
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian?1:0,
                 SuefPersonalNameCatalogue.Variants(matrix).Count);
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
@@ -47,6 +47,9 @@ public sealed class SuefPersonalNameCatalogueTests
     [Theory]
     [InlineData(3,"José","Pilar","García")]
     [InlineData(10,"Émile","Renée","Lefèvre")]
+    [InlineData(4,"Günther","Käthe","Müller")]
+    [InlineData(9,"António","Deolinda","Gonçalves")]
+    [InlineData(12,"Giuseppe","Giuseppina","De Luca")]
     public void EuropeanPilotsPreserveTraditionalForms(int matrixId,string masculine,string feminine,string family)
     {
         var matrix=(SuefLinguisticMatrix)matrixId;
