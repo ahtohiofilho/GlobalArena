@@ -99,6 +99,49 @@ public sealed class SuefProvinceGroundOverlayTests
     }
 
     [Fact]
+    public void SparseNetworkKeepsNaturalCrossProvinceAccessAndFallsBackForLongGaps()
+    {
+        var provinces=Enumerable.Range(1,10).ToDictionary(i=>(ulong)i,i=>(ulong)((i-1)/3+1));
+        var links=Enumerable.Range(1,9).Select(i=>Link((ulong)i,(ulong)i,(ulong)i+1,1,1)).ToArray();
+        ulong[] anchors={2,4,10};
+        var graph=new SuefProvinceSparseCorridors(provinces,links,anchors);
+        var candidate=graph.Find(2,anchors,SuefProvinceSparseCorridors.Mode.Candidate);
+        Assert.Equal((UInt128)2UL,candidate[4]!.Cost);
+        Assert.Null(candidate[10]);
+        Audit(2,4,candidate[4]!,links);
+        var recovered=graph.Find(2,anchors,SuefProvinceSparseCorridors.Mode.ReachabilityFallback);
+        Assert.Equal((UInt128)8UL,recovered[10]!.Cost);
+        Audit(2,10,recovered[10]!,links);
+        Assert.Equal(1L,graph.FallbackPairs);
+        var exact=graph.Find(2,anchors,SuefProvinceSparseCorridors.Mode.Certified);
+        Assert.Equal((UInt128)2UL,exact[4]!.Cost);
+        Assert.Equal((UInt128)8UL,exact[10]!.Cost);
+        Assert.True(graph.CertifiedPairs>=2);
+        Assert.Equal(2L,graph.FallbackPairs);
+    }
+
+    [Fact]
+    public void ReachableSparseDetourIsNotMistakenForOptimality()
+    {
+        var provinces=Enumerable.Range(1,7).ToDictionary(i=>(ulong)i,i=>(ulong)((i-1)/3+1));
+        var links=new[]{Link(1,1,2,1,2),Link(2,2,3,1,2),Link(3,3,4,1,2),
+            Link(4,4,5,1,2),Link(5,1,6,10,10,0,new CivilizationId(2UL)),
+            Link(6,6,7,10,10,0,new CivilizationId(2UL)),
+            Link(7,7,5,10,10,0,new CivilizationId(2UL))};
+        var graph=new SuefProvinceSparseCorridors(provinces,links,new[]{1UL,5UL});
+        var candidate=graph.Find(1,new[]{5UL},SuefProvinceSparseCorridors.Mode.ReachabilityFallback)[5]!;
+        Assert.Equal((UInt128)30UL,candidate.Cost);
+        Assert.Equal(0L,graph.FallbackPairs);
+        var exact=graph.Find(1,new[]{5UL},SuefProvinceSparseCorridors.Mode.Certified)[5]!;
+        Assert.Equal((UInt128)4UL,exact.Cost);
+        Audit(1,5,exact,links);
+        var reverse=graph.Find(5,new[]{1UL},SuefProvinceSparseCorridors.Mode.Certified)[1]!;
+        Assert.Equal((UInt128)8UL,reverse.Cost);
+        Audit(5,1,reverse,links);
+        Assert.Equal(2L,graph.FallbackPairs);
+    }
+
+    [Fact]
     public void RealPreparedGroundPatchesMatchExistingFineRouteCosts()
     {
         const ulong seed=104729UL;
@@ -141,7 +184,9 @@ public sealed class SuefProvinceGroundOverlayTests
             .Select(c=>new PhysicalTacticalTileId(world.Topology.Parameters,c.Id)).ToArray();
         // Explicitly revealed diagnostic patch, not actual player discovery.
         var territory=SuefRevealedTerritorySnapshot.FromPreparedFault(world,known);
-        var fine=consumers.CreateGroundCoast().CaptureKnown(territory,config.Roster.Civilizations[0]).Land;
+        var groundProvider=consumers.CreateGroundCoast();
+        var seller=config.Roster.Civilizations[0];
+        var fine=groundProvider.CaptureKnown(territory,seller).Land;
         var nodes=fine.KnownLand.ToDictionary(t=>t.FineStrategicCellId.Value,t=>primary[t.FineStrategicCellId].Value);
         var anchors=nodes.GroupBy(p=>p.Value).OrderBy(g=>g.Key)
             .Select(g=>g.OrderBy(p=>p.Key).First().Key).ToArray();
@@ -185,6 +230,74 @@ public sealed class SuefProvinceGroundOverlayTests
         RunVariant("eager",false,int.MaxValue,true);
         RunVariant("compact",true,int.MaxValue,true);
         RunVariant("bounded",true,32,true);
+
+        // Matched natural and hypothetical installed stock. Select a long
+        // existing physical witness deterministically; no new connectivity.
+        var spine=expected.OrderBy(p=>p.Key).SelectMany(p=>p.Value.OrderBy(q=>q.Key.FineStrategicCellId.Value))
+            .Where(p=>p.Value is not null).Select(p=>p.Value!)
+            .OrderByDescending(r=>r.Tiles.Count).First();
+        var byPair=links.ToDictionary(l=>(Math.Min(l.A.Ordinal,l.B.Ordinal),Math.Max(l.A.Ordinal,l.B.Ordinal)));
+        var installed=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();
+        ulong capital=config.Rules.Logistics.ConstructionMoneyMicroPerWholeWork!.Value;
+        for(int i=1;i<spine.Tiles.Count;i++)
+        {
+            ulong a=spine.Tiles[i-1].FineStrategicCellId.Value,b=spine.Tiles[i].FineStrategicCellId.Value;
+            var edge=byPair[(Math.Min(a,b),Math.Max(a,b))].InventoryEdge!.Value;
+            installed.TryAdd(edge,(seller,capital));
+        }
+        Assert.NotEmpty(installed);
+        var built=groundProvider.CaptureKnown(territory,seller,installed).Land;
+        Assert.Equal(links.Count,built.MixedGroundLinks.Count);
+        Assert.Equal(installed.Count,built.MixedGroundLinks.Count(l=>l.InfrastructureOwner==seller));
+        RunSparse("natural",links);
+        RunSparse("installed",built.MixedGroundLinks);
+
+        void RunSparse(string stock,IReadOnlyList<FoundationSpillMixedLink> stockLinks)
+        {
+            var admitted=stockLinks.ToHashSet();
+            var reference=new SuefProvinceGroundOverlay(nodes,stockLinks,anchors);
+            var oracle=anchors.ToDictionary(source=>source,source=>reference.FindFine(source,anchors));
+            foreach(var mode in Enum.GetValues<SuefProvinceSparseCorridors.Mode>())
+            {
+                long bytes=GC.GetAllocatedBytesForCurrentThread(),begin=Stopwatch.GetTimestamp();
+                var sparse=new SuefProvinceSparseCorridors(nodes,stockLinks,anchors);
+                long setupUs=(long)Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+                long setupBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                for(int pass=0;pass<2;pass++)
+                {
+                    long oldFallback=sparse.FallbackPairs,oldCertified=sparse.CertifiedPairs;
+                    bytes=GC.GetAllocatedBytesForCurrentThread();begin=Stopwatch.GetTimestamp();
+                    var results=anchors.ToDictionary(source=>source,source=>sparse.Find(source,anchors,mode));
+                    long us=(long)Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+                    long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                    int missed=0,overpriced=0,exactPairs=0,unreachablePairs=0;
+                    double excessSum=0,maxExcess=0;
+                    foreach(var source in anchors)
+                        foreach(var target in anchors)
+                        {
+                            var expectedRoute=oracle[source][target];var route=results[source][target];
+                            if(expectedRoute is null)
+                            {
+                                Assert.Null(route);unreachablePairs++;continue;
+                            }
+                            if(route is null){missed++;continue;}
+                            Audit(source,target,route,admitted);
+                            Assert.True(route.Cost>=expectedRoute.Cost);
+                            if(route.Cost==expectedRoute.Cost)exactPairs++;
+                            else
+                            {
+                                overpriced++;
+                                double excess=(double)(route.Cost-expectedRoute.Cost)/(double)expectedRoute.Cost;
+                                excessSum+=excess;maxExcess=Math.Max(maxExcess,excess);
+                            }
+                        }
+                    if(mode!=SuefProvinceSparseCorridors.Mode.Candidate)Assert.Equal(0,missed);
+                    if(mode==SuefProvinceSparseCorridors.Mode.Certified)Assert.Equal(0,overpriced);
+                    Console.WriteLine(FormattableString.Invariant($"GA_PROVINCE_SPARSE physical={physical} regions={selected.Count} stock={stock} installed_edges={(stock=="installed"?installed.Count:0)} mode={mode} pass={pass+1} fine_nodes={nodes.Count} anchors={sparse.Anchors} query_pairs={anchors.Length*anchors.Length} exact={exactPairs} unreachable={unreachablePairs} missed={missed} overpriced={overpriced} mean_excess={(overpriced==0?0:excessSum/overpriced):F6} max_excess={maxExcess:F6} setup_us={setupUs} setup_bytes={setupBytes} elapsed_us={us} thread_alloc_bytes={alloc} cached_sources={sparse.CachedSources} local_arcs={sparse.CachedArcs} local_states={sparse.LocalStates} sparse_settled={sparse.SparseSettled} fine_settled={sparse.FineSettled} fallback_pairs={sparse.FallbackPairs-oldFallback} certified_pairs={sparse.CertifiedPairs-oldCertified}"));
+                }
+            }
+        }
+
 
         void RunVariant(string name,bool compact,int budget,bool overlay)
         {
