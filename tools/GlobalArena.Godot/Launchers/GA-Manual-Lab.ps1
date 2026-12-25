@@ -17,14 +17,46 @@ function Seed-Text([string]$Value){
     if(-not [UInt64]::TryParse($Value,[System.Globalization.NumberStyles]::None,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$n)){throw 'Seed invalida (UInt64).'}
     return $n.ToString([System.Globalization.CultureInfo]::InvariantCulture)
 }
+# Only untracked metadata with a matching versioned source is generated.
+function Get-GeneratedMetadata([string]$Checkout){
+    $generated=@()
+    $blocked=@()
+    foreach($line in @(Git-Checked $Checkout @('status','--porcelain','--untracked-files=all'))){
+        if($line -cmatch '^\?\? (tools/GlobalArena\.Godot/[A-Za-z0-9_./-]+\.(?:cs\.uid|gdshader\.uid|svg\.import|png\.import|jpg\.import|jpeg\.import))$'){
+            $relative=$Matches[1]
+            $source=$relative -replace '\.(uid|import)$',''
+            $tracked=@(Git-Checked $Checkout @('ls-files','--',$source))
+            if($tracked.Count -eq 1 -and $tracked[0] -ceq $source -and
+                (Test-Path -LiteralPath (Join-Path $Checkout $source) -PathType Leaf) -and
+                (Test-Path -LiteralPath (Join-Path $Checkout $relative) -PathType Leaf)){
+                $generated+=$relative
+                continue
+            }
+        }
+        $blocked+=$line
+    }
+    if($blocked.Count -gt 0){throw "Alteracoes locais preservadas em $Checkout. Arquivos: $($blocked -join '; ')"}
+    return $generated
+}
+function Backup-GeneratedMetadata([string]$Checkout,[string[]]$Files){
+    if($Files.Count -eq 0){return}
+    $backup=$Checkout+'.metadata-'+[Guid]::NewGuid().ToString('N')
+    foreach($relative in $Files){
+        $destination=Join-Path $backup $relative
+        $null=New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force
+        Move-Item -LiteralPath (Join-Path $Checkout $relative) -Destination $destination
+    }
+    Write-Host "Metadados Godot preservados ($($Files.Count)): $backup"
+}
 function Sync-World([string]$Root,[string]$Branch,[string]$Checkout){
+    $generated=@()
     if(-not $Branch){throw 'Escolha uma branch remota.'}
     $null=Git-Checked $Root @('check-ref-format',"refs/heads/$Branch")
     if(Test-Path -LiteralPath $Checkout){
         if((Root-Path $Checkout) -ne (Resolve-Path -LiteralPath $Checkout).Path){throw 'Pasta de teste invalida.'}
         if((Git-Checked $Checkout @('rev-parse','--path-format=absolute','--git-common-dir')) -ne (Git-Checked $Root @('rev-parse','--path-format=absolute','--git-common-dir'))){throw 'Outro repositorio.'}
         if((Git-Checked $Checkout @('rev-parse','--abbrev-ref','HEAD')) -ne 'HEAD'){throw 'Worktree de teste nao esta detached.'}
-        if(@(Git-Checked $Checkout @('status','--porcelain','--untracked-files=normal')).Count -ne 0){throw "Alteracoes locais preservadas em $Checkout"}
+        $generated=@(Get-GeneratedMetadata $Checkout)
     }
     $ref='refs/ga-manual-lab/selected'
     Write-Host "Consultando origin/$Branch..."
@@ -32,7 +64,12 @@ function Sync-World([string]$Root,[string]$Branch,[string]$Checkout){
     $sha=[string](Git-Checked $Root @('rev-parse','--verify',($ref+'^{commit}')))
     if($sha -notmatch '^[0-9a-f]{40}$'){throw 'Commit invalido.'}
     if(Test-Path -LiteralPath $Checkout){
-        if((Git-Checked $Checkout @('rev-parse','HEAD')) -ne $sha){$null=Git-Checked $Checkout @('switch','--detach',$sha)}
+        if((Git-Checked $Checkout @('rev-parse','HEAD')) -ne $sha){
+            Backup-GeneratedMetadata $Checkout $generated
+            $null=Git-Checked $Checkout @('switch','--detach',$sha)
+        }elseif($generated.Count -gt 0){
+            Write-Host "Mesmo commit: mantendo $($generated.Count) metadados gerados pelo Godot."
+        }
     }else{$null=Git-Checked $Root @('worktree','add','--detach',$Checkout,$sha)}
     if((Git-Checked $Checkout @('rev-parse','HEAD')) -ne $sha){throw 'Checkout incorreto.'}
     Write-Host "SINCRONIZADO: origin/$Branch @ $sha"
@@ -105,20 +142,35 @@ if($SelfTest){
         $null=Git-Checked $remote @('config','user.name','GA Test')
         $null=Git-Checked $remote @('config','user.email','ga@example.invalid')
         Set-Content -LiteralPath (Join-Path $remote 'world.txt') -Value 'one'
-        $null=Git-Checked $remote @('add','world.txt');$null=Git-Checked $remote @('commit','-m','one')
+        $asset='tools/GlobalArena.Godot/Scripts/Example.cs'
+        $source=Join-Path $remote $asset
+        $null=New-Item -ItemType Directory -Path (Split-Path -Parent $source) -Force
+        Set-Content -LiteralPath $source -Value 'class Example {}'
+        $null=Git-Checked $remote @('add','world.txt',$asset);$null=Git-Checked $remote @('commit','-m','one')
         $null=Git-Checked $tmp @('clone',$remote,$local)
         $original=Git-Checked $local @('rev-parse','HEAD')
         if((Sync-World $local 'main' $test) -ne $original){throw 'Initial sync mismatch.'}
+        $metadata=Join-Path $test ($asset+'.uid')
+        Set-Content -LiteralPath $metadata -Value 'uid://test'
+        if((Sync-World $local 'main' $test) -ne $original -or -not (Test-Path -LiteralPath $metadata)){throw 'Same commit lost generated metadata.'}
+        $unknown=Join-Path $test 'tools/GlobalArena.Godot/Scripts/Unknown.cs.uid'
+        Set-Content -LiteralPath $unknown -Value 'unknown'
+        $blocked=$false;try{$null=Sync-World $local 'main' $test}catch{$blocked=$_.Exception.Message -like '*Alteracoes locais*'}
+        if(-not $blocked -or -not (Test-Path -LiteralPath $unknown)){throw 'Unknown metadata was not protected.'}
+        Remove-Item -LiteralPath $unknown
         Set-Content -LiteralPath (Join-Path $remote 'world.txt') -Value 'two'
         $null=Git-Checked $remote @('commit','-am','two')
         if((Sync-World $local 'main' $test) -ne (Git-Checked $remote @('rev-parse','HEAD')) -or (Git-Checked $local @('rev-parse','HEAD')) -ne $original){throw 'Update or primary preservation failed.'}
+        if(Test-Path -LiteralPath $metadata){throw 'Old metadata was not moved before branch switch.'}
+        $backups=@(Get-ChildItem -LiteralPath $tmp -Directory | Where-Object {$_.Name -like 'test.metadata-*'})
+        if($backups.Count -ne 1 -or (Get-Content -LiteralPath (Join-Path $backups[0].FullName ($asset+'.uid'))) -ne 'uid://test'){throw 'Generated metadata backup missing.'}
         Set-Content -LiteralPath (Join-Path $test 'world.txt') -Value 'local edit'
         $blocked=$false;try{$null=Sync-World $local 'main' $test}catch{$blocked=$_.Exception.Message -like '*Alteracoes locais*'}
         if(-not $blocked -or (Get-Content -LiteralPath (Join-Path $test 'world.txt')) -ne 'local edit'){throw 'Dirty worktree not protected.'}
         if((Seed-Text '18446744073709551615') -ne '18446744073709551615'){throw 'Seed precision lost.'}
         $blocked=$false;try{$null=Seed-Text '18446744073709551616'}catch{$blocked=$true}
         if(-not $blocked){throw 'Invalid seed accepted.'}
-        Write-Host 'GA_MANUAL_LAB_SELFTEST_PASS sync=true dirty=true primary=true seed=true'
+        Write-Host 'GA_MANUAL_LAB_SELFTEST_PASS sync=true dirty=true primary=true seed=true metadata=true'
     }finally{Remove-Item -LiteralPath $tmp -Recurse -Force}
     return
 }
