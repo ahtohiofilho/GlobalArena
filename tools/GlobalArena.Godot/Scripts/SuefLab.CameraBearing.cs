@@ -7,6 +7,25 @@ public partial class SuefLab
     // Presentation azimuth only, positive = camera looks left of north.
     // The canonical meridian, latitude and pole contract remain unchanged.
     private float _viewBearing;
+    // Product-facing civilian camera. Keep the detached legacy scene
+    // profiles unchanged while the new presentation is evaluated.
+    private const float StrategicTiltDegrees=35f,StrategicVerticalFovDegrees=12f;
+    private const float StrategicMinZoom=.7f,StrategicMaxZoom=1.8f;
+    private static Vector2 ReliefWindowSpan(Vector2 size,float tilePixels,bool strategic)
+    {
+        // At tilt a and half-FOV b, the far edge of the ground plane
+        // is stretched by 1/(sin(a)-cos(a)*tan(b)). Share the same
+        // conservative footprint with the review index; retain the
+        // existing four-tile margin for relief and incident geometry.
+        if(!strategic)return new(size.X*.65f+4*tilePixels,size.Y*.85f+4*tilePixels);
+        float a=Mathf.DegToRad(StrategicTiltDegrees),b=Mathf.DegToRad(StrategicVerticalFovDegrees*.5f);
+        float denominator=Mathf.Sin(a)-Mathf.Cos(a)*Mathf.Tan(b);
+        return new(Mathf.Max(.65f,.5f*Mathf.Sin(a)/denominator)*size.X+4*tilePixels,
+            Mathf.Max(.85f,.5f/denominator)*size.Y+4*tilePixels);
+    }
+    private float ReliefDragVerticalScale=>RecomposedCivilianPreview?
+        Mathf.Sin(Mathf.DegToRad(StrategicTiltDegrees)):.70710678f;
+
     private Vector3 ViewNorth(CanonicalNorthUpNavigation nav)
     {
         var north=nav.North(NorthAxis);
