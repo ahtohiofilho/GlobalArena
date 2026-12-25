@@ -366,6 +366,39 @@ public partial class SuefLab
                     SuefTerrainClassifier.Surface(rows[p.Key.Cell].State.Terrain)==FoundationFineSurfaceKind.Land)
                     .OrderByDescending(p=>p.Value.AreaMicro).First();
                 var restoreFocus=_navigation.Center(NorthAxis);
+                // Matched small navigation steps on the actual full-review
+                // scene. Measure main-thread preparation, not GPU FPS.
+                var equatorial=V(DisplayMap.Tiles.MinBy(t=>Mathf.Abs(V(t.Center).Dot(NorthAxis)))!.Center);
+                var relief=_playerRelief!;
+                const int steps=8;
+                (long Builds,long Reuses,double Ms) NavigationSample(bool reuse)
+                {
+                    relief.WindowReuseEnabled=reuse;
+                    _navigation.SetCenter(equatorial,NorthAxis);
+                    relief.Invalidate();
+                    ReliefPresentation();
+                    long builds=relief.MeshBuilds,reuses=relief.WindowReuses;
+                    var timer=System.Diagnostics.Stopwatch.StartNew();
+                    for(int i=0;i<steps;i++)
+                    {
+                        _navigation.Move(NorthAxis,.001f,0f);
+                        ReliefPresentation();
+                    }
+                    return(relief.MeshBuilds-builds,relief.WindowReuses-reuses,timer.Elapsed.TotalMilliseconds);
+                }
+                var baseline=NavigationSample(false);
+                var resident=NavigationSample(true);
+                if(baseline.Builds!=steps||resident.Builds!=0||resident.Reuses!=steps)
+                    throw new InvalidOperationException("Bounded navigation did not reuse the resident mesh.");
+                var movedProbe=relief.Probe();
+                if(relief.Pick(movedProbe.Point)!=movedProbe.Tile||!DisplayMap.Tiles.Any(t=>t.State.Tile==movedProbe.Tile))
+                    throw new InvalidOperationException("Resident camera lost canonical tile picking.");
+                long beforeJump=relief.MeshBuilds;
+                _navigation.Move(NorthAxis,.1f,0f);
+                ReliefPresentation();
+                if(relief.MeshBuilds!=beforeJump+1||_civilian.Read().OpeningHash!=initial)
+                    throw new InvalidOperationException("Resident window failed to re-anchor or changed authority.");
+                GD.Print(FormattableString.Invariant($"GA_SUEF_CAMERA_UX02_PASS steps={steps} baseline_builds={baseline.Builds} reused_builds={resident.Builds} reuses={resident.Reuses} baseline_ms={baseline.Ms:F2} reused_ms={resident.Ms:F2} picking=true reanchor=true authority=true"));
                 _navigation.SetCenter(V(rows[witness.Key.Cell].Center),NorthAxis);
                 ReliefPresentation();
                 _playerRelief!.VerifyCandidateLakeFace(witness.Key,witness.Value);
