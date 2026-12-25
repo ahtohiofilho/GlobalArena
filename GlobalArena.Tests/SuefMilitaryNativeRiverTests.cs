@@ -199,7 +199,8 @@ public sealed class SuefMilitaryNativeRiverTests
         Assert.Equal(vessel.Embarkation,returned.WaitingTransport!.Launch);
         Assert.False(Assert.Single(landed.Witness.MilitaryCoastalTraversals).Embarking);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);
-        Assert.Equal(33U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        Assert.Equal(SuefEconomicReplayArchive.NamingFormatVersion,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        Assert.Equal(33U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(44,4)));
         archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         Assert.Equal(landed.Hash,new CanonicalWorldStateHasher().Compute(replay.Current));
