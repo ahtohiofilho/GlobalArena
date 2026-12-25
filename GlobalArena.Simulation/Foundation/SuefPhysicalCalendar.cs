@@ -154,10 +154,12 @@ internal sealed class SuefPhysicalCalendar
     }
 
     internal Session ForkPublished(WorldState published,bool allowAssignedNewborns=false,
-        IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null)
+        IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
+        IReadOnlyList<SuefGrowthPurchaseReservation>? verifiedGrowth=null)
     {
         var fork=_endingSession.Fork();
-        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration,PersistentConquest,CaptureWorkers,CaptureIndustry,CaptureProductive,CaptureGenerators,CaptureEdges,TerritorialTitles);
+        fork.AdoptVerifiedPublication(Ending,published,allowAssignedNewborns,reassignedArrivals,DeferredMilitaryAdvances,MilitaryExploration,PersistentConquest,CaptureWorkers,CaptureIndustry,CaptureProductive,CaptureGenerators,CaptureEdges,TerritorialTitles,
+            verifiedGrowth?.OrderBy(r=>r.Owner.Value).SelectMany(r=>r.Parents.Select(p=>p.Worker)).ToArray());
         return fork;
     }
 
