@@ -304,6 +304,65 @@ public partial class SuefLab
         private Vector3 _center,_north;
         private float _zoom;
         private LocalView? _frame;
+        // Immutable world-space presentation anchors for the resident mesh.
+        // Separate the geographic mesh origin from the current view.
+        private sealed record ResidentTile(SuefMapTile Tile,Vector3 Center,Vector3[] Polygon);
+        private IReadOnlyList<ResidentTile>? _residentTiles;
+        private Dictionary<StrategicVertexId,Vector3>? _residentVertices;
+        private Vector3 _meshCenter,_meshNorth,_baseCameraPosition;
+        internal long MeshBuilds{get;private set;}
+        internal long WindowReuses{get;private set;}
+        internal bool WindowReuseEnabled{get;set;}=true;
+
+        private LocalView ProjectResident(Vector2 origin,float scale)
+        {
+            Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
+            return new LocalView(_residentTiles!.Select(t=>new ViewTile(t.Tile,Screen(t.Center),
+                t.Polygon.Select(Screen).ToArray())).ToArray(),
+                _residentVertices!.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),origin,scale);
+        }
+
+        private bool TryMoveWithinWindow(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,
+            PerfProbe perf)
+        {
+            // Restrict the optimization to the civilian calibrated mesh
+            // with world-space rivers, not legacy screen-facing strokes.
+            if(!WindowReuseEnabled||!_strategicCamera||source.ScopedLakeReview is null||!ReferenceEquals(source,_source)||
+                size!=_size||zoom!=_zoom||_frame is null||_residentTiles is null||_residentVertices is null||
+                SubmittedCandidateRiverSegments!=0||FaultRiverLines.Length!=0)return false;
+            float tilePixels=Math.Max(2f,_frame.Scale*1.1f/source.Physical.M);
+            float units=_frame.Scale/tilePixels;
+            var right=_meshNorth.Cross(_meshCenter).Normalized();
+            var target=new Vector3(center.Dot(right)*units,0f,-center.Dot(_meshNorth)*units);
+            // Limit tangent-plane drift to two tile-width units; the
+            // existing four-tile margin is not an unlimited world cache.
+            if(center.Dot(_meshCenter)<=0f||target.LengthSquared()>4f)return false;
+            var back=new Vector3(-north.Dot(right),0f,north.Dot(_meshNorth));
+            if(back.LengthSquared()<.99f)return false;
+            back=back.Normalized();
+            // Deliberate bearing changes and polar rotations re-anchor.
+            if(back.Z<.9961947f)return false; // cos(5 degrees)
+            var previous=_camera.Transform;
+            _camera.Position=target+back*_baseCameraPosition.Z+Vector3.Up*_baseCameraPosition.Y;
+            _camera.LookAt(target,Vector3.Up);
+            var span=ReliefWindowSpan(_size,tilePixels,true)/tilePixels-new Vector2(2f,2f);
+            foreach(float x in new[]{0f,_size.X})
+                foreach(float y in new[]{0f,_size.Y})
+                {
+                    var pixel=ToViewport(new Vector2(x,y));
+                    var o=_camera.ProjectRayOrigin(pixel);var d=_camera.ProjectRayNormal(pixel);
+                    if(d.Y>=-1e-6f){_camera.Transform=previous;return false;}
+                    var p=o-d*(o.Y/d.Y);
+                    if(Mathf.Abs(p.X)>span.X||Mathf.Abs(p.Z)>span.Y)
+                    {_camera.Transform=previous;return false;}
+                }
+            using var measured=perf.Measure(PerfPhase.ReliefReuse);
+            _frame=ProjectResident(_frame.Origin,_frame.Scale);
+            _center=center;_north=north;WindowReuses++;
+            _viewport.RenderTargetUpdateMode=source.GeographyReview?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
+            _suspended=false;
+            return true;
+        }
         private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
         private readonly List<Face> _faces=new();
         internal Texture2D Texture=>_viewport.GetTexture();
@@ -358,7 +417,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reviewTextureVertices=null;_reviewPhysicalHeights=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -485,7 +544,9 @@ public partial class SuefLab
             float pixelsPerUnit=Screen(ground+Vector3.Right).DistanceTo(Screen(ground));
             if(!float.IsFinite(pixelsPerUnit)||pixelsPerUnit<1e-5f)return offset=>anchor+offset;
             float units=1f/pixelsPerUnit;
-            return offset=>Screen(ground+new Vector3(offset.X*units,0f,offset.Y*units));
+            var right=_camera.GlobalTransform.Basis.X;
+            var back=_camera.GlobalTransform.Basis.Z;back.Y=0f;back=back.Normalized();
+            return offset=>Screen(ground+(right*offset.X+back*offset.Y)*units);
         }
 
         internal void VerifyStrategicCamera()
@@ -518,7 +579,9 @@ public partial class SuefLab
                 _suspended=false;
                 return _frame;
             }
+            if(TryMoveWithinWindow(source,size,center,north,zoom,perf))return _frame!;
             using var rebuild=perf.Measure(PerfPhase.ReliefBuild);
+            MeshBuilds++;
             _reviewGeography=source.GeographyReview;
             bool continuous=source.Tiles.Count>0&&source.Tiles[0].RelativeElevationRaw.HasValue;
             if(continuous&&!_continuousAmplitudeInitialized)
@@ -545,6 +608,7 @@ public partial class SuefLab
             _camera.Position=_strategicCamera?new Vector3(0,Mathf.Sin(tilt)*distance,Mathf.Cos(tilt)*distance):
                 new Vector3(0,0.70710678f*distance,0.70710678f*distance);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
+            _meshCenter=center;_meshNorth=north;_baseCameraPosition=_camera.Position;
             bool geometric=source.FaultReview is not null||source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
             float heightScale=geometric?flat.Scale/tilePixels/(float)SuefGeometricTerrain.PlanetRadius:1f;
             float DrawHeight(float height)=>height*ReliefAmplitude*heightScale;
@@ -677,7 +741,7 @@ public partial class SuefLab
             var localIds=local.Select(t=>t.Tile.State.Tile.FineStrategicCellId).ToHashSet();
             var faultEdges=new HashSet<StrategicEdgeId>();
             var normals=new Dictionary<Vector3,Vector3>();
-            var rendered=new List<ViewTile>();
+            var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
             foreach(var row in local)
@@ -957,7 +1021,7 @@ public partial class SuefLab
                         }
                     }
                     if(scoped)sites[t.Tile]=new SiteGeometry(top,footprint,visible,ids.Select(id=>ownCorners[id]).ToArray());
-                    rendered.Add(new(row.Tile,Screen(surfaceTop),ids.Select(id=>Screen(outlineCorners[id])).ToArray()));
+                    rendered.Add(new(row.Tile,surfaceTop,ids.Select(id=>outlineCorners[id]).ToArray()));
                     continue;
                 }
                 for(int i=0;i<ids.Count;i++)
@@ -985,7 +1049,7 @@ public partial class SuefLab
                     Triangle(a1,a2,b2,ca1,ca2,cb2,ta1,ta2,tb2);Triangle(a1,b2,b1,ca1,cb2,cb1,ta1,tb2,tb1);
                     Triangle(a2,a,b,ca2,ca,cb,ta2,ta,tb);Triangle(a2,b,b2,ca2,cb,cb2,ta2,tb,tb2);
                 }
-                rendered.Add(new(row.Tile,Screen(top),ids.Select(id=>Screen(positions[id])).ToArray()));
+                rendered.Add(new(row.Tile,top,ids.Select(id=>positions[id]).ToArray()));
             }
             if(bankRelief)
             {
@@ -1380,7 +1444,8 @@ public partial class SuefLab
                  BuildInfrastructure(source,sites,halves);
                 BuildMilitary(source,sites,positions);
             }
-            _frame=new LocalView(rendered,positions.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),flat.Origin,flat.Scale);
+            _residentTiles=rendered;_residentVertices=positions;
+            _frame=ProjectResident(flat.Origin,flat.Scale);
             perf.ReliefSubmission(rendered.Count,SubmittedFaces,SubmittedTreeInstances);
             _source=source;_center=center;_north=north;_zoom=zoom;
             // Diagnostic view is static between input events; water animation

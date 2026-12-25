@@ -918,6 +918,7 @@ jobs:
             xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
             grep -q 'GA_SUEF_CONSERVED_LAKES_READY' "$log"
             grep -q 'GA_SUEF_CAMERA_UX01_PASS tilt=35 fov=12 bounded_zoom=true footprint=true picking=true restore=true authority=true' "$log"
+            grep -q 'GA_SUEF_CAMERA_UX02_PASS steps=8 baseline_builds=8 reused_builds=0 reuses=8 .* picking=true reanchor=true authority=true' "$log"
             grep -q 'GA_SUEF_CONSERVED_LAKES_PASS .* scoped=true mesh=true restored=true turn_ms=' "$log"
             grep -q 'GA_SUEF_UNIFIED_RIVER_PASS .* screen_strokes=0 common_material=true finite_contact=true buried_overlap=true authority=true' "$log"
             grep -q 'GA_SUEF_CONSERVED_LAKES_RELEASED mesh=true' "$log"
