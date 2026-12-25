@@ -314,6 +314,29 @@ public partial class SuefLab
         internal long WindowReuses{get;private set;}
         internal bool WindowReuseEnabled{get;set;}=true;
 
+        // Trace the *visible* viewport, not the larger resident mesh.
+        // The actual Godot rays include the current pan, projection, FOV,
+        // tilt and zoom. Invert the same spherical tangent projection used
+        // to build the resident geometry; no terrain or visibility scan.
+        internal Vector3[] PlanetGroundFootprint()
+        {
+            if(_frame is null||_source is null)return Array.Empty<Vector3>();
+            float tilePixels=Math.Max(2f,_frame.Scale*1.1f/_source.Physical.M);
+            float inverse=tilePixels/_frame.Scale;
+            var points=new List<Vector3>(FootprintSamplesPerSide*4);
+            foreach(var sample in FootprintViewportSamples(_size))
+            {
+                var pixel=ToViewport(sample);
+                var origin=_camera.ProjectRayOrigin(pixel);
+                var direction=_camera.ProjectRayNormal(pixel);
+                if(direction.Y>=-1e-6f)return Array.Empty<Vector3>();
+                var p=origin-direction*(origin.Y/direction.Y);
+                if(!p.IsFinite())return Array.Empty<Vector3>();
+                points.Add(FootprintSpherePoint(_meshCenter,_meshNorth,new Vector2(p.X,p.Z)*inverse));
+            }
+            return points.ToArray();
+        }
+
         private LocalView ProjectResident(Vector2 origin,float scale)
         {
             Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
