@@ -15,12 +15,13 @@ public partial class SuefLab
         internal Dictionary<StrategicVertexId,SuefMapVertex> Vertices {get;}
         private readonly Dictionary<(int,int,int),List<int>> _buckets=new();
         private readonly int _bins;
+        private readonly bool _strategicCamera;
         private readonly Dictionary<StrategicVertexId,SuefMapRiver[]> _riversByFrom;
         internal float MaxCornerChord {get;}
 
-        internal ReviewProjectionIndex(SuefPlayerMap source)
+        internal ReviewProjectionIndex(SuefPlayerMap source,bool strategicCamera)
         {
-            Source=source;
+            Source=source;_strategicCamera=strategicCamera;
             _bins=Math.Clamp((int)source.Physical.M/2,8,64);
             Vertices=source.PhysicalVertices.ToDictionary(v=>v.Id);
             _riversByFrom=source.Rivers.GroupBy(r=>r.From).ToDictionary(g=>g.Key,g=>g.ToArray());
@@ -53,7 +54,7 @@ public partial class SuefLab
         internal float WindowRadius(Vector2 size,float scale)
         {
             float tilePixels=Math.Max(2f,scale*1.1f/Source.Physical.M);
-            var span=new Vector2(size.X*0.65f+4*tilePixels,size.Y*0.85f+4*tilePixels);
+            var span=ReliefWindowSpan(size,tilePixels,_strategicCamera);
             return span.Length()/scale+2*MaxCornerChord+0.0001f;
         }
 
@@ -78,7 +79,7 @@ public partial class SuefLab
     private ReviewProjectionIndex ReviewIndex(SuefPlayerMap source)
     {
         if(_reviewProjectionIndex is null||!ReferenceEquals(_reviewProjectionIndex.Source,source))
-            _reviewProjectionIndex=new(source);
+            _reviewProjectionIndex=new(source,RecomposedCivilianPreview);
         return _reviewProjectionIndex;
     }
 
@@ -99,7 +100,7 @@ public partial class SuefLab
                 var full=ProjectAt(size*0.5f,scale,false,nav,source:source);
                 var bounded=ProjectAt(size*0.5f,scale,false,nav,source:source,tacticalSize:size);
                 float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
-                var span=new Vector2(size.X*0.65f+4*tilePixels,size.Y*0.85f+4*tilePixels);
+                var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview);
                 var local=full.Tiles.Where(t=>Mathf.Abs(t.Center.X-full.Origin.X)<=span.X &&
                     Mathf.Abs(t.Center.Y-full.Origin.Y)<=span.Y).ToArray();
                 var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
