@@ -12,7 +12,9 @@ public sealed class SuefCivilianNamingPriorityTests
     {
         // Deliberately construct a viable border fixture from actual
         // generated geography; do not depend on a random founder at a border.
-        var template=SuefExperimentalStartup.Candidate(104729UL,48,1,1U);
+        // Candidate validates the public QA roster (2–7). Compose is the
+        // existing trusted one-civilization fixture entry point.
+        var template=SuefExperimentalStartup.Candidate(104729UL,48,2,1U);
         var config=SuefExperimentalStartup.Compose(new SuefExperimentalStartProfile(false,true,true,true),
             template.World with {Regional=new GoldbergParameters(12,0)},1);
         config=config with {Rules=config.Rules with {
@@ -33,7 +35,7 @@ public sealed class SuefCivilianNamingPriorityTests
             .Where(e=>regions[e.IncidentCellIds[0]]!=regions[e.IncidentCellIds[1]])
             .SelectMany(e=>new[]{(From:Tile(e.IncidentCellIds[0]),To:Tile(e.IncidentCellIds[1])),
                 (From:Tile(e.IncidentCellIds[1]),To:Tile(e.IncidentCellIds[0]))})
-            .SelectMany(e=>Enumerable.Range(3,6).Select(i=>(e.From,e.To,Item:new CommodityId((uint)i))))
+            .SelectMany(e=>primary.Crops.Values.Select(item=>(e.From,e.To,Item:item)))
             .Select(e=>(e.From,e.To,e.Item,Output:primary.Quote(e.From,PhysicalWorkerOccupation.Agriculture,e.Item).WholeTurnOutput))
             .Where(e=>e.Output>=2_000_000UL)
             .OrderByDescending(e=>e.Output).ThenBy(e=>e.From.FineStrategicCellId.Value)
@@ -61,8 +63,9 @@ public sealed class SuefCivilianNamingPriorityTests
             new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
                 new[]{new SuefMilitaryUnitNeed(border.Item,500_000UL)})},
             new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:10U,
-            combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>()),
-            militaryExploration:true);
+            // The civilian scout ring already discloses the adjacent
+            // destination; no separate ranged-detection policy is needed.
+            combat:new SuefMilitaryCombatPolicy(250_000U,Array.Empty<SuefMilitaryHostilePair>()));
         var provider=new SuefBoundNaturalLogistics(geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
             capitalTrackingInertiaDenominator:loss.Inertia.Denominator,capitalLossPreviewPolicy:loss,
