@@ -51,10 +51,39 @@ public sealed class SuefNativeProvinceNamingTests
             Assert.Equal(row.Value,named.Presence.Assignment.Names[row.Key]);
 
         using var archive=new MemoryStream();
-        SuefEconomicReplayArchive.Write(archive,session);archive.Position=0;
+        SuefEconomicReplayArchive.Write(archive,session);
+        byte[] bytes=archive.ToArray();
+        Assert.Equal(SuefEconomicReplayArchive.NamingFormatVersion,
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8,4)));
+        using var legacy=new MemoryStream();
+        SuefEconomicReplayArchive.Write(legacy,session,commitNaming:false);
+        Assert.Equal(68L,archive.Length-legacy.Length);
+        // The wrapper is additive: no changes to order or economic bytes.
+        Assert.Equal(legacy.ToArray().Skip(8).ToArray(),bytes.Skip(44).SkipLast(32).ToArray());
+        SuefConsecutiveEconomicSession ReadBytes(byte[] data)
+        {
+            using var input=new MemoryStream(data,writable:false);
+            return SuefEconomicReplayArchive.Read(input,game.Geography,config.Rules.Time,provider,
+                config.Rules.Settlement,config.Rules.Cycle);
+        }
+        var wrongVersion=(byte[])bytes.Clone();wrongVersion[12]^=1;
+        Assert.Throws<InvalidDataException>(()=>ReadBytes(wrongVersion));
+        var wrongDigest=(byte[])bytes.Clone();wrongDigest[^1]^=1;
+        Assert.Throws<InvalidDataException>(()=>ReadBytes(wrongDigest));
+        Assert.Throws<InvalidDataException>(()=>ReadBytes(bytes[..^1]));
+        Assert.Throws<InvalidDataException>(()=>ReadBytes(bytes.Append((byte)0).ToArray()));
+        var upgraded=ReadBytes(legacy.ToArray());
+        using var upgradeArchive=new MemoryStream();
+        SuefEconomicReplayArchive.Write(upgradeArchive,upgraded);
+        Assert.Equal(bytes,upgradeArchive.ToArray());
+        archive.Position=0;
         var restored=SuefEconomicReplayArchive.Read(archive,game.Geography,config.Rules.Time,provider,
             config.Rules.Settlement,config.Rules.Cycle);
         Assert.Equal(close.Hash,new CanonicalWorldStateHasher().Compute(restored.Current));
+        Assert.Equal(SuefNamingReplayCommitment.ComputeNative(session),SuefNamingReplayCommitment.ComputeNative(restored));
+        using var rewritten=new MemoryStream();
+        SuefEconomicReplayArchive.Write(rewritten,restored);
+        Assert.Equal(bytes,rewritten.ToArray());
         var rebuilt=restored.ReadProvinceNaming();
         Assert.Equal(named.Presence.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray(),
             rebuilt.Presence!.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray());
@@ -66,5 +95,6 @@ public sealed class SuefNativeProvinceNamingTests
         Assert.All(snapshot.Tiles,t=>Assert.Equal(named.Learned.Read(config.Human,
             named.Presence.ProvinceOf(t.Tile),named.Presence.Assignment),t.ProvinceName));
         Console.WriteLine($"GA_NATIVE_CIVILIAN_NAMES founders={expected.Count} final={named.Presence.Assignment.Names.Count} replay=true");
+        Console.WriteLine($"GA_NATIVE_NAMING_REPLAY bytes={bytes.Length} overhead={archive.Length-legacy.Length} versions=true digest=true legacy_upgrade=true");
     }
 }
