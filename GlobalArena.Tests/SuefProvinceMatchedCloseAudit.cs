@@ -137,8 +137,10 @@ internal static class SuefProvinceMatchedCloseAudit
                     Assert.Equal(a.ExactAutonomyRoute!.Cost,b.ExactAutonomyRoute!.Cost);
                     Assert.Equal(a.ExactAutonomyRoute.Steps.ToArray(),b.ExactAutonomyRoute.Steps.ToArray());
                 }
-                Assert.Equal(first.NextAquaticHistory.Memory.OrderBy(p=>p.Key.ToString()).ToArray(),
-                    result.NextAquaticHistory.Memory.OrderBy(p=>p.Key.ToString()).ToArray());
+                Assert.Equal(first.NextAquaticHistory.Memory.Count,result.NextAquaticHistory.Memory.Count);
+                Assert.All(first.NextAquaticHistory.Memory,p=>Assert.Equal(p.Value,result.NextAquaticHistory.Memory[p.Key]));
+                Assert.Equal(first.NextAquaticHistory.References.Count,result.NextAquaticHistory.References.Count);
+                Assert.All(first.NextAquaticHistory.References,p=>Assert.Equal(p.Value,result.NextAquaticHistory.References[p.Key]));
             }
             Assert.Equal(first.Accounting.Accounts.ToArray(),result.Accounting.Accounts.ToArray());
             Assert.Equal(first.NextAquaticHistory.Quotes.ToArray(),result.NextAquaticHistory.Quotes.ToArray());
