@@ -185,7 +185,7 @@ public partial class SuefLab : Control
                 BeginSession(startupGame.Player);
                 GD.Print($"GA_SUEF_STARTUP seed={seed} comparison={comparison} kernel_ms={kernelMs} shell_ms={startupClock.ElapsedMilliseconds-kernelMs}");
                 GD.Print($"GA_SUEF_GEOGRAPHY_PREVIEW seed={seed} continuous={continuous} comparison={comparison?.ToString()??"None"} differentiated_cargo={differentiatedCargo} in_memory=true");
-                _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Military: plan orders; E: publish.";
+                _status.Text=(comparison?.ToString()??(continuous?"Continuous geography preview":"Military preview"))+" — in-memory session. V: relief. Select unit, right-click to move/attack; E: publish.";
                 return;
             }
             if(_militaryVisualSmoke||_morphologyVisualSmoke)throw new InvalidOperationException("Military/morphology smoke requires military preview.");
@@ -2039,7 +2039,7 @@ public partial class SuefLab : Control
 
     private void ToggleMap()
     {
-        _atlas=!_atlas; _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
+        _atlas=!_atlas; _moveArmed=false; _dragging=false; _hoverTile=null;
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         // No reanchor or change of selected worker; both modes use the
         // exact same geographical center and meridian.
@@ -2050,6 +2050,7 @@ public partial class SuefLab : Control
     {
         if(_geographyReview || _atlas || !_actorSelected || _state.PendingElectricalWork.Any(o=>o.Worker==_selected) || _state.PendingGroundWork.Any(o=>o.Worker==_selected) || _state.PendingProductiveWork.Any(o=>o.Worker==_selected) || _state.PendingProduction.Any(o=>o.Worker==_selected) || _state.Workers.Single(w=>w.Worker==_selected).TravelDestination.HasValue) return;
         _moveArmed=!_moveArmed;
+        if(_moveArmed)_militarySelected=null; // explicit civilian command wins
     }
 
     // Same canonical sphere in both modes. Only the scale/region overlay
@@ -2524,7 +2525,7 @@ public partial class SuefLab : Control
                             if(hit is not null)_selectedTile=hit.Tile.State.Tile;
                             SelectMilitaryRiver(edge);
                         }
-                        else _status.Text="Shift+click a visible river.";
+                        else {_militarySelected=null;_status.Text="Shift+click a visible river.";}
                         RefreshSelection();RequestMapRedraw();_canvas.AcceptEvent();return;
                     }
                     if(hit is not null)
@@ -2564,17 +2565,17 @@ public partial class SuefLab : Control
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
             if(_geographyReview){RecenterAt(click.Position);RequestMapRedraw();}
-            else if(!_atlas && MilitaryPreview && _militaryMoveArmed)
+            else if(!_atlas && MilitaryPreview && _militarySelected.HasValue)
             {
                 if(click.ShiftPressed)
                 {
-                    if(HitMilitaryRiver(click.Position) is { } edge)TryMilitaryUi(()=>QueueMilitaryPosition(null,edge));
+                    if(HitMilitaryRiver(click.Position) is { } edge)TryMilitaryUi(()=>QueueMilitaryContext(null,edge));
                     else _status.Text="Choose a visible river with Shift+right-click.";
                 }
                 else
                 {
                     var hit=Hit(click.Position);
-                    if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
+                    if(hit is not null)TryMilitaryUi(()=>QueueMilitaryContext(hit.Tile.State.Tile,null));
                 }
             }
             else if(!_atlas && _moveArmed)
@@ -2585,7 +2586,7 @@ public partial class SuefLab : Control
             else { RecenterAt(click.Position); RequestMapRedraw(); }
         }
         else return;
-        // Drag, hover, zoom and unarmed clicks never submit commands.
+        // Drag, hover, zoom and map commands never publish a turn.
         _canvas.AcceptEvent();
     }
 
@@ -2610,7 +2611,7 @@ public partial class SuefLab : Control
         else if(key.Keycode==Key.P && ReliefActive) ToggleReliefPalette();
         else if(key.Keycode==Key.C && ReliefActive && DisplayMap.FaultReview is not null) ToggleCoastalMaterial();
         else if(key.Keycode==Key.G) Execute(ArmMove);
-        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _militaryMoveArmed=false; _militarySelected=null; _selectedTile=null; _actorSelected=false; });
+        else if(key.Keycode==Key.Escape) Execute(()=>{ _moveArmed=false; _militarySelected=null; _selectedTile=null; _actorSelected=false; });
         else if(key.Keycode==Key.Tab) Execute(TogglePanels);
         else if(key.Keycode==Key.X && _actorSelected) Execute(CancelSelectedMove);
         else return;

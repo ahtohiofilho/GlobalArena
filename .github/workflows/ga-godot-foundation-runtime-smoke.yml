@@ -842,6 +842,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefMilitaryPreview.tscn \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
           grep -q 'GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
+          grep -q 'GA_SUEF_MILITARY_CONTEXT_PASS direct=true replace=true visible_enemy_fixture=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
           grep -q 'GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
           grep -q 'GA_SUEF_COMMANDER_PRESENTATION_PASS' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"
           grep -q 'GA_SUEF_GEOGRAPHY_REVIEW_PASS full=true normal=true authority=true' "$RUNNER_TEMP/ga-godot/suef-military-visual.log"

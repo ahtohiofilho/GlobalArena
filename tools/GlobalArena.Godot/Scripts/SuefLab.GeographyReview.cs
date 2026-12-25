@@ -48,7 +48,7 @@ public partial class SuefLab
         }
         _geographyReview=!_geographyReview;
         _reviewHydroTile=null;ClearLakeExpansion();RefreshLakeReviewButtons();
-        _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;_militaryMoveArmed=false;
+        _dragging=false;_dragMoved=false;_hoverTile=null;_moveArmed=false;
         // Prevent panel controls from changing worker/selection while
         // inspecting unknown geography. Existing drafts are preserved.
         _column.MouseFilter=_geographyReview?MouseFilterEnum.Ignore:MouseFilterEnum.Pass;

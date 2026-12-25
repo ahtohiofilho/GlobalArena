@@ -139,6 +139,22 @@ public partial class SuefLab
             var bank=new PhysicalTacticalTileId(source.Physical,new StrategicCellId(1UL));
             var ashore=new SuefMapMilitaryUnit(figure.Unit,owner,bank,SuefMilitaryFigureKind.Infantry,1U,1_000_000UL);
             int publications=0;
+            // Detached owner-scoped contact routing: no artificial native
+            // enemy is introduced into the real purchase/movement smoke.
+            var hostile=new CivilizationId(owner.Value==1UL?2UL:1UL);
+            var neutral=new CivilizationId(owner.Value==3UL?4UL:3UL);
+            var enemy=new SuefMapMilitaryUnit(new MilitaryUnitId(2UL),hostile,bank,SuefMilitaryFigureKind.UnknownLand,null,null);
+            var bystander=new SuefMapMilitaryUnit(new MilitaryUnitId(1UL),neutral,bank,SuefMilitaryFigureKind.UnknownLand,null,null);
+            var riverEnemy=new SuefMapMilitaryUnit(new MilitaryUnitId(3UL),hostile,river.Edge,SuefMilitaryFigureKind.Naval,null,null);
+            var contacts=new[]{ashore,bystander,enemy,riverEnemy};
+            if(MilitaryEnemyAt(contacts,owner,bank,null,c=>c==hostile)!=enemy||
+                MilitaryEnemyAt(contacts,owner,null,river.Edge,c=>c==hostile)!=riverEnemy||
+                MilitaryEnemyAt(new[]{ashore,bystander},owner,bank,null,c=>c==hostile) is not null||
+                MilitaryEnemyAt(contacts,owner,bank,null,_=>false) is not null)
+                throw new InvalidOperationException("Contextual targeting confused an enemy with a neutral or another position.");
+            var engagement=CreateMilitaryEngagementDraft(figure,enemy,()=>publications++);
+            if(engagement.Unit!=figure.Unit||engagement.Target!=bank||engagement.OriginRiver!=river.Edge||publications!=0)
+                throw new InvalidOperationException("Contextual attack draft lost its identity or published eagerly.");
             var launch=CreateMilitaryMoveDraft(ashore,null,river.Edge,()=>publications++);
             var land=CreateMilitaryMoveDraft(figure,bank,null,()=>publications++);
             if(publications!=0||launch.Origin!=bank||launch.OriginRiver.HasValue||
@@ -244,19 +260,29 @@ public partial class SuefLab
             _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
             _playerRelief.VerifyMilitary(_map,ReliefPresentation());
             if(_player.CaptureContinuation().OpeningHash!=before)throw new InvalidOperationException("Military presentation changed authority.");
-            // Select a real own unit through the military dialog, arm
-            // movement, use the same right-click handler as the player.
+            // Select the actual purchased unit on the map, then right-click
+            // directly. No modal or movement-arming action is permitted.
             var origin=_map.Tiles.Single(t=>t.State.Tile==unit.Tile);
             var candidates=ReliefPresentation().Tiles.Where(t=>t.Tile.State.Tile!=unit.Tile&&
                 t.Tile.Boundary.Intersect(origin.Boundary).Count()==2&&
                 t.Tile.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater))
                 .Where(t=>_playerRelief.Pick(t.Center)==t.Tile.State.Tile).ToArray();
             if(candidates.Length==0)throw new InvalidOperationException("No known adjacent land for military UI smoke.");
-            _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryOwn.Select(0);
-            _militaryArm.EmitSignal(Button.SignalName.Pressed);
+            var ownPoint=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==unit.Tile).Center;
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=ownPoint});
+            OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=ownPoint});
+            if(_militarySelected!=unit.Unit||_militaryDialog.Visible)
+                throw new InvalidOperationException("Direct map selection failed or opened a modal.");
             OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=candidates[0].Center});
-            if(_militaryDraft is null||_player.CaptureContinuation().OpeningHash!=before)
-                throw new InvalidOperationException("Military right-click failed to queue inert draft.");
+            if(_militaryDraft is null||_militaryDraft.Unit!=unit.Unit||_militaryDraft.Target!=candidates[0].Tile.State.Tile||
+                _militaryDialog.Visible||_player.CaptureContinuation().OpeningHash!=before)
+                throw new InvalidOperationException("Military contextual right-click failed to queue inert draft.");
+            var originalDraft=_militaryDraft;
+            var replacement=candidates[candidates.Length>1?1:0];
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=replacement.Center});
+            if(_militaryDraft is null||ReferenceEquals(originalDraft,_militaryDraft)||
+                _militaryDraft.Target!=replacement.Tile.State.Tile||_player.CaptureContinuation().OpeningHash!=before)
+                throw new InvalidOperationException("Same-unit contextual replacement changed authority or failed.");
             await Capture("13_military_move_draft");
             // Cancellation must not advance or relocate. Requeue and
             // publish using the normal end-turn button.
@@ -266,7 +292,7 @@ public partial class SuefLab
             bool moved=false;
             foreach(var candidate in candidates)
             {
-                _militaryOpen.EmitSignal(Button.SignalName.Pressed);_militaryOwn.Select(0);_militaryArm.EmitSignal(Button.SignalName.Pressed);
+                if(_militarySelected!=unit.Unit)throw new InvalidOperationException("Cancel lost selected unit.");
                 OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=candidate.Center});
                 if(_militaryDraft is null)throw new InvalidOperationException("Military requeue failed.");
                 var turn=_state.Turn;
@@ -288,6 +314,7 @@ public partial class SuefLab
             await Capture("14_military_moved");
             await VerifyGeographyReview(Capture);
             _playerRelief.VerifyRiverMilitaryGeometry(_map,_state.Owner);
+            GD.Print("GA_SUEF_MILITARY_CONTEXT_PASS direct=true replace=true visible_enemy_fixture=true");
             GD.Print("GA_SUEF_MILITARY_ORDERS_PASS factory=true purchase=true draft=true cancel=true move=true");
             GD.Print("GA_SUEF_MILITARY_VISUAL_PASS native_purchase=true projection=true strategic=true authority=true");
             GetTree().Quit();
