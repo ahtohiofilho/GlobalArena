@@ -382,6 +382,28 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             Console.WriteLine(FormattableString.Invariant(
                 $"GA_FAULT_FOUNDERS seed={seed} model={model} food_only={foodOnly} count={faultFounders.Workers.Count} changed_sites={nativeFounders.Workers.Zip(faultFounders.Workers,(a,b)=>a.TacticalTileId!=b.TacticalTileId).Count(x=>x)} disabled_geography_exact=true"));
         }
+        // Opt-in weighted placement uses the real native/recomposed quote
+        // paths and retains canonical worker records and region incidence.
+        if(model==SuefPlanetMorphologyLab.Model.CurrentParent)
+        {
+            var profile=new SuefFounderDistributionProfile(125,0);
+            ulong minimum=rules.FounderMinimumCropOutputMicro;
+            var native=SuefNewGame.PlaceFounders(prepared,nativeProduction,config.Roster,true,minimum,profile);
+            var weighted=SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,true,minimum,profile);
+            weighted.Require(onConsumers);
+            Assert.Equal(native.Workers.Count,weighted.Workers.Count);
+            Assert.Equal(weighted.Workers.Count,weighted.Workers.Select(w=>w.TacticalTileId).Distinct().Count());
+            foreach(var w in weighted.Workers)
+            {
+                var id=w.TacticalTileId!.Value.FineStrategicCellId;
+                Assert.Equal(FoundationFineSurfaceKind.Land,on.SurfaceAt(id));
+                Assert.Contains(id,prepared.Boards[w.CellId]);
+                Assert.Equal(PhysicalWorkerOccupation.Agriculture,w.Occupation);
+                Assert.True(w.OutputMicroPerTurn>0&&w.OutputMicroPerTurn>=minimum);
+                Assert.Equal(onConsumers.Production[I(id)].Crops[Array.FindIndex(CropCatalog.All.ToArray(),c=>(uint)c.Id+2U==w.Commodity.Value)],w.OutputMicroPerTurn);
+            }
+            Assert.True(weighted.Workers.SequenceEqual(SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,true,minimum,profile).Workers));
+        }
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }

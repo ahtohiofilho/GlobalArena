@@ -190,7 +190,10 @@ internal static class SuefNewGame
         return (genesis,provider);
     }
 
-    // Provisional placement policy, not a new terrain or travel cost law:
+    // Provisional placement policy, not a new terrain or travel cost law.
+    // A supplied distribution profile opts into the agricultural weighted lab;
+    // the default remains exactly the historical opening until calibration.
+    // Historical placement:
     // choose seed-indexed viable land, then maximize minimum graph distance
     // across the physical globe (water included as geographic separation).
     // Regions only supply the canonical presentation incidence.
@@ -199,7 +202,7 @@ internal static class SuefNewGame
     // artificially; the ordinary market still determines actual intake.
     internal static PhysicalWorkerRuntimeState PlaceFounders(SuefPreparedWorldGeography geography,
         SuefPrimaryProduction primary,CivilizationRuntimeState roster,bool requireAgriculturalStart=false,
-        ulong minimumCropOutputMicro=0UL)
+        ulong minimumCropOutputMicro=0UL,SuefFounderDistributionProfile? distribution=null)
     {
         if(primary.Binding!=RuntimeWorldBinding.FromSuef(geography) ||
             roster.Civilizations.Count==0 || (minimumCropOutputMicro>0UL && !requireAgriculturalStart))
@@ -208,14 +211,14 @@ internal static class SuefNewGame
         return PlaceFoundersCore(surface.Source.World.PhysicalTopology,surface.Source.World.Seed,geography.Boards,
             surface.SurfaceAt,primary.Crops.Values,primary.Wood,primary.Stone,
             (node,role,item)=>primary.Quote(node,role,item).WholeTurnOutput,
-            roster,requireAgriculturalStart,minimumCropOutputMicro);
+            roster,requireAgriculturalStart,minimumCropOutputMicro,distribution);
     }
 
     // Explicit opt-in opening placement using the final candidate surface
     // and its natural yields. This creates worker records, not a bound
     // session. Do not call native Genesis with this candidate's workers.
     internal static SuefRecomposedFounderPlacement PlaceFaultFounders(SuefPreparedFaultConsumers consumers,
-        CivilizationRuntimeState roster,bool requireAgriculturalStart=false,ulong minimumCropOutputMicro=0UL)
+        CivilizationRuntimeState roster,bool requireAgriculturalStart=false,ulong minimumCropOutputMicro=0UL,SuefFounderDistributionProfile? distribution=null)
     {
         ArgumentNullException.ThrowIfNull(consumers);
         var world=consumers.World;
@@ -227,7 +230,7 @@ internal static class SuefNewGame
         var records=PlaceFoundersCore(world.Topology,world.Donor.Surface.Source.World.Seed,world.Donor.Boards,
             world.SurfaceAt,primary.Crops.Values,primary.Wood,primary.Stone,
             (node,role,item)=>primary.Quote(node,role,item).WholeTurnOutput,
-            roster,requireAgriculturalStart,minimumCropOutputMicro);
+            roster,requireAgriculturalStart,minimumCropOutputMicro,distribution);
         return new SuefRecomposedFounderPlacement(consumers,records);
     }
 
@@ -258,22 +261,31 @@ internal static class SuefNewGame
         IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,IEnumerable<CommodityId> crops,
         CommodityId wood,CommodityId stone,Func<PhysicalTacticalTileId,PhysicalWorkerOccupation,CommodityId,ulong> quote,
-        CivilizationRuntimeState roster,bool requireAgriculturalStart,ulong minimumCropOutputMicro)
+        CivilizationRuntimeState roster,bool requireAgriculturalStart,ulong minimumCropOutputMicro,
+        SuefFounderDistributionProfile? distribution)
     {
+        distribution?.RequireValid();
+        requireAgriculturalStart|=distribution is not null;
         var roles=crops.Select(i=>(Role:PhysicalWorkerOccupation.Agriculture,Item:i))
             .Append((Role:PhysicalWorkerOccupation.Forestry,Item:wood))
             .Append((Role:PhysicalWorkerOccupation.Mining,Item:stone))
             .Where(p=>!requireAgriculturalStart || p.Role==PhysicalWorkerOccupation.Agriculture)
             .OrderBy(p=>p.Item.Value).ToArray();
         var candidates=new List<(StrategicCellId Node,PhysicalWorkerOccupation Role,CommodityId Item,ulong Output)>();
+        bool[]? land=distribution is null?null:new bool[topology.Cells.Count];
+        ulong[]? crop=distribution is null?null:new ulong[topology.Cells.Count];
+        int Index(StrategicCellId id)=>checked((int)id.Value-1);
         foreach(var cell in topology.Cells)
         {
-            if(surfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land ||
-                !cell.AdjacentCellIds.Any(n=>surfaceAt(n)==FoundationFineSurfaceKind.Land)) continue;
+            if(surfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)continue;
+            if(land is not null)land[Index(cell.Id)]=true;
+            bool eligible=cell.AdjacentCellIds.Any(n=>surfaceAt(n)==FoundationFineSurfaceKind.Land);
+            if(!eligible && distribution is null)continue;
             var node=new PhysicalTacticalTileId(topology.Parameters,cell.Id);
             var best=roles.Select(p=>(p.Role,p.Item,Output:quote(node,p.Role,p.Item)))
                 .OrderByDescending(p=>p.Output).ThenBy(p=>p.Item.Value).First();
-            if(best.Output>0UL && best.Output>=minimumCropOutputMicro) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
+            if(crop is not null)crop[Index(cell.Id)]=best.Output;
+            if(eligible && best.Output>0UL && best.Output>=minimumCropOutputMicro) candidates.Add((cell.Id,best.Role,best.Item,best.Output));
         }
         if(candidates.Count<roster.Civilizations.Count)
             throw new InvalidOperationException(requireAgriculturalStart?
@@ -282,8 +294,19 @@ internal static class SuefNewGame
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
         foreach(var board in boards.OrderBy(p=>p.Key.Value))
             foreach(var node in board.Value) regions.TryAdd(node,board.Key);
+        (StrategicCellId Node,PhysicalWorkerOccupation Role,CommodityId Item,ulong Output)[]? weighted=null;
+        if(distribution is not null)
+        {
+            var adjacency=new int[topology.Cells.Count][];
+            foreach(var cell in topology.Cells)adjacency[Index(cell.Id)]=cell.AdjacentCellIds.Select(Index).ToArray();
+            var output=new ulong[topology.Cells.Count];
+            var byIndex=candidates.ToDictionary(p=>Index(p.Node));
+            foreach(var p in candidates)output[Index(p.Node)]=p.Output;
+            var order=SuefWeightedFounderPlacement.Select(adjacency,land!,crop!,output,roster.Civilizations.Count,
+                SuefWeightedFounderPlacement.Reference(land!,seed),distribution);
+            weighted=order.Select(i=>byIndex[i]).ToArray();
+        }
         var distance=Enumerable.Repeat(int.MaxValue,topology.Cells.Count).ToArray();
-        int Index(StrategicCellId id)=>checked((int)id.Value-1);
         void Include(StrategicCellId start)
         {
             var queue=new Queue<StrategicCellId>();
@@ -302,14 +325,15 @@ internal static class SuefNewGame
         var founders=new List<PhysicalWorkerRuntimeRecord>();
         foreach(var owner in roster.Civilizations.OrderBy(c=>c.Value))
         {
-            var chosen=founders.Count==0?candidates[checked((int)(seed%(ulong)candidates.Count))]:
+            var chosen=weighted is not null?weighted[founders.Count]:
+                founders.Count==0?candidates[checked((int)(seed%(ulong)candidates.Count))]:
                 candidates.Where(p=>distance[Index(p.Node)]>0)
                     .OrderByDescending(p=>distance[Index(p.Node)])
                     .ThenByDescending(p=>p.Output).ThenBy(p=>p.Node.Value).First();
             var tile=new PhysicalTacticalTileId(topology.Parameters,chosen.Node);
             founders.Add(new(new PhysicalWorkerId((ulong)founders.Count+1UL),owner,regions[chosen.Node],
                 chosen.Item,chosen.Output,PhysicalWorkerActivity.Producing,1_000_000U,tile,chosen.Role));
-            Include(chosen.Node);
+            if(weighted is null)Include(chosen.Node);
         }
         return new PhysicalWorkerRuntimeState(founders,true,true);
     }
