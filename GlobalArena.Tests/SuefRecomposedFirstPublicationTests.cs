@@ -83,7 +83,11 @@ public sealed class SuefRecomposedFirstPublicationTests
         var continued=first.Advance(Array.Empty<SuefFounderStep>());
         foreach(var row in history.Assignment.Names)
             Assert.Equal(row.Value,continued.ProvincePresence!.Assignment.Names[row.Key]);
-        Assert.Equal(history.Assignment.Names.Count,continued.ProvincePresence!.Assignment.Names.Count);
+        var continuedHistory=continued.ProvincePresence!;
+        var continuedExpected=actual.Concat(continued.Close.Physical.MotionEvents
+            .Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>continuedHistory.ProvinceOf(e.Step.Target)))
+            .Concat(continued.State.Workers.Workers.Select(w=>continuedHistory.ProvinceOf(w.TacticalTileId!.Value))).ToHashSet();
+        Assert.True(continuedExpected.SetEquals(continuedHistory.Assignment.Names.Keys));
         Assert.NotEqual(first.Hash,carry.Hash);
         Assert.Same(genesis,source.Current);
         Assert.False(source.Current.Treasury.IsInitialized);Assert.Empty(source.AcceptedSteps);
