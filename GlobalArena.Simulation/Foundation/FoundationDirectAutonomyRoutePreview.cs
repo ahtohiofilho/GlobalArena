@@ -28,7 +28,12 @@ public sealed class FoundationDirectAutonomyRoutePreview
         FoundationCoastalRouteStep? GroundWitness);
     private sealed record Label(FoundationMixedLocation At, FoundationWideMoney Base, ulong Distance,
         ulong Capability, FoundationWideMoney Total, Label? Parent, Arc? Via, SuefCoastalScaleQuote? Scale,
-        FoundationMixedLocation? Arrival,FoundationWideMoney InteriorHalfMicro);
+        FoundationMixedLocation? Arrival,FoundationWideMoney InteriorHalfMicro)
+    {
+        // Search-local only. A label has exactly one immutable parent and
+        // arrival cost; sharing this evidence cannot change route choice.
+        internal FoundationExactAutonomyStep? ExactStep {get;set;}
+    }
     private sealed record Outcome(FoundationDirectAutonomySearchResult? Legacy,FoundationExactAutonomySearchResult? Exact);
 
     private readonly Func<ulong,ulong,ulong> _seaQuote;
@@ -155,11 +160,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
         => FindRoutesCore(origin,destinations,false,false).ToDictionary(p=>p.Key,p=>p.Value?.Legacy);
 
     internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindExactRoutes(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
-        =>FindRoutesCore(origin,destinations,false,true).ToDictionary(p=>p.Key,p=>p.Value?.Exact);
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool referenceExactWitness=false)
+        =>FindRoutesCore(origin,destinations,false,true,referenceExactWitness).ToDictionary(p=>p.Key,p=>p.Value?.Exact);
 
     private IReadOnlyDictionary<StrategicCellId,Outcome?> FindRoutesCore(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly)
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly,bool referenceExactWitness=false)
     {
         if(_exactInputs&&!exactOnly)throw new InvalidOperationException("Exact quotation requires exact route evidence.");
         ArgumentNullException.ThrowIfNull(destinations);
@@ -273,14 +278,32 @@ public sealed class FoundationDirectAutonomyRoutePreview
 
         FoundationExactAutonomySearchResult BuildExact(Label winner)
         {
-            var steps=new List<FoundationExactAutonomyStep>();
+            FoundationExactAutonomyStep Step(Label at)=>new(at.Parent!.At,at.At,at.Via?.Link,at.Scale,
+                at.Via?.Additive??new FoundationWideMoney(at.Scale!.TotalHalfMicro),
+                at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total)
+                {SeaDistanceScale=_seaDistanceScale};
+            if(referenceExactWitness)
+            {
+                var steps=new List<FoundationExactAutonomyStep>();
+                for(var at=winner;at.Parent is not null;at=at.Parent!)
+                    steps.Add(Step(at));
+                steps.Reverse();
+                return new(winner.Total,steps.AsReadOnly(),expandedWater,arcs,accepted);
+            }
+            // Count the winning chain, then fill an exact-sized array in
+            // chronological order. Prefixes shared by requested routes
+            // reuse immutable step records, not mutable lists or costs.
+            int count=0;
             for(var at=winner;at.Parent is not null;at=at.Parent!)
-                steps.Add(new(at.Parent.At,at.At,at.Via?.Link,at.Scale,
-                    at.Via?.Additive??new FoundationWideMoney(at.Scale!.TotalHalfMicro),
-                    at.InteriorHalfMicro,at.Via?.SeaDistance??0UL,at.Capability,at.Total)
-                    {SeaDistanceScale=_seaDistanceScale});
-            steps.Reverse();
-            return new(winner.Total,steps.AsReadOnly(),expandedWater,arcs,accepted);
+                count=checked(count+1);
+            var compact=new FoundationExactAutonomyStep[count];
+            var label=winner;
+            for(int i=count-1;i>=0;i--)
+            {
+                compact[i]=label.ExactStep??=Step(label);
+                label=label.Parent!;
+            }
+            return new(winner.Total,Array.AsReadOnly(compact),expandedWater,arcs,accepted);
         }
 
         // Reconstruct only requested settled walks, keeping the original
