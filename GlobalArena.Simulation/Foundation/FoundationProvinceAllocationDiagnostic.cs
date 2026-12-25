@@ -11,6 +11,15 @@ internal sealed class FoundationProvinceAllocationDiagnostic
 {
     private readonly IReadOnlyDictionary<StrategicCellId,StrategicCellId> _regions;
     internal bool PreserveShortCrossProvince {get;}
+    internal bool PooledPrices {get;}
+    internal FoundationProvincePriceDiagnostic? PricePools {get;private set;}
+    internal FoundationProvincePriceDiagnostic BeginPools(FoundationPhysicalCommodityMarketInputs market,
+        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings)
+    {
+        if(!PooledPrices||PricePools is not null)throw new InvalidOperationException("Require fresh pooled diagnostic.");
+        PricePools=new(market,openings,_regions);
+        return PricePools;
+    }
     internal long Lots {get;private set;}
     internal long GroupedLots {get;private set;}
     internal long FineBuyers {get;private set;}
@@ -18,10 +27,12 @@ internal sealed class FoundationProvinceAllocationDiagnostic
     internal long SecondPassBuyers {get;private set;}
     internal long SecondPassCalls {get;private set;}
     internal FoundationProvinceAllocationDiagnostic(
-        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,bool preserveShortCrossProvince)
+        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,bool preserveShortCrossProvince,bool pooledPrices=false)
     {
         _regions=regions.ToDictionary(p=>p.Key,p=>p.Value);
-        PreserveShortCrossProvince=preserveShortCrossProvince;
+        PreserveShortCrossProvince=preserveShortCrossProvince;PooledPrices=pooledPrices;
+        if(pooledPrices&&preserveShortCrossProvince)
+            throw new ArgumentException("Pooled price mode uses actual physical destinations, not separate price pools for short imports.");
     }
     internal StrategicCellId Region(PhysicalTacticalTileId tile)=>_regions[tile.FineStrategicCellId];
 
