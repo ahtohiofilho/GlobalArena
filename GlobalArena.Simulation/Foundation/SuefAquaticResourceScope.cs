@@ -1019,7 +1019,7 @@ internal sealed class SuefAquaticResourceScope
         // quotations as traffic. Idle and rejected routes contribute zero.
         internal History NextExact(ExactOpening opening,string unit,
             IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationExactAutonomyDeliveryEvidence>> deliveries,
-            uint congestionRelaxation,uint learningRelaxation)
+            uint congestionRelaxation,uint learningRelaxation,bool referenceAuditStorage=false)
         {
             if(!ReferenceEquals(opening.Owner,this)||(opening.Prior is not null&&!ReferenceEquals(opening.Prior.Owner,this))||
                 !_scopes.Keys.ToHashSet().SetEquals(deliveries.Keys)||!_scopes.Keys.ToHashSet().SetEquals(opening.Sellers.Keys))
@@ -1037,7 +1037,7 @@ internal sealed class SuefAquaticResourceScope
                 var rows=deliveries[seller];
                 if(rows is null||rows.Any(row=>row is null||!ordinals.Add(row.DeliveryOrdinal)))
                     throw new ArgumentException("Duplicate or invalid global exact delivery ordinal.");
-                var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,rows);
+                var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,unit,rows,referenceAuditStorage);
                 if(ShorelineResources)
                     scope.AccumulateInteriorLoads(audit.ShorelineTransits.SelectMany(r=>r.Allocation.OceanLoads),
                         interiorProfiles,loads);
