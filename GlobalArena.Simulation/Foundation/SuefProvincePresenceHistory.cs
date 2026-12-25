@@ -41,7 +41,7 @@ internal sealed class SuefProvincePresenceHistory
 
     internal StrategicCellId ProvinceOf(PhysicalTacticalTileId tile)
     {
-        if(tile.Parameters!=_accepted.WorldBinding!.SuefPhysicalParameters)
+        if(!tile.IsValid||tile.FineGoldbergParameters!=_accepted.WorldBinding!.SuefPhysicalParameters)
             throw new ArgumentException("Require a tile of the bound physical topology.",nameof(tile));
         return _regions[tile.FineStrategicCellId];
     }
