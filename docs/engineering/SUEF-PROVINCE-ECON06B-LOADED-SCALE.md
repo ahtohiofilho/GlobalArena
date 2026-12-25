@@ -1,0 +1,26 @@
+# PROVINCE-ECON-06B — Loaded scale and logistics feedback gate
+
+Base #1849 / fdac51f8760d919781eb038d3cf8a89d918fd7f1: all four workflows successful; focused 3/3 (51799183724); other expensive scopes explicitly skipped. First actual G96/G12 300-worker baseline and matched detached close completed.
+
+## Matched gate results
+
+Median detached close milliseconds, four balanced samples (fine / pooled / order-only / joint):
+
+| Resolution / stock | Fine | Pooled | Order-only | Joint |
+|---|---:|---:|---:|---:|
+| G48 natural |161.803|158.179|148.768|158.907|
+| G48 installed |132.103|179.625|153.738|141.606|
+| G96 natural |146.388|161.166|168.378|161.574|
+| G96 installed |143.134|162.886|164.508|164.373|
+
+All conserve exact original goods and audited money and repeat deterministically. No stable speed advantage for provincial consolidation; at G96 joint costs 10.4%/14.8% more wall time in this run. G96 joint allocations about 156.27/156.41 MB cumulative current-thread allocation, fine 148.61/148.76 MB. Exact physical route searches unchanged at 298; approximately 70.7 MB allocated in those searches, versus 2.68 MB native marginal distribution and 4.71 MB joint distribution (separate profiled replay, inclusive counters, not peak RAM). Additional local splits and routing/settlement still dominate. Do not activate approximate economics to gain unproven speed.
+
+G96 price keys 6000 -> 860; total goods 144223298 in each arm. Joint moved approximately 1.30%/1.31% between buyer/tile/commodity rows relative to fine (half L1). Against order-only control, joint L1 is 745840 in both arms, or 0.259% of total goods reassigned; order-only differs from original pooled by 2191820/2187382 L1. Lot order is material, but do not attribute all deviations to it without a complete decomposition. Short parallel cross-province volume remains substantial. No international sales in G96 matched 300-worker dispersed fixture; it does not certify international scalability. Four canonical closes: post-opening median 699 ms G48 and 303 ms G96 at 300 workers; worlds and discovery differ, so this is not a controlled resolution speedup. Preparation 13.55 s vs 27.70 s. Current single seed, limited knowledge.
+
+## Expanded loaded scale
+
+Keep all ECON06A tests. Add dedicated 600-worker G96/G12 (20 owners x 30 workers, same seed), four actual canonical closes with replay, same original/permissive freight environment setting. The extra workload begins with actual market rows from the fourth canonical close. Expand each seller's detached revealed snapshot by two adjacency rings, including water; no discovery or ownership change in the canonical world. Select up to 40 actual positive-cargo ground crossings from preceding accepted history, ranked by observed cargo then edge ID, with a financeable edge and deterministic known owner. Assign hypothetical surviving capital equal to one whole construction work monetary reference. Add at most one financeable coastal asset per owner on their actually occupied shore in expanded known territory, where available. No artificial new physical links, terminal tariff grant, river-bank title, teleportation, financing, or commissioning. Measure actual road/port counts and usage, not guaranteed foreign or aquatic sales. Existing prior work evidence retained for natural admission.
+
+Capture the matched native shared seller scopes, transform to shoreline shadow, and run two fine closes, retaining actual newly computed congestion/learning history in that same registered scope. The first has no detached history; second uses the first. Freeze from the resulting history for the existing four-mode balanced matched audit, preserving physical quote and input equivalence. Then run three closes per fine/pooled/joint trajectory from the same warm history, each feeding its own accepted physical history back into the next opening. Rotate mode execution order; preserve original production/demand rows, stock, knowledge and province partition. This tests logistics feedback, not a full evolving economy: no demand/price-to-production response, financial publication, natural exploration, investment, nutrition or growth feedback. Verify actual goods/financial reconciliation, nonnegative net, deterministic matched replay, source state unchanged. Report international, long terrestrial, mixed, road-using and interprovincial flows, loaded resources, memory entries and per-close time/allocations, plus buyer allocation and aggregate money deviation from fine. Timed closes exclude graph freezing; separate capture timing. No required foreign or maritime volume assertion; if absent, note scenario limitation rather than infer performance.
+
+Fixed provinces remain canonical organizational reference; no border changes. No kernel, game balance, viewer, save or deployment change. G96 600 is an additional focused test, not permanent expensive full suite or proof of 1000-worker mature worldwide performance. New head not locally compiled or executed; CI must establish results. Next architecture gate: if no compelling measurable ROI even on loaded workloads, retain fine native allocation and prioritize exact route/search and accounting bottlenecks rather than expand approximation. No merge.
