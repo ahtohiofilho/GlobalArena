@@ -15,3 +15,7 @@ Add a real Godot military preview smoke assertion for the commander label, requi
 ## Residual scope
 
 G12 permanent province naming and learned names currently belong to the recomposed civilian publication; military-first naming, combined native G12 province naming and native replay naming-version commitment are not solved by this increment. The native archive verifies the canonical inherited-origin hash and reconstructs names under current versions; unlike civilian v2 it does not yet pin naming catalogue versions. Keep those as explicit follow-on gates, not claims of completion. Exactly twenty matrices. Existing heuristic/decision evaluators remain reusable tools for the future AI; do not add AI work to this naming roadmap.
+
+## CI correction
+
+Initial head 6124cb7015ebd72e98ffa43de6dc863e7a0f45d4: focused run 51826954673 and cross-platform hash run 51826954660 failed compilation of the native combat test (CS0136: local restored conflicts with existing enclosing combat replay local). Renamed only the lineage replay local to restoredLineage; no gameplay, naming or test assertions changed. The actual graphical run 51826954665 independently passed, including GA_SUEF_COMMANDER_PRESENTATION_PASS, native military acquisition, projection, strategic view, movement and order checks. Depth was intentionally skipped. Re-run focused/hash/graphical regression on corrected head; paid captured-parent birth and replay assertions have not yet executed. Do not stack until validated.
