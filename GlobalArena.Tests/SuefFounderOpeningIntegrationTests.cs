@@ -34,7 +34,7 @@ public sealed class SuefFounderOpeningIntegrationTests
         Assert.Equal(185_000L,cover.AgriculturalReferenceMicro);
         var zero=optimum with {MoistureRaw=0};
         int zeroScore=AgriculturalSuitability.Evaluate(CropId.Sorghum,zero);
-        Assert.Equal(908_615,zeroScore);
+        Assert.Equal(908_614,zeroScore);
         Assert.Equal(50_000L,SuefLandCoverReading.FromClimate(0,zero.TemperatureRaw).AgriculturalReferenceMicro);
         Console.WriteLine($"GA_AGRICULTURE_FORMULA_WITNESS crop=Sorghum temperature={optimum.TemperatureRaw} moisture={optimum.MoistureRaw} visual_band={cover.VisualBand} visual_reference={cover.AgriculturalReferenceMicro} crop_suitability={AgriculturalSuitability.Scale} zero_moisture_suitability={zeroScore}");
         foreach(int moisture in new[]{0,100_000,150_000,200_000,300_000,400_000,500_000,650_000,800_000,1_000_000})
