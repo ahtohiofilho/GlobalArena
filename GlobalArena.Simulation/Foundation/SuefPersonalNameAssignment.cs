@@ -10,7 +10,7 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefAssignedPersonalName(SuefLinguisticMatrix Matrix,
     SuefPersonalNameForm Form,string DisplayName);
 
-// Derive immutable naming keys from acquisition identity, never current
+// Derive immutable naming keys from linguistic origin, never current
 // location, activity, color, roster position, current owner or turn.
 // V1 is a proposed assignment policy; publication/persistence follows.
 internal static class SuefPersonalNameAssignment
@@ -29,18 +29,18 @@ internal static class SuefPersonalNameAssignment
         return matrices[Draw(random,matrices.Count)];
     }
 
-    internal static SuefAssignedPersonalName Worker(ulong worldSeed,PhysicalWorkerId worker,CivilizationId acquisitionOwner)
+    internal static SuefAssignedPersonalName Worker(ulong worldSeed,PhysicalWorkerId worker,CivilizationId linguisticOriginOwner)
     {
         if(!worker.IsValid)throw new ArgumentException("Require valid worker identity.",nameof(worker));
-        return Assign(WorkerDomain,worldSeed,acquisitionOwner,worker.Value);
+        return Assign(WorkerDomain,worldSeed,linguisticOriginOwner,worker.Value);
     }
 
-    // Existing acquisition owner survives capture. Do not regenerate the
-    // name in the linguistic matrix of the conquering civilization.
+    // Inherited linguistic origin survives capture and later generations.
+    // Acquisition owner remains a separate economic accounting fact.
     internal static SuefAssignedPersonalName Worker(ulong worldSeed,SuefExplorationRuntimeState.Observation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        return Worker(worldSeed,observation.Worker,observation.AcquisitionOwner);
+        return Worker(worldSeed,observation.Worker,observation.LinguisticOriginOwner);
     }
 
     // Read-only projection of an accepted physical census. The seed
