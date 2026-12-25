@@ -53,6 +53,15 @@ public sealed class SuefProvinceEconomicBaselineTests
            (!int.TryParse(resolution,out physical)||physical is not (48 or 96)))
             throw new ArgumentException("Select physical 48 or 96 for the explicit scale lab.");
 
+        RunBaseline(physical,false);
+    }
+
+    [Fact]
+    public void G96MatchedProvincialCloseRetainsPhysicalSettlement()
+        =>RunBaseline(96,true);
+
+    private static void RunBaseline(int physical,bool homologationOnly)
+    {
         // Stress the commercial allocator with permissive monetary freight.
         // This is an explicit test-local reference, never a gameplay default.
         ulong freightDivisor=10UL;
@@ -100,7 +109,7 @@ public sealed class SuefProvinceEconomicBaselineTests
             MaximumWorkersPerOwner,out int nonlocalPlacements);
         Console.WriteLine($"GA_PROVINCE_BASE_SETUP freight_divisor={freightDivisor} seed={Seed} physical={physical} regions={donor.Boards.Count} fine_nodes={world.Topology.Cells.Count} owners={Owners} prepare_ms={prepareMs} fixture_ms={clock.ElapsedMilliseconds-prepareMs} nonlocal_placements={nonlocalPlacements} runtime={RuntimeInformation.FrameworkDescription.Replace(' ','_')} arch={RuntimeInformation.ProcessArchitecture} processors={Environment.ProcessorCount}");
         Assert.Equal(1442,donor.Boards.Count);
-        foreach(int perOwner in new[]{1,5,15})
+        foreach(int perOwner in homologationOnly?new[]{15}:new[]{1,5,15})
         {
             var workers=entries.Where(e=>e.Rank<perOwner).Select(e=>e.Worker).OrderBy(w=>w.Id.Value).ToArray();
             Assert.Equal(Owners*perOwner,workers.Length);
@@ -155,8 +164,9 @@ public sealed class SuefProvinceEconomicBaselineTests
             Console.WriteLine($"GA_PROVINCE_BASE_SUMMARY freight_divisor={freightDivisor} physical={physical} workers={workers.Length} consecutive_samples={elapsed.Count} min_us={elapsed[0]} median_us={elapsed[elapsed.Count/2]} max_us={elapsed[^1]}");
             if(perOwner==MaximumWorkersPerOwner)
             {
-                CompareContactOpening(consumers,provider,rules,policy,roster,entries,physical,freightDivisor);
-                CompareCommissionedCorridor(prior!,provider,rules,regions,physical);
+                if(!homologationOnly)
+                    CompareContactOpening(consumers,provider,rules,policy,roster,entries,physical,freightDivisor);
+                CompareCommissionedCorridor(prior!,provider,rules,regions,physical,homologationOnly);
             }
             Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
@@ -223,7 +233,7 @@ public sealed class SuefProvinceEconomicBaselineTests
     // Use actual known topology, actual previous work and actual market inputs.
     private static void CompareCommissionedCorridor(SuefRecomposedFirstPublication opening,
         SuefRecomposedCalendarProvider provider,SuefNewGameRules rules,
-        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,int physical)
+        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,int physical,bool homologationOnly)
     {
         const int length=3;
         var authority=opening.Fork();
@@ -304,6 +314,8 @@ public sealed class SuefProvinceEconomicBaselineTests
         Console.WriteLine($"GA_PROVINCE_CORRIDOR_SETUP physical={physical} workers={opening.State.Workers.Workers.Count} owner={chosenOwner.Value} edges={string.Join(",",edgeIds.OrderBy(e=>e))} cross_region_edges={bestCross} prior_edge_cargo_sum={bestLoad} hypothetical_capital_per_edge={capital} detached=true");
         var bareSamples=new List<long>();var builtSamples=new List<long>();
         SuefEconomicCloseResult? bareFirst=null,builtFirst=null;
+        if(!homologationOnly)
+        {
         for(int i=0;i<3;i++)
         {
             if(i%2==0){Measure(bare,"bare",bareSamples,ref bareFirst);Measure(built,"built",builtSamples,ref builtFirst);}
@@ -315,6 +327,11 @@ public sealed class SuefProvinceEconomicBaselineTests
         SuefProvinceFlowAudit.Read(built,market,builtFirst!.Market,policy.Cargo,regions,edgeIds,physical,"installed");
         CompareGrouped(bare,bareFirst!,"natural");
         CompareGrouped(built,builtFirst!,"installed");
+        }
+        SuefProvinceMatchedCloseAudit.Read(bare,market,policy.Cargo,taxes,owners,expected,
+            policy.CongestionRelaxation,policy.LearningRelaxation,regions,edgeIds,physical,"natural");
+        SuefProvinceMatchedCloseAudit.Read(built,market,policy.Cargo,taxes,owners,expected,
+            policy.CongestionRelaxation,policy.LearningRelaxation,regions,edgeIds,physical,"installed");
 
         void CompareGrouped(SuefAquaticResourceScope.Shared.ExactOpening frozen,SuefEconomicCloseResult reference,string stock)
         {
@@ -413,7 +430,8 @@ public sealed class SuefProvinceEconomicBaselineTests
         bareSamples.Sort();builtSamples.Sort();
         Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Empty(opening.State.Constructions.Projects);
-        Console.WriteLine($"GA_PROVINCE_CORRIDOR_SUMMARY physical={physical} samples=3 bare_median_us={bareSamples[1]} built_median_us={builtSamples[1]} detached=true");
+        if(!homologationOnly)
+            Console.WriteLine($"GA_PROVINCE_CORRIDOR_SUMMARY physical={physical} samples=3 bare_median_us={bareSamples[1]} built_median_us={builtSamples[1]} detached=true");
 
         SuefAquaticResourceScope.Shared.ExactOpening Capture(
             IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active)
