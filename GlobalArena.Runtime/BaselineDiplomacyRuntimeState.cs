@@ -17,8 +17,16 @@ public sealed class BaselineDiplomacyRuntimeState
     private readonly IReadOnlyList<CivilizationId> _mandatoryWarRing;
     private readonly HashSet<(CivilizationId First,CivilizationId Second)> _mandatoryWars;
 
+    private readonly IReadOnlyList<CivilizationId> _eliminatedCivilizations;
+    private readonly HashSet<CivilizationId> _eliminated;
+    private readonly IReadOnlyList<CivilizationId> _activeWarRing;
+
+    // The original founding sequence never changes, even after elimination.
     // Empty means the historical, unrestricted diplomacy contract.
     public IReadOnlyList<CivilizationId> MandatoryWarRing => _mandatoryWarRing;
+    public IReadOnlyList<CivilizationId> ActiveWarRing => _activeWarRing;
+    public IReadOnlyList<CivilizationId> EliminatedCivilizations => _eliminatedCivilizations;
+    public bool IsEliminated(CivilizationId civilization)=>_eliminated.Contains(civilization);
 
     public static BaselineDiplomacyRuntimeState Empty =>
         EmptyInstance;
@@ -31,7 +39,7 @@ public sealed class BaselineDiplomacyRuntimeState
         : this(relations,Array.Empty<CivilizationId>()) { }
 
     private BaselineDiplomacyRuntimeState(IEnumerable<BaselineDiplomacyRelationEntry> relations,
-        IReadOnlyList<CivilizationId> ring)
+        IReadOnlyList<CivilizationId> ring,IEnumerable<CivilizationId>? eliminated=null)
     {
         ArgumentNullException.ThrowIfNull(
             relations);
@@ -94,7 +102,13 @@ public sealed class BaselineDiplomacyRuntimeState
                 relation =>
                     relation.Relation);
         _mandatoryWarRing=Array.AsReadOnly(ring.ToArray());
-        _mandatoryWars=RingPairs(_mandatoryWarRing);
+        _eliminatedCivilizations=Array.AsReadOnly((eliminated??Array.Empty<CivilizationId>()).OrderBy(c=>c.Value).ToArray());
+        _eliminated=_eliminatedCivilizations.ToHashSet();
+        if(_eliminated.Count!=_eliminatedCivilizations.Count||_eliminated.Any(c=>!_mandatoryWarRing.Contains(c))||
+            canonical.Any(r=>_eliminated.Contains(r.First)||_eliminated.Contains(r.Second)))
+            throw new ArgumentException("Eliminated civilizations must be historical ring members without current relations.");
+        _activeWarRing=Array.AsReadOnly(_mandatoryWarRing.Where(c=>!_eliminated.Contains(c)).ToArray());
+        _mandatoryWars=RingPairs(_activeWarRing);
         if(_mandatoryWars.Any(p=>!_relationsByPair.TryGetValue(p,out var relation)||
             relation!=BaselineDiplomacyRelationKind.Enemy))
             throw new ArgumentException("Every mandatory war must be an enemy relation.",nameof(relations));
@@ -123,6 +137,29 @@ public sealed class BaselineDiplomacyRuntimeState
             for(int i=0;i<ring.Count;i++)pairs.Add(CanonicalizePair(ring[i],ring[(i+1)%ring.Count]));
         return pairs;
     }
+
+    // Only an explicit trusted elimination transition may contract the ring.
+    // Simultaneous eliminations are a set, independent of event order.
+    internal BaselineDiplomacyRuntimeState AfterVerifiedEliminations(IEnumerable<CivilizationId> eliminated)
+    {
+        ArgumentNullException.ThrowIfNull(eliminated);
+        var batch=eliminated.ToArray();
+        if(_mandatoryWarRing.Count==0||batch.Any(c=>!c.IsValid||!_activeWarRing.Contains(c))||
+            batch.Distinct().Count()!=batch.Length)
+            throw new ArgumentException("Require distinct active founding-ring members for elimination.",nameof(eliminated));
+        if(batch.Length==0)return this;
+        var retired=_eliminated.Concat(batch).ToHashSet();
+        var surviving=_mandatoryWarRing.Where(c=>!retired.Contains(c)).ToArray();
+        var relations=_relations.Where(r=>!retired.Contains(r.First)&&!retired.Contains(r.Second))
+            .ToDictionary(r=>(r.First,r.Second));
+        foreach(var pair in RingPairs(surviving))
+            relations[pair]=new BaselineDiplomacyRelationEntry(pair.First,pair.Second,BaselineDiplomacyRelationKind.Enemy);
+        return new BaselineDiplomacyRuntimeState(relations.Values,_mandatoryWarRing,retired);
+    }
+
+    internal bool HasSameRingLifecycle(BaselineDiplomacyRuntimeState other)
+        =>_mandatoryWarRing.SequenceEqual(other._mandatoryWarRing)&&
+            _eliminatedCivilizations.SequenceEqual(other._eliminatedCivilizations);
 
     public bool IsMandatoryWar(CivilizationId first,CivilizationId second)
     {
@@ -196,6 +233,8 @@ public sealed class BaselineDiplomacyRuntimeState
                 first,
                 second);
 
+        if(_eliminated.Contains(first)||_eliminated.Contains(second))
+            throw new InvalidOperationException("Eliminated civilizations cannot enter diplomatic relations.");
         if(_mandatoryWars.Contains(pair))
         {
             if(relation!=BaselineDiplomacyRelationKind.Enemy)
@@ -225,7 +264,7 @@ public sealed class BaselineDiplomacyRuntimeState
             return Empty;
         }
 
-        return new BaselineDiplomacyRuntimeState(updated,_mandatoryWarRing);
+        return new BaselineDiplomacyRuntimeState(updated,_mandatoryWarRing,_eliminatedCivilizations);
     }
 
     private static (
