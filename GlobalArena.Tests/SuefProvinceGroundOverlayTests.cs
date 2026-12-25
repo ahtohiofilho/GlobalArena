@@ -71,10 +71,42 @@ public sealed class SuefProvinceGroundOverlayTests
     }
 
     [Fact]
-    public void RealPreparedG48GroundPatchMatchesExistingFineRouteCosts()
+    public void CompactWitnessTreesSurviveEvictionAndRetainExactRoutes()
+    {
+        var provinces=new Dictionary<ulong,ulong>{{1,1},{2,1},{3,1},{4,2},{5,2},{6,2},{7,3},{8,3},{9,3}};
+        var links=new[]{Link(1,1,2,1,4),Link(2,2,3,2,3),Link(3,3,4,1,1),
+            Link(4,4,5,1,2),Link(5,5,6,3,2),Link(6,6,7,1,1),
+            Link(7,7,8,1,2),Link(8,8,9,1,3),Link(9,1,9,50,60)};
+        ulong[] anchors={1,5,9};
+        var eager=new SuefProvinceGroundOverlay(provinces,links,anchors);
+        var bounded=new SuefProvinceGroundOverlay(provinces,links,anchors,compact:true,sourceBudget:1);
+        for(int repeat=0;repeat<2;repeat++)
+            foreach(var source in anchors)
+            {
+                var expected=eager.FindOverlay(source,anchors);
+                var actual=bounded.FindOverlay(source,anchors);
+                foreach(var target in anchors)
+                {
+                    Assert.Equal(expected[target]?.Cost,actual[target]?.Cost);
+                    Assert.Equal(expected[target]!.Links.ToArray(),actual[target]!.Links.ToArray());
+                    Audit(source,target,actual[target]!,links);
+                }
+                Assert.InRange(bounded.CachedSources,0,1);
+                Assert.Equal(0L,bounded.CachedWitnessLinks);
+            }
+        Assert.True(bounded.Evictions>0);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>new SuefProvinceGroundOverlay(provinces,links,anchors,true,0));
+    }
+
+    [Fact]
+    public void RealPreparedGroundPatchesMatchExistingFineRouteCosts()
     {
         const ulong seed=104729UL;
-        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+        int physical=48;
+        if(Environment.GetEnvironmentVariable("GA_SUEF_PROVINCE_OVERLAY_PHYSICAL") is { } value&&
+            (!int.TryParse(value,out physical)||physical is not (48 or 96)))
+            throw new ArgumentException("Select G48 or G96.");
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,physical,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
             SuefPlanetMorphologyLab.Model.CurrentParent);
@@ -92,17 +124,19 @@ public sealed class SuefProvinceGroundOverlayTests
             foreach(var adjacent in cell.AdjacentCellIds.Where(n=>world.SurfaceAt(n)==FoundationFineSurfaceKind.Land))
                 if(primary[cell.Id]!=primary[adjacent])neighbors[primary[cell.Id]].Add(primary[adjacent]);
         var root=groups.OrderByDescending(g=>g.Value.Length).ThenBy(g=>g.Key.Value).First().Key;
+        foreach(int regionLimit in new[]{12,48})
+        {
         var selected=new HashSet<StrategicCellId>{root};
         var queue=new Queue<StrategicCellId>();queue.Enqueue(root);
-        while(queue.Count>0&&selected.Count<12)
+        while(queue.Count>0&&selected.Count<regionLimit)
         {
             foreach(var p in neighbors[queue.Dequeue()].OrderBy(p=>p.Value))
             {
                 if(selected.Add(p))queue.Enqueue(p);
-                if(selected.Count==12)break;
+                if(selected.Count==regionLimit)break;
             }
         }
-        Assert.True(selected.Count>=2);
+        Assert.Equal(regionLimit,selected.Count);
         var known=land.Where(c=>selected.Contains(primary[c.Id]))
             .Select(c=>new PhysicalTacticalTileId(world.Topology.Parameters,c.Id)).ToArray();
         // Explicitly revealed diagnostic patch, not actual player discovery.
@@ -112,6 +146,7 @@ public sealed class SuefProvinceGroundOverlayTests
         var anchors=nodes.GroupBy(p=>p.Value).OrderBy(g=>g.Key)
             .Select(g=>g.OrderBy(p=>p.Key).First().Key).ToArray();
         var links=fine.MixedGroundLinks;
+        var linkSet=links.ToHashSet();
         long start=Stopwatch.GetTimestamp();
         var graph=new SuefProvinceGroundOverlay(nodes,links,anchors);
         long buildUs=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
@@ -140,11 +175,52 @@ public sealed class SuefProvinceGroundOverlayTests
                 reachable++;
                 Assert.Equal(route!.Links.ToArray(),warm[source][id]!.Links.ToArray());
                 Assert.Equal((UInt128)oracle.CostHalfMicro,route.Cost);
-                Audit(source,id,route,links);
+                Audit(source,id,route,linkSet);
             }
         }
         Assert.True(reachable>anchors.Length);
-        Console.WriteLine($"GA_PROVINCE_OVERLAY physical=48 regions={selected.Count} fine_nodes={graph.FineNodes} fine_arcs={graph.FineDirectedArcs} terminals={graph.TerminalCount} cross_arcs={graph.CrossingDirectedArcs} anchors={anchors.Length} reachable={reachable} unreachable={unreachable} build_us={buildUs} existing_fine_us={fineUs} overlay_cold_us={coldUs} overlay_warm_us={warmUs} cached_sources={graph.CachedSources} shortcuts={graph.CachedShortcuts} witness_links={graph.CachedWitnessLinks} local_settled={graph.LocalSettled} overlay_settled={graph.OverlaySettled} cache_hits={graph.CacheHits}");
+        // Compare representations with the same route reconstruction and
+        // same ordered query batch; existing provider above remains oracle.
+        RunVariant("fine",false,int.MaxValue,false);
+        RunVariant("eager",false,int.MaxValue,true);
+        RunVariant("compact",true,int.MaxValue,true);
+        RunVariant("bounded",true,32,true);
+
+        void RunVariant(string name,bool compact,int budget,bool overlay)
+        {
+            var samples=new List<long>();
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),begin=Stopwatch.GetTimestamp();
+            var variant=new SuefProvinceGroundOverlay(nodes,links,anchors,compact,budget);
+            long setupUs=(long)Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+            long setupBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            for(int pass=0;pass<3;pass++)
+            {
+                bytes=GC.GetAllocatedBytesForCurrentThread();begin=Stopwatch.GetTimestamp();
+                var result=anchors.ToDictionary(source=>source,source=>overlay?
+                    variant.FindOverlay(source,anchors):variant.FindFine(source,anchors));
+                long us=(long)Stopwatch.GetElapsedTime(begin).TotalMicroseconds;
+                long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                samples.Add(us);
+                foreach(var source in anchors)
+                    foreach(var target in anchors)
+                    {
+                        var route=result[source][target];
+                        Assert.Equal(actual[source][target]?.Cost,route?.Cost);
+                        if(route is not null)
+                        {
+                            if(overlay)Assert.Equal(actual[source][target]!.Links.ToArray(),route.Links.ToArray());
+                            Audit(source,target,route,linkSet);
+                        }
+                    }
+                Assert.True(variant.CachedSources<=budget);
+                if(compact)Assert.Equal(0L,variant.CachedWitnessLinks);
+                Console.WriteLine($"GA_PROVINCE_OVERLAY_VARIANT physical={physical} regions={selected.Count} fine_nodes={variant.FineNodes} terminals={variant.TerminalCount} mode={name} pass={pass+1} setup_us={setupUs} setup_bytes={setupBytes} elapsed_us={us} thread_alloc_bytes={alloc} cached_sources={variant.CachedSources} shortcuts={variant.CachedShortcuts} witness_links={variant.CachedWitnessLinks} tree_nodes={variant.CachedTreeNodes} predecessors={variant.CachedPredecessors} evictions={variant.Evictions} local_settled={variant.LocalSettled} overlay_settled={variant.OverlaySettled} fine_settled={variant.FineSettled}");
+            }
+            Console.WriteLine($"GA_PROVINCE_OVERLAY_VARIANT_SUMMARY physical={physical} regions={selected.Count} mode={name} cold_us={samples[0]} repeat_mean_us={(samples[1]+samples[2])/2}");
+        }
+
+        Console.WriteLine($"GA_PROVINCE_OVERLAY physical={physical} regions={selected.Count} fine_nodes={graph.FineNodes} fine_arcs={graph.FineDirectedArcs} terminals={graph.TerminalCount} cross_arcs={graph.CrossingDirectedArcs} anchors={anchors.Length} reachable={reachable} unreachable={unreachable} build_us={buildUs} existing_fine_us={fineUs} overlay_cold_us={coldUs} overlay_warm_us={warmUs} cached_sources={graph.CachedSources} shortcuts={graph.CachedShortcuts} witness_links={graph.CachedWitnessLinks} local_settled={graph.LocalSettled} overlay_settled={graph.OverlaySettled} cache_hits={graph.CacheHits}");
+        }
     }
 
     private static void Compare(SuefProvinceGroundOverlay graph,ulong source,ulong[] targets,
@@ -160,7 +236,7 @@ public sealed class SuefProvinceGroundOverlayTests
     }
 
     private static void Audit(ulong source,ulong target,SuefProvinceGroundOverlay.Route route,
-        IReadOnlyList<FoundationSpillMixedLink> links)
+        IReadOnlyCollection<FoundationSpillMixedLink> links)
     {
         ulong node=source;
         UInt128 cost=0UL;
