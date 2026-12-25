@@ -9,6 +9,7 @@ public partial class SuefLab
 {
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
+    private (CivilizationId Owner,PhysicalTacticalTileId Tile)[] _initialFounders=Array.Empty<(CivilizationId,PhysicalTacticalTileId)>();
     private SuefRecomposedPlayerSession _civilian=null!;
     private SuefRecomposedPlayerView _civilianView=null!;
     private SuefFounderStep? _civilianMove;
@@ -38,8 +39,10 @@ public partial class SuefLab
         if(!Enum.TryParse<SuefPlanetMorphologyLab.Model>(modelText,out var model)||model.ToString()!=modelText)
             throw new ArgumentException("Select a named morphology.");
         bool namingProduction=System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G96")=="1";
-        var config=SuefExperimentalStartup.MilitaryCandidate(seed,namingProduction?96:48,7,true,
-            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
+        string? countText=System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS");
+        int civilizationCount=countText is null?7:int.Parse(countText,System.Globalization.CultureInfo.InvariantCulture);
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,namingProduction?96:48,civilizationCount,true,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true,manualRoster:countText is not null);
         // Explicit G12 naming preview, without changing legacy world recipes.
         if(namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
             config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
@@ -77,6 +80,15 @@ public partial class SuefLab
         if(shoreline&&(!host.Current.Close.Economic.Policy.ExperimentalShorelineMarket||
             !host.Current.Close.Economic.History.ShorelineResources))
             throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
+        // The first accepted close is produced without moves or growth orders.
+        // Freeze these actual positions once, never show later hidden workers.
+        _initialFounders=host.Current.State.Workers.Workers.OrderBy(x=>x.Owner.Value)
+            .Select(x=>(x.Owner,x.TacticalTileId!.Value)).ToArray();
+        if(_initialFounders.Length!=civilizationCount||
+            _initialFounders.Select(x=>x.Owner).Distinct().Count()!=civilizationCount||
+            _initialFounders.Select(x=>x.Tile).Distinct().Count()!=civilizationCount)
+            throw new InvalidOperationException("Expected one distinct original founder per civilization.");
+        GD.Print($"GA_SUEF_MANUAL_FOUNDERS count={_initialFounders.Length} style={founderStyle?.ToString()??"Legacy"}");
         _civilian=new(host);
         long kernelMs=clock.ElapsedMilliseconds;
         GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"")+(conservedLakes?" | CONSERVED LAKES":" | BASELINE LAKES");
@@ -84,6 +96,12 @@ public partial class SuefLab
         _reliefMode=true;
         RefreshRecomposed();
         _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
+        {
+            ToggleRecomposedReview();
+            if(!_geographyReview)throw new InvalidOperationException("Initial founder review failed.");
+            if(!_atlas)ToggleMap();
+        }
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
         if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
@@ -311,7 +329,7 @@ public partial class SuefLab
         }
         RefreshReviewReadout();RequestMapRedraw();
         _status.Text=_geographyReview?
-            "DEVELOPMENT REVIEW — full geography only; no orders. F8 restores player view; M, zoom and pan available.":
+            $"DEVELOPMENT REVIEW — {_initialFounders.Length} original founders (numbered); no orders. F8 restores player view; M, zoom and pan available.":
             "Player view restored. Accepted knowledge and queued orders unchanged.";
         GD.Print($"GA_SUEF_CIVILIAN_REVIEW enabled={_geographyReview} revision={_state.Turn} displayed={DisplayMap.Tiles.Count} disclosed={_map.Tiles.Count}");
     }
@@ -339,12 +357,56 @@ public partial class SuefLab
         }
         GetViewport().SetInputAsHandled();
     }
+    // Presentation only: stable diagnostic hues, not canonical civilization
+    // colors. Labels remain legible if nearby hues or tiles coincide.
+    private void DrawInitialFounders(IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> tiles)
+    {
+        if(!RecomposedCivilianPreview||!_geographyReview)return;
+        var font=ThemeDB.FallbackFont;
+        foreach(var founder in _initialFounders)
+        {
+            if(!tiles.TryGetValue(founder.Tile,out var tile))continue;
+            var pos=tile.Center;
+            var color=Color.FromHsv((float)(((founder.Owner.Value-1UL)*0.618033988749895)%1.0),0.72f,0.98f);
+            _canvas.DrawCircle(pos,10f,Colors.Black);
+            _canvas.DrawCircle(pos,8f,color);
+            _canvas.DrawArc(pos,9f,0,Mathf.Tau,24,Colors.White,1.5f,true);
+            string label=founder.Owner.Value.ToString();
+            var offset=new Vector2(11,-8);
+            _canvas.DrawStringOutline(font,pos+offset,label,HorizontalAlignment.Left,-1,16,5,Colors.Black);
+            _canvas.DrawString(font,pos+offset,label,HorizontalAlignment.Left,-1,16,Colors.White);
+        }
+    }
+
     private async void RunRecomposedSmoke()
     {
         try
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_SMOKE")=="1")
+            {
+                int requested=int.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")!);
+                if(!_geographyReview||!_atlas||_initialFounders.Length!=requested||
+                    _initialFounders.Any(f=>!DisplayMap.Tiles.Any(t=>t.State.Tile==f.Tile)))
+                    throw new InvalidOperationException("Initial global founder review missing actual positions.");
+                // Each founder must be projectable on the actual globe, not
+                // only the currently visible hemisphere.
+                var center=_navigation.Center(NorthAxis);
+                foreach(var founder in _initialFounders)
+                {
+                    var tile=DisplayMap.Tiles.Single(t=>t.State.Tile==founder.Tile);
+                    _navigation.SetCenter(V(tile.Center),NorthAxis);
+                    if(!Project().Tiles.Any(t=>t.Tile.State.Tile==founder.Tile))
+                        throw new InvalidOperationException("Founder not projectable.");
+                }
+                _navigation.SetCenter(center,NorthAxis);
+                ToggleRecomposedReview();
+                if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                    throw new InvalidOperationException("Founder review altered accepted opening.");
+                GD.Print($"GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count={requested} actual=true unchanged=true");
+                GetTree().Quit(0);return;
+            }
             if(_player is not null||_map.FaultReview is not null||_map.GeographyReview||
                 _map.Tiles.Count==0||_map.Tiles.Any(t=>t.ReliefBanks.Count==0)||ReliefPresentation().Tiles.Count==0)
                 throw new InvalidOperationException("Require actual scoped civilian scene.");

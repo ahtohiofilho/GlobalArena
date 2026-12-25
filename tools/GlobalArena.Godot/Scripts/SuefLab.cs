@@ -2287,6 +2287,7 @@ public partial class SuefLab : Control
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
+        if(RecomposedCivilianPreview&&_geographyReview)DrawInitialFounders(byTile);
         if(!ReliefActive&&!RecomposedCivilianPreview)DrawMilitaryTokens(view,byTile);
         if(MilitaryPreview)DrawMilitarySelection(view,byTile);
         foreach(var move in _state.PendingMoves)
