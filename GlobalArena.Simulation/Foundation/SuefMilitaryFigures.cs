@@ -17,6 +17,7 @@ internal sealed record SuefMapMilitaryUnit(MilitaryUnitId Unit,CivilizationId Ow
         :this(Unit,Owner,SuefMilitaryPosition.AtRiver(River),Kind,OwnType,OwnIntegrityMicro){}
     // Client read adapters expose public physical IDs, not Runtime internals.
     internal ulong? OwnRemainingTravelMicro {get;init;}
+    internal string? OwnCommanderName {get;init;}
     internal PhysicalTacticalTileId? TilePosition=>Position.Tile;
     internal PhysicalTacticalEdgeId? River=>Position.River;
     internal PhysicalTacticalTileId Tile=>TilePosition??throw new InvalidOperationException("River figure has no tile.");
