@@ -98,8 +98,13 @@ internal static class SuefProvinceLoadedScaleAudit
             =>shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,history,policy.PenaltyMicro);
         SuefEconomicCloseResult Close(SuefAquaticResourceScope.Shared.ExactOpening opening,string mode)
             =>SuefEconomicClose.EvaluateExact(opening,market,policy.Cargo,taxes,owners,expected,
-                policy.CongestionRelaxation,policy.LearningRelaxation,mode=="fine"?null:
-                    new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint"));
+                policy.CongestionRelaxation,policy.LearningRelaxation,
+                mode is "fine" or "fine_full_reference"?null:
+                    new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint"),
+                referenceGlobalTargets:mode=="fine_full_reference",
+                referenceExactWitness:mode=="fine_full_reference",
+                referenceFreshWorkspace:mode=="fine_full_reference",
+                referenceAuditStorage:mode=="fine_full_reference");
         // Establish genuinely loaded physical memory from two repeated
         // closes using the expanded graph and hypothetical installed stock.
         SuefAquaticResourceScope.Shared.History? warm=null;
@@ -159,7 +164,7 @@ internal static class SuefProvinceLoadedScaleAudit
         // Separate three-close trajectories on identical fixed economic
         // inputs; only accepted resource usage/congestion/learning evolves.
         // No price/production/treasury/nutrition feedback in this lab.
-        string[] modes={"fine","pooled","joint"};
+        string[] modes={"fine","fine_full_reference","pooled","joint"};
         var histories=modes.ToDictionary(m=>m,_=>warm);
         for(int turn=1;turn<=3;turn++)
         {
@@ -176,7 +181,29 @@ internal static class SuefProvinceLoadedScaleAudit
                 histories[mode]=result.NextAquaticHistory;results.Add(mode,result);
                 Log(result,mode,turn,us,alloc);
             }
-            var reference=results["fine"].Market;
+            var exact=results["fine"];
+            var original=results["fine_full_reference"];
+            Assert.Equal(exact.Market.MarketTotals.ToArray(),original.Market.MarketTotals.ToArray());
+            Assert.Equal(exact.Market.Sales.Count,original.Market.Sales.Count);
+            for(int i=0;i<exact.Market.Sales.Count;i++)
+            {
+                var a=exact.Market.Sales[i];var b=original.Market.Sales[i];
+                Assert.Equal((a.Ordinal,a.Seller,a.Buyer,a.Source,a.Destination,a.Commodity,a.Occupation,
+                    a.GoodsMicro,a.PriceMicro,a.GrossScaled,a.FreightScaled,a.TollScaled,a.TaxScaled,a.NetScaled),
+                    (b.Ordinal,b.Seller,b.Buyer,b.Source,b.Destination,b.Commodity,b.Occupation,
+                    b.GoodsMicro,b.PriceMicro,b.GrossScaled,b.FreightScaled,b.TollScaled,b.TaxScaled,b.NetScaled));
+                Assert.Equal(a.Route.Links.ToArray(),b.Route.Links.ToArray());
+                Assert.Equal(a.ExactAutonomyRoute!.Cost,b.ExactAutonomyRoute!.Cost);
+                Assert.Equal(a.ExactAutonomyRoute.Steps.ToArray(),b.ExactAutonomyRoute.Steps.ToArray());
+            }
+            Assert.Equal(exact.Accounting.Accounts.ToArray(),original.Accounting.Accounts.ToArray());
+            Assert.Equal(exact.NextAquaticHistory.Quotes.ToArray(),original.NextAquaticHistory.Quotes.ToArray());
+            Assert.Equal(exact.NextAquaticHistory.Memory.Count,original.NextAquaticHistory.Memory.Count);
+            Assert.All(exact.NextAquaticHistory.Memory,p=>Assert.Equal(p.Value,original.NextAquaticHistory.Memory[p.Key]));
+            Assert.Equal(exact.NextAquaticHistory.References.Count,original.NextAquaticHistory.References.Count);
+            Assert.All(exact.NextAquaticHistory.References,p=>Assert.Equal(p.Value,original.NextAquaticHistory.References[p.Key]));
+            Console.WriteLine($"GA_ECON_INTEGRATED_TRAJECTORY physical={physical} turn={turn} sales={exact.Market.Sales.Count} exact_equivalence=true");
+            var reference=exact.Market;
             var demand=reference.MarketTotals.ToDictionary(t=>(t.Tile,t.Buyer,t.Commodity));
             foreach(var mode in modes.Where(m=>m!="fine"))
             {
