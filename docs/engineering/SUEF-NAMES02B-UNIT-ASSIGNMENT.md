@@ -1,0 +1,19 @@
+# NAMES-02B — Stable assignment of personal display names
+
+Base #1856 / cf858797d477aa4800128d74b7c02c67f0bf3f55: four workflows successful; focused 39/39 (51808155330); unrelated Godot/depth/state-hash scopes explicitly skipped. All twenty grammar matrices and composition contracts passed.
+
+## Assignment policy V1 (provisional)
+
+Use the actual planet seed and stable civilization ID to draw one of the twenty linguistic matrices, uniformly and independently with replacement. The same civilization always resolves to the same matrix, including if other civilizations are added or eliminated; multiple civilizations may share one matrix. No public culture label, language advantage, geographic clustering, national identity or relation to color. No frequency weights inferred from real populations. The policy can be reviewed before presentation activation.
+
+For workers, use the stable physical worker ID and original acquisition owner, not present owner, occupation, location, turn, roster position or iteration order. Existing exploration observations already retain AcquisitionOwner after conquest. Thus changing owner, movement or production does not rename an existing worker; a newly purchased worker belongs to its acquiring owner's naming matrix. No names are consumed by previews or rejected orders. Use separate stable binary domains for matrix selection, worker and commander naming; SHA-256 fixed little-endian input derives the seed for the existing deterministic integer PRNG. Uniform matrix draw with rejection sampling; provisional equal probability of the two grammatical forms for workers and commanders, without creating actual demographic/sex attributes or gameplay effects. Name grammar and catalogue remain unchanged. Homonyms are valid, and never replace unique runtime IDs. Small inventories in some traditions make uniqueness impossible without inventing names or suffixes.
+
+Provide a read-only projection over actual recomposed world and accepted worker census. Validate world binding and exploration/census match, use planet's real seed. No persistence fields or mutation of canonical state. Future presentation can reconstruct the same names from the original acquisition facts provided assignment, grammar and catalogue versions remain fixed. Before changing those versions or supporting durable saves, pin the version or preserve names; do not silently rename existing entities.
+
+Commander adapter uses a separate naming domain and a typed military unit ID with explicitly supplied acquisition owner. Same linguistic matrix and grammar. No military runtime integration, no acquisition or conscription code, no character simulation; future caller must retain the acquisition identity. Current policy does not create a unique officer separate from the purchased unit. All military units remain monetary purchases, including infantry. No worker-to-unit conversion.
+
+## Validation
+
+Synthetic tests: independent civilization draws, shared matrices, order/seed stability, acquisition-owner continuity under movement/capture, new worker's matrix, distinct worker/commander domains, both grammatical forms, invalid identities. Extend existing actual earned-cash worker purchase test: old names unchanged, purchased workers named, batched and split equivalent orders yield identical names, names unchanged following next turn. Existing canonical hash assertions remain intact. No UI activation, province toponymy, geography or economic changes. New head not locally compiled or executed. Focused tests and unchanged state-hash regression requested; Godot/depth skipped because no scene/geography changes. No merge.
+
+Next: validate this assignment policy and review optional particles in personal names, then toponym lexica/grammar. Province identity fixed, first effective settlement naming and preservation after conquest to be addressed in lifecycle integration.

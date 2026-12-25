@@ -36,6 +36,7 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         Assert.True(opening.State.Treasury.Get(owner).CashScaled>=3*debit);
         var originalCount=opening.State.Workers.Workers.Count;
         var before=opening.Hash;
+        var openingNames=SuefPersonalNameAssignment.Workers(opening.State,world);
         Assert.Throws<InvalidOperationException>(()=>opening.Advance(empty,
             growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,ulong.MaxValue)}));
         Assert.Equal(before,opening.Hash);
@@ -44,6 +45,11 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         var split=opening.Advance(empty,growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL),
             new SuefGrowthPurchaseOrder(owner,1UL)});
         Assert.Equal(bought.Hash,split.Hash);
+        var boughtNames=SuefPersonalNameAssignment.Workers(bought.State,world);
+        var splitNames=SuefPersonalNameAssignment.Workers(split.State,world);
+        Assert.Equal(bought.State.Workers.Workers.Count,boughtNames.Count);
+        Assert.All(openingNames,p=>Assert.Equal(p.Value,boughtNames[p.Key]));
+        Assert.All(boughtNames,p=>Assert.Equal(p.Value,splitNames[p.Key]));
         var reservation=Assert.Single(bought.GrowthReservations);
         Assert.Equal(0UL,reservation.PreviousPurchases);
         Assert.Equal(3*unit,reservation.MoneyMicro);
@@ -62,6 +68,8 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         {
             var child=children[i];var parent=reservation.Parents[i];
             Assert.Equal(owner,child.Owner);
+            Assert.Equal(SuefPersonalNameAssignment.MatrixFor(donor.PhysicalIdentity.Seed,owner),
+                boughtNames[child.Id].Matrix);
             Assert.Equal(parent.Node,child.TacticalTileId!.Value);
             Assert.Equal(child.TacticalTileId,child.NatalNode);
             Assert.Equal(PhysicalWorkerActivity.Other,child.Activity);
@@ -77,6 +85,8 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         }
         var next=bought.Advance(empty);
         Assert.Equal(next.Hash,bought.Advance(empty).Hash);
+        var nextNames=SuefPersonalNameAssignment.Workers(next.State,world);
+        Assert.All(boughtNames,p=>Assert.Equal(p.Value,nextNames[p.Key]));
         Assert.Empty(next.State.HumanEfficiency!.Inherited);
         foreach(var child in children)
         {
