@@ -25,8 +25,8 @@ internal static class SuefProvinceMatchedCloseAudit
             market.TotalCommodityDemandMicro,market.TotalActiveCapacityMicroPerTurn);
         Assert.Equal(market.SupplyLots.Count,ordered.Length);
         Assert.True(market.SupplyLots.ToHashSet().SetEquals(ordered));
-        string[] modes={"fine","fine_audit_reference","fine_workspace_reference","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
-        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference"||mode=="fine_workspace_reference"||mode=="fine_audit_reference";
+        string[] modes={"fine","fine_full_reference","fine_audit_reference","fine_workspace_reference","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
+        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference"||mode=="fine_workspace_reference"||mode=="fine_audit_reference"||mode=="fine_full_reference";
         var globalDemand=market.MarketDemand.ToLookup(d=>d.Commodity);
         long globalRows=0,knownRows=0,globalTargets=0,knownTargets=0;
         foreach(var lot in market.SupplyLots)
@@ -46,32 +46,58 @@ internal static class SuefProvinceMatchedCloseAudit
         var reference=new Dictionary<string,SuefEconomicCloseResult>();
         var times=modes.ToDictionary(m=>m,_=>new List<long>());
         var allocated=modes.ToDictionary(m=>m,_=>new List<long>());
+        var collections=modes.ToDictionary(m=>m,_=>new int[3]);
+        var observedHeap=modes.ToDictionary(m=>m,_=>new List<long>());
+        var observedWorkingSet=modes.ToDictionary(m=>m,_=>new List<long>());
+        using var process=Process.GetCurrentProcess();
         SuefEconomicCloseResult Close(string mode)
         {
             var diagnostic=IsFine(mode)?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
             return SuefEconomicClose.EvaluateExact(opening,mode=="order_only"?reordered:market,cargo,taxes,owners,
-                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference",referenceFreshWorkspace:mode=="fine_workspace_reference",referenceAuditStorage:mode=="fine_audit_reference");
+                expected,congestion,learning,diagnostic,
+                referenceGlobalTargets:mode=="fine_global_reference"||mode=="fine_full_reference",
+                referenceExactWitness:mode=="fine_witness_reference"||mode=="fine_full_reference",
+                referenceFreshWorkspace:mode=="fine_workspace_reference"||mode=="fine_full_reference",
+                referenceAuditStorage:mode=="fine_audit_reference"||mode=="fine_full_reference");
         }
-        // One untimed warm-up per mode and eight balanced rotations:
+        // One untimed warm-up per mode and nine balanced rotations:
         // each mode occupies every ordinal once, on the same frozen input.
         foreach(var mode in modes)reference.Add(mode,Close(mode));
         VerifyRepeat("fine_global_reference",reference["fine"]);
         VerifyRepeat("fine_witness_reference",reference["fine"]);
         VerifyRepeat("fine_workspace_reference",reference["fine"]);
         VerifyRepeat("fine_audit_reference",reference["fine"]);
+        VerifyRepeat("fine_full_reference",reference["fine"]);
         for(int round=0;round<modes.Length;round++)
             for(int offset=0;offset<modes.Length;offset++)
             {
                 string mode=modes[(round+offset)%modes.Length];
+                int g0=GC.CollectionCount(0),g1=GC.CollectionCount(1),g2=GC.CollectionCount(2);
                 long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
                 var result=Close(mode);
                 long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                 long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                collections[mode][0]+=GC.CollectionCount(0)-g0;
+                collections[mode][1]+=GC.CollectionCount(1)-g1;
+                collections[mode][2]+=GC.CollectionCount(2)-g2;
                 times[mode].Add(us);allocated[mode].Add(alloc);
+                // Post-close process snapshots, not per-operation peaks.
+                // Measurements occur before assertions and outside the timer.
+                long heap=GC.GetTotalMemory(false);
+                process.Refresh();
+                long workingSet=process.WorkingSet64;
+                observedHeap[mode].Add(heap);observedWorkingSet[mode].Add(workingSet);
                 VerifyRepeat(mode,result);
-                Console.WriteLine($"GA_PROVINCE_MATCHED_SAMPLE physical={physical} stock={stock} mode={mode} round={round+1} position={offset+1} elapsed_us={us} thread_alloc_bytes={alloc}");
+                Console.WriteLine($"GA_PROVINCE_MATCHED_SAMPLE physical={physical} stock={stock} mode={mode} round={round+1} position={offset+1} elapsed_us={us} thread_alloc_bytes={alloc} observed_managed_bytes={heap} observed_working_set_bytes={workingSet}");
             }
 
+        var full=times["fine_full_reference"].Order().ToArray();
+        var optimized=times["fine"].Order().ToArray();
+        var fullBytes=allocated["fine_full_reference"].Order().ToArray();
+        var optimizedBytes=allocated["fine"].Order().ToArray();
+        Console.WriteLine($"GA_ECON_INTEGRATED physical={physical} stock={stock} samples={full.Length} reference_us={full[full.Length/2]} optimized_us={optimized[optimized.Length/2]} reference_alloc_bytes={fullBytes[fullBytes.Length/2]} optimized_alloc_bytes={optimizedBytes[optimizedBytes.Length/2]} exact_equivalence=true");
+        process.Refresh();
+        Console.WriteLine($"GA_ECON_PROCESS_WATERMARK physical={physical} stock={stock} process_lifetime_peak_working_set_bytes={process.PeakWorkingSet64} scope=entire_test_process");
         ulong Sum(IEnumerable<ulong> rows)=>rows.Aggregate(0UL,(a,b)=>checked(a+b));
         BigInteger Net(FoundationRiverShadowArm arm,CivilizationId owner)
             =>arm.Sales.Where(s=>s.Seller==owner).Aggregate(BigInteger.Zero,(a,s)=>a+s.NetScaled);
@@ -113,6 +139,7 @@ internal static class SuefProvinceMatchedCloseAudit
                 }
             }
             Console.WriteLine($"GA_PROVINCE_MATCHED_SUMMARY physical={physical} stock={stock} mode={mode} samples={ts.Length} median_us={(ts[(ts.Length-1)/2]+ts[ts.Length/2])/2} min_us={ts[0]} max_us={ts[^1]} median_alloc_bytes={(bs[(bs.Length-1)/2]+bs[bs.Length/2])/2} lots={market.SupplyLots.Count} physical_markets={market.MarketDemand.Count} pools={partition.PoolCount} order_changed={!ordered.SequenceEqual(market.SupplyLots)} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} cross_region={cross} short_parallel={parallel} international={international} delivery_l1_micro={delta} order_control_l1_micro={orderDelta} owner_net_l1_scaled={ownerNetL1} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled}");
+            Console.WriteLine($"GA_ECON_INTEGRATED_MEMORY physical={physical} stock={stock} mode={mode} samples={ts.Length} gc0={collections[mode][0]} gc1={collections[mode][1]} gc2={collections[mode][2]} max_observed_managed_bytes={observedHeap[mode].Max()} max_observed_working_set_bytes={observedWorkingSet[mode].Max()} scope=shared_process_post_close");
             // Profile a separate replay, never mix instrumentation with timing.
             using var phases=FoundationTurnProfiler.Begin(true)!;
             VerifyRepeat(mode,Close(mode));
