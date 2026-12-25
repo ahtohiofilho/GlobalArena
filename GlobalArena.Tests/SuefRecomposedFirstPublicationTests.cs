@@ -78,6 +78,31 @@ public sealed class SuefRecomposedFirstPublicationTests
             .Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>history.ProvinceOf(e.Step.Target)))
             .Concat(first.State.Workers.Workers.Select(w=>history.ProvinceOf(w.TacticalTileId!.Value))).ToHashSet();
         Assert.True(actual.SetEquals(history.Assignment.Names.Keys));
+        // Verify owner-scoped presentation against real accepted history and
+        // visibility, not a synthetic unrestricted naming table.
+        foreach(var owner in first.State.Civilizations.Civilizations)
+        {
+            var projection=first.ReadPlayer(owner).Snapshot;
+            var visibility=SuefVisibilitySnapshot.BuildRecomposed(first,world).For(owner);
+            var visible=visibility.Visible.Select(history.ProvinceOf).ToHashSet();
+            foreach(var tile in projection.Tiles)
+            {
+                var province=history.ProvinceOf(tile.Tile);
+                var expected=visible.Contains(province)&&history.Assignment.Names.TryGetValue(province,out var named)?
+                    named.DisplayName:null;
+                Assert.Equal(expected,tile.ProvinceName);
+            }
+            var own=first.State.SuefExploration!.Observations.Where(o=>o.Owner==owner).ToDictionary(o=>o.Worker);
+            Assert.Equal(own.Keys.OrderBy(k=>k.Value).ToArray(),projection.Workers.Select(w=>w.Worker).ToArray());
+            foreach(var row in projection.Workers)
+            {
+                Assert.Equal(SuefPersonalNameAssignment.Worker(donor.PhysicalIdentity.Seed,own[row.Worker]).DisplayName,
+                    row.DisplayName);
+                Assert.False(string.IsNullOrWhiteSpace(projection.Tiles.Single(t=>t.Tile==row.Tile).ProvinceName));
+            }
+            var map=first.CreatePlayerCartography().ProjectRecomposed(first,owner,1_000_000L);
+            Assert.Equal(projection.Tiles.Select(t=>t.ProvinceName).ToArray(),map.Tiles.Select(t=>t.State.ProvinceName).ToArray());
+        }
         Assert.Equal(history.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray(),
             replay.ProvincePresence!.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray());
         var continued=first.Advance(Array.Empty<SuefFounderStep>());
