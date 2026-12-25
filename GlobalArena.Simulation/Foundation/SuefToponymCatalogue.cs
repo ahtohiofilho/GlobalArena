@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=5U;
+    internal const uint Version=6U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -138,10 +138,26 @@ internal static class SuefToponymCatalogue
         Phrase("Aksamitna|Biała|Błękitna|Brązowa|Bursztynowa|Cicha|Cienista|Cudowna|Czerwona|Dawna|Daleka|Dostojna|Dzika|Górska|Gwiezdna|Jasna|Jesienna|Kasztanowa|Koralowa|Królewska|Kryształowa|Leśna|Letnia|Lodowa|Łagodna|Mglista|Miedziana|Nocna|Nowa|Ognista|Perłowa|Północna|Promienna|Purpurowa|Radosna|Rozległa|Różana|Słoneczna|Srebrna|Stara|Szafirowa|Świetlista|Tajemnicza|Urocza|Wiosenna|Wolna|Wschodnia|Zielona|Zimowa|Złota","Brama|Brzezina|Czapla|Dolina|Grota|Gwiazda|Jabłoń|Jaskółka|Jodła|Korona|Kotlina|Latarnia|Łąka|Mewa|Mgła|Ostoja|Polana|Przełęcz|Róża|Rzeka|Skała|Sosna|Strażnica|Wierzba|Zatoka")
     },"Independently curated Polish preposed adjective and noun pools; explicit singular gender agreement, Polish diacritics, no terrain input.");
 
+    private static readonly SuefToponymLexicon Chinese=new(SuefLinguisticMatrix.Chinese,new[]
+    {
+        Compound("Jin|Yin|Yu|Tong|Tie|Qing|Bai|Hong|Zi|Bi|Cang|Xuan|Cui|Dan|Chi|Huang|Mo|Zhao|Rui|Fu|An|Ning|Le|Kang|Ming|Guang|Hui|Yao|Chen|Mu|Xing|Yue|Ri|Yun|Xue|Shuang|Lei|Chun|Qiu|Dong|Xia|Nan|Bei|Chang|Yong|Xin|Hao|Heng|Sheng|Lan","shan|ling|feng|yan|ya|gu|he|jiang|xi|quan|hu|ze|wan|gang|hai|tan|zhou|dao|yuan|ping|ye|lin|sen|shu|song|zhu|mei|qiao|men|cheng|bao|ting|tai|lou|ta|ge|gong|tang|dian|guan|zhuang|cun|zhen|pu|du|jing|lu|jie|xiang|fang")
+    },"Mandarin Pinyin-style untoned Latin readings of meaningful modifiers and place/nature elements; editorial joined display, no terrain input.");
+
+    private static readonly SuefToponymLexicon Japanese=new(SuefLinguisticMatrix.Japanese,new[]
+    {
+        Compound("Aka|Ao|Shiro|Kuro|Midori|Murasaki|Kin|Gin|Tama|Asa|Yugure|Haru|Natsu|Aki|Fuyu|Hoshi|Tsuki|Hana|Kumo|Yuki|Kiri|Kaze|Ame|Niji|Sora|Hikari|Kage|Matsu|Sugi|Take|Ume|Sakura|Yanagi|Momiji|Kaede|Kashi|Kuri|Momo|Fuji|Hagi|Kiku|Tsubaki|Tsuru|Taka|Kiji|Suzume|Chidori|Kitsune|Shika|Usagi","yama|oka|dake|mine|mori|hayashi|hara|no|tani|sawa|kawa|ike|numa|umi|hama|ura|saki|shima|se|taki|izumi|ido|michi|hashi|machi|mura|sato|yashiki|dera|miya|mon|kura|tsuka|ishi|iwa|kubo|zaka|da|hata|sono|en|tsuji|guchi|to|wada|fuchi|maru|hori|zono|nami")
+    },"Meaningful Japanese roots and attested types of place-name ending, fixed editorial Latin readings without contextual sound-change inference; no terrain input.");
+
+    private static readonly SuefToponymLexicon Korean=new(SuefLinguisticMatrix.Korean,new[]
+    {
+        Compound("Achim|Jeonyeok|Saebyeok|Noeul|Haneul|Gureum|Baram|Nun|Bi|Iseul|Seori|Angae|Haetsal|Dalbit|Byeolbit|Bom|Gaeul|Gyeoul|Yeoreum|Hae|Dal|Byeol|Bada|Sonamu|Daenamu|Beodeul|Danpung|Eunhaeng|Maehwa|Moran|Jindallae|Deulgukhwa|Yeonkkot|Nari|Jebi|Hak|Sae|Nabi|Gorae|Yeou|Tokki|Saseum|Geobugi|Daramjwi|Jinju|Sujeong|Geum|Eun|Bidan|Kkum","san|bong|deung|maru|gogae|jae|teo|deul|beol|gol|gok|sup|naru|gang|cheon|ho|yeon|mot|saem|mul|gae|po|man|got|seom|do|am|bawi|dol|dae|jeong|mun|gwan|gung|seong|tap|dang|sa|gyo|jin|hang|ri|maeul|dong|chon|gil|madang|tteul|gul|dam")
+    },"Meaningful Korean vocabulary and geographic or settlement elements, editorial joined Revised Romanization-style readings; no automatic sound changes or terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
-        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
-            SuefLinguisticMatrix.Russian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,
-            SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish});
+        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
+            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -158,6 +174,9 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.Dutch=>Dutch,
             SuefLinguisticMatrix.Russian=>Russian,
             SuefLinguisticMatrix.Polish=>Polish,
+            SuefLinguisticMatrix.Chinese=>Chinese,
+            SuefLinguisticMatrix.Japanese=>Japanese,
+            SuefLinguisticMatrix.Korean=>Korean,
             _=>null
         };
         return lexicon is not null;
