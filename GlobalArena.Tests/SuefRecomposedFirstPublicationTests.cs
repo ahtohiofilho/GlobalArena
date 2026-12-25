@@ -1,4 +1,5 @@
 using System.Numerics;
+using GlobalArena.Foundation.Agriculture;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
@@ -304,6 +305,23 @@ public sealed class SuefRecomposedFirstPublicationTests
                     if(known.Contains(next)&&seen.Add(next))queue.Enqueue(next);
             return seen.Contains(b);
         }
+        // The original mixed-voyage regression was selected by the
+        // pre-water-limit ranking. Keep its geographical fixture stable
+        // across the new economic law; all worker quantities, prices,
+        // allocations and assertions below still use the LIVE provider.
+        // Do not pick a new route by observing the market outcome.
+        bool historicalVoyage=!exposedFixture&&seed==104729UL;
+        ulong HistoricalRank(StrategicCellId at,CommodityId item)
+        {
+            int i=checked((int)at.Value-1);
+            var t=world.Geography.Tiles[i];var soil=world.Soil[i];
+            var id=primary.Crops.Single(p=>p.Value==item).Key;
+            var score=AgriculturalSuitability.Evaluate(id,new AgriculturalNode(
+                checked((int)t.TemperatureRaw),checked((int)soil.EffectiveMoistureRaw),0,true));
+            ulong natural=(ulong)((UInt128)primary.References.CropYieldMicro*(uint)score/AgriculturalSuitability.Scale);
+            ulong thermal=FoundationLandClimateResponse.LimitAgriculturalOutput(natural,t.TemperatureRaw);
+            return (ulong)((UInt128)thermal*(uint)(SuefGeometricProductiveArea.Scale-world.SlopeLossMicro[i])/SuefGeometricProductiveArea.Scale);
+        }
         // Choose productive opposite shores of one actual open water tile.
         // Disconnected revealed land prevents a cheaper ground-only
         // shortcut. Selection depends only on physical geography/yields,
@@ -316,7 +334,9 @@ public sealed class SuefRecomposedFirstPublicationTests
             let left=crops[a][0]
             from right in crops[b].Where(q=>q.Item!=left.Item).Take(1)
             select (Water:water.Cell,Left:a,Right:b,LeftCrop:left,RightCrop:right))
-            .OrderByDescending(p=>Math.Min(p.LeftCrop.Output,p.RightCrop.Output))
+            .OrderByDescending(p=>historicalVoyage?
+                Math.Min(HistoricalRank(p.Left,p.LeftCrop.Item),HistoricalRank(p.Right,p.RightCrop.Item)):
+                Math.Min(p.LeftCrop.Output,p.RightCrop.Output))
             .ThenBy(p=>p.Water.Value).ThenBy(p=>p.Left.Value).ThenBy(p=>p.Right.Value).ToArray();
         Assert.NotEmpty(candidates);
         var pair=candidates[0];

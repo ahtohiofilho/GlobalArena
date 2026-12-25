@@ -74,9 +74,17 @@ internal static class SuefTierPrimaryProductionLab
         if(slopeLoss<0||slopeLoss>scale)throw new ArgumentOutOfRangeException(nameof(slopeLoss));
         var node=new AgriculturalNode(checked((int)temperature),checked((int)moisture),0,land);
         ulong Available(ulong output)=>checked((ulong)((UInt128)output*(uint)(scale-slopeLoss)/scale));
-        var crops=CropCatalog.All.Select(c=>Available(FoundationLandClimateResponse.LimitAgriculturalOutput(
-            checked((ulong)((UInt128)references.CropYieldMicro*(uint)AgriculturalSuitability.Evaluate(c.Id,node)/scale)),
-            temperature))).ToArray();
+        // Preserve crop-specific suitability, snow and geometric availability.
+        // A favorable temperature or drought-tolerant crop cannot create water.
+        // The shared dry-side availability scales the complete natural quote,
+        // preserving comparative advantages without changing any crop profile.
+        uint waterAvailability=checked((uint)WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(moisture));
+        var crops=CropCatalog.All.Select(c=>{
+            ulong prior=Available(FoundationLandClimateResponse.LimitAgriculturalOutput(
+                checked((ulong)((UInt128)references.CropYieldMicro*(uint)AgriculturalSuitability.Evaluate(c.Id,node)/scale)),
+                temperature));
+            return checked((ulong)((UInt128)prior*waterAvailability/scale));
+        }).ToArray();
         // Reuse the prior stone floor, relief budget and snow accessibility.
         // Both old relief inputs are replaced by one physical slope-loss fraction.
         return new(Array.AsReadOnly(crops),

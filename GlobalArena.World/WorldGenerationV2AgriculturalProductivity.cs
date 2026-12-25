@@ -31,6 +31,16 @@ public static class WorldGenerationV2AgriculturalProductivity
         return Curve[^1].Yield;
     }
 
+    // Common water availability, independent of crop identity and biome.
+    // Reuse the approved dry limb; once water is sufficient, the individual
+    // crop response handles excess moisture. Do not penalize that twice.
+    public static long DryWaterAvailability(long moisture)
+    {
+        if (moisture < 0 || moisture > StrategicScalarField.Denominator)
+            throw new ArgumentOutOfRangeException(nameof(moisture));
+        return MoistureYield(Math.Min(moisture, 650_000L));
+    }
+
     public static StrategicScalarField Generate(WorldGenerationV2SharedPhysicalAdapter physical)
     {
         ArgumentNullException.ThrowIfNull(physical);
