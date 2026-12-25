@@ -37,6 +37,9 @@ public sealed class SuefRecomposedPlayerSessionTests
         var human=opening.State.Workers.Workers.Single(w=>w.Owner==owner);
         var foreign=opening.State.Workers.Workers.First(w=>w.Owner!=owner);
         Assert.Equal(human.Id,Assert.Single(read.Snapshot.Workers).Worker);
+        Assert.Equal(SuefPersonalNameAssignment.Workers(opening.State,world)[human.Id].DisplayName,
+            Assert.Single(read.Snapshot.Workers).DisplayName);
+        Assert.All(read.Snapshot.Tiles,t=>Assert.Null(t.ProvinceName));
         Assert.Empty(read.Snapshot.OwnCapital);
         var visibility=SuefVisibilitySnapshot.BuildRecomposed(opening,world).For(owner);
         var known=opening.Fork().Knowledge(owner).KnownTiles.ToHashSet();
@@ -158,6 +161,7 @@ public sealed class SuefRecomposedPlayerSessionTests
         var next=player.Submit(read.OpeningHash,none,conversion:conversion);
         Assert.Equal(opening.Advance(none,occupationOrders:orders).Hash,next.OpeningHash);
         Assert.Equal(conversion.Commodity,Assert.Single(next.Snapshot.Workers).Commodity);
+        Assert.Equal(Assert.Single(read.Snapshot.Workers).DisplayName,Assert.Single(next.Snapshot.Workers).DisplayName);
         Assert.Equal(read.Snapshot.Turn+1UL,next.Snapshot.Turn);
         Assert.NotSame(map,player.Map(1));
         Assert.Equal(next.Snapshot.Turn,player.Map(1).Turn);
