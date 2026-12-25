@@ -238,23 +238,27 @@ internal static class SuefNewGame
     // identity before turning the previously reviewed records into a
     // canonical census. No native provider or session is attached here.
     internal static WorldState ComposeFaultGenesis(SuefPreparedFaultConsumers consumers,
-        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null)
+        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null,
+        bool mandatoryWarRing=false)
     {
         ArgumentNullException.ThrowIfNull(consumers);
         ArgumentNullException.ThrowIfNull(placement);
         placement.Require(consumers);
         var workers=new PhysicalWorkerRuntimeState(placement.Workers,true,true);
-        return WorldState.CreateRecomposedSuefGenesis(consumers.World,roster,workers,nutrition);
+        var diplomacy=mandatoryWarRing?SuefFounderRing.OpeningDiplomacy(consumers.World.Geometry,workers,roster):null;
+        return WorldState.CreateRecomposedSuefGenesis(consumers.World,roster,workers,nutrition,diplomacy);
     }
 
     internal static WorldState.SuefGenesisExploration ComposeFaultExploration(SuefPreparedFaultConsumers consumers,
-        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null)
+        SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null,
+        bool mandatoryWarRing=false)
     {
         ArgumentNullException.ThrowIfNull(consumers);
         ArgumentNullException.ThrowIfNull(placement);
         placement.Require(consumers);
-        return WorldState.SuefGenesisExploration.CreateRecomposed(consumers.World,roster,
-            new PhysicalWorkerRuntimeState(placement.Workers,true,true),nutrition);
+        var workers=new PhysicalWorkerRuntimeState(placement.Workers,true,true);
+        var diplomacy=mandatoryWarRing?SuefFounderRing.OpeningDiplomacy(consumers.World.Geometry,workers,roster):null;
+        return WorldState.SuefGenesisExploration.CreateRecomposed(consumers.World,roster,workers,nutrition,diplomacy);
     }
 
     private static PhysicalWorkerRuntimeState PlaceFoundersCore(StrategicTopology topology,ulong seed,
