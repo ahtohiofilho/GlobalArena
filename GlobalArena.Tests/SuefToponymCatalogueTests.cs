@@ -8,9 +8,10 @@ public sealed class SuefToponymCatalogueTests
     [Fact]
     public void PilotMatricesHaveDistinctCompleteComposableForms()
     {
-        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
-            SuefLinguisticMatrix.Russian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,
-            SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish},
+        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
+            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -119,6 +120,28 @@ public sealed class SuefToponymCatalogueTests
         Assert.DoesNotContain(wrongMasculine,names);
         Assert.All(names,n=>Assert.Equal(2,n.Split(' ').Length));
         if(matrixId==7)Assert.All(names,n=>Assert.All(n,c=>Assert.True(c<=127)));
+    }
+
+    [Theory]
+    [InlineData(2,"Jinwan","Qingcheng","Xuegang","Yongxiang")]
+    [InlineData(6,"Akanuma","Murasakimiya","Kaedeumi","Kijizono")]
+    [InlineData(13,"Achimnaru","Gureumdae","Jebigang","Jinjugul")]
+    public void EastAsianInventoriesUseDistinctMeaningfulRomanizedCompoundElements(int matrixId,
+        string first,string second,string third,string fourth)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var lexicon=selected!;
+        var pattern=Assert.Single(lexicon.Patterns);
+        Assert.Equal(SuefToponymJoin.Compound,pattern.Join);
+        Assert.Equal(50,pattern.Leading.Count);
+        Assert.Equal(50,pattern.Trailing.Count);
+        Assert.Empty(pattern.Leading.Intersect(pattern.Trailing,StringComparer.OrdinalIgnoreCase));
+        Assert.All(pattern.Trailing,s=>Assert.Equal(s.ToLowerInvariant(),s));
+        var names=Names(lexicon).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.All(names,n=>Assert.All(n,c=>Assert.True(char.IsAsciiLetter(c))));
+        foreach(string sample in new[]{first,second,third,fourth})
+            Assert.Contains(sample,names);
     }
 
     [Fact]
