@@ -60,8 +60,9 @@ internal sealed class SuefPersonalNameLexicon
         Pattern=pattern;
         Masculine=Validate(masculine,25,50);
         Feminine=Validate(feminine,25,50);
-        FamilyNames=Validate(familyNames,pattern==SuefPersonalNamePattern.GivenAndFamily?100:0,
-            pattern==SuefPersonalNamePattern.GivenAndFamily?100:0);
+        int familyCount=pattern==SuefPersonalNamePattern.GivenAndFamily
+            ?(matrix==SuefLinguisticMatrix.Korean?50:100):0;
+        FamilyNames=Validate(familyNames,familyCount,familyCount);
         if(pattern==SuefPersonalNamePattern.GivenAndFamily&&
             (Masculine.Concat(Feminine).Any(n=>!SingleComponent(n))||
              FamilyNames.Any(n=>!CompactFamilyName(matrix,n))))
@@ -176,6 +177,24 @@ internal static class SuefPersonalNameCatalogue
         Split("Nowak|Kowalski|Wiśniewski|Wójcik|Kowalczyk|Kamiński|Lewandowski|Dąbrowski|Zieliński|Szymański|Woźniak|Kozłowski|Mazur|Jankowski|Kwiatkowski|Wojciechowski|Krawczyk|Kaczmarek|Piotrowski|Grabowski|Pawłowski|Michalski|Zając|Król|Nowakowski|Wieczorek|Wróbel|Jabłoński|Majewski|Adamczyk|Dudek|Nowicki|Olszewski|Jaworski|Malinowski|Stępień|Pawlak|Górski|Witkowski|Sikora|Walczak|Rutkowski|Baran|Michalak|Szewczyk|Ostrowski|Tomaszewski|Pietrzak|Zalewski|Duda|Wróblewski|Jasiński|Marciniak|Zawadzki|Sadowski|Jakubowski|Bąk|Chmielewski|Włodarczyk|Wilk|Borkowski|Sokołowski|Sawicki|Szczepański|Lis|Kucharski|Kubiak|Kalinowski|Maciejewski|Mazurek|Wysocki|Czarnecki|Kołodziej|Urbański|Kaźmierczak|Sobczak|Głowacki|Krupa|Zakrzewski|Krajewski|Sikorski|Wasilewski|Adamski|Gajewski|Laskowski|Ziółkowski|Makowski|Mróz|Szulc|Kozak|Baranowski|Szymczak|Czerwiński|Przybylski|Brzeziński|Kaczmarczyk|Andrzejewski|Błaszczyk|Borowski|Cieślak"),
         "Curated given names informed by historical Polish onomastic lists for 1900, 1920, 1938 and wartime studies. Family bases from modern PESEL aggregate ranking grouping masculine/feminine forms; not historical frequencies. Feminine surname morphology deferred.");
 
+    private static readonly SuefPersonalNameLexicon Chinese=new(SuefLinguisticMatrix.Chinese,
+        Split("Wen|Ming|De|Zhi|Qiang|Yi|Jun|Yong|Zhong|Cheng|Sheng|Fu|Hua|Guowen|Guohua|Wenhua|Wenbin|Wenlong|Wenjie|Mingde|Mingyuan|Ziming|Zhongwen|Zhonghua|Zhongming|Dehua|Decheng|Dexin|Zhiwen|Zhihua|Zhiqiang|Zhiyuan|Yongsheng|Yongming|Yongfu|Changsheng|Chengzhi|Jianwen|Jianhua|Shichang"),
+        Split("Xiu|Ying|Hui|Lan|Fang|Mei|Yun|Yu|Zhen|Lian|Shu|Qin|Xiang|Ling|Guiying|Guihua|Xiuying|Xiulan|Xiuzhen|Xiufang|Xiumei|Shuying|Shulan|Shuzhen|Shufen|Shuqin|Yulan|Yuzhen|Yufang|Yumei|Yinghua|Meiying|Meilan|Chunhua|Chunlan|Qiuying|Yuehua|Fengying|Lihua|Huizhen"),
+        Split("Wang|Li|Zhang|Liu|Chen|Yang|Huang|Zhao|Wu|Zhou|Xu|Sun|Ma|Zhu|Hu|Guo|He|Lin|Gao|Luo|Zheng|Liang|Xie|Song|Tang|Deng|Han|Cao|Peng|Zeng|Xiao|Tian|Dong|Yuan|Pan|Yu|Jiang|Cai|Wei|Du|Ye|Cheng|Su|Lu|Ding|Shen|Ren|Yao|Zhong|Cui|Tan|Liao|Fan|Jin|Shi|Lü|Qiu|Xia|Hou|Fang|Xiong|Meng|Qin|Bai|Jia|Cen|Xiang|Yin|Dai|Mo|Wan|Duan|Lei|Qian|Hong|Long|Tao|Zhai|Yan|Kong|Zhan|Sha|Ni|Ge|Kang|Qi|Mao|Ning|Hao|Gu|Wen|Gong|Niu|Weng|Chai|Ba|Xin|Shao|Ke|You"),
+        "Curated traditional Mandarin personal-name forms, informed by ChineseNames historical name-character database (1930–2008, pre-1960 cohort); not exact full-name or 1900–1949 frequencies. Traditional family-name selection informed by 2020 national surname report, collapsed romanized homophones. Modern pinyin without tones, Lü retained.");
+
+    private static readonly SuefPersonalNameLexicon Japanese=new(SuefLinguisticMatrix.Japanese,
+        Split("Shoichi|Shoji|Shozo|Kiyoshi|Makoto|Saburo|Taro|Jiro|Ichiro|Takeshi|Takeo|Hideo|Yoshio|Masao|Minoru|Isamu|Susumu|Hiroshi|Akira|Kazuo|Masaru|Shigeru|Osamu|Yutaka|Noboru|Takashi|Mitsuru|Isao|Kunio|Toshio|Haruo|Fumio|Yukio|Katsuo|Norio|Hiroyuki|Koichi|Shinichi|Yoshikazu|Masaichi"),
+        Split("Chiyo|Haru|Hana|Masako|Fumiko|Yoshi|Chiyoko|Kiyo|Shizuko|Kimi|Kiyoko|Miyo|Miyoko|Kazuko|Sachiko|Setsuko|Hiroko|Kyoko|Yoko|Hisako|Michiko|Etsuko|Eiko|Takako|Noriko|Keiko|Akiko|Katsuko|Mitsuko|Kumiko|Yasuko|Reiko|Toshiko|Sumiko|Tamiko|Teruko|Yoshiko|Kikuko|Haruko|Tomiko"),
+        Split("Sato|Suzuki|Takahashi|Tanaka|Watanabe|Ito|Yamamoto|Nakamura|Kobayashi|Kato|Yoshida|Yamada|Sasaki|Yamaguchi|Matsumoto|Inoue|Kimura|Hayashi|Shimizu|Saito|Yamazaki|Mori|Abe|Ikeda|Hashimoto|Yamashita|Ishikawa|Nakajima|Maeda|Fujita|Ogawa|Goto|Okada|Hasegawa|Murakami|Kondo|Ishii|Sakamoto|Endo|Aoki|Fujii|Nishimura|Fukuda|Ota|Miura|Fujiwara|Okamoto|Matsuda|Kaneko|Nakano|Harada|Ono|Tamura|Takeuchi|Nakagawa|Wada|Ishida|Ueda|Morita|Hara|Shibata|Sakai|Uchida|Miyazaki|Fujimoto|Yokoyama|Ando|Miyamoto|Nishida|Matsui|Imai|Takagi|Otsuka|Koyama|Taniguchi|Maruyama|Kono|Sugiyama|Murata|Hirano|Kojima|Kudo|Chiba|Masuda|Sano|Ueno|Sugawara|Matsushita|Onishi|Higuchi|Matsuo|Nomura|Kikuchi|Kinoshita|Sugiura|Sugimoto|Ichikawa|Arai|Takada|Yoshikawa"),
+        "Traditional given names informed by Meiji Yasuda annual top-ten birth-year tables 1912–1949, supplemented editorially; readings selected editorially. Family names curated from conventional frequent forms, informed by Myoji Yurai and Japan Reference; duplicate romanized variants collapsed. Plain Latin display, no macrons; not exact period rankings.");
+
+    private static readonly SuefPersonalNameLexicon Korean=new(SuefLinguisticMatrix.Korean,
+        Split("Yeongsu|Yeongho|Yeongsik|Yeonggil|Jeongung|Jeongsu|Yeongcheol|Jongsu|Yeongil|Yeonghwan|Gwangsu|Jeonggil|Jeongho|Jeongnam|Jeongsik|Yeonggi|Dongsu|Jeongcheol|Changsu|Jeongil|Jongcheol|Cheolsu|Gyeongsu|Sangho|Jongho"),
+        Split("Yeongja|Jeongja|Sunja|Chunja|Jeongsun|Gyeongja|Okja|Jeongsuk|Sukja|Yeongsun|Yeongsuk|Myeongja|Oksun|Hwaja|Geumja|Jeonghui|Boksun|Yeonghui|Geumsun|Sunok|Sunhui|Myeongsuk|Sukhui|Gyeongsuk|Yeongae"),
+        Split("Kim|Lee|Park|Choi|Jung|Kang|Cho|Yoon|Jang|Lim|Han|Oh|Seo|Shin|Kwon|Hwang|Ahn|Song|Jeon|Hong|Yoo|Ko|Moon|Yang|Son|Bae|Baek|Heo|Nam|Shim|Noh|Ha|Gwak|Seong|Cha|Ju|Woo|Gu|Min|Ryu|Na|Jin|Ji|Eom|Chae|Won|Cheon|Bang|Gong|Hyeon"),
+        "1940s Korean given-name study (Names: A Journal of Onomastics, Table 2) and traditional near-period supplementary forms, not full-period ranking. Family inventory: 50 distinct commonly encountered Latin spellings informed by 2015 Statistics Korea surname aggregates. Editorial compact joined Revised Romanization-style given names, conventional family spelling; no inferred historical frequencies.");
+
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
@@ -188,6 +207,9 @@ internal static class SuefPersonalNameCatalogue
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> RussianVariants=Array.AsReadOnly(new[]{Russian});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> DutchVariants=Array.AsReadOnly(new[]{Dutch});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> PolishVariants=Array.AsReadOnly(new[]{Polish});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> ChineseVariants=Array.AsReadOnly(new[]{Chinese});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> JapaneseVariants=Array.AsReadOnly(new[]{Japanese});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> KoreanVariants=Array.AsReadOnly(new[]{Korean});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
@@ -200,6 +222,9 @@ internal static class SuefPersonalNameCatalogue
         SuefLinguisticMatrix.Russian=>RussianVariants,
         SuefLinguisticMatrix.Dutch=>DutchVariants,
         SuefLinguisticMatrix.Polish=>PolishVariants,
+        SuefLinguisticMatrix.Chinese=>ChineseVariants,
+        SuefLinguisticMatrix.Japanese=>JapaneseVariants,
+        SuefLinguisticMatrix.Korean=>KoreanVariants,
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 

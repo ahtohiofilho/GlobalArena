@@ -16,9 +16,9 @@ public sealed class SuefPersonalNameCatalogueTests
         foreach(var matrix in matrices)
         {
             bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish,exists);
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish or SuefLinguisticMatrix.Chinese or SuefLinguisticMatrix.Japanese or SuefLinguisticMatrix.Korean,exists);
             if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish?1:0,
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish or SuefLinguisticMatrix.Chinese or SuefLinguisticMatrix.Japanese or SuefLinguisticMatrix.Korean?1:0,
                 SuefPersonalNameCatalogue.Variants(matrix).Count);
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
@@ -69,6 +69,35 @@ public sealed class SuefPersonalNameCatalogueTests
             Assert.Equal(pool.Count,pool.Distinct(StringComparer.OrdinalIgnoreCase).Count());
             Assert.All(pool,s=>Assert.True(s.IsNormalized(NormalizationForm.FormC)));
         }
+    }
+
+    [Theory]
+    [InlineData(2,40,100,"Mingde","Xiuying","Wang")]
+    [InlineData(6,40,100,"Kiyoshi","Sachiko","Tanaka")]
+    [InlineData(13,25,50,"Yeongsu","Yeongja","Kim")]
+    public void EastAsianPilotsHaveCompactDistinctDisplayComponents(int matrixId,int givenCount,int familyCount,
+        string masculine,string feminine,string family)
+    {
+        var matrix=(SuefLinguisticMatrix)matrixId;
+        Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var selected));
+        var lexicon=selected!;
+        Assert.Equal(givenCount,lexicon.Masculine.Count);
+        Assert.Equal(givenCount,lexicon.Feminine.Count);
+        Assert.Equal(familyCount,lexicon.FamilyNames.Count);
+        Assert.Contains(masculine,lexicon.Masculine);
+        Assert.Contains(feminine,lexicon.Feminine);
+        Assert.Contains(family,lexicon.FamilyNames);
+        foreach(var pool in new[]{lexicon.Masculine,lexicon.Feminine,lexicon.FamilyNames})
+        {
+            Assert.Equal(pool.Count,pool.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(pool,n=>{
+                Assert.True(n.IsNormalized(NormalizationForm.FormC));
+                Assert.DoesNotContain(" ",n);
+                Assert.DoesNotContain("-",n);
+            });
+        }
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,lexicon.Masculine,
+            lexicon.Feminine,lexicon.FamilyNames.Skip(1),"incomplete inventory"));
     }
 
     [Fact]
