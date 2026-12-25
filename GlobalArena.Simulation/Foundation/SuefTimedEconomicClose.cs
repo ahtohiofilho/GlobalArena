@@ -251,6 +251,21 @@ internal sealed class SuefTimedEconomicClose
         var manualCommands=commands.ToArray();
         var growth=growthOrders?.ToArray() ?? Array.Empty<SuefGrowthPurchaseOrder>();
         if(growth.Any(o=>o is null || !o.Owner.IsValid || o.Quantity==0UL)) throw new ArgumentException("Invalid growth order.");
+        // Eliminated identities remain in the accounting roster, not the
+        // command roster. Worker/unit ownership validation handles orders
+        // tied to living entities; reject direct owner-funded orders here.
+        if(beginning.Diplomacy.EliminatedCivilizations.Count!=0)
+        {
+            var retired=beginning.Diplomacy;
+            if(orders.Any(o=>retired.IsEliminated(o.Investor))||
+                productive.Any(o=>retired.IsEliminated(o.Investor))||
+                energyFunding.Any(o=>retired.IsEliminated(o.Owner))||
+                factoryFunding.Any(o=>retired.IsEliminated(o.Owner))||
+                purchases.Any(o=>retired.IsEliminated(o.Owner))||
+                growth.Any(o=>retired.IsEliminated(o.Owner))||
+                changes.Any(o=>retired.IsEliminated(o.Owner)||retired.IsEliminated(o.Seller)))
+                throw new InvalidOperationException("Eliminated civilizations cannot submit new funding, purchase or service orders.");
+        }
         var canonicalGrowth=growth.OrderBy(o=>o.Owner.Value).ToArray();
         if(effectiveProvider.PurchasedGrowth is null && (growth.Length!=0 || beginning.PurchasedDemography.IsInitialized))
             throw new InvalidOperationException("Purchased growth is not enabled.");
