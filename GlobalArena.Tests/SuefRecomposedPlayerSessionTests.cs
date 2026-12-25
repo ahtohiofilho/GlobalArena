@@ -8,6 +8,25 @@ namespace GlobalArena.Tests;
 public sealed class SuefRecomposedPlayerSessionTests
 {
     [Fact]
+    public void ProceduralWorkerNamesAreDeterministicAndKeepNumericIdentity()
+    {
+        const ulong seed=1618033UL;
+        var ids=Enumerable.Range(1,512).Select(i=>(ulong)i).ToArray();
+        var first=ids.ToDictionary(i=>i,i=>SuefWorkerDisplayName.Label(seed,i));
+        Assert.Equal(ids.Length,first.Values.Distinct().Count());
+        Assert.True(ids.Select(i=>SuefWorkerDisplayName.Read(seed,i)).Distinct().Count()>100);
+        Assert.True(ids.Any(i=>SuefWorkerDisplayName.Read(seed,i)!=SuefWorkerDisplayName.Read(seed+1,i)));
+        foreach(var i in ids.Reverse())
+        {
+            Assert.Equal(first[i],SuefWorkerDisplayName.Label(seed,i));
+            Assert.Matches("^[A-Z][a-z]+$",SuefWorkerDisplayName.Read(seed,i));
+            Assert.EndsWith(" (#"+i.ToString(System.Globalization.CultureInfo.InvariantCulture)+")",first[i]);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefWorkerDisplayName.Read(seed,0));
+        Assert.NotEmpty(SuefWorkerDisplayName.Read(seed,ulong.MaxValue));
+    }
+
+    [Fact]
     public void HumanProjectionAndSubmissionUseOnlyAcceptedRecomposedState()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,

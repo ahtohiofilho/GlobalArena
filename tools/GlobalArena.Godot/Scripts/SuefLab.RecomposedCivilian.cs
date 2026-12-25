@@ -9,6 +9,7 @@ public partial class SuefLab
 {
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
+    private ulong _recomposedNameSeed;
     private SuefRecomposedPlayerSession _civilian=null!;
     private SuefRecomposedPlayerView _civilianView=null!;
     private SuefFounderStep? _civilianMove;
@@ -34,6 +35,7 @@ public partial class SuefLab
         var clock=System.Diagnostics.Stopwatch.StartNew();
         var seed=ulong.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")??"104729",
             System.Globalization.CultureInfo.InvariantCulture);
+        _recomposedNameSeed=seed;
         var modelText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL")??"CurrentParent";
         if(!Enum.TryParse<SuefPlanetMorphologyLab.Model>(modelText,out var model)||model.ToString()!=modelText)
             throw new ArgumentException("Select a named morphology.");
@@ -230,7 +232,7 @@ public partial class SuefLab
         _workers.Clear();
         foreach(var w in _state.Workers)
         {
-            _workers.AddItem($"Worker {w.Worker.Value}");
+            _workers.AddItem(SuefWorkerDisplayName.Label(_recomposedNameSeed,w.Worker.Value));
             if(w.Worker==_selected)_workers.Select(_workers.ItemCount-1);
         }
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
