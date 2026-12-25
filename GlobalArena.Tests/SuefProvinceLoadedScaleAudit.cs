@@ -111,6 +111,43 @@ internal static class SuefProvinceLoadedScaleAudit
             long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
             long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
             Verify(result);
+            if(turn==1)
+            {
+                // Repeated deliveries of the very same physical witness
+                // must each start with fresh visitation state and retain
+                // independent immutable receipts. Check both ground and
+                // mixed routes where present, outside the timed close.
+                var examples=result.Market.Sales.Where(s=>s.ExactAutonomyRoute!.Steps.Count>0)
+                    .GroupBy(s=>s.Route.Links.Any(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground))
+                    .Select(g=>g.First()).ToArray();
+                Assert.NotEmpty(examples);
+                foreach(var sale in examples)
+                {
+                    var service=frozen.Sellers[sale.Seller];
+                    var evidence=new FoundationExactAutonomyDeliveryEvidence(1UL,sale.Commodity,
+                        policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro),policy.Cargo.CargoUnitCode,
+                        FoundationMixedLocation.Ground(sale.Source.FineStrategicCellId),
+                        FoundationMixedLocation.Ground(sale.Destination.FineStrategicCellId),
+                        sale.ExactAutonomyRoute!);
+                    var pair=new[]{evidence,evidence with {DeliveryOrdinal=2UL}};
+                    var audit=FoundationMixedRouteAuditor.AuditSuefExact(service,evidence.CargoUnitCode,pair);
+                    Assert.Equal(checked(2UL*evidence.CargoMicro),audit.DeliveredCargoMicro);
+                    Assert.Equal(2,audit.Deliveries.Count);
+                    var first=audit.Deliveries[0].Steps;
+                    var second=audit.Deliveries[1].Steps;
+                    Assert.NotSame(first,second);
+                    Assert.Equal(first.ToArray(),second.ToArray());
+                    Assert.Throws<NotSupportedException>(()=>((IList<FoundationMixedDirectedStep>)first)[0]=second[0]);
+                    var broken=evidence.Route.Steps.ToArray();
+                    broken[0]=broken[0] with {TotalAfter=broken[0].TotalAfter+new FoundationWideMoney(1UL)};
+                    var invalid=evidence with {Route=evidence.Route with {Steps=Array.AsReadOnly(broken)}};
+                    foreach(bool reference in new[]{false,true})
+                        Assert.Throws<InvalidOperationException>(()=>FoundationMixedRouteAuditor.AuditSuefExact(
+                            service,evidence.CargoUnitCode,new[]{evidence,invalid with {DeliveryOrdinal=2UL}},reference));
+                    Assert.Equal(first.ToArray(),FoundationMixedRouteAuditor.AuditSuefExact(
+                        service,evidence.CargoUnitCode,new[]{evidence}).Deliveries[0].Steps.ToArray());
+                }
+            }
             warm=result.NextAquaticHistory;
             Log(result,"warm_fine",turn,us,alloc);
         }
