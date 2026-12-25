@@ -247,7 +247,9 @@ public partial class SuefLab
                 var contact=vertices.Skip(range.Start).Take(range.Count)
                     .Where(p=>Mathf.Abs(p.Y-range.Stage)<=1e-5f).ToArray();
                 // A real finite contact, not merely a tip on the shoreline.
-                if(contact.Length>1&&contact.Any(p=>new Vector2(p.X-contact[0].X,p.Z-contact[0].Z).LengthSquared()>1e-12f))
+                // The band must also continue beneath the opaque receiver.
+                bool buried=vertices.Skip(range.Start).Take(range.Count).Any(p=>p.Y<range.Stage-1e-5f);
+                if(buried&&contact.Length>1&&contact.Any(p=>new Vector2(p.X-contact[0].X,p.Z-contact[0].Z).LengthSquared()>1e-12f))
                     triangles+=count;
             }
             return triangles;
@@ -1033,18 +1035,28 @@ public partial class SuefLab
                     }
                     void Patch(IReadOnlyList<(Vector3 P,Vector3 T)> points,float? stage,Color tint)
                     {
-                        var poly=stage is null?points:ClipRiver(points,p=>p.Y-stage.Value);
-                        for(int k=1;k+1<poly.Count;k++)
+                        void Emit(IReadOnlyList<(Vector3 P,Vector3 T)> poly)
                         {
-                            var a=poly[0];var b=poly[k];var c=poly[k+1];
-                            float winding=(c.P-a.P).Cross(b.P-a.P).Y;
-                            if(Mathf.Abs(winding)<1e-12f)continue;
-                            // Match the terrain mesh's clockwise front face
-                            // and constant up normal for every water patch.
-                            if(winding<0f)(b,c)=(c,b);
-                            foreach(var v in new[]{a,b,c})
-                            {riverVertices.Add(v.P);riverTextures.Add(v.T);riverColors.Add(tint);}
+                            for(int k=1;k+1<poly.Count;k++)
+                            {
+                                var a=poly[0];var b=poly[k];var c=poly[k+1];
+                                float winding=(c.P-a.P).Cross(b.P-a.P).Y;
+                                if(Mathf.Abs(winding)<1e-12f)continue;
+                                if(winding<0f)(b,c)=(c,b);
+                                foreach(var v in new[]{a,b,c})
+                                {riverVertices.Add(v.P);riverTextures.Add(v.T);riverColors.Add(tint);}
+                            }
                         }
+                        // Do not taper or discard the buried end of the
+                        // strip. The opaque water/ice mesh already hides
+                        // it via the normal depth test. Keep the split
+                        // only at a real crossing for the contact witness.
+                        if(stage is float y&&points.Any(p=>p.P.Y<y)&&points.Any(p=>p.P.Y>y))
+                        {
+                            Emit(ClipRiver(points,p=>p.Y-y));
+                            Emit(ClipRiver(points,p=>y-p.Y));
+                        }
+                        else Emit(points);
                     }
                     Vector3 BankPoint(StrategicEdgeId edge,StrategicCellId cell,decimal f)
                     {
@@ -1102,8 +1114,8 @@ public partial class SuefLab
                     }
                     // The only calibrated river primitive: a rectangular
                     // band clipped to the original terrain triangles and
-                    // actual water plane. Overlap at a common dry vertex
-                    // fills the corner without a second channel geometry.
+                    // terrain fan, including the short buried overlap.
+                    // The existing opaque water plane masks the excess.
                     void PaintBand(StrategicCellId cell,Vector3 from,Vector3 to,float halfWidth,
                         float startPad,float endPad,float? receivingStage=null)
                     {
@@ -1215,9 +1227,10 @@ public partial class SuefLab
                             if(physical)
                             {
                                 foreach(var bank in reach.SurfaceBanks.Where(b=>localIds.Contains(b.Cell)))
+                                    // The same half-width overlap at a
+                                    // wet cutoff as at a dry junction.
                                     PaintBand(bank.Cell,BankPoint(eid,bank.Cell,interval.Start),
-                                        BankPoint(eid,bank.Cell,interval.End),width,
-                                        interval.Start==0m?width:0f,interval.End==1m?width:0f);
+                                        BankPoint(eid,bank.Cell,interval.End),width,width,width);
                             }
                             else
                             {
