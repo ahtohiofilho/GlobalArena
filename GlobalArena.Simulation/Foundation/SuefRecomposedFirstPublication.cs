@@ -15,6 +15,8 @@ internal sealed partial class SuefRecomposedFirstPublication
     private readonly Session _accepted;
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
+    // Derived naming history; not a new territorial or canonical hash field.
+    internal SuefProvincePresenceHistory? ProvincePresence {get;private set;}
     // Lightweight accepted batches only, never retain previous world states.
     internal SuefExactCivilianReplayArchive.Entry? ReplayTail {get;private set;}
     internal SuefRecomposedEconomicClose Close {get;}
@@ -170,6 +172,9 @@ internal sealed partial class SuefRecomposedFirstPublication
             throw new InvalidOperationException("Source changed during first publication.");
         var publication=new SuefRecomposedFirstPublication(accepted,close,nutrition,specialization,time,provider,settlement,
             policy,maintenance,sustainability,Array.AsReadOnly(reservations));
+        var presence=previous is null?SuefProvincePresenceHistory.Begin(provider.World,close.Physical.Beginning):
+            previous.ProvincePresence;
+        publication.ProvincePresence=presence?.Advance(close.Physical,state);
         // Hypothetical growth branches cannot become a durable accepted
         // command journal. A descendant of such a branch remains ineligible.
         if(policy.ExactCivilianMarket&&!hypotheticalParent.HasValue&&(previous is null||previous.ReplayTail is not null))

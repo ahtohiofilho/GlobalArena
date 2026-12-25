@@ -68,6 +68,7 @@ public sealed class SuefFounderOpeningIntegrationTests
         const SuefPlanetMorphologyLab.Model model=SuefPlanetMorphologyLab.Model.CurrentParent;
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
         var request=new SuefRecomposedCollectiveDiscoveryRequest(Array.Empty<SuefRecomposedDiscoveryRequest>(),4);
         var host=config.StartRecomposedCivilian(model,true,100_000,request,calibratedShoreline:true,founderStyle:style);
         var first=host.Current;
@@ -88,6 +89,12 @@ public sealed class SuefFounderOpeningIntegrationTests
         using var source=new MemoryStream(bytes);
         var restored=config.RestoreRecomposedCivilian(source,model,true,100_000,calibratedShoreline:true,founderStyle:style);
         Assert.Equal(second.Hash,restored.Hash);
+        Assert.NotNull(second.ProvincePresence);
+        Assert.NotNull(restored.ProvincePresence);
+        Assert.Equal(second.ProvincePresence!.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray(),
+            restored.ProvincePresence!.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray());
+        foreach(var row in first.ProvincePresence!.Assignment.Names)
+            Assert.Equal(row.Value,second.ProvincePresence.Assignment.Names[row.Key]);
         Assert.Equal(ring,restored.State.Diplomacy.MandatoryWarRing.ToArray());
         Assert.Equal(second.State.Workers.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray(),
             restored.State.Workers.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray());
