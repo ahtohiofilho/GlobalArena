@@ -36,6 +36,29 @@ public sealed class FoundationDirectAutonomyRoutePreview
     }
     private sealed record Outcome(FoundationDirectAutonomySearchResult? Legacy,FoundationExactAutonomySearchResult? Exact);
 
+    // Only empty collection backing storage is retained between exact
+    // searches. Every label, price entry and queue item remains search-local.
+    private sealed class Workspace
+    {
+        internal readonly Dictionary<FoundationMixedLocation,Label> Ground=new();
+        internal readonly Dictionary<(FoundationMixedLocation At,FoundationMixedLocation? Arrival),List<Label>> Water=new();
+        internal readonly Dictionary<(ulong Distance,ulong Capability),ulong> Prices=new();
+        internal readonly PriorityQueue<Label,(FoundationWideMoney Cost,byte Kind,ulong Node,long Order)> Queue=new();
+
+        internal bool ResetForRetention()
+        {
+            // Bound retained capacity, not the actual search. Discard
+            // oversized workspaces rather than restrict reachable routes.
+            const long retainedSlots=65_536;
+            long capacity=(long)Ground.EnsureCapacity(0)+Water.EnsureCapacity(0)+
+                Prices.EnsureCapacity(0)+Queue.EnsureCapacity(0);
+            if(capacity>retainedSlots)return false;
+            Ground.Clear();Water.Clear();Prices.Clear();Queue.Clear();
+            return true;
+        }
+    }
+    private Workspace? _idleWorkspace;
+
     private readonly Func<ulong,ulong,ulong> _seaQuote;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,bool>? _interior;
     private readonly Func<FoundationMixedLocation?,FoundationMixedLocation,FoundationMixedLocation,FoundationWideMoney>? _interiorPrice;
@@ -160,11 +183,32 @@ public sealed class FoundationDirectAutonomyRoutePreview
         => FindRoutesCore(origin,destinations,false,false).ToDictionary(p=>p.Key,p=>p.Value?.Legacy);
 
     internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindExactRoutes(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool referenceExactWitness=false)
-        =>FindRoutesCore(origin,destinations,false,true,referenceExactWitness).ToDictionary(p=>p.Key,p=>p.Value?.Exact);
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool referenceExactWitness=false,
+        bool referenceFreshWorkspace=false)
+        =>FindRoutesCore(origin,destinations,false,true,referenceExactWitness,referenceFreshWorkspace).ToDictionary(p=>p.Key,p=>p.Value?.Exact);
 
     private IReadOnlyDictionary<StrategicCellId,Outcome?> FindRoutesCore(
-        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly,bool referenceExactWitness=false)
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly,
+        bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
+    {
+        bool reuse=exactOnly&&!referenceFreshWorkspace;
+        // Exclusive lease: simultaneous searches never share mutable
+        // state. Retain at most one cleared workspace per frozen solver.
+        var workspace=reuse?System.Threading.Interlocked.Exchange(ref _idleWorkspace,null)??new Workspace():new Workspace();
+        try
+        {
+            return FindRoutesWithWorkspace(origin,destinations,compactGroundWitness,exactOnly,referenceExactWitness,workspace);
+        }
+        finally
+        {
+            if(reuse&&workspace.ResetForRetention())
+                System.Threading.Interlocked.CompareExchange(ref _idleWorkspace,workspace,null);
+        }
+    }
+
+    private IReadOnlyDictionary<StrategicCellId,Outcome?> FindRoutesWithWorkspace(
+        StrategicCellId origin,IEnumerable<StrategicCellId> destinations,bool compactGroundWitness,bool exactOnly,
+        bool referenceExactWitness,Workspace workspace)
     {
         if(_exactInputs&&!exactOnly)throw new InvalidOperationException("Exact quotation requires exact route evidence.");
         ArgumentNullException.ThrowIfNull(destinations);
@@ -174,9 +218,9 @@ public sealed class FoundationDirectAutonomyRoutePreview
             throw new ArgumentException("Unknown ground endpoint.");
         var results = targets.Values.ToDictionary(d => d, _ => (Outcome?)null);
         if (targets.Count == 0) {FoundationAdaptiveMoneyDiagnostics.Search(0,0,0,0);return results;}
-        var ground = new Dictionary<FoundationMixedLocation, Label>();
-        var water = new Dictionary<(FoundationMixedLocation At,FoundationMixedLocation? Arrival), List<Label>>();
-        var prices = new Dictionary<(ulong Distance, ulong Capability), ulong>();
+        var ground=workspace.Ground;
+        var water=workspace.Water;
+        var prices=workspace.Prices;
         ulong Sea(ulong d, ulong f)
         {
             if (d == 0) return 0;
@@ -185,7 +229,7 @@ public sealed class FoundationDirectAutonomyRoutePreview
                 prices.Add(key, p = _seaQuote(d,f));
             return p;
         }
-        var queue = new PriorityQueue<Label, (FoundationWideMoney Cost, byte Kind, ulong Node, long Order)>();
+        var queue=workspace.Queue;
         long accepted = 0, expandedWater = 0, arcs = 0;
         int expandedGround = 0;
 

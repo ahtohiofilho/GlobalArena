@@ -614,13 +614,13 @@ public static class FoundationRiverShadowMarket
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
     {
         ArgumentNullException.ThrowIfNull(openings);
         if(openings.Any(p=>p.Value is null||p.Key!=p.Value.Graph.Seller))
             throw new ArgumentException("Exact market requires registered seller openings.");
         return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),null,
-            exact:openings,provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness);
+            exact:openings,provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace);
     }
 
     private static FoundationRiverShadowArm EvaluateSuefCore(
@@ -630,7 +630,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? scales=null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? exact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -657,7 +657,7 @@ public static class FoundationRiverShadowMarket
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
             true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales,suefExact:exact,
-            provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness);
+            provinceDiagnostic:provinceDiagnostic,referenceGlobalTargets:referenceGlobalTargets,referenceExactWitness:referenceExactWitness,referenceFreshWorkspace:referenceFreshWorkspace);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -669,7 +669,7 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? suefScales = null,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? suefExact=null,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
     {
         if(provinceDiagnostic is not null&&suefExact is null)
             throw new ArgumentException("Provincial diagnostic requires detached exact seller openings.");
@@ -749,7 +749,7 @@ public static class FoundationRiverShadowMarket
                         using var measurement=FoundationTurnProfiler.Measure("market_route_search");
                         var targets=targetsByOrigin![(lot.Owner,lot.Tile)];
                         var found=suefExact![lot.Owner].FindKnownRoutes(exactSearch[lot.Owner],lot.Tile.FineStrategicCellId,
-                            targets.Select(t=>t.FineStrategicCellId),referenceExactWitness);
+                            targets.Select(t=>t.FineStrategicCellId),referenceExactWitness,referenceFreshWorkspace);
                         foreach(var target in targets)
                         {
                             var quote=found[target.FineStrategicCellId];
