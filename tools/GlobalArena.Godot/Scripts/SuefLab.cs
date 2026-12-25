@@ -1719,7 +1719,7 @@ public partial class SuefLab : Control
 
     private void RequestDragRedraw()
     {
-        if(!_geographyReview){RequestMapRedraw();return;}
+        if(!_geographyReview&&!RecomposedCivilianPreview){RequestMapRedraw();return;}
         _canvas.QueueRedraw();
         if(ReviewInsetDragDue(Time.GetTicksMsec()))_planetCanvas.QueueRedraw();
     }
