@@ -14,7 +14,7 @@ public partial class SuefLab
         // Initialize outside Draw when possible. No new game or map query.
         if(ReliefActive)EnsurePlayerRelief();
         RequestMapRedraw();
-        _status.Text=_reliefMode?"Experimental 45° relief: H adjusts height; P compares palettes; V reverts.":"Flat tactical view restored.";
+        _status.Text=_reliefMode?"Tactical relief: F7 compares projection; P compares palettes; V reverts.":"Flat tactical view restored.";
     }
 
     private void ToggleReliefVegetation()
@@ -33,7 +33,7 @@ public partial class SuefLab
         _dragging=false;_dragMoved=false;_hoverTile=null;
         _playerRelief!.TogglePerspective();
         RequestMapRedraw();
-        _status.Text=_playerRelief.Perspective?"Experimental aerial perspective (F7 compares).":"Orthographic relief restored (F7 compares).";
+        _status.Text=_playerRelief.Perspective?"Strategic perspective (F7 compares).":"Orthographic relief restored (F7 compares).";
     }
 
     private void ToggleCoastalMaterial()
@@ -47,7 +47,7 @@ public partial class SuefLab
 
     private void EnsurePlayerRelief()
     {
-        if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas);
+        if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas,RecomposedCivilianPreview);
     }
 
     private LocalView ReliefPresentation()
@@ -64,6 +64,7 @@ public partial class SuefLab
     {
         private readonly SubViewport _viewport;
         private readonly Camera3D _camera;
+        private readonly bool _strategicCamera;
         private readonly MeshInstance3D _mesh,_candidateRiverMesh;
         private readonly ShaderMaterial _riverWaterMaterial,_riverDiagnosticMaterial;
         private readonly MultiMeshInstance3D _trunks,_conifers,_broadleaf;
@@ -306,8 +307,10 @@ public partial class SuefLab
         private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
         private readonly List<Face> _faces=new();
         internal Texture2D Texture=>_viewport.GetTexture();
-        internal PlayerRelief(Control owner)
+        internal PlayerRelief(Control owner,bool strategicCamera=false)
         {
+            _strategicCamera=strategicCamera;
+            Perspective=strategicCamera;
             _viewport=new SubViewport{OwnWorld3D=true,RenderTargetUpdateMode=SubViewport.UpdateMode.Disabled,Size=new Vector2I(2,2)};
             owner.AddChild(_viewport);
             var environment=new global::Godot.Environment{BackgroundMode=global::Godot.Environment.BGMode.Color,
@@ -485,6 +488,28 @@ public partial class SuefLab
             return offset=>Screen(ground+new Vector3(offset.X*units,0f,offset.Y*units));
         }
 
+        internal void VerifyStrategicCamera()
+        {
+            if(!_strategicCamera||_frame is null)throw new InvalidOperationException("Missing strategic camera frame.");
+            float tilt=Mathf.RadToDeg(Mathf.Atan2(_camera.Position.Y,_camera.Position.Z));
+            if(Mathf.Abs(tilt-StrategicTiltDegrees)>.001f||Mathf.Abs(_camera.Fov-StrategicVerticalFovDegrees)>.001f||
+                _camera.Projection!=(Perspective?Camera3D.ProjectionType.Perspective:Camera3D.ProjectionType.Orthogonal))
+                throw new InvalidOperationException("Strategic camera profile differs from the approved experiment.");
+            float tilePixels=Mathf.Max(2f,_frame.Scale*1.1f/_source!.Physical.M);
+            var span=ReliefWindowSpan(_size,tilePixels,true);
+            foreach(float x in new[]{0f,_size.X})
+                foreach(float y in new[]{0f,_size.Y})
+                {
+                    var pixel=ToViewport(new Vector2(x,y));
+                    var o=_camera.ProjectRayOrigin(pixel);var d=_camera.ProjectRayNormal(pixel);
+                    if(d.Y>=0f)throw new InvalidOperationException("Strategic camera exposes the horizon.");
+                    var p=o-d*(o.Y/d.Y);
+                    if(Mathf.Abs(p.X*tilePixels)>span.X-2f*tilePixels||
+                        Mathf.Abs(p.Z*tilePixels)>span.Y-2f*tilePixels)
+                        throw new InvalidOperationException("Strategic ground footprint exceeds prepared window margin.");
+                }
+        }
+
         internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project,PerfProbe perf)
         {
             if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
@@ -510,13 +535,15 @@ public partial class SuefLab
             // Match the derivative of the orthographic projection at the
             // ground focus. A small vertical FOV gives depth without the
             // wide far-field footprint of a conventional aerial camera.
-            const float fieldOfView=18f;
+            float fieldOfView=_strategicCamera?StrategicVerticalFovDegrees:18f;
+            float tilt=Mathf.DegToRad(_strategicCamera?StrategicTiltDegrees:45f);
             float distance=Perspective?verticalSpan/(2f*Mathf.Tan(Mathf.DegToRad(fieldOfView*0.5f))):100f;
             _camera.Projection=Perspective?Camera3D.ProjectionType.Perspective:Camera3D.ProjectionType.Orthogonal;
             _camera.KeepAspect=Camera3D.KeepAspectEnum.Height;
             _camera.Size=verticalSpan;
             _camera.Fov=fieldOfView;
-            _camera.Position=new Vector3(0,0.70710678f*distance,0.70710678f*distance);
+            _camera.Position=_strategicCamera?new Vector3(0,Mathf.Sin(tilt)*distance,Mathf.Cos(tilt)*distance):
+                new Vector3(0,0.70710678f*distance,0.70710678f*distance);
             _camera.LookAt(Vector3.Zero,Vector3.Up);
             bool geometric=source.FaultReview is not null||source.Tiles.Any(t=>t.ReliefBanks.Count!=0);
             float heightScale=geometric?flat.Scale/tilePixels/(float)SuefGeometricTerrain.PlanetRadius:1f;
@@ -527,7 +554,7 @@ public partial class SuefLab
             // A local window with buffer for tilt and raised peaks. Shared
             // heights/colors depend ONLY on the disclosed front-side rows,
             // not an undisclosed neighbor or a second geography lookup.
-            var span=new Vector2(_size.X*0.65f+4*tilePixels,_size.Y*0.85f+4*tilePixels);
+            var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera);
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
