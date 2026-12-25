@@ -9,9 +9,9 @@ public sealed class SuefToponymCatalogueTests
     public void PilotMatricesHaveDistinctCompleteComposableForms()
     {
         Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
-            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,
-            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish},
+            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Persian},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -142,6 +142,45 @@ public sealed class SuefToponymCatalogueTests
         Assert.All(names,n=>Assert.All(n,c=>Assert.True(char.IsAsciiLetter(c))));
         foreach(string sample in new[]{first,second,third,fourth})
             Assert.Contains(sample,names);
+    }
+
+    [Theory]
+    [InlineData(5,"Wadi al Qamar","Jisr al Yasmin","Qubbat al Zaytun")]
+    [InlineData(11,"Akpınar","Morhan","Kısayol")]
+    [InlineData(17,"Kuh e Roshan","Dezh e Boland","Manzar e Aram")]
+    public void WestAsianInventoriesPreserveLanguageSpecificComposition(int matrixId,
+        string first,string second,string third)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var lexicon=selected!;
+        var pattern=Assert.Single(lexicon.Patterns);
+        Assert.Equal(50,pattern.Leading.Count);
+        Assert.Equal(50,pattern.Trailing.Count);
+        var names=Names(lexicon).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.Contains(first,names);
+        Assert.Contains(second,names);
+        Assert.Contains(third,names);
+        if(matrixId==11)
+        {
+            Assert.Equal(SuefToponymJoin.Compound,pattern.Join);
+            Assert.All(names,n=>Assert.DoesNotContain(" ",n));
+            Assert.Contains("Yeşilırmak",names);
+            Assert.Contains("İncegöl",names);
+        }
+        else
+        {
+            Assert.Equal(SuefToponymJoin.Space,pattern.Join);
+            string particle=matrixId==5?"al":"e";
+            Assert.All(names,n=>{
+                var parts=n.Split(' ');
+                Assert.Equal(3,parts.Length);
+                Assert.Equal(particle,parts[1]);
+                Assert.All(n,c=>Assert.True(c==' '||char.IsAsciiLetter(c)));
+            });
+            if(matrixId==5)Assert.All(pattern.Trailing,s=>Assert.StartsWith("al ",s));
+            else Assert.All(pattern.Leading,s=>Assert.EndsWith(" e",s));
+        }
     }
 
     [Fact]

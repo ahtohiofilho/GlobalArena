@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=6U;
+    internal const uint Version=7U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -153,11 +153,26 @@ internal static class SuefToponymCatalogue
         Compound("Achim|Jeonyeok|Saebyeok|Noeul|Haneul|Gureum|Baram|Nun|Bi|Iseul|Seori|Angae|Haetsal|Dalbit|Byeolbit|Bom|Gaeul|Gyeoul|Yeoreum|Hae|Dal|Byeol|Bada|Sonamu|Daenamu|Beodeul|Danpung|Eunhaeng|Maehwa|Moran|Jindallae|Deulgukhwa|Yeonkkot|Nari|Jebi|Hak|Sae|Nabi|Gorae|Yeou|Tokki|Saseum|Geobugi|Daramjwi|Jinju|Sujeong|Geum|Eun|Bidan|Kkum","san|bong|deung|maru|gogae|jae|teo|deul|beol|gol|gok|sup|naru|gang|cheon|ho|yeon|mot|saem|mul|gae|po|man|got|seom|do|am|bawi|dol|dae|jeong|mun|gwan|gung|seong|tap|dang|sa|gyo|jin|hang|ri|maeul|dong|chon|gil|madang|tteul|gul|dam")
     },"Meaningful Korean vocabulary and geographic or settlement elements, editorial joined Revised Romanization-style readings; no automatic sound changes or terrain input.");
 
+    private static readonly SuefToponymLexicon Arabic=new(SuefLinguisticMatrix.Arabic,new[]
+    {
+        Phrase("Wadi|Jabal|Tall|Ras|Bab|Qasr|Hisn|Burj|Jisr|Nahr|Bahr|Khalij|Marsa|Mina|Shati|Sahl|Marj|Haql|Ain|Bir|Dar|Maqam|Dayr|Suq|Khan|Qubbat|Madinat|Qaryat|Jazirat|Rawdat|Hadiqat|Qanat|Sadd|Karm|Bustan|Saqiyat|Mazraat|Raml|Sakhr|Kahf|Ghar|Darb|Tariq|Mamar|Midan|Markaz|Manar|Hajar|Jurf|Hawd","al Qamar|al Shams|al Najm|al Fajr|al Layl|al Subh|al Nur|al Zill|al Sahab|al Matar|al Barq|al Thalj|al Rih|al Nada|al Badr|al Ward|al Yasmin|al Rayhan|al Nakhil|al Zaytun|al Tin|al Rumman|al Lawz|al Sidr|al Arz|al Qamh|al Dhahab|al Fidda|al Nuhas|al Marjan|al Lulu|al Yaqut|al Anbar|al Misk|al Harir|al Saqr|al Nasr|al Ghazal|al Asad|al Faras|al Hamam|al Hudhud|al Bulbul|al Amal|al Salam|al Wafa|al Majd|al Karam|al Hikma|al Farah")
+    },"Arabic construct-state noun phrases with explicit definite al particle and editorial Latin spellings; fixed construct forms, no contextual assimilation or terrain input.");
+
+    private static readonly SuefToponymLexicon Turkish=new(SuefLinguisticMatrix.Turkish,new[]
+    {
+        Compound("Ak|Al|Kara|Gök|Boz|Sarı|Yeşil|Kızıl|Mor|Ulu|Yüce|Büyük|Küçük|Eski|Yeni|Güzel|Serin|Ilık|Sıcak|Soğuk|Aydın|Parlak|Geniş|Dar|Uzun|Kısa|Yassı|Sarp|Dik|Düz|Yalçın|Sessiz|Şen|Şirin|Issız|Sakin|Duru|Berrak|Temiz|Gür|Bol|Bereketli|Kutlu|Güçlü|Sağlam|Engin|Yüksek|İnce|Kalın|Tatlı","pınar|dere|tepe|dağ|kaya|taş|su|göl|ova|yurt|kent|köy|hisar|kale|saray|konak|han|köprü|kapı|yol|geçit|bel|sırt|yamaç|bayır|kır|yayla|orman|koru|çam|meşe|ardıç|kavak|söğüt|çınar|fidan|dal|yaprak|çiçek|gül|lale|bahçe|tarla|bağ|çayır|koy|liman|ada|burun|ırmak")
+    },"Turkish adjective and noun compounds in an editorial joined place-name style; Turkish characters preserved, no inflection or terrain input.");
+
+    private static readonly SuefToponymLexicon Persian=new(SuefLinguisticMatrix.Persian,new[]
+    {
+        Phrase("Kuh e|Dasht e|Bagh e|Rud e|Pol e|Borj e|Qasr e|Kakh e|Dezh e|Shahr e|Deh e|Kuy e|Marz e|Band e|Sang e|Takht e|Darband e|Tang e|Keshtzar e|Gozar e|Rah e|Meydan e|Bazar e|Mahal e|Manzel e|Manzar e|Sahil e|Khalij e|Kenar e|Gonbad e|Karvansaray e|Golshan e|Golzar e|Bostan e|Chaman e|Marghzar e|Bam e|Daman e|Sarv e|Chenar e|Bid e|Nahal e|Gol e|Sonbol e|Anar e|Morgh e|Shahin e|Simorgh e|Akhtar e|Mehr e","Roshan|Tireh|Zarrin|Simin|Laal|Nilgun|Firuzeh|Sabz|Sorkh|Sefid|Siah|Banafsheh|Now|Kohan|Bozorg|Kuchak|Boland|Dur|Nazdik|Aram|Khamush|Shad|Khosh|Narm|Sakht|Pak|Saf|Noorani|Delneshin|Delara|Azad|Javid|Paydar|Ostovar|Tavana|Farakh|Vasi|Sard|Garm|Bahari|Payizi|Zemestani|Barfani|Barani|Taban|Derakhshan|Foruzan|Asemani|Royayi|Marmarin")
+    },"Persian noun and modifier phrases with explicit ezafe e after selected consonant-final heads; compact editorial Latin display, no terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
         Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
-            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,
-            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish});
+            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Persian});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -177,6 +192,9 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.Chinese=>Chinese,
             SuefLinguisticMatrix.Japanese=>Japanese,
             SuefLinguisticMatrix.Korean=>Korean,
+            SuefLinguisticMatrix.Arabic=>Arabic,
+            SuefLinguisticMatrix.Turkish=>Turkish,
+            SuefLinguisticMatrix.Persian=>Persian,
             _=>null
         };
         return lexicon is not null;
