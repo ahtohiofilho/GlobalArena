@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using GlobalArena.Kernel;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -40,6 +41,22 @@ internal static class SuefPersonalNameAssignment
     {
         ArgumentNullException.ThrowIfNull(observation);
         return Worker(worldSeed,observation.Worker,observation.AcquisitionOwner);
+    }
+
+    // Read-only projection of an accepted physical census. The seed
+    // comes from its actual prepared planet, not caller-supplied metadata.
+    internal static IReadOnlyDictionary<PhysicalWorkerId,SuefAssignedPersonalName> Workers(
+        WorldState state,SuefPreparedFaultWorld world)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(world);
+        if(state.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world)||
+            state.SuefExploration is not { } exploration)
+            throw new ArgumentException("Require matching recomposed world and worker observations.");
+        exploration.RequireMatches(state.Workers);
+        ulong seed=world.Donor.PhysicalIdentity.Seed;
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<PhysicalWorkerId,SuefAssignedPersonalName>(
+            exploration.Observations.ToDictionary(o=>o.Worker,o=>Worker(seed,o)));
     }
 
     // Future presentation adapter only. No military acquisition or
