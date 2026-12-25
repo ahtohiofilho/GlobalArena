@@ -22,10 +22,10 @@ public sealed class SuefFounderOpeningIntegrationTests
     }
 
     [Fact]
-    public void CurrentAgriculturalFormulaAndVisualCurveHaveDifferentMoistureOptima()
+    public void HistoricalCropPreferenceIsPreservedButCannotOverrideWaterAvailability()
     {
-        // Documentary witness of the CURRENT formula, not a desired balance
-        // target. Sorgo can attain full suitability inside the visual desert.
+        // Documentary witness of the unchanged crop-specific suitability.
+        // Sorghum can prefer a dry site, but natural output must respect water.
         var profile=CropCatalog.Get(CropId.Sorghum);
         var optimum=new AgriculturalNode(profile.IdealTemperature,profile.IdealMoisture,0,true);
         var cover=SuefLandCoverReading.FromClimate(optimum.MoistureRaw,optimum.TemperatureRaw);
@@ -36,7 +36,28 @@ public sealed class SuefFounderOpeningIntegrationTests
         int zeroScore=AgriculturalSuitability.Evaluate(CropId.Sorghum,zero);
         Assert.Equal(908_614,zeroScore);
         Assert.Equal(50_000L,SuefLandCoverReading.FromClimate(0,zero.TemperatureRaw).AgriculturalReferenceMicro);
-        Console.WriteLine($"GA_AGRICULTURE_FORMULA_WITNESS crop=Sorghum temperature={optimum.TemperatureRaw} moisture={optimum.MoistureRaw} visual_band={cover.VisualBand} visual_reference={cover.AgriculturalReferenceMicro} crop_suitability={AgriculturalSuitability.Scale} zero_moisture_suitability={zeroScore}");
+        var refs=new SuefPrimaryProductionReferences(1_000_000UL,1_000_000UL,1_000_000UL);
+        var dry=SuefTierPrimaryProductionLab.GeometricTile(refs,optimum.TemperatureRaw,optimum.MoistureRaw,true,0);
+        var zeroWater=SuefTierPrimaryProductionLab.GeometricTile(refs,optimum.TemperatureRaw,0,true,0);
+        int sorghum=CropCatalog.IndexOf(CropId.Sorghum);
+        int rice=CropCatalog.IndexOf(CropId.Rice);
+        Assert.Equal(185_000UL,dry.Crops[sorghum]);
+        Assert.Equal(45_430UL,zeroWater.Crops[sorghum]);
+        Assert.True(dry.Crops[sorghum]>dry.Crops[rice]);
+        Assert.All(dry.Crops,q=>Assert.InRange(q,0UL,185_000UL));
+        Assert.All(zeroWater.Crops,q=>Assert.InRange(q,0UL,50_000UL));
+        Assert.Equal(1_000_000L,WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(650_000));
+        Assert.Equal(1_000_000L,WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(1_000_000));
+        long previous=0;
+        for(long moisture=0;moisture<=1_000_000;moisture+=1000)
+        {
+            long factor=WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(moisture);
+            Assert.InRange(factor,previous,1_000_000L);
+            previous=factor;
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(()=>WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(-1));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>WorldGenerationV2AgriculturalProductivity.DryWaterAvailability(1_000_001));
+        Console.WriteLine($"GA_AGRICULTURE_WATER_WITNESS crop=Sorghum moisture=150000 before=1000000 after={dry.Crops[sorghum]} zero_moisture_before={zeroScore} zero_moisture_after={zeroWater.Crops[sorghum]}");
         foreach(int moisture in new[]{0,100_000,150_000,200_000,300_000,400_000,500_000,650_000,800_000,1_000_000})
         {
             // Each crop at its own temperature optimum, flat snow-free land
@@ -45,7 +66,11 @@ public sealed class SuefFounderOpeningIntegrationTests
                 var node=new AgriculturalNode(c.IdealTemperature,moisture,0,true);
                 var output=FoundationLandClimateResponse.LimitAgriculturalOutput(
                     (ulong)AgriculturalSuitability.Evaluate(c.Id,node),node.TemperatureRaw);
-                return $"{c.Id}:{output}";
+                var actual=SuefTierPrimaryProductionLab.GeometricTile(refs,node.TemperatureRaw,moisture,true,0)
+                    .Crops[CropCatalog.IndexOf(c.Id)];
+                long factor=moisture>=650_000?1_000_000L:WorldGenerationV2AgriculturalProductivity.MoistureYield(moisture);
+                Assert.Equal((ulong)((UInt128)output*(ulong)factor/1_000_000U),actual);
+                return $"{c.Id}:{output}->{actual}";
             });
             Console.WriteLine($"GA_AGRICULTURE_CURVE moisture={moisture} visual_reference={WorldGenerationV2AgriculturalProductivity.MoistureYield(moisture)} crop_reference_fraction={string.Join(",",rows)}");
         }
@@ -135,13 +160,40 @@ public sealed class SuefFounderOpeningIntegrationTests
         var reference=primary.References.CropYieldMicro;
         var sorted=crop.Where((_,j)=>land[j]).OrderBy(q=>q).ToArray();
         ulong topDecile=sorted[(sorted.Length-1)*90/100];
+        ulong OldQuote(int j,CropId id)
+        {
+            var tile=world.Geography.Tiles[j];
+            var soil=world.Soil[j];
+            int suitability=AgriculturalSuitability.Evaluate(id,new AgriculturalNode(
+                checked((int)tile.TemperatureRaw),checked((int)soil.EffectiveMoistureRaw),0,true));
+            ulong unbounded=(ulong)((UInt128)reference*(uint)suitability/AgriculturalSuitability.Scale);
+            ulong thermal=FoundationLandClimateResponse.LimitAgriculturalOutput(unbounded,tile.TemperatureRaw);
+            return (ulong)((UInt128)thermal*(uint)areas[j].CultivableMicro/SuefGeometricProductiveArea.Scale);
+        }
         var rows=Enumerable.Range(0,land.Length).Where(j=>land[j]).Select(j=>{
             var tile=world.Geography.Tiles[j];
             var soil=world.Soil[j];
             var cover=SuefLandCoverReading.FromClimate(world.EffectiveMoistureAt(tile.Cell),tile.TemperatureRaw);
             Assert.Equal(soil.EffectiveMoistureRaw,cover.MoistureRaw);
+            long factor=soil.EffectiveMoistureRaw>=650_000?1_000_000L:
+                WorldGenerationV2AgriculturalProductivity.MoistureYield(soil.EffectiveMoistureRaw);
+            ulong bestOld=0,bestNew=0;
+            var node=new PhysicalTacticalTileId(world.Topology.Parameters,tile.Cell);
+            foreach(var id in CropCatalog.All.Select(c=>c.Id))
+            {
+                ulong old=OldQuote(j,id);
+                ulong expected=(ulong)((UInt128)old*(ulong)factor/1_000_000U);
+                ulong actual=primary.Quote(node,PhysicalWorkerOccupation.Agriculture,primary.Crops[id]).WholeTurnOutput;
+                Assert.Equal(expected,actual);
+                Assert.True(actual<=old);
+                bestOld=Math.Max(bestOld,old);
+                bestNew=Math.Max(bestNew,actual);
+            }
+            Assert.Equal(bestNew,crop[j]);
+            if(cover.VisualBand==SuefAgriculturalVisualBand.Desert)
+                Assert.True((UInt128)bestNew*1_000_000U<=(UInt128)reference*400_000U);
             return (Index:j,Band:cover.VisualBand,Visual:cover.AgriculturalReferenceMicro,
-                Snow:cover.SnowMicro,Terrain:soil.Terrain,Output:crop[j]);
+                Snow:cover.SnowMicro,Terrain:soil.Terrain,Output:crop[j],OldOutput:bestOld);
         }).ToArray();
         Console.WriteLine($"GA_AGRICULTURE_WORLD seed={seed} physical=96 model=GeologicalHistory land={rows.Length} crop_reference={reference} p90_output={topDecile}");
         foreach(var band in Enum.GetValues<SuefAgriculturalVisualBand>())
@@ -150,7 +202,7 @@ public sealed class SuefFounderOpeningIntegrationTests
             // snow, highland and wetland accents. No forced band quota.
             var group=rows.Where(r=>r.Band==band&&r.Snow==0&&r.Terrain!=SuefTerrainKind.Wetland).ToArray();
             if(group.Length==0){Console.WriteLine($"GA_AGRICULTURE_BAND band={band} count=0");continue;}
-            Console.WriteLine(FormattableString.Invariant($"GA_AGRICULTURE_BAND band={band} count={group.Length} top_decile={group.Count(r=>r.Output>=topDecile)} mean_output={group.Average(r=>(double)r.Output):F2} max_output={group.Max(r=>r.Output)} mean_visual={group.Average(r=>(double)r.Visual):F2} founders={group.Count(r=>founders.Contains(r.Index))}"));
+            Console.WriteLine(FormattableString.Invariant($"GA_AGRICULTURE_BAND band={band} count={group.Length} top_decile={group.Count(r=>r.Output>=topDecile)} old_mean_output={group.Average(r=>(double)r.OldOutput):F2} mean_output={group.Average(r=>(double)r.Output):F2} max_output={group.Max(r=>r.Output)} mean_visual={group.Average(r=>(double)r.Visual):F2} founders={group.Count(r=>founders.Contains(r.Index))}"));
         }
         foreach(int j in founders)
         {
@@ -169,7 +221,10 @@ public sealed class SuefFounderOpeningIntegrationTests
                     checked((int)t.TemperatureRaw),checked((int)soil.EffectiveMoistureRaw),0,true));
                 ulong unbounded=(ulong)((UInt128)reference*(uint)suitability/AgriculturalSuitability.Scale);
                 ulong thermal=FoundationLandClimateResponse.LimitAgriculturalOutput(unbounded,t.TemperatureRaw);
-                ulong actual=(ulong)((UInt128)thermal*(uint)area.CultivableMicro/SuefGeometricProductiveArea.Scale);
+                ulong prior=(ulong)((UInt128)thermal*(uint)area.CultivableMicro/SuefGeometricProductiveArea.Scale);
+                long water=soil.EffectiveMoistureRaw>=650_000?1_000_000L:
+                    WorldGenerationV2AgriculturalProductivity.MoistureYield(soil.EffectiveMoistureRaw);
+                ulong actual=(ulong)((UInt128)prior*(ulong)water/1_000_000U);
                 Assert.Equal(actual,q.Output);
             }
             var best=quotes.OrderByDescending(q=>q.Output).ThenBy(q=>q.Crop).First();
@@ -178,7 +233,17 @@ public sealed class SuefFounderOpeningIntegrationTests
             double percentile=100.0*sorted.Count(q=>q<=best.Output)/sorted.Length;
             Console.WriteLine(FormattableString.Invariant($"GA_AGRICULTURE_FOUNDER owner={Array.IndexOf(founders,j)+1} tile={j+1} terrain={soil.Terrain} visual_band={cover.VisualBand} climate_moisture={t.MoistureRaw} effective_moisture={soil.EffectiveMoistureRaw} temperature={t.TemperatureRaw} elevation_raw={height} snow={cover.SnowMicro} wet_area={area.WetMicro} slope_loss={area.DrySlopeLossMicro} cultivable={area.CultivableMicro} visual_reference={cover.AgriculturalReferenceMicro} best={best.Crop} output={best.Output} percentile={percentile:F2} crops={string.Join(",",quotes.Select(q=>$"{q.Crop}:{q.Output}"))}"));
         }
-        Console.WriteLine($"GA_AGRICULTURE_AUDIT_PASS seed={seed} founders={founders.Length} same_world=true quotes_reconstructed=true no_policy_change=true");
+        // Actual site that motivated the correction, independently of
+        // where the new founder selection places owner 8.
+        const int witness=18465-1;
+        var oldSite=rows.Single(r=>r.Index==witness);
+        Assert.Equal(SuefAgriculturalVisualBand.Desert,oldSite.Band);
+        Assert.Equal(1_458_937UL,oldSite.OldOutput);
+        Assert.Equal(519542UL,oldSite.Output);
+        Assert.DoesNotContain(witness,founders);
+        Assert.All(founders,j=>Assert.NotEqual(SuefAgriculturalVisualBand.Desert,rows.Single(r=>r.Index==j).Band));
+        Console.WriteLine($"GA_AGRICULTURE_WATER_SITE tile=18465 old={oldSite.OldOutput} new={oldSite.Output} visual_band={oldSite.Band} still_founder={founders.Contains(witness)}");
+        Console.WriteLine($"GA_AGRICULTURE_AUDIT_PASS seed={seed} founders={founders.Length} same_world=true quotes_reconstructed=true dry_bound=true all_land=true palette_unchanged=true");
     }
 
     [Fact]
