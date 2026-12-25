@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=3U;
+    internal const uint Version=4U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -116,9 +116,19 @@ internal static class SuefToponymCatalogue
         Phrase("Anfora|Aquila|Baita|Basilica|Betulla|Cascina|Cetra|Chiusa|Cicogna|Conca|Contrada|Duna|Edera|Felce|Fiamma|Ghirlanda|Ginestra|Loggia|Lucciola|Magnolia|Quercia|Rondine|Rugiada|Terrazza|Vite","Accesa|Allegra|Alpina|Ambrata|Ancestrale|Antica|Argentea|Armoniosa|Aurea|Azzurra|Beata|Candida|Celeste|Chiara|Coraggiosa|Dorata|Eterna|Fedele|Fertile|Fiera|Fiorita|Fragrante|Gentile|Gloriosa|Grigia|Illustre|Incantata|Infinita|Lontana|Lucente|Lunare|Mansueta|Meridiana|Mite|Nascosta|Nebulosa|Nevosa|Nobile|Quieta|Radiosa|Regale|Remota|Rosea|Sacra|Selvaggia|Serena|Silvestre|Ventosa|Vasta|Vermiglia")
     },"Independently curated Italian noun and postposed modifier pools, explicit grammatical agreement and no geographic screening.");
 
+    private static readonly SuefToponymLexicon German=new(SuefLinguisticMatrix.German,new[]
+    {
+        Compound("Abend|Adler|Ahorn|Bernstein|Birken|Buchen|Drachen|Eber|Eichen|Eisen|Falken|Farn|Fichten|Flieder|Frieden|Frost|Glocken|Gold|Habicht|Hasel|Heide|Hirsch|Honig|Kaiser|Kastanien|Kiefern|Kranich|Kronen|Kupfer|Lerchen|Licht|Linden|Marmor|Mond|Nebel|Raben|Regen|Rosen|Schnee|Schwanen|Silber|Sonnen|Sternen|Tannen|Tauben|Wacholder|Weiden|Wiesen|Wolken|Zedern","au|bach|berg|bogen|born|bronn|brück|burg|damm|dorf|feld|fels|forst|furt|garten|grund|hain|hall|halde|hang|kloster|heim|hof|holm|horn|höhe|kammer|klamm|klippe|kopf|kranz|kuppe|land|leite|mark|moor|mühle|quell|rain|ried|rode|ruh|schanze|stein|tal|tor|turm|ufer|wald|warte")
+    },"Independently curated German compound stems and place-name endings; fixed linking forms, broad semantic freedom, no terrain input.");
+
+    private static readonly SuefToponymLexicon Dutch=new(SuefLinguisticMatrix.Dutch,new[]
+    {
+        Compound("Avond|Baken|Barnsteen|Berk|Beuken|Bliksem|Bloesem|Brons|Dageraad|Dassen|Distel|Donder|Droom|Duiven|Eiken|Elzen|Esdoorn|Fluweel|Ganzen|Goud|Hulst|Hazelaar|Herten|Honing|Iepen|IJzer|Jasmijn|Kersen|Klaver|Koper|Koren|Kraaien|Kristal|Linden|Maan|Merel|Morgen|Nevel|Noten|Olmen|Parel|Reiger|Rozen|Saffraan|Sneeuw|Valken|Vlam|Wilgen|Zilver|Zonne","baai|beek|berg|bos|brug|burg|dam|dal|dijk|donk|dorp|duin|gaard|gracht|grens|grind|grond|haag|heide|hoek|hof|hol|hoogte|horst|kamp|kapel|kloof|kroon|kust|laan|land|meer|molen|poort|rade|rand|riet|ring|rots|schans|singel|sluis|spits|steen|terp|tocht|toren|veen|veld|waard")
+    },"Independently curated Dutch compound stems and place-name endings; fixed linking forms, broad semantic freedom, no terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
-        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.Portuguese,
-            SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian});
+        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -131,6 +141,8 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.Spanish=>Spanish,
             SuefLinguisticMatrix.French=>French,
             SuefLinguisticMatrix.Italian=>Italian,
+            SuefLinguisticMatrix.German=>German,
+            SuefLinguisticMatrix.Dutch=>Dutch,
             _=>null
         };
         return lexicon is not null;
