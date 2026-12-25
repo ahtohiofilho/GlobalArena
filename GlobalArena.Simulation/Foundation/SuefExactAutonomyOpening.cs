@@ -80,13 +80,14 @@ internal sealed class SuefExactAutonomyOpening
     internal bool KnowsGround(StrategicCellId tile)=>_ground.Contains(tile);
 
     internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindKnownRoutes(
-        FoundationDirectAutonomyRoutePreview search,StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
+        FoundationDirectAutonomyRoutePreview search,StrategicCellId origin,IEnumerable<StrategicCellId> destinations,
+        bool referenceExactWitness=false)
     {
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(destinations);
         if(!_ground.Contains(origin))throw new ArgumentException("Unknown detached origin.",nameof(origin));
         var targets=destinations.Distinct().ToArray();
-        var found=search.FindExactRoutes(origin,targets.Where(_ground.Contains));
+        var found=search.FindExactRoutes(origin,targets.Where(_ground.Contains),referenceExactWitness);
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?>(
             targets.ToDictionary(t=>t,t=>found.GetValueOrDefault(t)));
     }
