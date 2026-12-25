@@ -153,7 +153,8 @@ public sealed partial class WorldState
         // to the exact ending fork; no public arbitrary state replacement.
         internal void AdoptVerifiedPublication(WorldState ending,WorldState published,bool allowAssignedNewborns=false,
             IReadOnlySet<PhysicalWorkerId>? reassignedArrivals=null,
-            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false)
+            IReadOnlyList<MilitaryUnitRuntimeState>? deferredMilitaryAdvances=null,bool militaryExploration=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false,
+             IReadOnlyList<PhysicalWorkerId>? verifiedBirthOrigins=null)
         {
             if(_faultWorld is not null&&(published.Revision!=checked(ending.Revision+1UL)||
                 allowAssignedNewborns||
@@ -219,7 +220,10 @@ public sealed partial class WorldState
             }
             var expectedKnowledge=militaryExploration
                 ?ending.SuefExploration!.AfterMilitaryObservation(_geography,published.Warfare.Units):ending.SuefExploration!;
-            expectedKnowledge=expectedKnowledge.AppendNewborns(Topology,originalChildren);
+            // Reconstruct ancestry from the independently verified purchase
+            // reservations, never from the proposed newborn's origin field.
+            expectedKnowledge=expectedKnowledge.AppendNewborns(Topology,originalChildren,
+                verifiedBirthOrigins??Array.Empty<PhysicalWorkerId>());
             expectedKnowledge=expectedKnowledge.AfterWorkerTransfers(transfers);
             if (!ReferenceEquals(Current,ending) || published.WorldBinding!=ending.WorldBinding ||
                 !expectedTitles.SequenceEqual(published.Warfare.ConquestTitles) ||
