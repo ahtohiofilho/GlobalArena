@@ -55,8 +55,10 @@ public sealed class SuefCivilianNamingPriorityTests
         var energy=new SuefElectricalPolicy(topology.Parameters,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
             new FoundationElectricalLineReference(1UL,1000UL,2UL,500_000U),1000UL,4,16L);
+        // Industry consumes material/electrical inputs, not agricultural
+        // goods. The infantry's separate maintenance basket may use food.
         var maintenance=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military.Select(f=>
-            new SuefIndustrialMaintenanceCoefficient(f,border.Item,1_000_000UL)));
+            new SuefIndustrialMaintenanceCoefficient(f,primary.Wood,1_000_000UL)));
         var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
             new SuefCapitalDegradationResponse.Inertia(1UL,1000UL),maintenanceOnly:true);
         var military=new SuefMilitaryUnitPolicy(new[]{
