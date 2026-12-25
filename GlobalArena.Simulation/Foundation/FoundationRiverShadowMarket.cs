@@ -673,7 +673,8 @@ public static class FoundationRiverShadowMarket
     {
         if(provinceDiagnostic is not null&&suefExact is null)
             throw new ArgumentException("Provincial diagnostic requires detached exact seller openings.");
-        var diagnosticComponents=provinceDiagnostic is null?null:
+        var pooled=provinceDiagnostic?.PooledPrices==true?provinceDiagnostic.BeginPools(market,suefExact!):null;
+        var diagnosticComponents=provinceDiagnostic is null||pooled is not null?null:
             suefExact!.ToDictionary(p=>p.Key,p=>provinceDiagnostic.Components(p.Value.Graph));
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
@@ -726,6 +727,7 @@ public static class FoundationRiverShadowMarket
         {
             using var lotMeasurement = FoundationTurnProfiler.Measure("market_lot_total");
             if (localRemaining is not null) localRemaining[(lot.Tile,lot.Commodity)] -= lot.CapacityMicroPerTurn;
+            pooled?.Release(lot);
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
             ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
@@ -795,7 +797,12 @@ public static class FoundationRiverShadowMarket
                 // quotes without rounding or changing the universal price.
                 BigInteger cost = new BigInteger(cargoPerGood) * route.CostExact;
                 ulong additional = ulong.MaxValue;
-                if (useBoundedSafeRoutes)
+                if (pooled is not null)
+                {
+                    // The pooled planner applies the joint residual cap
+                    // once per price pool, not independently per tile.
+                }
+                else if (useBoundedSafeRoutes)
                 {
                     var marketKey = (d.Tile,d.Commodity);
                     ulong cap = Math.Min(lockedCaps.GetValueOrDefault(marketKey, ulong.MaxValue),
@@ -817,7 +824,9 @@ public static class FoundationRiverShadowMarket
             }
             ulong[] quanta;
             using (FoundationTurnProfiler.Measure("market_lot_distribute"))
-                quanta = provinceDiagnostic is null
+                quanta = pooled is not null
+                    ?pooled.Distribute(buyers,lot,taxes[lot.Owner])
+                    :provinceDiagnostic is null
                     ?FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn)
                     :provinceDiagnostic.Distribute(buyers,buyers.Select(b=>
                     {
@@ -839,7 +848,9 @@ public static class FoundationRiverShadowMarket
                 var b = buyers[i];
                 var key = (b.Demand.Tile,b.Demand.Commodity);
                 delivered[key] = checked(delivered[key]+goods);
-                if (useBoundedSafeRoutes)
+                if(pooled is not null)
+                    pooled.Accept(b.Demand.Tile,lot.Commodity,b.CostScaled,taxes[lot.Owner],goods);
+                else if (useBoundedSafeRoutes)
                 {
                     ulong cap = Math.Min(lockedCaps.GetValueOrDefault(key, ulong.MaxValue),
                         FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
@@ -904,7 +915,8 @@ public static class FoundationRiverShadowMarket
             var key = (a.Destination,a.Lot.Commodity);
             if(!prices.TryGetValue(key,out ulong price))
             {
-                price = checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+                price = pooled is not null?pooled.Price(a.Destination,a.Lot.Commodity):
+                    checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
                     new BigInteger(demands[key])*Micro*Micro/delivered[key]));
                 prices.Add(key,price);
             }
