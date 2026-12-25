@@ -4,6 +4,18 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefExposedShoreMaterialTests
 {
+    [Fact]
+    public void ReusedVertexBlendDoesNotRetainPreviousTileSamples()
+    {
+        var blend=new SuefExposedShoreMaterial.VertexBlend<int>();
+        blend.Add(1,0.2);blend.Add(1,0.8);blend.Add(2,1);
+        Assert.Equal(0.5f,blend.Read(1));
+        blend.Clear();
+        Assert.Throws<KeyNotFoundException>(()=>blend.Read(2));
+        blend.Add(1,0.25);blend.Add(1,0.5);
+        Assert.Equal(0.375f,blend.Read(1));
+    }
+
     [Theory]
     [InlineData(0.0,0.0,false)]
     [InlineData(0.24,0.0,false)]

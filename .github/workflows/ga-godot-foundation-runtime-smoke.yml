@@ -938,6 +938,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=24 actual=true unchanged=true' "$log"
           grep -q 'GA_SUEF_PERF01_PASS indexed=true order=true repeat_geometry=true trees=true' "$log"
+          grep -Eq 'GA_SUEF_PERF02_PASS bank_hits=[1-9][0-9]* cold_alloc_bytes=[0-9]+ warm_alloc_bytes=[0-9]+' "$log"
           grep -q 'GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns

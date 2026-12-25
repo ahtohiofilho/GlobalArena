@@ -340,19 +340,44 @@ public partial class SuefLab
         }
         private ReliefSourceIndex? _reliefIndex;
         private long _reliefIndexBuilds;
+        // Reuse only immutable canonical slope readings from the preceding
+        // resident window. Two bounded-by-window dictionaries, not a planet
+        // cache. Never reuse screen coordinates, heights or fog across views.
+        private readonly record struct QuarterSamples(double A,double B,double C,double D)
+        {
+            internal double At(int i)=>i switch {0=>A,1=>B,2=>C,3=>D,_=>throw new ArgumentOutOfRangeException(nameof(i))};
+        }
+        private readonly record struct BankSamples(QuarterSamples Rock,QuarterSamples Loss);
+        private Dictionary<(StrategicCellId,StrategicEdgeId),BankSamples> _previousBankSamples=new(),_nextBankSamples=new();
+        private long _bankSampleHits;
+        private readonly Dictionary<Vector3,Vector3> _normalScratch=new();
+        private readonly Dictionary<StrategicVertexId,Vector3> _ownCornerScratch=new(),_outlineCornerScratch=new();
+        private readonly SuefExposedShoreMaterial.VertexBlend<(ulong Vertex,ulong Edge,double Fraction)> _blendScratch=new();
+        private readonly List<(int Face,(ulong Vertex,ulong Edge,double Fraction) A,
+            (ulong Vertex,ulong Edge,double Fraction) B,(ulong Vertex,ulong Edge,double Fraction) C)> _shoreFaceScratch=new();
+        private readonly SortedSet<double> _wallFractionsScratch=new();
+        private static readonly double[] QuarterFractions={0,.25,.5,.75,1};
+        private readonly (Vector3 P,Vector3 T)[] _clipInput=new (Vector3,Vector3)[3],_clipOutput=new (Vector3,Vector3)[6];
         private bool _verifyIndexedReaches;
         internal void VerifyIndexedRebuild(Func<LocalView> build)
         {
             _verifyIndexedReaches=true;
             try
             {
+                _previousBankSamples.Clear();_nextBankSamples.Clear();
+                long coldStart=GC.GetAllocatedBytesForCurrentThread();
                 _frame=null;build();
+                long coldBytes=GC.GetAllocatedBytesForCurrentThread()-coldStart;
                 var first=CoastalGeometryWitness(true);
                 var links=SubmittedCandidateRiverLinks.ToArray();
                 var mouths=SubmittedMouthLinks.ToArray();
                 int ribbons=SubmittedRiverRibbonSegments,trees=TreeCount;
-                long indexes=_reliefIndexBuilds;
+                long indexes=_reliefIndexBuilds,hits=_bankSampleHits;
+                long warmStart=GC.GetAllocatedBytesForCurrentThread();
                 _frame=null;build();
+                long warmBytes=GC.GetAllocatedBytesForCurrentThread()-warmStart;
+                if(_bankSampleHits<=hits)throw new InvalidOperationException("No canonical bank sample reuse on same window.");
+                GD.Print($"GA_SUEF_PERF02_PASS bank_hits={_bankSampleHits-hits} cold_alloc_bytes={coldBytes} warm_alloc_bytes={warmBytes}");
                 if(indexes!=_reliefIndexBuilds||first!=CoastalGeometryWitness(true)||
                     !links.SequenceEqual(SubmittedCandidateRiverLinks)||!mouths.SequenceEqual(SubmittedMouthLinks)||
                     ribbons!=SubmittedRiverRibbonSegments||trees!=TreeCount)
@@ -502,7 +527,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();_normalScratch.Clear();_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -672,6 +697,7 @@ public partial class SuefLab
             {
                 using var indexPerf=perf.Measure(PerfPhase.ReliefSourceIndex);
                 _reliefIndex=new(source);
+                _previousBankSamples.Clear();_nextBankSamples.Clear();
                 _reliefIndexBuilds++;
             }
             var sourceIndex=_reliefIndex;
@@ -816,7 +842,8 @@ public partial class SuefLab
                 fault.Relief.Center(tile.State.Tile.FineStrategicCellId):tile.RelativeElevationRaw!.Value;
             var localIds=local.Select(t=>t.Tile.State.Tile.FineStrategicCellId).ToHashSet();
             var faultEdges=new HashSet<StrategicEdgeId>();
-            var normals=new Dictionary<Vector3,Vector3>();
+            var normals=_normalScratch;normals.Clear();
+            _nextBankSamples.Clear();
             var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
@@ -891,15 +918,12 @@ public partial class SuefLab
                     float snow=row.Tile.LandCover is { } cover?cover.SnowMicro/1_000_000f:
                         t.Terrain is SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain?1f:0f;
                     bool landBlend=!water&&snow<1f;
-                    var blend=shoreBlend||landBlend?
-                        new SuefExposedShoreMaterial.VertexBlend<(ulong Vertex,ulong Edge,double Fraction)>():null;
-                    var shoreFaces=blend is null?null:new List<(int Face,
-                        (ulong Vertex,ulong Edge,double Fraction) A,
-                        (ulong Vertex,ulong Edge,double Fraction) B,
-                        (ulong Vertex,ulong Edge,double Fraction) C)>();
+                    var blend=shoreBlend||landBlend?_blendScratch:null;
+                    var shoreFaces=blend is null?null:_shoreFaceScratch;
+                    blend?.Clear();shoreFaces?.Clear();
                     var centerKey=(0UL,0UL,0d);
-                    var ownCorners=new Dictionary<StrategicVertexId,Vector3>();
-                    var outlineCorners=new Dictionary<StrategicVertexId,Vector3>();
+                    var ownCorners=_ownCornerScratch;ownCorners.Clear();
+                    var outlineCorners=_outlineCornerScratch;outlineCorners.Clear();
                     var surfaceTop=top;
                     void Outline(StrategicVertexId id,Vector3 point)
                     {
@@ -940,26 +964,41 @@ public partial class SuefLab
                             left.Y=Mathf.Max(left.Y,top.Y);right.Y=Mathf.Max(right.Y,top.Y);
                             Outline(u,left);Outline(v,right);
                         }
-                        var fractions=new SortedSet<double>{0,.25,.5,.75,1};
+                        // Ordinary banks already have the canonical four
+                        // quarters; allocate subdivisions only for actual walls.
+                        var fs=QuarterFractions;
                         if(walls!.TryGetValue(eid,out var wall))
                         {
+                            var fractions=_wallFractionsScratch;fractions.Clear();
+                            foreach(double f in QuarterFractions)fractions.Add(f);
                             foreach(var tri in wall.Triangles)
-                                foreach(var w in new[]{tri.A,tri.B,tri.C})fractions.Add(w.Fraction);
+                            {fractions.Add(tri.A.Fraction);fractions.Add(tri.B.Fraction);fractions.Add(tri.C.Fraction);}
+                            fs=fractions.ToArray();
                             if(Incident(eid).All(localIds.Contains))faultEdges.Add(eid);
                         }
                         double H(double f){int k=Math.Min(3,(int)(f*4));return p.At(k)+(p.At(k+1)-(double)p.At(k))*(f*4-k);}
                         // Exact canonical positions, not the float UV anchors.
                         var tileCenter=row.Tile.Center;
                         var gu=canonicalVertices[u];var gv=canonicalVertices[v];
-                        var rockWeights=new double[4];
-                        var slopeLosses=new double[4];
-                        for(int k=0;k<4;k++)
+                        BankSamples ReadSamples()
                         {
-                            var face=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k);
-                            rockWeights[k]=water?SuefExposedShoreMaterial.Coverage(face.Gradient):face.RockCoverage;
-                            slopeLosses[k]=face.SlopeLoss;
+                            (double Rock,double Loss) At(int k)
+                            {
+                                var face=SuefGeometricTerrain.Face(tileCenter,gu,gv,Center(row.Tile),p,k);
+                                return (water?SuefExposedShoreMaterial.Coverage(face.Gradient):face.RockCoverage,face.SlopeLoss);
+                            }
+                            var s0=At(0);var s1=At(1);var s2=At(2);var s3=At(3);
+                            return new(new(s0.Rock,s1.Rock,s2.Rock,s3.Rock),new(s0.Loss,s1.Loss,s2.Loss,s3.Loss));
                         }
-                        var fs=fractions.ToArray();
+                        var sampleKey=(cid,eid);
+                        if(_previousBankSamples.TryGetValue(sampleKey,out var samples))
+                        {
+                            _bankSampleHits++;
+                            if(_verifyIndexedReaches&&samples!=ReadSamples())
+                                throw new InvalidOperationException("Canonical bank cache changed slope samples.");
+                        }
+                        else samples=ReadSamples();
+                        _nextBankSamples.Add(sampleKey,samples);
                         for(int j=0;j+1<fs.Length;j++)
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
@@ -976,7 +1015,7 @@ public partial class SuefLab
                                 // Use the unsplit quarter triangle for a
                                 // stable weight, independent of wall subdivisions.
                                 int segment=Math.Min(3,(int)((fs[j]+fs[j+1])*2d));
-                                double weight=rockWeights[segment];
+                                double weight=samples.Rock.At(segment);
                                 (ulong,ulong,double) Key(double f)=>f==0d?(u.Value,0UL,0d):
                                     f==1d?(v.Value,0UL,0d):(0UL,eid.Value,f);
                                 var ka=Key(fs[j]);var kb=Key(fs[j+1]);
@@ -1024,21 +1063,22 @@ public partial class SuefLab
                                 if(bedTop.Y<y)surfaceTop.Y=Mathf.Max(surfaceTop.Y,y);
                                 if(fs[j]==0d){var corner=a;corner.Y=Mathf.Max(corner.Y,y);Outline(u,corner);}
                                 if(fs[j+1]==1d){var corner=b;corner.Y=Mathf.Max(corner.Y,y);Outline(v,corner);}
-                                var input=new[]{(P:bedTop,T:textureTop),(P:a,T:ta),(P:b,T:tb)};
-                                var poly=new List<(Vector3 P,Vector3 T)>();
+                                var input=_clipInput;
+                                input[0]=(bedTop,textureTop);input[1]=(a,ta);input[2]=(b,tb);
+                                var poly=_clipOutput;int count=0;
                                 for(int k=0;k<3;k++)
                                 {
                                     var l=input[k];var r=input[(k+1)%3];
                                     bool wet=l.P.Y<y,next=r.P.Y<y;
-                                    if(wet)poly.Add((new(l.P.X,y,l.P.Z),l.T));
+                                    if(wet)poly[count++]=(new(l.P.X,y,l.P.Z),l.T);
                                     if(wet!=next)
                                     {
                                         float f=(y-l.P.Y)/(r.P.Y-l.P.Y);
                                         var cut=l.P.Lerp(r.P,f);cut.Y=y;
-                                        poly.Add((cut,l.T.Lerp(r.T,f)));
+                                        poly[count++]=(cut,l.T.Lerp(r.T,f));
                                     }
                                 }
-                                for(int k=1;k+1<poly.Count;k++)
+                                for(int k=1;k+1<count;k++)
                                     Triangle(poly[0].P,poly[k].P,poly[k+1].P,waterTint,waterTint,waterTint,
                                         poly[0].T,poly[k].T,poly[k+1].T,liquid);
                             }
@@ -1063,7 +1103,7 @@ public partial class SuefLab
                             double fraction=.25d+.5d*(.18f+.64f*variation);
                             int segment=Math.Min(3,(int)(fraction*4d));
                             var ground=bedTop.Lerp(Point(fraction,H(fraction)),.78f);
-                            double slopeLoss=slopeLosses[segment];
+                            double slopeLoss=samples.Loss.At(segment);
                             var treeStage=Fringe(segment);
                             var candidateTreeStage=CandidateFace(segment);
                             bool dryTree=sharedLake?candidateTreeStage is null||
@@ -1129,6 +1169,8 @@ public partial class SuefLab
                 }
                 rendered.Add(new(row.Tile,top,ids.Select(id=>positions[id]).ToArray()));
             }
+            (_previousBankSamples,_nextBankSamples)=(_nextBankSamples,_previousBankSamples);
+            _nextBankSamples.Clear();
             terrainPerf.Dispose();
             if(bankRelief)
             {

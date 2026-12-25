@@ -24,6 +24,7 @@ internal static class SuefExposedShoreMaterial
     internal sealed class VertexBlend<TKey> where TKey:notnull
     {
         private readonly Dictionary<TKey,(double Sum,int Count)> _samples=new();
+        internal void Clear()=>_samples.Clear();
         internal void Add(TKey key,double weight)
         {
             if(!double.IsFinite(weight)||weight<0d||weight>1d)throw new ArgumentOutOfRangeException(nameof(weight));
