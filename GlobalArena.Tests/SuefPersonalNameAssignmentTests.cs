@@ -45,6 +45,53 @@ public sealed class SuefPersonalNameAssignmentTests
     }
 
     [Fact]
+    public void PortugueseLineageSurvivesCaptureBirthMovementAndFurtherGenerations()
+    {
+        const ulong seed=104729UL;
+        var owners=Enumerable.Range(1,200).Select(i=>new CivilizationId((ulong)i)).ToArray();
+        var original=owners.First(o=>SuefPersonalNameAssignment.MatrixFor(seed,o)==SuefLinguisticMatrix.Portuguese);
+        var conqueror=owners.First(o=>SuefPersonalNameAssignment.MatrixFor(seed,o)==SuefLinguisticMatrix.English);
+        var laterOwner=owners.First(o=>SuefPersonalNameAssignment.MatrixFor(seed,o)==SuefLinguisticMatrix.French);
+        var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(3,0));
+        var tile=new PhysicalTacticalTileId(topology.Parameters,topology.Cells[0].Id);
+        var target=new PhysicalTacticalTileId(topology.Parameters,topology.Cells[0].AdjacentCellIds[0]);
+        PhysicalWorkerRuntimeRecord Person(ulong id,CivilizationId owner,PhysicalTacticalTileId position)
+            =>new(new PhysicalWorkerId(id),owner,position.FineStrategicCellId,
+                new CommodityId(1U),100UL,PhysicalWorkerActivity.Other,
+                tacticalTileId:position,occupation:PhysicalWorkerOccupation.Unassigned);
+        var parent=Person(1,original,tile);
+        var opening=SuefExplorationRuntimeState.Create(topology,
+            new PhysicalWorkerRuntimeState(new[]{parent},true,true));
+        var name=SuefPersonalNameAssignment.Worker(seed,Assert.Single(opening.Observations));
+        var captured=opening.AfterWorkerTransfers(new Dictionary<PhysicalWorkerId,CivilizationId>{{parent.Id,conqueror}});
+        var child=Person(2,conqueror,tile);
+        var born=captured.AppendNewborns(topology,new[]{child},new[]{parent.Id});
+        var firstChild=born.Observations.Single(o=>o.Worker==child.Id);
+        Assert.Equal(conqueror,firstChild.Owner);
+        Assert.Equal(conqueror,firstChild.AcquisitionOwner);
+        Assert.Equal(original,firstChild.LinguisticOriginOwner);
+        Assert.Equal(name,SuefPersonalNameAssignment.Worker(seed,born.Observations.Single(o=>o.Worker==parent.Id)));
+        var childName=SuefPersonalNameAssignment.Worker(seed,firstChild);
+        Assert.Equal(SuefLinguisticMatrix.Portuguese,childName.Matrix);
+        Assert.Equal(SuefPersonalNameAssignment.Worker(seed,child.Id,original),childName);
+        var moved=born.AfterStep(topology,new SuefFounderStep(conqueror,child.Id,tile,target),1);
+        var capturedAgain=moved.AfterWorkerTransfers(new Dictionary<PhysicalWorkerId,CivilizationId>{{child.Id,laterOwner}});
+        var grandchild=Person(3,laterOwner,target);
+        var next=capturedAgain.AppendNewborns(topology,new[]{grandchild},new[]{child.Id});
+        var secondChild=next.Observations.Single(o=>o.Worker==grandchild.Id);
+        Assert.Equal(laterOwner,secondChild.AcquisitionOwner);
+        Assert.Equal(original,secondChild.LinguisticOriginOwner);
+        Assert.Equal(SuefLinguisticMatrix.Portuguese,SuefPersonalNameAssignment.Worker(seed,secondChild).Matrix);
+        Assert.Equal(childName,SuefPersonalNameAssignment.Worker(seed,next.Observations.Single(o=>o.Worker==child.Id)));
+        Assert.Equal(SuefPersonalNameAssignment.Worker(seed,grandchild.Id,original),
+            SuefPersonalNameAssignment.Worker(seed,secondChild));
+        Assert.Single(opening.Observations);
+        Assert.Throws<ArgumentException>(()=>captured.AppendNewborns(topology,new[]{child},Array.Empty<PhysicalWorkerId>()));
+        Assert.Throws<InvalidOperationException>(()=>captured.AppendNewborns(topology,new[]{child},new[]{grandchild.Id}));
+        Assert.Throws<InvalidOperationException>(()=>captured.AppendNewborns(topology,new[]{Person(4,original,tile)},new[]{parent.Id}));
+    }
+
+    [Fact]
     public void CommanderAndWorkerUseSameMatrixButIndependentNamingDomains()
     {
         const ulong seed=1618033UL;
