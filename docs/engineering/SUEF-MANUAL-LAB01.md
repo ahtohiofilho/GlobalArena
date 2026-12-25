@@ -1,0 +1,5 @@
+# MANUAL-LAB01 — Manual world inspection
+
+Windows PowerShell/WinForms launcher. Copy outside the checkout once, start from the repository or pass -Repo. Choose origin branch, UInt64 seed, Godot executable and scene. Synchronize alone or synchronize and open. Fetch into a private ref and use a dedicated detached sibling worktree at exact SHA. No reset, clean, merge, push or switching the primary checkout. Refuse dirty/attached worktrees, lock for entire operation/game, build/import on open, GL compatibility, no inherited smoke flags or automatic turns. Logs under LocalAppData/GlobalArena/ManualLab/Logs.
+
+Default civil G96/G12 (calibrated shoreline, conserved lakes, CurrentParent, seed 104729); civil G48/G12 lighter alternative; native military G48 separate. Older branches may not support every option; no silent scene substitution. Windows CI self-test uses temporary Git repositories (initial sync, update, primary preservation, dirty refusal, UInt64). Actual WinForms/Godot launch requires local acceptance. No simulation changes. MIL-UI01 #1878 preserved separately; billboard catalogue deferred.
