@@ -146,6 +146,7 @@ public sealed partial class WorldState
         }
         if(openingDiplomacy is not null &&
             (!civilizations.Civilizations.ToHashSet().SetEquals(openingDiplomacy.MandatoryWarRing)||
+             openingDiplomacy.EliminatedCivilizations.Count!=0||
              openingDiplomacy.Relations.Any(r=>!openingDiplomacy.IsMandatoryWar(r.First,r.Second))))
             throw new ArgumentException("Opening diplomacy must be the complete founder ring with no voluntary relations.",nameof(openingDiplomacy));
         return new WorldState(0UL,binding,civilizations,StrategicTerritoryRuntimeState.Empty,
@@ -304,8 +305,8 @@ public sealed partial class WorldState
     {
         ArgumentNullException.ThrowIfNull(
             diplomacy);
-        if(!Diplomacy.MandatoryWarRing.SequenceEqual(diplomacy.MandatoryWarRing)&&
-            (Revision!=0UL||Diplomacy.MandatoryWarRing.Count!=0))
+        if(!Diplomacy.HasSameRingLifecycle(diplomacy)&&
+            (Revision!=0UL||Diplomacy.MandatoryWarRing.Count!=0||diplomacy.EliminatedCivilizations.Count!=0))
             throw new InvalidOperationException("An established mandatory war ring cannot be replaced by ordinary diplomacy.");
 
         return new WorldState(
@@ -318,6 +319,19 @@ public sealed partial class WorldState
             Population,
             Warfare,
             Workers, Transport, Treasury, CityResidences, EdgeTravels, Constructions, WorkerOrders, ProductiveInfrastructure, PurchasedDemography, HumanEfficiency);
+    }
+
+    // Trusted elimination is a separate transition from ordinary diplomacy.
+    // No roster, treasury, historical title or acquisition record is deleted.
+    // The caller must have established final elimination; an empty workforce
+    // alone is not an automatic extinction policy.
+    internal WorldState ApplyVerifiedCivilizationEliminations(IEnumerable<CivilizationId> eliminated)
+    {
+        var next=Diplomacy.AfterVerifiedEliminations(eliminated);
+        if(ReferenceEquals(next,Diplomacy))return this;
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,next,Economy,Population,Warfare,
+            Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
+            PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
     public WorldState WithEconomy(
@@ -1490,6 +1504,13 @@ public sealed partial class WorldState
 
         if(diplomacy.MandatoryWarRing.Count!=0&&!civilizationIds.SetEquals(diplomacy.MandatoryWarRing))
             throw new InvalidOperationException("Mandatory war ring must cover the complete founder roster.");
+
+        // Final elimination cannot coexist with a living worker or military
+        // unit. Destroyed independent units may remain as historical records.
+        if(diplomacy.EliminatedCivilizations.Count!=0&&
+            (workers.Workers.Any(w=>diplomacy.IsEliminated(w.Owner))||
+             warfare.Units.Any(u=>diplomacy.IsEliminated(u.Owner)&&(u.UnitType==0U||u.IsActiveSuefUnit))))
+            throw new InvalidOperationException("Eliminated civilization still owns living workers or military units.");
 
         foreach (var relation in
             diplomacy.Relations)
