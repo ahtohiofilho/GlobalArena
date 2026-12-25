@@ -408,6 +408,11 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             var hasher=new GlobalArena.Simulation.CanonicalWorldStateHasher();
             Assert.Equal(hasher.Compute(opening),hasher.Compute(exploration.Genesis));
             Assert.Equal(config.Roster.Civilizations.Count,opening.Diplomacy.Relations.Count);
+            // This is a real bound living founder, not an extinct identity.
+            Assert.Throws<InvalidOperationException>(()=>opening.ApplyVerifiedCivilizationEliminations(
+                new[]{config.Roster.Civilizations[0]}));
+            Assert.Empty(opening.Diplomacy.EliminatedCivilizations);
+            Assert.Equal(opening.Diplomacy.MandatoryWarRing.ToArray(),opening.Diplomacy.ActiveWarRing.ToArray());
             Assert.Equal(config.Roster.Civilizations.OrderBy(c=>c.Value).ToArray(),
                 opening.Diplomacy.MandatoryWarRing.OrderBy(c=>c.Value).ToArray());
             Assert.All(opening.Diplomacy.Relations,r=>Assert.True(opening.Diplomacy.IsMandatoryWar(r.First,r.Second)));

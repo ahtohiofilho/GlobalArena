@@ -745,7 +745,7 @@ public sealed partial class WorldState
             ArgumentNullException.ThrowIfNull(diplomacy);
             if(ReferenceEquals(Current.Diplomacy,diplomacy))return;
             var before=Current.Diplomacy;
-            if(!before.MandatoryWarRing.SequenceEqual(diplomacy.MandatoryWarRing))
+            if(!before.HasSameRingLifecycle(diplomacy))
                 throw new InvalidOperationException("Military declarations cannot replace the mandatory war ring.");
             if(before.Relations.Any(r=>diplomacy.GetRelation(r.First,r.Second)!=r.Relation &&
                     diplomacy.GetRelation(r.First,r.Second)!=BaselineDiplomacyRelationKind.Enemy) ||

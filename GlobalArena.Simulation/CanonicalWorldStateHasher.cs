@@ -95,6 +95,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint SuefMilitaryQualifiedPositionFormatVersion = 78U;
     // Opt-in envelope preserves every underlying historical schema decision.
     public const uint MandatoryWarRingFormatVersion = 79U;
+    public const uint MandatoryWarSuccessionFormatVersion = 80U;
 
     private static readonly byte[] Magic =
     {
@@ -233,7 +234,10 @@ public sealed class CanonicalWorldStateHasher
             Magic);
 
         bool hasRing=worldState.Diplomacy.MandatoryWarRing.Count!=0;
-        AppendUInt32(hash, hasRing?MandatoryWarRingFormatVersion:wireVersion);
+        bool hasEliminations=worldState.Diplomacy.EliminatedCivilizations.Count!=0;
+        uint publishedVersion=hasEliminations?MandatoryWarSuccessionFormatVersion:
+            hasRing?MandatoryWarRingFormatVersion:wireVersion;
+        AppendUInt32(hash,publishedVersion);
         if(hasRing)AppendUInt32(hash,wireVersion);
         AppendUInt32(hash, version);
 
@@ -1292,11 +1296,17 @@ public sealed class CanonicalWorldStateHasher
             AppendUInt32(hash,checked((uint)worldState.Diplomacy.MandatoryWarRing.Count));
             foreach(var member in worldState.Diplomacy.MandatoryWarRing)AppendUInt64(hash,member.Value);
         }
+        if(hasEliminations)
+        {
+            AppendUInt32(hash,95U);
+            AppendUInt32(hash,checked((uint)worldState.Diplomacy.EliminatedCivilizations.Count));
+            foreach(var member in worldState.Diplomacy.EliminatedCivilizations)AppendUInt64(hash,member.Value);
+        }
         var digest =
             hash.GetHashAndReset();
 
         return new WorldStateHash(
-            hasRing?MandatoryWarRingFormatVersion:wireVersion,
+            publishedVersion,
             Convert.ToHexString(
                 digest));
     }
