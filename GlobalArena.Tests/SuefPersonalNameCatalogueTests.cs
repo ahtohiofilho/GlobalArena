@@ -16,9 +16,9 @@ public sealed class SuefPersonalNameCatalogueTests
         foreach(var matrix in matrices)
         {
             bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian,exists);
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French,exists);
             if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian?1:0,
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French?1:0,
                 SuefPersonalNameCatalogue.Variants(matrix).Count);
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
@@ -42,6 +42,27 @@ public sealed class SuefPersonalNameCatalogueTests
         Assert.Contains("Mary",lexicon.Feminine);
         Assert.Contains("Smith",lexicon.FamilyNames);
         Assert.Equal(10_000,(lexicon.Masculine.Count+lexicon.Feminine.Count)*lexicon.FamilyNames.Count);
+    }
+
+    [Theory]
+    [InlineData(3,"José María","María Pilar","García")]
+    [InlineData(10,"Émile","Renée","Lefèvre")]
+    public void EuropeanPilotsPreserveTraditionalForms(int matrixId,string masculine,string feminine,string family)
+    {
+        var matrix=(SuefLinguisticMatrix)matrixId;
+        Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon));
+        Assert.Equal(50,lexicon!.Masculine.Count);
+        Assert.Equal(50,lexicon.Feminine.Count);
+        Assert.Equal(100,lexicon.FamilyNames.Count);
+        Assert.Equal(SuefPersonalNamePattern.GivenAndFamily,lexicon.Pattern);
+        Assert.Contains(masculine,lexicon.Masculine);
+        Assert.Contains(feminine,lexicon.Feminine);
+        Assert.Contains(family,lexicon.FamilyNames);
+        foreach(var pool in new[]{lexicon.Masculine,lexicon.Feminine,lexicon.FamilyNames})
+        {
+            Assert.Equal(pool.Count,pool.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(pool,s=>Assert.True(s.IsNormalized(NormalizationForm.FormC)));
+        }
     }
 
     [Fact]

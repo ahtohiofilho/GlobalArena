@@ -98,14 +98,30 @@ internal static class SuefPersonalNameCatalogue
         "Curated Betawi pilot for 1900–1949; Si Doel Anak Betawi (1932), traditional naming descriptions and early-1950s literary corroboration. Modernized spelling; not a historical frequency ranking.",
         SuefPersonalNamePattern.BetawiPersonalName);
 
+    private static readonly SuefPersonalNameLexicon Spanish=new(SuefLinguisticMatrix.Spanish,
+        Split("José|Antonio|Manuel|Francisco|Juan|Pedro|Luis|Ángel|Miguel|Jesús|Rafael|Vicente|Ramón|José María|José Luis|José Antonio|Joaquín|Fernando|Enrique|Andrés|Emilio|Julián|Félix|Julio|Santiago|Carlos|Tomás|Salvador|Mariano|Agustín|Domingo|Jaime|Alfonso|Juan José|Eduardo|Ricardo|Pablo|Felipe|Gregorio|Diego|Josep|Juan Antonio|José Manuel|Eugenio|Alejandro|Alberto|Lorenzo|Sebastián|Ignacio|Alfredo"),
+        Split("María|Carmen|Josefa|María Carmen|Dolores|Francisca|Antonia|Isabel|Pilar|Concepción|Teresa|Juana|Manuela|Rosa|Ana|María Pilar|Mercedes|Rosario|María Teresa|María Luisa|Encarnación|María Dolores|Julia|María Ángeles|Ángeles|Ana María|Ángela|Margarita|Amparo|Consuelo|Luisa|Emilia|María Josefa|Josefina|Victoria|Catalina|Vicenta|Aurora|María Jesús|Felisa|Milagros|Montserrat|Purificación|Esperanza|María Rosa|Asunción|Elena|Matilde|María Concepción|Trinidad"),
+        Split("García|Rodríguez|González|Fernández|López|Martínez|Sánchez|Pérez|Gómez|Martín|Jiménez|Hernández|Ruiz|Díaz|Moreno|Muñoz|Álvarez|Romero|Gutiérrez|Alonso|Torres|Navarro|Domínguez|Ramírez|Ramos|Vázquez|Gil|Serrano|Morales|Molina|Suárez|Castro|Blanco|Delgado|Ortega|Ortiz|Marín|Rubio|Medina|Núñez|Castillo|Cortés|Sanz|Iglesias|Santos|Garrido|Guerrero|Lozano|Flores|Cruz|Herrera|Cano|Méndez|Peña|León|Prieto|Cabrera|Márquez|Reyes|Gallego|Campos|Vidal|Calvo|Vega|Fuentes|Aguilar|Vargas|Carrasco|Caballero|Nieto|Díez|Rojas|Santana|Giménez|Benítez|Arias|Hidalgo|Montero|Santiago|Pascual|Durán|Mora|Herrero|Lorenzo|Ibáñez|Ferrer|Carmona|Soto|Vicente|Rivera|Silva|Román|Parra|Crespo|Mendoza|Velasco|Pastor|Bravo|Rivas|Moya"),
+        "INE residents born 1930–1939 surviving in Spain on 2025-01-01, top 50 per sex; first-surname frequency table at 2024-01-01, top 100. Orthography restored editorially; not a whole-period birth ranking.");
+
+    private static readonly SuefPersonalNameLexicon French=new(SuefLinguisticMatrix.French,
+        Split("Jean|André|Pierre|René|Marcel|Roger|Louis|Henri|Georges|Robert|Maurice|Paul|Joseph|Raymond|Albert|Lucien|Jacques|Charles|Émile|François|Fernand|Eugène|Léon|Gaston|Michel|Gilbert|Auguste|Bernard|Gabriel|Antoine|Jules|Yves|Guy|Alfred|Roland|Julien|Marius|Victor|Edmond|Camille|Édouard|Ernest|Claude|Armand|Alphonse|Francis|Aimé|Étienne|Gustave|Daniel"),
+        Split("Marie|Jeanne|Madeleine|Suzanne|Yvonne|Marcelle|Marguerite|Paulette|Renée|Denise|Andrée|Simone|Odette|Germaine|Lucienne|Georgette|Raymonde|Louise|Simonne|Jacqueline|Henriette|Hélène|Anne|Yvette|Geneviève|Marthe|Alice|Fernande|Thérèse|Juliette|Maria|Lucie|Gabrielle|Gisèle|Antoinette|Gilberte|Joséphine|Berthe|Solange|Émilienne|Jeannine|Irène|Élise|Françoise|Rose|Anna|Eugénie|Angèle|Cécile|Paule"),
+        Split("Martin|Bernard|Thomas|Petit|Robert|Richard|Dubois|Durand|Moreau|Laurent|Simon|Michel|Lefebvre|Leroy|David|Roux|Morel|Bertrand|Fournier|Girard|Fontaine|Lambert|Dupont|Bonnet|Rousseau|Vincent|Muller|Lefèvre|Faure|André|Mercier|Guérin|Boyer|Blanc|Garnier|Chevalier|François|Legrand|Gauthier|Perrin|Robin|Clément|Morin|Henry|Nicolas|Roussel|Gautier|Mathieu|Masson|Duval|Marchand|Denis|Lemaire|Dumont|Marie|Noël|Meyer|Dufour|Meunier|Blanchard|Brun|Rivière|Lucas|Joly|Giraud|Brunet|Gaillard|Barbier|Gérard|Arnaud|Renard|Roche|Schmitt|Roy|Leroux|Caron|Colin|Vidal|Picard|Roger|Fabre|Aubert|Lemoine|Renaud|Dumas|Payet|Olivier|Lacroix|Philippe|Pierre|Bourgeois|Benoît|Leclerc|Rey|Leclercq|Lecomte|Rolland|Guillaume|Jean|Dupuy"),
+        "INSEE 1920 birth first names, top 50 per sex; 1891–2000 family-name frequency inventory with four later-rising Spanish forms replaced by Rolland, Guillaume, Jean and Dupuy from Filae. Editorial accents; not an aggregate 1900–1949 ranking.");
+
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> MalayIndonesianVariants=Array.AsReadOnly(new[]{Betawi});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> SpanishVariants=Array.AsReadOnly(new[]{Spanish});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> FrenchVariants=Array.AsReadOnly(new[]{French});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
         SuefLinguisticMatrix.MalayIndonesian=>MalayIndonesianVariants,
+        SuefLinguisticMatrix.Spanish=>SpanishVariants,
+        SuefLinguisticMatrix.French=>FrenchVariants,
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 
