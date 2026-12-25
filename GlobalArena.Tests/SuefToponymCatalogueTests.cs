@@ -10,8 +10,9 @@ public sealed class SuefToponymCatalogueTests
     {
         Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
             SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
-            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Persian},
+            SuefLinguisticMatrix.MalayIndonesian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Thai,
+            SuefLinguisticMatrix.Persian,SuefLinguisticMatrix.Vietnamese},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -181,6 +182,31 @@ public sealed class SuefToponymCatalogueTests
             if(matrixId==5)Assert.All(pattern.Trailing,s=>Assert.StartsWith("al ",s));
             else Assert.All(pattern.Leading,s=>Assert.EndsWith(" e",s));
         }
+    }
+
+    [Theory]
+    [InlineData(8,"Bukit Biru","Ladang Harum","Cendana Tenang")]
+    [InlineData(16,"Ban Dam","Don Noi","Khlong Kwang")]
+    [InlineData(18,"Núi Chiêu","Đồng Hiển","Sen Vân")]
+    public void SoutheastAsianInventoriesUseIndependentPostposedElements(int matrixId,
+        string first,string second,string third)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var pattern=Assert.Single(selected!.Patterns);
+        Assert.Equal(SuefToponymJoin.Space,pattern.Join);
+        Assert.Equal(50,pattern.Leading.Count);
+        Assert.Equal(50,pattern.Trailing.Count);
+        Assert.Empty(pattern.Leading.Intersect(pattern.Trailing,StringComparer.OrdinalIgnoreCase));
+        var names=Names(selected).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.Contains(first,names);
+        Assert.Contains(second,names);
+        Assert.Contains(third,names);
+        Assert.All(names,n=>Assert.Equal(2,n.Split(' ').Length));
+        if(matrixId==18)
+            Assert.Contains(names,n=>n.Any(c=>!char.IsAscii(c)));
+        else
+            Assert.All(names,n=>Assert.All(n,c=>Assert.True(c==' '||char.IsAsciiLetter(c))));
     }
 
     [Fact]
