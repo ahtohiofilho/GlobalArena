@@ -1,0 +1,191 @@
+[CmdletBinding()]
+param([string]$Repo=(Get-Location).Path,[string]$WorkerConfig,[switch]$SelfTest)
+$ErrorActionPreference='Stop'
+$script:Launcher=$PSCommandPath
+$models=@('CurrentParent','BalancedMultiscale','RiftedMultiscale','ArcBelts','IslandChains','EllipticalMultiscale','GeologicalHistory')
+function Git-Checked([string]$Root,[string[]]$Arguments){
+    $output=& git -C $Root @Arguments
+    if($LASTEXITCODE -ne 0){throw "Git failed: $($Arguments -join ' ')"}
+    return $output
+}
+function Root-Path([string]$Path){
+    $root=Git-Checked (Resolve-Path -LiteralPath $Path).Path @('rev-parse','--show-toplevel')
+    return (Resolve-Path -LiteralPath $root).Path
+}
+function Seed-Text([string]$Value){
+    [UInt64]$n=0
+    if(-not [UInt64]::TryParse($Value,[System.Globalization.NumberStyles]::None,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$n)){throw 'Seed invalida (UInt64).'}
+    return $n.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Sync-World([string]$Root,[string]$Branch,[string]$Checkout){
+    if(-not $Branch){throw 'Escolha uma branch remota.'}
+    $null=Git-Checked $Root @('check-ref-format',"refs/heads/$Branch")
+    if(Test-Path -LiteralPath $Checkout){
+        if((Root-Path $Checkout) -ne (Resolve-Path -LiteralPath $Checkout).Path){throw 'Pasta de teste invalida.'}
+        if((Git-Checked $Checkout @('rev-parse','--path-format=absolute','--git-common-dir')) -ne (Git-Checked $Root @('rev-parse','--path-format=absolute','--git-common-dir'))){throw 'Outro repositorio.'}
+        if((Git-Checked $Checkout @('rev-parse','--abbrev-ref','HEAD')) -ne 'HEAD'){throw 'Worktree de teste nao esta detached.'}
+        if(@(Git-Checked $Checkout @('status','--porcelain','--untracked-files=normal')).Count -ne 0){throw "Alteracoes locais preservadas em $Checkout"}
+    }
+    $ref='refs/ga-manual-lab/selected'
+    Write-Host "Consultando origin/$Branch..."
+    $null=Git-Checked $Root @('fetch','--no-tags','--no-write-fetch-head','origin',('+refs/heads/'+$Branch+':'+$ref))
+    $sha=[string](Git-Checked $Root @('rev-parse','--verify',($ref+'^{commit}')))
+    if($sha -notmatch '^[0-9a-f]{40}$'){throw 'Commit invalido.'}
+    if(Test-Path -LiteralPath $Checkout){
+        if((Git-Checked $Checkout @('rev-parse','HEAD')) -ne $sha){$null=Git-Checked $Checkout @('switch','--detach',$sha)}
+    }else{$null=Git-Checked $Root @('worktree','add','--detach',$Checkout,$sha)}
+    if((Git-Checked $Checkout @('rev-parse','HEAD')) -ne $sha){throw 'Checkout incorreto.'}
+    Write-Host "SINCRONIZADO: origin/$Branch @ $sha"
+    Write-Host "Worktree: $Checkout"
+    return $sha
+}
+function Q([string]$Path){if($Path.Contains('"') -or $Path.EndsWith('\')){throw 'Caminho invalido.'};return '"'+$Path+'"'}
+function Open-World($c,[string]$checkout,[string]$sha){
+    $seed=Seed-Text ([string]$c.Seed)
+    $project=Join-Path $checkout 'tools/GlobalArena.Godot'
+    $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
+    $scene=switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}
+    if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
+    $godot=(Resolve-Path -LiteralPath $c.Godot).Path
+    if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
+    Get-ChildItem Env: | Where-Object {$_.Name -like 'GA_SUEF_*' -or $_.Name -like 'GA_NEXT_*' -or $_.Name -like 'GA_FOUNDATION_GODOT_*'} | ForEach-Object {Remove-Item -LiteralPath ('Env:'+$_.Name)}
+    Write-Host "Build $sha"
+    & dotnet build $csproj -c Debug
+    if($LASTEXITCODE -ne 0){throw 'Build falhou.'}
+    Write-Host 'Importando recursos...'
+    $p=Start-Process -FilePath $godot -ArgumentList @('--headless','--editor','--path',(Q $project),'--import','--quit','--rendering-method','gl_compatibility','--audio-driver','Dummy') -WorkingDirectory $project -Wait -PassThru
+    if($p.ExitCode -ne 0){throw 'Importacao falhou.'}
+    $env:GA_SUEF_MILITARY_SEED=$seed
+    if($scene -eq 'SuefRecomposedCivilian'){
+        if($models -notcontains [string]$c.Model){throw 'Modelo invalido.'}
+        $env:GA_SUEF_MORPHOLOGY_MODEL=[string]$c.Model
+        $env:GA_SUEF_NAMING_G12='1'
+        if($c.Mode -eq 'Civil G96/G12'){$env:GA_SUEF_NAMING_G96='1'}
+        $env:GA_SUEF_CALIBRATED_SHORELINE='1';$env:GA_SUEF_CONSERVED_LAKES='1'
+    }else{
+        $env:GA_SUEF_CONTINUOUS_GEOGRAPHY='1';$env:GA_SUEF_DIFFERENTIATED_CARGO='1';$env:GA_SUEF_GEOGRAPHY_COMPARISON='DenseMicroReliefSparseRivers'
+    }
+    Write-Host "ABRINDO: $($c.Mode) | seed=$seed | commit=$sha"
+    Write-Host "Log Godot: $($c.GameLog)"
+    $p=Start-Process -FilePath $godot -ArgumentList @('--path',(Q $project),'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',(Q $c.GameLog),"res://Scenes/$scene.tscn") -WorkingDirectory $project -PassThru
+    Write-Host "Jogo iniciado (PID $($p.Id)). Feche-o para trocar a branch ou seed."
+    $p.WaitForExit()
+    if($p.ExitCode -ne 0){throw "Godot encerrou: $($p.ExitCode)"}
+}
+if($WorkerConfig){
+    try{
+        $c=Get-Content -LiteralPath $WorkerConfig -Raw | ConvertFrom-Json
+        $root=Root-Path $c.Repo
+        $h=[System.Security.Cryptography.SHA256]::Create()
+        try{$id=[BitConverter]::ToString($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToUpperInvariant()))).Replace('-','').Substring(0,12)}finally{$h.Dispose()}
+        $checkout=Join-Path (Split-Path -Parent $root) ".ga-manual-$id"
+        $lock=[IO.File]::Open("$checkout.lock",[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+        try{$sha=Sync-World $root $c.Branch $checkout;if($c.OpenGame){Open-World $c $checkout $sha}}finally{$lock.Dispose()}
+        exit 0
+    }catch{Write-Error $_ -ErrorAction Continue;exit 1}
+}
+if($SelfTest){
+    $tmp=Join-Path ([IO.Path]::GetTempPath()) ('ga-manual-'+[Guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $tmp
+    try{
+        $remote=Join-Path $tmp 'remote';$local=Join-Path $tmp 'local';$test=Join-Path $tmp 'test'
+        $null=New-Item -ItemType Directory -Path $remote
+        $null=Git-Checked $remote @('init','-b','main')
+        $null=Git-Checked $remote @('config','user.name','GA Test')
+        $null=Git-Checked $remote @('config','user.email','ga@example.invalid')
+        Set-Content -LiteralPath (Join-Path $remote 'world.txt') -Value 'one'
+        $null=Git-Checked $remote @('add','world.txt');$null=Git-Checked $remote @('commit','-m','one')
+        $null=Git-Checked $tmp @('clone',$remote,$local)
+        $original=Git-Checked $local @('rev-parse','HEAD')
+        if((Sync-World $local 'main' $test) -ne $original){throw 'Initial sync mismatch.'}
+        Set-Content -LiteralPath (Join-Path $remote 'world.txt') -Value 'two'
+        $null=Git-Checked $remote @('commit','-am','two')
+        if((Sync-World $local 'main' $test) -ne (Git-Checked $remote @('rev-parse','HEAD')) -or (Git-Checked $local @('rev-parse','HEAD')) -ne $original){throw 'Update or primary preservation failed.'}
+        Set-Content -LiteralPath (Join-Path $test 'world.txt') -Value 'local edit'
+        $blocked=$false;try{$null=Sync-World $local 'main' $test}catch{$blocked=$_.Exception.Message -like '*Alteracoes locais*'}
+        if(-not $blocked -or (Get-Content -LiteralPath (Join-Path $test 'world.txt')) -ne 'local edit'){throw 'Dirty worktree not protected.'}
+        if((Seed-Text '18446744073709551615') -ne '18446744073709551615'){throw 'Seed precision lost.'}
+        $blocked=$false;try{$null=Seed-Text '18446744073709551616'}catch{$blocked=$true}
+        if(-not $blocked){throw 'Invalid seed accepted.'}
+        Write-Host 'GA_MANUAL_LAB_SELFTEST_PASS sync=true dirty=true primary=true seed=true'
+    }finally{Remove-Item -LiteralPath $tmp -Recurse -Force}
+    return
+}
+if($env:OS -ne 'Windows_NT'){throw 'A interface requer Windows.'}
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$form=New-Object System.Windows.Forms.Form
+$form.Text='Global Arena | Laboratorio manual'
+$form.Size=New-Object System.Drawing.Size(880,640)
+$form.MinimumSize=$form.Size
+$form.StartPosition='CenterScreen'
+function Label-At([string]$Text,[int]$Y){$x=New-Object System.Windows.Forms.Label;$x.Text=$Text;$x.SetBounds(16,($Y+4),136,24);$form.Controls.Add($x)}
+function Text-At([string]$Value,[int]$Y,[int]$Width=580){$x=New-Object System.Windows.Forms.TextBox;$x.Text=$Value;$x.SetBounds(155,$Y,$Width,26);$form.Controls.Add($x);return $x}
+function Choice-At([string[]]$Values,[int]$Y,[bool]$Editable=$false){
+    $x=New-Object System.Windows.Forms.ComboBox;$x.DropDownStyle=if($Editable){'DropDown'}else{'DropDownList'}
+    $x.SetBounds(155,$Y,580,26);foreach($v in $Values){$null=$x.Items.Add($v)};$x.SelectedIndex=0;$form.Controls.Add($x);return $x
+}
+function Button-At([string]$Text,[int]$X,[int]$Y,[int]$Width){$b=New-Object System.Windows.Forms.Button;$b.Text=$Text;$b.SetBounds($X,$Y,$Width,30);$form.Controls.Add($b);return $b}
+Label-At 'Repositorio Git' 16
+$repoBox=Text-At $Repo 16
+$pickRepo=Button-At 'Pasta...' 742 13 100
+Label-At 'Branch (origin)' 56
+$branchBox=Choice-At @('rec/suef-names07-closeout','rec/suef-mil-ui01-context-map') 56 $true
+$refresh=Button-At 'Atualizar' 742 53 100
+Label-At 'Seed' 96
+$seedBox=Text-At '104729' 96 300
+$random=Button-At 'Aleatoria' 465 93 120
+Label-At 'Ambiente' 136
+$modeBox=Choice-At @('Civil G96/G12','Civil G48/G12','Militar nativo G48') 136
+Label-At 'Morfologia civil' 176
+$modelBox=Choice-At $models 176
+Label-At 'Godot .NET' 216
+$godotBox=Text-At 'C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe' 216
+$pickGodot=Button-At 'Arquivo...' 742 213 100
+$sync=Button-At 'Sincronizar' 155 256 145
+$open=Button-At 'Sincronizar e abrir' 312 256 210
+$state=New-Object System.Windows.Forms.Label;$state.Text='Pronto. Nenhum teste automatico.';$state.SetBounds(16,296,826,24);$form.Controls.Add($state)
+$log=New-Object System.Windows.Forms.TextBox;$log.Multiline=$true;$log.ReadOnly=$true;$log.ScrollBars='Both';$log.WordWrap=$false;$log.SetBounds(16,326,826,252);$log.Anchor='Top, Bottom, Left, Right';$form.Controls.Add($log)
+$script:job=$null;$script:outPath='';$script:errPath=''
+$inputs=@($repoBox,$pickRepo,$branchBox,$refresh,$seedBox,$random,$modeBox,$modelBox,$godotBox,$pickGodot,$sync,$open)
+function Busy([bool]$v){foreach($x in $inputs){$x.Enabled=-not $v};if(-not $v){$modelBox.Enabled=$modeBox.Text -ne 'Militar nativo G48'}}
+function Report-Error($e){$state.Text='Erro. Consulte o registro.';$log.AppendText([Environment]::NewLine+[string]$e)}
+$pickRepo.Add_Click({$d=New-Object System.Windows.Forms.FolderBrowserDialog;try{if($d.ShowDialog() -eq 'OK'){$repoBox.Text=$d.SelectedPath}}finally{$d.Dispose()}})
+$pickGodot.Add_Click({$d=New-Object System.Windows.Forms.OpenFileDialog;$d.Filter='Godot (*.exe)|*.exe';try{if($d.ShowDialog() -eq 'OK'){$godotBox.Text=$d.FileName}}finally{$d.Dispose()}})
+$random.Add_Click({$seedBox.Text=[string](Get-Random -Minimum 1 -Maximum 2147483647)})
+$modeBox.Add_SelectedIndexChanged({$modelBox.Enabled=$modeBox.Text -ne 'Militar nativo G48'})
+$refresh.Add_Click({
+    try{
+        $root=Root-Path $repoBox.Text;$selected=$branchBox.Text
+        $heads=@(Git-Checked $root @('ls-remote','--heads','origin') | ForEach-Object {if($_ -match '^[0-9a-f]{40}\s+refs/heads/(.+)$'){$Matches[1]}} | Sort-Object)
+        $branchBox.Items.Clear();foreach($v in $heads){$null=$branchBox.Items.Add($v)};$branchBox.Text=$selected;$state.Text="$($heads.Count) branches remotas."
+    }catch{Report-Error $_}
+})
+function Start-Action([bool]$OpenGame){
+    try{
+        if($script:job -and -not $script:job.HasExited){throw 'Sessao em andamento.'}
+        $root=Root-Path $repoBox.Text;$seed=Seed-Text $seedBox.Text
+        $folder=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'GlobalArena/ManualLab/Logs'
+        $null=New-Item -ItemType Directory -Path $folder -Force
+        $id=[DateTime]::Now.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
+        $cfg=Join-Path $folder "$id.json";$script:outPath=Join-Path $folder "$id.log";$script:errPath=Join-Path $folder "$id.err.log"
+        @{Repo=$root;Branch=$branchBox.Text;Seed=$seed;Mode=$modeBox.Text;Model=$modelBox.Text;Godot=$godotBox.Text;OpenGame=$OpenGame;GameLog=(Join-Path $folder "$id.godot.log")} | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding UTF8
+        $shell=(Get-Process -Id $PID).Path
+        $script:job=Start-Process -FilePath $shell -ArgumentList @('-NoProfile','-File',(Q $script:Launcher),'-WorkerConfig',(Q $cfg)) -WindowStyle Hidden -RedirectStandardOutput $script:outPath -RedirectStandardError $script:errPath -PassThru
+        Busy $true;$log.Text="Registro: $script:outPath";$state.Text='Operacao em curso; acompanhe o registro.';$timer.Start()
+    }catch{Report-Error $_;Busy $false}
+}
+$sync.Add_Click({Start-Action $false});$open.Add_Click({Start-Action $true})
+$timer=New-Object System.Windows.Forms.Timer;$timer.Interval=750
+$timer.Add_Tick({
+    try{
+        $a=if(Test-Path -LiteralPath $script:outPath){Get-Content -LiteralPath $script:outPath -Raw}else{''}
+        $b=if(Test-Path -LiteralPath $script:errPath){Get-Content -LiteralPath $script:errPath -Raw}else{''}
+        $s="Registro: $script:outPath"+[Environment]::NewLine+$a+[Environment]::NewLine+$b
+        if($log.Text -ne $s){$log.Text=$s;$log.SelectionStart=$log.TextLength;$log.ScrollToCaret()}
+    }catch{}
+    if($script:job.HasExited){$timer.Stop();$state.Text=if($script:job.ExitCode -eq 0){'Concluido. Pronto para outra sessao.'}else{'Falhou. Consulte o registro.'};Busy $false}
+})
+$form.Add_FormClosing({param($sender,$e) if($script:job -and -not $script:job.HasExited){$e.Cancel=$true;$state.Text='Feche o jogo ou aguarde a operacao atual.'}})
+try{[void]$form.ShowDialog()}finally{$timer.Dispose();$form.Dispose()}

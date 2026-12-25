@@ -1,0 +1,22 @@
+name: GA Manual Lab launcher
+on:
+  pull_request:
+    paths:
+      - 'tools/GlobalArena.Godot/Launchers/GA-Manual-Lab.ps1'
+      - '.github/workflows/ga-manual-lab.yml'
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and exercise isolated Git synchronization
+        shell: powershell
+        run: |
+          $path = (Resolve-Path 'tools/GlobalArena.Godot/Launchers/GA-Manual-Lab.ps1').Path
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          & $path -SelfTest
