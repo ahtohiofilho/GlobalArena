@@ -38,6 +38,28 @@ public sealed class SuefProvinceGroundOverlayTests
     }
 
     [Fact]
+    public void SharedPhysicalCrossingIsNotDuplicatedBySeveralShortcutWitnesses()
+    {
+        var provinces=new Dictionary<ulong,ulong>{{1,1},{2,1},{3,1},{4,2},{5,2},{6,2}};
+        var links=new[]{Link(1,1,3,1,1),Link(2,2,3,1,1),Link(3,3,4,1,1),
+            Link(4,4,5,1,1),Link(5,4,6,1,1)};
+        var graph=new SuefProvinceGroundOverlay(provinces,links,new[]{1UL,2UL,5UL,6UL});
+        var a=graph.FindOverlay(1,new[]{5UL})[5]!;
+        var b=graph.FindOverlay(2,new[]{6UL})[6]!;
+        Audit(1,5,a,links);Audit(2,6,b,links);
+        var physicalLoad=new Dictionary<StrategicEdgeId,ulong>();
+        foreach(var route in new[]{a,b})
+            foreach(var link in route.Links)
+            {
+                var resource=link.GroundEdge!.Value;
+                physicalLoad[resource]=checked(physicalLoad.GetValueOrDefault(resource)+600_000UL);
+            }
+        Assert.Equal(1_200_000UL,physicalLoad[new StrategicEdgeId(3UL)]);
+        Assert.Equal(links[2],Assert.Single(a.Links,l=>l.GroundEdge==new StrategicEdgeId(3UL)));
+        Assert.Equal(links[2],Assert.Single(b.Links,l=>l.GroundEdge==new StrategicEdgeId(3UL)));
+    }
+
+    [Fact]
     public void WideDirectedSumsDoNotBecomeArtificiallyUnreachable()
     {
         var provinces=new Dictionary<ulong,ulong>{{1,1},{2,1},{3,2}};
@@ -116,7 +138,8 @@ public sealed class SuefProvinceGroundOverlayTests
                 Assert.Equal(route?.Cost,warm[source][id]?.Cost);
                 if(oracle is null){unreachable++;continue;}
                 reachable++;
-                Assert.Equal((UInt128)oracle.CostHalfMicro,route!.Cost);
+                Assert.Equal(route!.Links.ToArray(),warm[source][id]!.Links.ToArray());
+                Assert.Equal((UInt128)oracle.CostHalfMicro,route.Cost);
                 Audit(source,id,route,links);
             }
         }
