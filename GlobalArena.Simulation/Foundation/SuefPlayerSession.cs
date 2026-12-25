@@ -13,6 +13,8 @@ internal sealed record SuefPlayerTile(PhysicalTacticalTileId Tile,SuefTerrainKin
     // Null means not locally assessed in this projection, never a negative
     // geological claim. Empty means assessed with no supported occurrence.
     internal IReadOnlyList<SuefPlayerMineral>? LocalMinerals { get; init; }
+    // Name only, not the founding civilization or linguistic matrix.
+    internal string? ProvinceName {get;init;}
 }
 internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTacticalTileId Tile,
     PhysicalWorkerActivity Activity,PhysicalWorkerOccupation? Occupation,CommodityId Commodity,
@@ -20,6 +22,7 @@ internal sealed record SuefPlayerWorker(PhysicalWorkerId Worker,PhysicalTactical
 {
     // Own accepted efficiency only; absent for the historical opt-out.
     internal BigInteger? HumanEfficiencyMicro { get; init; }
+    internal string? DisplayName {get;init;}
 }
 internal sealed record SuefPlayerProductionChoice(PhysicalWorkerOccupation Occupation,CommodityId Commodity,string Name);
 internal sealed record SuefPlayerElectricalSite(SuefNaturalEnergySite Natural,IReadOnlyList<SuefHydroelectricSite> KnownRivers);

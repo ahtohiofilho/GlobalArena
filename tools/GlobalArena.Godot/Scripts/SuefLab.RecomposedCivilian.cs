@@ -39,6 +39,9 @@ public partial class SuefLab
             throw new ArgumentException("Select a named morphology.");
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,true,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
+        // Explicit G12 naming preview, without changing legacy world recipes.
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
+            config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
         bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
         bool conservedLakes=System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1";
@@ -244,7 +247,7 @@ public partial class SuefLab
         _workers.Clear();
         foreach(var w in _state.Workers)
         {
-            _workers.AddItem($"Worker {w.Worker.Value}");
+            _workers.AddItem(w.DisplayName??$"Worker {w.Worker.Value}");
             if(w.Worker==_selected)_workers.Select(_workers.ItemCount-1);
         }
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
@@ -258,7 +261,11 @@ public partial class SuefLab
     private void RefreshRecomposedSelection()
     {
         var w=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
-        _unitReadout.Text=w is null?"Select a worker.":$"{w.Activity} | {ItemReading(w.Commodity)}\nTile {w.Tile.FineStrategicCellId.Value}";
+        var workerTile=w is null?null:_state.Tiles.FirstOrDefault(t=>t.Tile==w.Tile);
+        _unitReadout.Text=w is null?"Select a worker.":
+            $"{w.Activity} | {ItemReading(w.Commodity)}\n"+
+            (workerTile?.ProvinceName is { } province?$"{province}\n":"")+
+            $"Tile {w.Tile.FineStrategicCellId.Value}";
         _civilianChoices=w is null||HasRecomposedDraft?Array.Empty<SuefTileConversionNomination>():_civilian.ConversionChoices(w.Worker);
         _civilianProducts.Clear();
         foreach(var choice in _civilianChoices)_civilianProducts.AddItem($"{choice.Occupation} | {ItemReading(choice.Commodity)}");
@@ -274,7 +281,9 @@ public partial class SuefLab
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
             _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
                 $"{RecomputedBuildName(b.Site)} | {(b.Site.ProjectId.HasValue?"Assign work":FormatMicro(b.MoneyMicro))}":"None";
-        _terrainReadout.Text=(tile is null?"":$"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
+        _terrainReadout.Text=(tile is null?"":
+            (tile.State.ProvinceName is { } name?$"{name}\n":"")+
+            $"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
             $"Pending: {draft}\nOwn active / funded projects: {_state.OwnGroundProjects.Count+_state.OwnProductiveProjects.Count}\nE publishes; X cancels.";
     }
     private void ToggleRecomposedReview()
@@ -338,6 +347,30 @@ public partial class SuefLab
             if(_player is not null||_map.FaultReview is not null||_map.GeographyReview||
                 _map.Tiles.Count==0||_map.Tiles.Any(t=>t.ReliefBanks.Count==0)||ReliefPresentation().Tiles.Count==0)
                 throw new InvalidOperationException("Require actual scoped civilian scene.");
+            for(int i=0;i<_state.Workers.Count;i++)
+                if(string.IsNullOrWhiteSpace(_state.Workers[i].DisplayName)||
+                    _workers.GetItemText(i)!=_state.Workers[i].DisplayName)
+                    throw new InvalidOperationException("Scoped worker name was not presented.");
+            if(_map.Regional==new GoldbergParameters(12,0))
+            {
+                var selectedWorker=_state.Workers.Single(w=>w.Worker==_selected);
+                var namedTile=_state.Tiles.Single(t=>t.Tile==selectedWorker.Tile);
+                if(string.IsNullOrWhiteSpace(namedTile.ProvinceName)||
+                    !_unitReadout.Text.Contains(namedTile.ProvinceName))
+                    throw new InvalidOperationException("Selected worker province name was not presented.");
+                var previousSelection=_selectedTile;
+                _selectedTile=namedTile.Tile;RefreshRecomposedSelection();
+                if(!_terrainReadout.Text.Contains(namedTile.ProvinceName))
+                    throw new InvalidOperationException("Selected terrain province name was not presented.");
+                _selectedTile=previousSelection;RefreshRecomposedSelection();
+                GD.Print("GA_SUEF_NAMING_G12_PASS scoped=true worker=true province=true");
+            }
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_SMOKE")=="1")
+            {
+                if(_map.Regional!=new GoldbergParameters(12,0)||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                    throw new InvalidOperationException("Naming smoke requires unchanged accepted G12 opening.");
+                GetTree().Quit(0);return;
+            }
             var cameraFocus=_navigation.Center(NorthAxis);
             float cameraZoom=_tacticalZoom;
             if(!_playerRelief!.Perspective)throw new InvalidOperationException("Strategic perspective must be the civilian default.");
