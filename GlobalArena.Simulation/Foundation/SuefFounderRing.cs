@@ -1,3 +1,6 @@
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
 namespace GlobalArena.Simulation.Foundation;
 
 // Detached deterministic circular ordering. Indices refer to the actual
@@ -5,6 +8,28 @@ namespace GlobalArena.Simulation.Foundation;
 // is created here. The metric must be finite, positive and symmetric.
 internal static class SuefFounderRing
 {
+    // Compose from actual founder tiles, never color, region centroids or
+    // a transient logistics quote. This uses the calibrated geodesic metric.
+    internal static BaselineDiplomacyRuntimeState OpeningDiplomacy(StrategicSphericalGeometry geometry,
+        PhysicalWorkerRuntimeState founders,CivilizationRuntimeState roster)
+    {
+        var workers=founders.Workers.OrderBy(w=>w.Owner.Value).ToArray();
+        if(!founders.IsInitialized||!founders.HasAuthoritativeTacticalLocations||
+            workers.Length==0||!workers.Select(w=>w.Owner).SequenceEqual(roster.Civilizations)||
+            workers.Select(w=>w.TacticalTileId).Distinct().Count()!=workers.Length)
+            throw new ArgumentException("Require exactly one distinct physical founder per civilization.");
+        var points=workers.Select(w=>geometry.GetCell(w.TacticalTileId!.Value.FineStrategicCellId).Center).ToArray();
+        var distance=new int[points.Length,points.Length];
+        for(int i=0;i<points.Length;i++)
+            for(int j=i+1;j<points.Length;j++)
+            {
+                var a=points[i];var b=points[j];
+                double degrees=Math.Acos(Math.Clamp(a.X*b.X+a.Y*b.Y+a.Z*b.Z,-1d,1d))*180/Math.PI;
+                distance[i,j]=distance[j,i]=Math.Max(1,(int)Math.Round(degrees*1000,MidpointRounding.AwayFromZero));
+            }
+        return BaselineDiplomacyRuntimeState.CreateMandatoryWarRing(Order(distance).Select(i=>workers[i].Owner));
+    }
+
     internal static int[] Order(int[,] distance,bool refine=true)
     {
         int n=distance.GetLength(0);
