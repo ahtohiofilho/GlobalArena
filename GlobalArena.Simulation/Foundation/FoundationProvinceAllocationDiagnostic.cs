@@ -12,6 +12,7 @@ internal sealed class FoundationProvinceAllocationDiagnostic
     private readonly IReadOnlyDictionary<StrategicCellId,StrategicCellId> _regions;
     internal bool PreserveShortCrossProvince {get;}
     internal bool PooledPrices {get;}
+    internal bool JointSources {get;}
     internal FoundationProvincePriceDiagnostic? PricePools {get;private set;}
     internal FoundationProvincePriceDiagnostic BeginPools(FoundationPhysicalCommodityMarketInputs market,
         IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings)
@@ -27,10 +28,11 @@ internal sealed class FoundationProvinceAllocationDiagnostic
     internal long SecondPassBuyers {get;private set;}
     internal long SecondPassCalls {get;private set;}
     internal FoundationProvinceAllocationDiagnostic(
-        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,bool preserveShortCrossProvince,bool pooledPrices=false)
+        IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,bool preserveShortCrossProvince,bool pooledPrices=false,bool jointSources=false)
     {
         _regions=regions.ToDictionary(p=>p.Key,p=>p.Value);
-        PreserveShortCrossProvince=preserveShortCrossProvince;PooledPrices=pooledPrices;
+        PreserveShortCrossProvince=preserveShortCrossProvince;PooledPrices=pooledPrices;JointSources=jointSources;
+        if(jointSources&&!pooledPrices)throw new ArgumentException("Joint source planning requires common-price pools.");
         if(pooledPrices&&preserveShortCrossProvince)
             throw new ArgumentException("Pooled price mode uses actual physical destinations, not separate price pools for short imports.");
     }
