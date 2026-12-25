@@ -16,9 +16,9 @@ public sealed class SuefPersonalNameCatalogueTests
         foreach(var matrix in matrices)
         {
             bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix==SuefLinguisticMatrix.English,exists);
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian,exists);
             if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix==SuefLinguisticMatrix.English?1:matrix==SuefLinguisticMatrix.MalayIndonesian?2:0,
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian?1:0,
                 SuefPersonalNameCatalogue.Variants(matrix).Count);
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
@@ -45,35 +45,28 @@ public sealed class SuefPersonalNameCatalogueTests
     }
 
     [Fact]
-    public void MalayIndonesianVariantsShareOneMatrixWithoutInventedFamilyNames()
+    public void MalayIndonesianUsesOnlyBetawiReferenceWithoutInventedFamilyNames()
     {
-        var variants=SuefPersonalNameCatalogue.Variants(SuefLinguisticMatrix.MalayIndonesian);
-        Assert.Equal(2,variants.Count);
-        var malay=variants.Single(v=>v.Pattern==SuefPersonalNamePattern.MalayPatronymic);
-        var javanese=variants.Single(v=>v.Pattern==SuefPersonalNamePattern.JavaneseMononym);
-        Assert.Equal(30,malay.Masculine.Count);
-        Assert.Equal(30,malay.Feminine.Count);
-        Assert.Equal(25,javanese.Masculine.Count);
-        Assert.Equal(25,javanese.Feminine.Count);
-        foreach(var variant in variants)
-        {
-            Assert.Equal(SuefLinguisticMatrix.MalayIndonesian,variant.Matrix);
-            Assert.Empty(variant.FamilyNames);
-            foreach(var pool in new[]{variant.Masculine,variant.Feminine})
-            {
-                Assert.Equal(pool.Count,pool.Distinct(StringComparer.OrdinalIgnoreCase).Count());
-                Assert.All(pool,s=>Assert.True(s.IsNormalized(NormalizationForm.FormC)));
-            }
-        }
-        Assert.Contains("Abdul Rahman",malay.Masculine);
-        Assert.Contains("Siti Fatimah",malay.Feminine);
-        Assert.Contains("Sukarno",javanese.Masculine);
-        Assert.Contains("Kartini",javanese.Feminine);
-        Assert.False(SuefPersonalNameCatalogue.TryGet(SuefLinguisticMatrix.MalayIndonesian,out _));
-        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(malay.Matrix,malay.Masculine,
-            malay.Feminine,new[]{"Smith"},"invalid surname",malay.Pattern));
+        var matrix=SuefLinguisticMatrix.MalayIndonesian;
+        var betawi=Assert.Single(SuefPersonalNameCatalogue.Variants(matrix));
+        Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var selected));
+        Assert.Same(betawi,selected);
+        Assert.Equal(matrix,betawi.Matrix);
+        Assert.Equal(SuefPersonalNamePattern.BetawiPersonalName,betawi.Pattern);
+        Assert.Equal(25,betawi.Masculine.Count);
+        Assert.Equal(25,betawi.Feminine.Count);
+        Assert.Empty(betawi.FamilyNames);
+        Assert.Contains("Abdul Hamid",betawi.Masculine);
+        Assert.Contains("Mamat",betawi.Masculine);
+        Assert.Contains("Amne",betawi.Feminine);
+        Assert.Contains("Siti Zulaikha",betawi.Feminine);
+        Assert.DoesNotContain("Sukarno",betawi.Masculine);
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,betawi.Masculine,
+            betawi.Feminine,new[]{"Smith"},"invalid surname",betawi.Pattern));
         Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(SuefLinguisticMatrix.English,
-            malay.Masculine,malay.Feminine,Array.Empty<string>(),"invalid matrix",malay.Pattern));
+            betawi.Masculine,betawi.Feminine,Array.Empty<string>(),"invalid matrix",betawi.Pattern));
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,betawi.Masculine,
+            betawi.Feminine,Array.Empty<string>(),"retired pattern",(SuefPersonalNamePattern)2));
     }
 
     [Fact]
