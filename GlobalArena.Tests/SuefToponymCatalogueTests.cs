@@ -6,19 +6,16 @@ namespace GlobalArena.Tests;
 public sealed class SuefToponymCatalogueTests
 {
     [Fact]
-    public void PilotMatricesHaveDistinctCompleteComposableForms()
+    public void AllCanonicalMatricesHaveDistinctCompleteComposableForms()
     {
-        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
-            SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
-            SuefLinguisticMatrix.MalayIndonesian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
-            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Thai,
-            SuefLinguisticMatrix.Persian,SuefLinguisticMatrix.Vietnamese},
+        Assert.Equal(20,SuefToponymCatalogue.CompletedMatrices.Count);
+        Assert.Equal(SuefPersonalNameCatalogue.Matrices.ToArray(),
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
             bool complete=SuefToponymCatalogue.CompletedMatrices.Contains(matrix);
             Assert.Equal(complete,SuefToponymCatalogue.TryGet(matrix,out var lexicon));
-            if(!complete){Assert.Null(lexicon);continue;}
+            Assert.True(complete);
             Assert.Equal(matrix,lexicon!.Matrix);
             Assert.False(string.IsNullOrWhiteSpace(lexicon.EditorialNote));
             var names=Names(lexicon).ToArray();
@@ -207,6 +204,52 @@ public sealed class SuefToponymCatalogueTests
             Assert.Contains(names,n=>n.Any(c=>!char.IsAscii(c)));
         else
             Assert.All(names,n=>Assert.All(n,c=>Assert.True(c==' '||char.IsAsciiLetter(c))));
+    }
+
+    [Theory]
+    [InlineData(19,"Anmol Pind","Buland Baoli","Nayab Nim","Sundar Kabootar")]
+    [InlineData(20,"Shonar Gram","Holud Pukur","Brishtibheja Ashwattha","Anondomoy Shalik")]
+    public void SouthAsianInventoriesUseIndependentPreposedModifiers(int matrixId,
+        string first,string second,string third,string fourth)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var pattern=Assert.Single(selected!.Patterns);
+        Assert.Equal(SuefToponymJoin.Space,pattern.Join);
+        Assert.Equal(50,pattern.Leading.Count);
+        Assert.Equal(50,pattern.Trailing.Count);
+        Assert.Empty(pattern.Leading.Intersect(pattern.Trailing,StringComparer.OrdinalIgnoreCase));
+        var names=Names(selected).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        foreach(string sample in new[]{first,second,third,fourth})
+            Assert.Contains(sample,names);
+        Assert.All(names,n=>{
+            Assert.Equal(2,n.Split(' ').Length);
+            Assert.All(n,c=>Assert.True(c==' '||char.IsAsciiLetter(c)));
+        });
+    }
+
+    [Fact]
+    public void CompletePlanetaryInventoryHasExpectedCapacityAndNaturalOverlaps()
+    {
+        var global=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        int total=0;
+        foreach(var matrix in SuefToponymCatalogue.CompletedMatrices)
+        {
+            Assert.True(SuefToponymCatalogue.TryGet(matrix,out var lexicon));
+            foreach(string name in Names(lexicon!))
+            {
+                total++;
+                global[name]=global.GetValueOrDefault(name)+1;
+            }
+        }
+        Assert.Equal(50300,total);
+        Assert.Equal(50293,global.Count);
+        var overlaps=global.Where(p=>p.Value>1).ToArray();
+        Assert.Equal(7,overlaps.Length);
+        Assert.All(overlaps,p=>Assert.Equal(2,p.Value));
+        foreach(string name in new[]{"Lindenmoor","Lindenberg","Lindenburg","Lindenhof","Lindenland","Bigang","Akada"})
+            Assert.Equal(2,global[name]);
+        Assert.False(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)21,out _));
     }
 
     [Fact]
