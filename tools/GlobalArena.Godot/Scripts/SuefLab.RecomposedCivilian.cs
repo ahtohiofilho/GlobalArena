@@ -405,7 +405,7 @@ public partial class SuefLab
                         {
                             if(Math.Max(tile.RelativeElevationRaw!.Value,Math.Max(bank.RelativeHeight.At(q),bank.RelativeHeight.At(q+1)))<=0L)continue;
                             var face=SuefGeometricTerrain.Face(tile.Center,physicalVertices[bank.From],physicalVertices[bank.To],
-                                tile.RelativeElevationRaw.Value,bank.RelativeHeight,q);
+                                tile.RelativeElevationRaw!.Value,bank.RelativeHeight,q);
                             sum+=SuefExposedShoreMaterial.Coverage(face.Gradient);count++;
                         }
                     if(count>0)marineSamples.Add((tile,sum/count));
