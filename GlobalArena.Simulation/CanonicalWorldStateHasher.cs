@@ -96,6 +96,7 @@ public sealed class CanonicalWorldStateHasher
     // Opt-in envelope preserves every underlying historical schema decision.
     public const uint MandatoryWarRingFormatVersion = 79U;
     public const uint MandatoryWarSuccessionFormatVersion = 80U;
+    public const uint SuefInheritedLinguisticOriginFormatVersion = 81U;
 
     private static readonly byte[] Magic =
     {
@@ -237,7 +238,17 @@ public sealed class CanonicalWorldStateHasher
         bool hasEliminations=worldState.Diplomacy.EliminatedCivilizations.Count!=0;
         uint publishedVersion=hasEliminations?MandatoryWarSuccessionFormatVersion:
             hasRing?MandatoryWarRingFormatVersion:wireVersion;
-        AppendUInt32(hash,publishedVersion);
+        var inheritedOrigins=worldState.SuefExploration?.Observations
+            .Where(r=>r.LinguisticOriginOwner!=r.AcquisitionOwner).ToArray();
+        // Version 81 wraps the existing wire format, preserving every
+        // previous conditional section, including ring and succession.
+        if(inheritedOrigins is {Length:>0})
+        {
+            AppendUInt32(hash,SuefInheritedLinguisticOriginFormatVersion);
+            AppendUInt32(hash,publishedVersion);
+            publishedVersion=SuefInheritedLinguisticOriginFormatVersion;
+        }
+        else AppendUInt32(hash,publishedVersion);
         if(hasRing)AppendUInt32(hash,wireVersion);
         AppendUInt32(hash, version);
 
@@ -1301,6 +1312,16 @@ public sealed class CanonicalWorldStateHasher
             AppendUInt32(hash,95U);
             AppendUInt32(hash,checked((uint)worldState.Diplomacy.EliminatedCivilizations.Count));
             foreach(var member in worldState.Diplomacy.EliminatedCivilizations)AppendUInt64(hash,member.Value);
+        }
+        if(inheritedOrigins is {Length:>0})
+        {
+            AppendUInt32(hash,96U);
+            AppendUInt32(hash,checked((uint)inheritedOrigins.Length));
+            foreach(var row in inheritedOrigins)
+            {
+                AppendUInt64(hash,row.Worker.Value);
+                AppendUInt64(hash,row.LinguisticOriginOwner.Value);
+            }
         }
         var digest =
             hash.GetHashAndReset();
