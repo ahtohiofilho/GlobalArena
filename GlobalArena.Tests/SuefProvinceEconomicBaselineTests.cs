@@ -258,6 +258,22 @@ public sealed class SuefProvinceEconomicBaselineTests
         var bare=Capture(emptyCapital);
         var built=Capture(installed);
         Assert.Equal(bare.Sellers.Keys.OrderBy(o=>o.Value),built.Sellers.Keys.OrderBy(o=>o.Value));
+        var naturalProfiles=bare.Owner.ReadProfiles().ToDictionary(p=>p.Resource);
+        var installedProfiles=built.Owner.ReadProfiles().ToDictionary(p=>p.Resource);
+        Assert.True(naturalProfiles.Keys.ToHashSet().SetEquals(installedProfiles.Keys));
+        foreach(var (key,naturalProfile) in naturalProfiles)
+        {
+            var installedProfile=installedProfiles[key];
+            if(key.Kind==FoundationLogisticsResourceKind.GroundCrossing&&edgeIds.Contains(key.Primary))
+            {
+                Assert.Equal(0UL,naturalProfile.ActivatedCapitalMoneyMicro);
+                Assert.Equal(capital,installedProfile.ActivatedCapitalMoneyMicro);
+                Assert.True(installedProfile.ForwardFreeHalfMicro<=naturalProfile.ForwardFreeHalfMicro);
+                Assert.Equal(naturalProfile.NaturalReferenceCargoMicro,installedProfile.NaturalReferenceCargoMicro);
+                Assert.Equal(naturalProfile.ReferenceConstructionMoneyMicro,installedProfile.ReferenceConstructionMoneyMicro);
+            }
+            else Assert.Equal(naturalProfile,installedProfile);
+        }
         Console.WriteLine($"GA_PROVINCE_CORRIDOR_SETUP physical={physical} workers={opening.State.Workers.Workers.Count} owner={chosenOwner.Value} edges={string.Join(",",edgeIds.OrderBy(e=>e))} cross_region_edges={bestCross} prior_edge_cargo_sum={bestLoad} hypothetical_capital_per_edge={capital} detached=true");
         var bareSamples=new List<long>();var builtSamples=new List<long>();
         SuefEconomicCloseResult? bareFirst=null,builtFirst=null;
@@ -283,8 +299,21 @@ public sealed class SuefProvinceEconomicBaselineTests
                     opening.Close.ClosedWork,active,banks,rates,rates);
                 land.Add(owner,local.Land);scopes.Add(owner,local.Scope);
             }
-            var shared=new SuefAquaticResourceScope.Shared(scopes,land,policy.Sensitivity.GroundMicro);
+            // Match SuefRecomposedEconomicClose: CaptureKnownRights yields
+            // ordinary scopes, while the selected exact cycle uses shoreline
+            // resources. Transform both arms before checking their policy.
+            var captured=new SuefAquaticResourceScope.Shared(scopes,land,policy.Sensitivity.GroundMicro);
+            var shared=policy.ExperimentalShorelineMarket?captured.ForShorelineShadow():captured;
             shared.RequireCyclePolicy(policy);
+            var corridorProfiles=shared.ReadProfiles().Where(p=>
+                p.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing&&
+                edgeIds.Contains(p.Resource.Primary)).ToArray();
+            Assert.Equal(length,corridorProfiles.Length);
+            foreach(var profile in corridorProfiles)
+            {
+                var edge=corridor.Single(l=>l.Edge.FineStrategicEdgeId.Value==profile.Resource.Primary).Edge;
+                Assert.Equal(active.TryGetValue(edge,out var stock)?stock.Money:0UL,profile.ActivatedCapitalMoneyMicro);
+            }
             // Both arms start with the same empty congestion/learning memory.
             return shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,null,policy.PenaltyMicro);
         }
