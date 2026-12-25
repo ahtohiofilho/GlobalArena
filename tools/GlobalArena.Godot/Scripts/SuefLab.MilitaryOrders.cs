@@ -98,7 +98,8 @@ public partial class SuefLab
         _militaryProvinces=tile.Regions;_militaryProvince.Clear();
         foreach(var province in _militaryProvinces)_militaryProvince.AddItem($"Province {province.Value}");
         _militaryOwnRows=_map.MilitaryUnits.Where(u=>u.Owner==_state.Owner).ToArray();_militaryOwn.Clear();
-        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} #{u.Unit.Value} | {MilitaryPositionName(u)}"+
+        foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} | {MilitaryPositionName(u)}"+
+            (u.OwnCommanderName is { } commander?$" | Commander: {commander}":$" | #{u.Unit.Value}")+
             (u.OwnRemainingTravelMicro is { } remaining?$" | travelling ({remaining/1_000_000.0:F2} turns left)":""));
         int selected=Array.FindIndex(_militaryOwnRows.ToArray(),u=>u.Unit==_militarySelected);
         if(selected>=0)_militaryOwn.Select(selected);
