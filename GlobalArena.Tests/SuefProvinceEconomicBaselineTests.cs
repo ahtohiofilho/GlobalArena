@@ -318,14 +318,14 @@ public sealed class SuefProvinceEconomicBaselineTests
 
         void CompareGrouped(SuefAquaticResourceScope.Shared.ExactOpening frozen,SuefEconomicCloseResult reference,string stock)
         {
-            foreach(var mode in new[]{"grouped","local_exception","pooled_price"})
+            foreach(var mode in new[]{"grouped","local_exception","pooled_price","joint_source"})
             {
-                bool preserveLocal=mode=="local_exception",poolPrice=mode=="pooled_price";
+                bool preserveLocal=mode=="local_exception",joint=mode=="joint_source",poolPrice=mode=="pooled_price"||joint;
                 SuefEconomicCloseResult? first=null;
                 for(int sample=0;sample<3;sample++)
                 {
                     long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
-                    var diagnostic=new FoundationProvinceAllocationDiagnostic(regions,preserveLocal,poolPrice);
+                    var diagnostic=new FoundationProvinceAllocationDiagnostic(regions,preserveLocal,poolPrice,joint);
                     var result=SuefEconomicClose.EvaluateExact(frozen,market,policy.Cargo,taxes,owners,expected,
                         policy.CongestionRelaxation,policy.LearningRelaxation,diagnostic);
                     long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
@@ -340,6 +340,13 @@ public sealed class SuefProvinceEconomicBaselineTests
                         var pools=diagnostic.PricePools!;
                         Assert.Equal((long)market.SupplyLots.Count,pools.Lots);
                         Assert.True(pools.PoolBuyers<=pools.FineBuyers);
+                        if(joint)
+                        {
+                            Assert.True(pools.JointBatches>0);
+                            Assert.True(pools.JointLots>pools.JointBatches);
+                            Assert.Equal(pools.JointBatches,pools.JointPoolSolves);
+                            Console.WriteLine($"GA_PROVINCE_JOINT physical={physical} stock={stock} sample={sample+1} lots={pools.Lots} joint_batches={pools.JointBatches} joint_lots={pools.JointLots} fallback_batches={pools.JointFallbackBatches} effective_pool_solves={pools.Lots-pools.JointLots+pools.JointPoolSolves} pool_buyers={pools.PoolBuyers} local_split_calls={pools.PhysicalDistributionCalls}");
+                        }
                         Assert.True(pools.PoolCount<market.MarketDemand.Count);
                         var demands=market.MarketDemand.GroupBy(d=>(pools.Component(d.Tile),d.Commodity))
                             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,d)=>checked(sum+d.DemandMicro)));
@@ -363,7 +370,7 @@ public sealed class SuefProvinceEconomicBaselineTests
                                 Assert.True(seen==0||seen==g.Count());
                             }
                         }
-                        if(sample==0)
+                        if(sample==0&&!joint)
                             SuefProvinceConsolidationAudit.Read(frozen,market,pools,arm,policy.Cargo,regions,physical,stock);
                         Console.WriteLine($"GA_PROVINCE_PRICE_POOL physical={physical} stock={stock} sample={sample+1} physical_markets={market.MarketDemand.Count} price_pools={pools.PoolCount} served_pools={pools.ServedPools} fine_buyers={pools.FineBuyers} pool_buyers={pools.PoolBuyers} physical_distribution_buyers={pools.PhysicalDistributionBuyers} physical_distribution_calls={pools.PhysicalDistributionCalls} restricted_source_groups={pools.RestrictedSourceGroups}");
                     }

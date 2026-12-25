@@ -150,6 +150,106 @@ internal sealed class FoundationProvincePriceDiagnostic
         return result;
     }
 
+    internal long JointBatches {get;private set;}
+    internal long JointLots {get;private set;}
+    internal long JointFallbackBatches {get;private set;}
+    internal long JointPoolSolves {get;private set;}
+    internal sealed record Quota(int[] Members,ulong Quanta);
+
+    // All sources stay at their original physical locations. A joint
+    // quota is admitted only when each member source can serve the same
+    // candidate pools. The maximum actual score across retained members
+    // makes one shared cap safe for any subsequent physical split.
+    internal Quota[][]? TryJoint(IReadOnlyList<FoundationPhysicalSupplyLot> lots,
+        IReadOnlyList<FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer>[] buyers,uint tax)
+    {
+        if(lots.Count<2||lots.Count!=buyers.Length)throw new ArgumentException("Require multiple source lots.");
+        var first=lots[0];
+        var source=Market(first.Tile,first.Commodity);
+        if(lots.Any(l=>l.Owner!=first.Owner||l.Occupation!=first.Occupation||
+            l.Commodity!=first.Commodity||Market(l.Tile,l.Commodity)!=source)||
+            buyers.Any(b=>b.Count==0))
+            throw new ArgumentException("Require same source pool, owner, occupation and commodity.");
+        ulong quantum=buyers[0][0].CargoQuantum;
+        ulong total=lots.Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn));
+        if(quantum==0||lots.Any(l=>l.CapacityMicroPerTurn%quantum!=0)||
+            buyers.SelectMany(b=>b).Any(b=>b.CargoQuantum!=quantum||b.BaseQuoteScaled!=buyers[0][0].BaseQuoteScaled))
+            throw new ArgumentException("Require common representable quantum.");
+        var raw=buyers.Select(list=>Enumerable.Range(0,list.Count)
+            .GroupBy(i=>Market(list[i].Demand.Tile,first.Commodity))
+            .ToDictionary(g=>g.Key,g=>g.ToArray())).ToArray();
+        Quota[][]? Reject(){JointFallbackBatches++;return null;}
+        if(raw.Any(r=>!r.Keys.ToHashSet().SetEquals(raw[0].Keys)))return Reject();
+        var planning=new List<FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer>();
+        var membership=new List<int[][]>();
+        ulong Available(Key key,BigInteger cost)
+        {
+            var p=_pools[key];
+            ulong reserved=key==source?checked(p.Reserved-total):p.Reserved;
+            return FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(Cap(p,cost,tax),p.Delivered,reserved);
+        }
+        foreach(var key in raw[0].Keys)
+        {
+            ulong required=key==source?total:quantum;
+            var members=raw.Select((r,i)=>r[key].Where(j=>Available(key,buyers[i][j].CostScaled)>=required).ToArray()).ToArray();
+            if(members.All(m=>m.Length==0))continue;
+            // Do not suppress a pool accessible to just one source. Keep
+            // the ordinary per-lot policy in this case.
+            if(members.Any(m=>m.Length==0))return Reject();
+            var proxy=members.SelectMany((m,i)=>m.Select(j=>buyers[i][j].CostScaled)).Max();
+            var b=buyers[0][members[0][0]];
+            var pool=_pools[key];
+            planning.Add(new Buyer(b.Demand with {DemandMicro=pool.Demand},b.BaseQuoteScaled,
+                proxy,pool.Delivered,quantum,Available(key,proxy)));
+            membership.Add(members);
+        }
+        var quotas=FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(planning,total);
+        // Exact integer transportation matrix: each row has its original
+        // production and each column its planned pool quota. Sequential
+        // proportional splitting with deterministic residual rounding.
+        var remaining=quotas.ToArray();
+        ulong left=total/quantum;
+        var result=new Quota[lots.Count][];
+        for(int i=0;i<lots.Count;i++)
+        {
+            ulong row=lots[i].CapacityMicroPerTurn/quantum;
+            var assigned=remaining.Select(q=>(ulong)((UInt128)q*row/left)).ToArray();
+            ulong tail=checked(row-assigned.Aggregate(0UL,(sum,q)=>checked(sum+q)));
+            for(int j=0;j<assigned.Length&&tail>0;j++)
+                if(assigned[j]<remaining[j]){assigned[j]++;tail--;}
+            if(tail!=0)throw new InvalidOperationException("Joint source quota rounding failed.");
+            result[i]=assigned.Select((q,j)=>new Quota(membership[j][i],q)).Where(q=>q.Quanta>0).ToArray();
+            for(int j=0;j<assigned.Length;j++)remaining[j]=checked(remaining[j]-assigned[j]);
+            left=checked(left-row);
+        }
+        if(left!=0||remaining.Any(q=>q!=0))throw new InvalidOperationException("Joint source quotas not conserved.");
+        // No state mutation occurred on rejection. On success, release the
+        // entire batch before recording any delivery, so shared pool caps
+        // reserve future batches, not already planned member lots.
+        foreach(var lot in lots)Release(lot);
+        JointBatches++;JointLots+=lots.Count;JointPoolSolves++;
+        Lots+=lots.Count;FineBuyers+=buyers.Sum(b=>(long)b.Count);PoolBuyers+=planning.Count;
+        return result;
+    }
+
+    internal ulong[] DistributeJoint(IReadOnlyList<FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer> buyers,
+        FoundationPhysicalSupplyLot lot,IReadOnlyList<Quota> plan)
+    {
+        ulong quantum=buyers[0].CargoQuantum;
+        var result=new ulong[buyers.Count];
+        foreach(var quota in plan)
+        {
+            if(quota.Members.Length==1){result[quota.Members[0]]=quota.Quanta;continue;}
+            PhysicalDistributionCalls++;PhysicalDistributionBuyers+=quota.Members.Length;
+            var split=FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(
+                quota.Members.Select(i=>buyers[i]).ToArray(),checked(quota.Quanta*quantum));
+            for(int i=0;i<split.Length;i++)result[quota.Members[i]]=split[i];
+        }
+        if(result.Aggregate(0UL,(a,b)=>checked(a+b))!=lot.CapacityMicroPerTurn/quantum)
+            throw new InvalidOperationException("Joint source lot not conserved.");
+        return result;
+    }
+
     internal void Accept(PhysicalTacticalTileId tile,CommodityId item,BigInteger cost,uint tax,ulong goods)
     {
         var p=_pools[Market(tile,item)];
