@@ -54,6 +54,19 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         Assert.Equal(0UL,reservation.PreviousPurchases);
         Assert.Equal(3*unit,reservation.MoneyMicro);
         Assert.Equal(2,reservation.Parents.Count);
+        // The final adoption boundary must reconstruct the origin from
+        // the verified purchase reservation, not trust the newborn record.
+        Assert.Throws<ArgumentException>(()=>bought.Close.Physical.ForkPublished(bought.State));
+        var verifiedFork=bought.Close.Physical.ForkPublished(bought.State,
+            verifiedGrowth:bought.GrowthReservations);
+        Assert.True(verifiedFork.Current.SuefExploration!.SameWorkerKnowledge(bought.State.SuefExploration!));
+        var missingParent=reservation with
+        {
+            Parents=Array.AsReadOnly(reservation.Parents.Select(p=>p with
+            {Worker=new PhysicalWorkerId(ulong.MaxValue)}).ToArray())
+        };
+        Assert.Throws<InvalidOperationException>(()=>bought.Close.Physical.ForkPublished(bought.State,
+            verifiedGrowth:new[]{missingParent}));
         Assert.Equal(2UL,bought.State.PurchasedDemography.Get(owner).PurchasedWorkers);
         Assert.Equal(originalCount+2,bought.State.Workers.Workers.Count);
         Assert.Equal(originalCount,bought.Close.Physical.Ending.Workers.Workers.Count);
