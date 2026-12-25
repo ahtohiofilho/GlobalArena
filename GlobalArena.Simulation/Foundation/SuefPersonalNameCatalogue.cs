@@ -33,7 +33,8 @@ internal enum SuefPersonalNamePattern
 {
     GivenAndFamily=1,
     // Values 2 and 3 belonged to retired, unactivated pilots.
-    BetawiPersonalName=4
+    BetawiPersonalName=4,
+    PunjabiGenderedDesignation=5
 }
 
 // Immutable lexical inventory. Composition and assignment are separate gates.
@@ -53,15 +54,27 @@ internal sealed class SuefPersonalNameLexicon
     {
         if(!Enum.IsDefined(matrix)||string.IsNullOrWhiteSpace(provenance))
             throw new ArgumentException("Require known linguistic matrix and provenance.");
-        if(!Enum.IsDefined(pattern)||
-            (pattern!=SuefPersonalNamePattern.GivenAndFamily&&matrix!=SuefLinguisticMatrix.MalayIndonesian))
+        var expectedPattern=matrix switch
+        {
+            SuefLinguisticMatrix.MalayIndonesian=>SuefPersonalNamePattern.BetawiPersonalName,
+            SuefLinguisticMatrix.Punjabi=>SuefPersonalNamePattern.PunjabiGenderedDesignation,
+            _=>SuefPersonalNamePattern.GivenAndFamily
+        };
+        if(pattern!=expectedPattern)
             throw new ArgumentException("Unsupported linguistic pattern for matrix.");
         Matrix=matrix;
         Pattern=pattern;
         Masculine=Validate(masculine,25,50);
         Feminine=Validate(feminine,25,50);
-        int familyCount=pattern==SuefPersonalNamePattern.GivenAndFamily
-            ?(matrix is SuefLinguisticMatrix.Korean or SuefLinguisticMatrix.Arabic or SuefLinguisticMatrix.Persian?50:100):0;
+        int familyCount=matrix switch
+        {
+            SuefLinguisticMatrix.MalayIndonesian=>0,
+            SuefLinguisticMatrix.Punjabi=>2,
+            SuefLinguisticMatrix.Thai or SuefLinguisticMatrix.Vietnamese=>25,
+            SuefLinguisticMatrix.Bengali=>30,
+            SuefLinguisticMatrix.Korean or SuefLinguisticMatrix.Arabic or SuefLinguisticMatrix.Persian=>50,
+            _=>100
+        };
         FamilyNames=Validate(familyNames,familyCount,familyCount);
         if(pattern==SuefPersonalNamePattern.GivenAndFamily&&
             (Masculine.Concat(Feminine).Any(n=>!SingleComponent(n))||
@@ -70,6 +83,10 @@ internal sealed class SuefPersonalNameLexicon
         if(pattern==SuefPersonalNamePattern.BetawiPersonalName&&
             Masculine.Concat(Feminine).Any(n=>n.Split(' ').Length>2||n.Split(' ').Any(p=>!SingleComponent(p))))
             throw new ArgumentException("Betawi complete display forms must contain one or two components.");
+        if(pattern==SuefPersonalNamePattern.PunjabiGenderedDesignation&&
+            (!FamilyNames.SequenceEqual(new[]{"Singh","Kaur"},StringComparer.Ordinal)||
+             Masculine.Concat(Feminine).Any(n=>!SingleComponent(n))))
+            throw new ArgumentException("Punjabi display uses one given component and fixed Singh/Kaur designations.");
         Provenance=provenance;
     }
 
@@ -214,6 +231,31 @@ internal static class SuefPersonalNameCatalogue
         Split("Mohammadi|Hosseini|Ahmadi|Hassani|Rezaei|Karimi|Rahimi|Ebrahimi|Jafari|Ghasemi|Moradi|Mousavi|Sadeghi|Akbari|Abbasi|Asadi|Heidari|Hashemi|Mahmoudi|Amini|Rostami|Ramezani|Yousefi|Soleimani|Habibi|Gholami|Kazemi|Shirazi|Isfahani|Yazdi|Kermani|Tabrizi|Tehrani|Kashani|Mazandarani|Gilani|Araki|Qazvini|Dehghan|Fallah|Najafi|Nouri|Taheri|Farhadi|Bahrami|Farahani|Shafiei|Rahmani|Naderi|Ansari"),
         "Editorial traditional Iranian Persian reference, informed by Iranian Genealogy on civil registration reform in 1918 and 1925 and modern Forebears aggregate name samples. No verified 1900–1949 ranking. Latin display spellings; integral Persian name compounds kept joined.");
 
+    private static readonly SuefPersonalNameLexicon Thai=new(SuefLinguisticMatrix.Thai,
+        Split("Chai|Det|Damrong|Danai|Thawan|Thawi|Prayun|Han|Bamrung|Bunsong|Pradit|Prakit|Somchai|Paithoon|Arthit|Prasert|Somsak|Somboon|Boonmee|Prasong|Manit|Saman|Sawat|Sompong|Pramote"),
+        Split("Malee|Anong|Kanya|Sukanya|Sopha|Saitharn|Pennapa|Somying|Ngamta|Panwad|Duangkamol|Preeda|Suda|Buppha|Bua|Mali|Somsri|Sunee|Lamduan|Champa|Chompoo|Wilai|Siri|Samorn|Ubon"),
+        Split("Wangdee|Boonma|Buntham|Buatoom|Jaikum|Parami|Intapanya|Wianglor|Pimpaeng|Thongkumpun|Namuang|Mongkhon|Malai|Bunchantha|Thianthong|Ayuyen|Thipakson|Srisuk|Srisai|Boonmee|Sukjai|Srisawat|Saetang|Saelim|Saeueng"),
+        "Editorial traditional Thai forms; Thailand Foundation historical naming overview and contemporary surname examples, with selected short family forms and Chinese-Thai registered forms. No verified 1900–1949 ranking. Post-1913 two-part display convention.");
+
+    private static readonly SuefPersonalNameLexicon Vietnamese=new(SuefLinguisticMatrix.Vietnamese,
+        Split("An|Bình|Cường|Dũng|Đạt|Đức|Hải|Hòa|Hùng|Hưng|Huy|Khang|Khánh|Kiên|Lâm|Long|Minh|Nam|Nghĩa|Nhân|Phúc|Phong|Quang|Quốc|Sơn|Tài|Thành|Thắng|Trung|Tuấn"),
+        Split("Anh|Bích|Châu|Dung|Diệu|Đào|Hạnh|Hoa|Hồng|Huệ|Hương|Lan|Liên|Linh|Loan|Mai|Mận|Nga|Ngọc|Nhung|Oanh|Phượng|Quỳnh|Sen|Tâm|Thảo|Thu|Thủy|Trang|Vân"),
+        Split("Nguyễn|Trần|Lê|Phạm|Hoàng|Vũ|Phan|Trương|Bùi|Đặng|Đỗ|Ngô|Hồ|Dương|Đinh|Đoàn|Lý|Trịnh|Cao|Lâm|Mai|Lưu|Tạ|Phùng|Tô"),
+        "Editorial traditional monosyllabic given names, informed by Vietnamese onomastic literature and the 1946 parliamentary name-structure study; surname forms informed by 2022 aggregate list, regional spelling variants collapsed. Preserve Vietnamese diacritics; omit optional middle elements for compact display. Not historical ranks.");
+
+    private static readonly SuefPersonalNameLexicon Punjabi=new(SuefLinguisticMatrix.Punjabi,
+        Split("Banta|Bhag|Jant|Har|Balwant|Gurbakhsh|Kartar|Gopal|Harnam|Harchand|Hakam|Gurdial|Gurdit|Gurmukh|Gurdev|Udham|Bhagat|Tara|Bishan|Kehar|Mehar|Sohan|Mohan|Teja|Partap"),
+        Split("Jeet|Har|Sundar|Basanti|Amar|Gurmeet|Gurdev|Gurbachan|Gurdial|Gurbakhsh|Dhan|Harnam|Kartar|Pritam|Surjit|Harbans|Satwant|Balwant|Karam|Mohan|Rattan|Tej|Daya|Inder|Raj"),
+        Split("Singh|Kaur"),
+        "Single Sikh Punjabi naming reference, informed by historical short forms and Sikh Rehat Maryada naming conventions. Given names may be shared across sexes; fixed Singh/Kaur designations, never random surnames. Editorial forms, not frequency ranks. Not representative of every Punjabi tradition.",
+        SuefPersonalNamePattern.PunjabiGenderedDesignation);
+
+    private static readonly SuefPersonalNameLexicon Bengali=new(SuefLinguisticMatrix.Bengali,
+        Split("Abani|Amal|Anil|Ashok|Atul|Bankim|Bimal|Bipin|Birendra|Chittaranjan|Debendra|Dhirendra|Haridas|Hemanta|Jagadish|Jatindra|Jiban|Jyotindra|Kamal|Manindra|Nirmal|Prabhat|Prasanta|Prafulla|Rabindra|Rajendra|Sarat|Satyendra|Subhas|Sunil"),
+        Split("Abala|Amala|Anila|Aparna|Ashalata|Basanti|Binodini|Charulata|Indira|Kadambini|Kamala|Kamini|Kalyani|Karuna|Kusum|Labanya|Lila|Malati|Manorama|Mrinalini|Nalini|Nirmala|Pratima|Pramila|Prabha|Sarala|Sita|Sujata|Suniti|Uma"),
+        Split("Basu|Ghosh|Dutta|Sen|Mitra|Ray|Das|Mandal|Mukherjee|Banerjee|Chatterjee|Bhattacharya|Chakraborty|Ganguly|Majumdar|Chowdhury|Sarkar|Sinha|Pal|Dey|Guha|Saha|Halder|Biswas|Nandi|Kar|Bhowmik|Lahiri|Samanta|Bagchi"),
+        "Editorial Bengali Hindu reference from historical Bengal, informed by early twentieth-century literary and biographical forms and traditional Bengali naming conventions. One given name and one surname, no extra title or call name. Latin display spelling; not a representative historical frequency ranking or all Bengali naming traditions.");
+
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
@@ -232,6 +274,10 @@ internal static class SuefPersonalNameCatalogue
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> ArabicVariants=Array.AsReadOnly(new[]{Arabic});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> TurkishVariants=Array.AsReadOnly(new[]{Turkish});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> PersianVariants=Array.AsReadOnly(new[]{Persian});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> ThaiVariants=Array.AsReadOnly(new[]{Thai});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> VietnameseVariants=Array.AsReadOnly(new[]{Vietnamese});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> PunjabiVariants=Array.AsReadOnly(new[]{Punjabi});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> BengaliVariants=Array.AsReadOnly(new[]{Bengali});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
@@ -250,6 +296,10 @@ internal static class SuefPersonalNameCatalogue
         SuefLinguisticMatrix.Arabic=>ArabicVariants,
         SuefLinguisticMatrix.Turkish=>TurkishVariants,
         SuefLinguisticMatrix.Persian=>PersianVariants,
+        SuefLinguisticMatrix.Thai=>ThaiVariants,
+        SuefLinguisticMatrix.Vietnamese=>VietnameseVariants,
+        SuefLinguisticMatrix.Punjabi=>PunjabiVariants,
+        SuefLinguisticMatrix.Bengali=>BengaliVariants,
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 

@@ -15,11 +15,11 @@ public sealed class SuefPersonalNameCatalogueTests
         Assert.Equal(Enumerable.Range(1,20).ToArray(),matrices.Select(m=>(int)m).ToArray());
         foreach(var matrix in matrices)
         {
-            bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish or SuefLinguisticMatrix.Chinese or SuefLinguisticMatrix.Japanese or SuefLinguisticMatrix.Korean or SuefLinguisticMatrix.Arabic or SuefLinguisticMatrix.Turkish or SuefLinguisticMatrix.Persian,exists);
-            if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish or SuefLinguisticMatrix.Chinese or SuefLinguisticMatrix.Japanese or SuefLinguisticMatrix.Korean or SuefLinguisticMatrix.Arabic or SuefLinguisticMatrix.Turkish or SuefLinguisticMatrix.Persian?1:0,
-                SuefPersonalNameCatalogue.Variants(matrix).Count);
+            Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon));
+            Assert.NotNull(lexicon);
+            Assert.Equal(matrix,lexicon!.Matrix);
+            Assert.Same(lexicon,Assert.Single(SuefPersonalNameCatalogue.Variants(matrix)));
+            Assert.False(string.IsNullOrWhiteSpace(lexicon.Provenance));
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
     }
@@ -133,6 +133,64 @@ public sealed class SuefPersonalNameCatalogueTests
             lexicon.Feminine,lexicon.FamilyNames.Skip(1),"incomplete inventory"));
         Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,lexicon.Masculine,
             lexicon.Feminine,lexicon.FamilyNames.Skip(1).Append("Hassan Hussein"),"double surname"));
+    }
+
+    [Theory]
+    [InlineData(16,25,25,"Somchai","Malee","Wangdee")]
+    [InlineData(18,30,25,"Đức","Hương","Nguyễn")]
+    [InlineData(20,30,30,"Subhas","Labanya","Ghosh")]
+    public void FinalFamilyNamePilotsHaveCompactDistinctDisplayComponents(int matrixId,int givenCount,int familyCount,
+        string masculine,string feminine,string family)
+    {
+        var matrix=(SuefLinguisticMatrix)matrixId;
+        Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var selected));
+        var lexicon=selected!;
+        Assert.Equal(SuefPersonalNamePattern.GivenAndFamily,lexicon.Pattern);
+        Assert.Equal(givenCount,lexicon.Masculine.Count);
+        Assert.Equal(givenCount,lexicon.Feminine.Count);
+        Assert.Equal(familyCount,lexicon.FamilyNames.Count);
+        Assert.Contains(masculine,lexicon.Masculine);
+        Assert.Contains(feminine,lexicon.Feminine);
+        Assert.Contains(family,lexicon.FamilyNames);
+        foreach(var pool in new[]{lexicon.Masculine,lexicon.Feminine,lexicon.FamilyNames})
+        {
+            Assert.Equal(pool.Count,pool.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.All(pool,n=>{
+                Assert.True(n.IsNormalized(NormalizationForm.FormC));
+                Assert.DoesNotContain(" ",n);
+            });
+        }
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,lexicon.Masculine,
+            lexicon.Feminine,lexicon.FamilyNames.Skip(1),"incomplete inventory"));
+    }
+
+    [Fact]
+    public void PunjabiUsesFixedGenderedDesignationsRatherThanRandomSurnames()
+    {
+        var matrix=SuefLinguisticMatrix.Punjabi;
+        Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var selected));
+        var lexicon=selected!;
+        Assert.Equal(SuefPersonalNamePattern.PunjabiGenderedDesignation,lexicon.Pattern);
+        Assert.Equal(25,lexicon.Masculine.Count);
+        Assert.Equal(25,lexicon.Feminine.Count);
+        Assert.Equal(new[]{"Singh","Kaur"},lexicon.FamilyNames.ToArray());
+        Assert.Contains("Kartar",lexicon.Masculine);
+        Assert.Contains("Jeet",lexicon.Feminine);
+        Assert.Contains("Har",lexicon.Masculine.Intersect(lexicon.Feminine));
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,lexicon.Masculine,
+            lexicon.Feminine,new[]{"Kaur","Singh"},"reversed designations",lexicon.Pattern));
+        Assert.Throws<ArgumentException>(()=>new SuefPersonalNameLexicon(matrix,lexicon.Masculine,
+            lexicon.Feminine,new[]{"Singh","Kaur"},"wrong pattern"));
+    }
+
+    [Fact]
+    public void AllTwentyMatricesHaveCompletePilotInventories()
+    {
+        int count=SuefPersonalNameCatalogue.Matrices.Sum(matrix=>{
+            var lexicon=Assert.Single(SuefPersonalNameCatalogue.Variants(matrix));
+            return lexicon.Masculine.Count+lexicon.Feminine.Count+lexicon.FamilyNames.Count;
+        });
+        Assert.Equal(3042,count);
     }
 
     [Fact]
