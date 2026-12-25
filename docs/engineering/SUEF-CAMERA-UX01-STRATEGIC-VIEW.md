@@ -1,0 +1,15 @@
+# CAMERA-UX-01 — Strategic camera calibration
+
+Start from the green WORLDGEN-20G checkpoint (#1815 a9669f6; four green workflows, 51 focused tests). The operator requested camera UX before proceeding with worker names. Keep #1816 as a separate deferred draft; its focused and cross-platform jobs stopped at xUnit2012 in the new name test (use Assert.Contains rather than Assert.True/Any). No name changes in this branch. The geological and river visual stop criterion remains in force.
+
+## Camera calibration
+
+For the recomposed civilian scene, default to the subtle perspective camera, vertical FOV 12 degrees, elevation angle 35 degrees above the ground plane. F7 toggles orthographic comparison with the same inclination; older diagnostic scenes retain their previous 45-degree/18-degree profile and initial orthographic mode. Preserve the current center-calibrated scale, height amplitude, map orientation, compass, canonical tile picking and authority. These are initial visual parameters inspired by strategic tabletop presentation, not measured Civilization VII settings. Limit civilian tactical zoom to 0.7–1.8; strategic atlas zoom and legacy diagnostics remain unchanged.
+
+The shallower camera increases far-side ground coverage. Derive a conservative half-height from 1/[2(sin(a)-cos(a)tan(b))], with b half the vertical FOV; use the corresponding far-side horizontal scale and the existing minimum window and four-tile margin. Both the local mesh and full-review spatial index use the same span. This may slightly increase local submitted geometry at matched zoom, but prevents clipping the ground at the distant edge; limiting maximum zoom-out reduces the worst-case footprint. No claim of full mountain silhouette coverage for arbitrary terrain. Correct the drag's first-order vertical gain to sin(35 degrees), retain the first accumulated displacement when crossing the click/drag threshold; no artificial easing or inertia. This is not yet a camera-ray anchor solution or a frame-latency fix.
+
+Actual civilian smoke verifies default perspective, angle/FOV, ground-plane corner coverage with margin, F7 round trip and unchanged face count, tile picking, wheel clamp at both limits, and retained focus/accepted hash. Require the witness on both CurrentParent 104729 and GeologicalHistory 1618033, retain previous river/physical/turn/state witnesses. No changes to simulation or new worldgen coefficients.
+
+## Remaining approved camera cycle
+
+02: decouple view movement from local mesh rebuild and upload. Reuse a bounded prepared window, move camera within it, re-anchor only when necessary. Ensure picking, overlays, disclosure, rotation, projection and frame invalidation remain correct. Profile before/after the same navigation workload; do not claim the present change fixes the measured mouse lag. 03: use existing F9 phases/counters and a local Intel UHD assessment, measuring frame gaps, mesh rebuild/upload and submitted faces. Avoid extra LOD/streaming unless evidence justifies it. No merge or default worldgen activation; no reopening of aesthetic water work.
