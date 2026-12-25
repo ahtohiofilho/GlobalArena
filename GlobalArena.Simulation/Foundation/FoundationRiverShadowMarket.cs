@@ -613,13 +613,14 @@ public static class FoundationRiverShadowMarket
     internal static FoundationRiverShadowArm EvaluateSuefExact(
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
-        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings)
+        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> openings,
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
     {
         ArgumentNullException.ThrowIfNull(openings);
         if(openings.Any(p=>p.Value is null||p.Key!=p.Value.Graph.Seller))
             throw new ArgumentException("Exact market requires registered seller openings.");
         return EvaluateSuefCore(market,cargo,taxes,openings.ToDictionary(p=>p.Key,p=>p.Value.Graph),null,
-            exact:openings);
+            exact:openings,provinceDiagnostic:provinceDiagnostic);
     }
 
     private static FoundationRiverShadowArm EvaluateSuefCore(
@@ -628,7 +629,8 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight> graphs,
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? openings,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? scales=null,
-        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? exact=null)
+        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? exact=null,
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);
@@ -654,7 +656,8 @@ public static class FoundationRiverShadowMarket
                 throw new ArgumentException("Market tile outside the prepared physical domain.");
         }
         return Allocate(market,cargo,taxes,new Dictionary<CivilizationId,FoundationSpillMixedFreightPreview>(),
-            true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales,suefExact:exact);
+            true,useBoundedSafeRoutes:true,suef:graphs,suefAutonomy:openings,suefScales:scales,suefExact:exact,
+            provinceDiagnostic:provinceDiagnostic);
     }
 
     private static FoundationRiverShadowArm Allocate(FoundationPhysicalCommodityMarketInputs market,
@@ -665,8 +668,13 @@ public static class FoundationRiverShadowMarket
         IReadOnlyDictionary<CivilizationId,SuefFrozenMixedFreight>? suef = null,
         IReadOnlyDictionary<CivilizationId,SuefAutonomyOpening>? suefAutonomy = null,
         IReadOnlyDictionary<CivilizationId,SuefCoastalScaleOpening>? suefScales = null,
-        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? suefExact=null)
+        IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening>? suefExact=null,
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
     {
+        if(provinceDiagnostic is not null&&suefExact is null)
+            throw new ArgumentException("Provincial diagnostic requires detached exact seller openings.");
+        var diagnosticComponents=provinceDiagnostic is null?null:
+            suefExact!.ToDictionary(p=>p.Key,p=>provinceDiagnostic.Components(p.Value.Graph));
         using var allocationMeasurement = FoundationTurnProfiler.Measure("market_allocate_total");
         var direct = indices?.ToDictionary(g => g.Key, g => new FoundationDirectAutonomyRoutePreview(g.Value));
         var exactSearch=suefExact?.ToDictionary(p=>p.Key,p=>p.Value.CreateSearch());
@@ -809,7 +817,20 @@ public static class FoundationRiverShadowMarket
             }
             ulong[] quanta;
             using (FoundationTurnProfiler.Measure("market_lot_distribute"))
-                quanta = FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn);
+                quanta = provinceDiagnostic is null
+                    ?FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn)
+                    :provinceDiagnostic.Distribute(buyers,buyers.Select(b=>
+                    {
+                        var province=provinceDiagnostic.Region(b.Demand.Tile);
+                        var links=b.Route.Geometry.Links;
+                        bool singleton=b.Demand.Tile==lot.Tile||
+                            links.Any(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground)||
+                            (provinceDiagnostic.PreserveShortCrossProvince&&links.Count<=3&&
+                                province!=provinceDiagnostic.Region(lot.Tile));
+                        var tile=b.Demand.Tile.FineStrategicCellId;
+                        return new FoundationProvinceAllocationDiagnostic.GroupKey(province,
+                            singleton?tile.Value:diagnosticComponents![lot.Owner][tile],singleton);
+                    }).ToArray(),lot.CapacityMicroPerTurn);
             ulong lotSold = 0;
             for (int i=0;i<buyers.Count;i++)
             {

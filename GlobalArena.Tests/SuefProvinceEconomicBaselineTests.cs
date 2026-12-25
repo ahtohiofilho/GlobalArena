@@ -17,6 +17,33 @@ public sealed class SuefProvinceEconomicBaselineTests
     private const ulong Seed=104729UL;
     private sealed record Entry(int Rank,PhysicalWorkerRuntimeRecord Worker);
 
+    private sealed record DiagnosticBuyer(FoundationPhysicalCommodityDemandLine Demand,
+        BigInteger BaseQuoteScaled,BigInteger CostScaled,ulong PreviousGoodsMicro,
+        ulong CargoQuantum,ulong MaximumAdditionalGoodsMicro)
+        :FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer;
+
+    [Fact]
+    public void ProvincialPlanningRespectsIndividualCargoQuantaAndResidualCaps()
+    {
+        var partition=new Dictionary<StrategicCellId,StrategicCellId>{{new(1UL),new(1UL)},
+            {new(2UL),new(1UL)},{new(3UL),new(2UL)}};
+        var diagnostic=new FoundationProvinceAllocationDiagnostic(partition,false);
+        var physical=new GoldbergParameters(48,0);
+        DiagnosticBuyer Buyer(ulong tile,ulong cap)=>new(
+            new(new PhysicalTacticalTileId(physical,new StrategicCellId(tile)),
+                new CivilizationId(1UL),new CommodityId(1),1,1_000_000UL),
+            2_000_000_000_000L,tile*1000UL,0UL,2UL,cap);
+        var buyers=new[]{Buyer(1,3),Buyer(2,5),Buyer(3,100)};
+        var keys=new FoundationProvinceAllocationDiagnostic.GroupKey[]{
+            new(new(1UL),1UL,false),new(new(1UL),1UL,false),new(new(2UL),3UL,true)};
+        var allocated=diagnostic.Distribute(buyers,keys,12UL);
+        Assert.Equal(6UL,allocated.Aggregate(0UL,(sum,q)=>checked(sum+q)));
+        Assert.True(allocated[0]<=1UL);Assert.True(allocated[1]<=2UL);
+        Assert.True(allocated[2]>=3UL);
+        Assert.Equal(1L,diagnostic.GroupedLots);
+        Assert.Equal(2L,diagnostic.FirstPassBuyers);
+    }
+
     [Fact]
     public void FineFirstCivilianBaselineUsesTwentyOwnersAndReportsActualCloses()
     {
@@ -286,6 +313,60 @@ public sealed class SuefProvinceEconomicBaselineTests
         // outside the timed close and without altering the market.
         SuefProvinceFlowAudit.Read(bare,market,bareFirst!.Market,policy.Cargo,regions,edgeIds,physical,"natural");
         SuefProvinceFlowAudit.Read(built,market,builtFirst!.Market,policy.Cargo,regions,edgeIds,physical,"installed");
+        CompareGrouped(bare,bareFirst!,"natural");
+        CompareGrouped(built,builtFirst!,"installed");
+
+        void CompareGrouped(SuefAquaticResourceScope.Shared.ExactOpening frozen,SuefEconomicCloseResult reference,string stock)
+        {
+            foreach(bool preserveLocal in new[]{false,true})
+            {
+                SuefEconomicCloseResult? first=null;
+                for(int sample=0;sample<3;sample++)
+                {
+                    long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+                    var diagnostic=new FoundationProvinceAllocationDiagnostic(regions,preserveLocal);
+                    var result=SuefEconomicClose.EvaluateExact(frozen,market,policy.Cargo,taxes,owners,expected,
+                        policy.CongestionRelaxation,policy.LearningRelaxation,diagnostic);
+                    long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                    long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                    var arm=result.Market;
+                    Assert.Equal(expected,arm.SoldGoodsMicro);
+                    Assert.Equal(reference.Market.SoldGoodsMicro,arm.SoldGoodsMicro);
+                    Assert.Equal(arm.GrossScaled,arm.FreightScaled+arm.TreasuryCreditScaled);
+                    Assert.All(arm.Sales,s=>Assert.True(s.NetScaled.Sign>=0));
+                    Assert.Equal((long)market.SupplyLots.Count,diagnostic.Lots);
+                    Assert.True(diagnostic.FirstPassBuyers<=diagnostic.FineBuyers);
+                    Assert.True(diagnostic.GroupedLots>0);
+                    if(first is not null)
+                    {
+                        Assert.Equal(first.Market.Sales.Select(s=>(s.Seller,s.Buyer,s.Source,s.Destination,s.Commodity,s.Occupation,s.GoodsMicro,s.PriceMicro,s.NetScaled,s.FreightScaled)).ToArray(),
+                            arm.Sales.Select(s=>(s.Seller,s.Buyer,s.Source,s.Destination,s.Commodity,s.Occupation,s.GoodsMicro,s.PriceMicro,s.NetScaled,s.FreightScaled)).ToArray());
+                        Assert.Equal(first.NextAquaticHistory.Quotes.ToArray(),result.NextAquaticHistory.Quotes.ToArray());
+                    }
+                    else first=result;
+                    var before=reference.Market.MarketTotals.ToDictionary(t=>(t.Tile,t.Buyer,t.Commodity));
+                    BigInteger deliveryDelta=0;
+                    foreach(var total in arm.MarketTotals)
+                        deliveryDelta+=BigInteger.Abs(new BigInteger(total.AllocatedGoodsMicro)-
+                            before[(total.Tile,total.Buyer,total.Commodity)].AllocatedGoodsMicro);
+                    ulong cross=0UL,shortCross=0UL,shortParallel=0UL,international=0UL;
+                    foreach(var sale in arm.Sales)
+                    {
+                        if(sale.Seller!=sale.Buyer)international=checked(international+sale.GoodsMicro);
+                        if(regions[sale.Source.FineStrategicCellId]==regions[sale.Destination.FineStrategicCellId])continue;
+                        cross=checked(cross+sale.GoodsMicro);
+                        if(sale.Route.Links.Count<=3&&sale.Route.Links.All(l=>l.Kind==FoundationMixedFreightLinkKind.Ground))
+                        {
+                            shortCross=checked(shortCross+sale.GoodsMicro);
+                            if(!sale.Route.Links.Any(l=>l.GroundEdge is { } e&&edgeIds.Contains(e.Value)))
+                                shortParallel=checked(shortParallel+sale.GoodsMicro);
+                        }
+                    }
+                    Console.WriteLine($"GA_PROVINCE_GROUPED_CLOSE physical={physical} stock={stock} preserve_short_cross={preserveLocal} sample={sample+1} elapsed_us={us} thread_alloc_bytes={alloc} lots={diagnostic.Lots} grouped_lots={diagnostic.GroupedLots} fine_buyers={diagnostic.FineBuyers} first_pass_buyers={diagnostic.FirstPassBuyers} second_pass_buyers={diagnostic.SecondPassBuyers} second_pass_calls={diagnostic.SecondPassCalls} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} remote={arm.RemoteGoodsMicro} cross_region={cross} short_cross={shortCross} short_parallel={shortParallel} international={international} delivery_l1_micro={deliveryDelta} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled} reference_gross_scaled={reference.Market.GrossScaled} reference_freight_scaled={reference.Market.FreightScaled} reference_net_scaled={reference.Market.NetScaled}");
+                }
+            }
+        }
+
         bareSamples.Sort();builtSamples.Sort();
         Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Empty(opening.State.Constructions.Projects);
