@@ -13,7 +13,7 @@ public sealed class SuefRecomposedFirstPublicationTests
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
-        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35,Regional=new GoldbergParameters(12,0)},
             SuefPlanetMorphologyLab.Model.CurrentParent);
         var world=SuefPreparedFaultWorld.Prepare(donor,true);
         var rules=config.Rules;
@@ -63,6 +63,27 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Equal(origin,pending.Source);
         Assert.Equal(origin,carry.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId);
         Assert.Equal(carry.Hash,new CanonicalWorldStateHasher().Compute(carry.Fork().Current));
+        // Naming follows actual founders and completed arrivals, not the
+        // known ring or the destination of a pending crossing.
+        var carriedHistory=carry.ProvincePresence!;
+        Assert.NotNull(carriedHistory);
+        var founderProvinces=genesis.Workers.Workers.GroupBy(w=>carriedHistory.ProvinceOf(w.TacticalTileId!.Value))
+            .ToDictionary(g=>g.Key,g=>g.OrderBy(w=>w.Id.Value).First().Owner);
+        Assert.Equal(founderProvinces.Count,carriedHistory.Assignment.Names.Count);
+        foreach(var founder in founderProvinces)
+            Assert.Equal(founder.Value,carriedHistory.Assignment.Names[founder.Key].FirstOwner);
+        var history=first.ProvincePresence!;
+        Assert.NotNull(history);
+        var actual=founderProvinces.Keys.Concat(first.Close.Physical.MotionEvents
+            .Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>history.ProvinceOf(e.Step.Target)))
+            .Concat(first.State.Workers.Workers.Select(w=>history.ProvinceOf(w.TacticalTileId!.Value))).ToHashSet();
+        Assert.True(actual.SetEquals(history.Assignment.Names.Keys));
+        Assert.Equal(history.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray(),
+            replay.ProvincePresence!.Assignment.Names.Values.OrderBy(n=>n.Province.Value).ToArray());
+        var continued=first.Advance(Array.Empty<SuefFounderStep>());
+        foreach(var row in history.Assignment.Names)
+            Assert.Equal(row.Value,continued.ProvincePresence!.Assignment.Names[row.Key]);
+        Assert.Equal(history.Assignment.Names.Count,continued.ProvincePresence!.Assignment.Names.Count);
         Assert.NotEqual(first.Hash,carry.Hash);
         Assert.Same(genesis,source.Current);
         Assert.False(source.Current.Treasury.IsInitialized);Assert.Empty(source.AcceptedSteps);
