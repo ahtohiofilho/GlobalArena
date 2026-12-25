@@ -19,21 +19,35 @@ internal sealed class SuefProvincePresenceHistory
 
     internal static SuefProvincePresenceHistory? Begin(SuefPreparedFaultWorld world,WorldState genesis)
     {
-        ArgumentNullException.ThrowIfNull(world);ArgumentNullException.ThrowIfNull(genesis);
+        ArgumentNullException.ThrowIfNull(world);
+        return BeginCore(world.Donor,world.Topology,genesis,RuntimeWorldBinding.FromRecomposedSuef(world));
+    }
+
+    internal static SuefProvincePresenceHistory? BeginNative(SuefPreparedWorldGeography geography,WorldState genesis)
+    {
+        ArgumentNullException.ThrowIfNull(geography);
+        return BeginCore(geography,geography.Surface.Source.World.PhysicalTopology,genesis,
+            RuntimeWorldBinding.FromSuef(geography));
+    }
+
+    private static SuefProvincePresenceHistory? BeginCore(SuefPreparedWorldGeography geography,
+        StrategicTopology physical,WorldState genesis,RuntimeWorldBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(genesis);
         // Other regional resolutions are laboratory/legacy sessions, not
         // the approved G12 province partition. Do not silently remap them.
-        if(world.Donor.RegionalTopology.Parameters!=new GoldbergParameters(12,0))return null;
-        if(genesis.Revision!=0UL||genesis.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world)||
+        if(geography.RegionalTopology.Parameters!=new GoldbergParameters(12,0))return null;
+        if(genesis.Revision!=0UL||genesis.WorldBinding!=binding||
             genesis.SuefExploration is not { } exploration)
             throw new ArgumentException("Require bound civilian genesis.");
         exploration.RequireMatches(genesis.Workers);
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
-        foreach(var board in world.Donor.Boards.OrderBy(p=>p.Key.Value))
+        foreach(var board in geography.Boards.OrderBy(p=>p.Key.Value))
             foreach(var tile in board.Value)regions.TryAdd(tile,board.Key);
-        if(regions.Count!=world.Topology.Cells.Count||world.Topology.Cells.Any(c=>!regions.ContainsKey(c.Id)))
+        if(regions.Count!=physical.Cells.Count||physical.Cells.Any(c=>!regions.ContainsKey(c.Id)))
             throw new InvalidOperationException("Incomplete canonical province partition.");
-        var ledger=SuefProvinceNameAssignment.Empty(world.Donor.PhysicalIdentity.Seed,
-            (ulong)world.Donor.RegionalTopology.Cells.Count);
+        var ledger=SuefProvinceNameAssignment.Empty(geography.PhysicalIdentity.Seed,
+            (ulong)geography.RegionalTopology.Cells.Count);
         var result=new SuefProvincePresenceHistory(regions,genesis,ledger);
         return new(regions,genesis,result.AppendPresence(ledger,genesis.Workers.Workers.Select(w=>
             (w.Id,w.Owner,w.TacticalTileId!.Value))));
@@ -51,13 +65,29 @@ internal sealed class SuefProvincePresenceHistory
     // the province again before closing; no arrival for a carried crossing.
     internal SuefProvincePresenceHistory Advance(SuefPhysicalCalendar calendar,WorldState published)
     {
-        ArgumentNullException.ThrowIfNull(calendar);ArgumentNullException.ThrowIfNull(published);
-        if(!ReferenceEquals(calendar.Beginning,_accepted)||published.WorldBinding!=_accepted.WorldBinding||
+        ArgumentNullException.ThrowIfNull(calendar);
+        return AdvanceCore(calendar.Beginning,calendar.MotionEvents,published);
+    }
+
+    // The native caller supplies only an already accepted publication.
+    // Its witness has a dedicated civilian motion stream; military movement,
+    // battles, titles, and discovery never enter the naming ledger.
+    internal SuefProvincePresenceHistory AdvanceNative(WorldState beginning,SuefFirstEconomicPublication publication)
+    {
+        ArgumentNullException.ThrowIfNull(publication);
+        return AdvanceCore(beginning,publication.Witness.MotionEvents,publication.State);
+    }
+
+    private SuefProvincePresenceHistory AdvanceCore(WorldState beginning,
+        IReadOnlyList<SuefCalendarMotionEvent> motion,WorldState published)
+    {
+        ArgumentNullException.ThrowIfNull(published);
+        if(!ReferenceEquals(beginning,_accepted)||published.WorldBinding!=_accepted.WorldBinding||
             published.Revision!=checked(_accepted.Revision+1UL)||published.SuefExploration is not { } exploration)
             throw new ArgumentException("Require the next accepted civilian publication.");
         exploration.RequireMatches(published.Workers);
         var ledger=Assignment;
-        foreach(var arrivals in calendar.MotionEvents.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive)
+        foreach(var arrivals in motion.Where(e=>e.Kind==SuefCalendarMotionKind.Arrive)
             .GroupBy(e=>e.AtMicro).OrderBy(g=>g.Key))
             ledger=AppendPresence(ledger,arrivals.Select(e=>(e.Step.Worker,e.Step.Owner,e.Step.Target)));
         // Closing census includes actual purchased newborns. Existing
