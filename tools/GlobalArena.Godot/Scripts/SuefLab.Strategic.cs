@@ -50,7 +50,6 @@ public partial class SuefLab
         {
             Source=source;Snapshot=snapshot;
             var rows=source.Regions.ToDictionary(r=>r.Id,r=>new ProvinceRow(r));
-            Rows=rows.Values.OrderBy(r=>r.Region.Id.Value).ToArray();
             Vertices=source.RegionalVertices.ToDictionary(v=>v.Id,v=>V(v.Position));
             var founders=source.GeographyReview?lab._initialFounders.Select(f=>f.Tile).ToHashSet():new HashSet<PhysicalTacticalTileId>();
             // This one-time summary uses only disclosed map rows. In full
@@ -80,6 +79,11 @@ public partial class SuefLab
                     var row=rows[province];row.OwnWorkers++;
                     if(worker.Activity==PhysicalWorkerActivity.Producing&&!worker.TravelDestination.HasValue)row.Producing++;
                 }
+            // A board can appear in the normal projection solely through an
+            // overlapping member attributed to its lower canonical board.
+            // Do not draw an extra province based on that overlap alone.
+            Rows=rows.Values.Where(r=>source.GeographyReview||r.Disclosed>0)
+                .OrderBy(r=>r.Region.Id.Value).ToArray();
         }
     }
     private sealed record ProvinceView(ProvinceRow Row,Vector2 Center,Vector2[] Polygon);
@@ -260,6 +264,7 @@ public partial class SuefLab
             source.Membership.Count!=DisplayMap.Tiles.Count||
             source.Rows.Sum(r=>r.Disclosed)!=DisplayMap.Tiles.Count||
             source.Rows.Sum(r=>r.OwnWorkers)!=_state.Workers.Count||
+            (_geographyReview&&source.Rows.Length!=(int)DisplayMap.Regional.StrategicCellCount)||
             source.Rows.Sum(r=>r.Producing)!=_state.Workers.Count(w=>w.Activity==PhysicalWorkerActivity.Producing&&!w.TravelDestination.HasValue)||
             source.Vertices.Count!=DisplayMap.RegionalVertices.Count||
             view.Provinces.Count==0||view.Provinces.Count>source.Rows.Length||
