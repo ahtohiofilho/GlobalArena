@@ -98,6 +98,18 @@ public partial class SuefLab
                 SuefAgriculturalVisualBand.Forest=>fields.Lerp(forest,Blend(fieldsLimit-p,0f,fieldsLimit-fullForestYield)),
                 _=>throw new ArgumentOutOfRangeException(nameof(cover))
             };
+            // Actual natural best-crop yield colors the soil. Moisture still
+            // controls the independent forest accent and tree placement.
+            // Keep old anchor colors and transitions, no per-world quantiles.
+            if(cover.NaturalCropFractionMicro is not null)
+            {
+                float fertility=cover.GroundFertilityMicro/1_000_000f;
+                soil=fertility<=semiAnchor
+                    ?sand.Lerp(semi,Blend(fertility,desertLimit,semiAnchor))
+                    :semi.Lerp(fields,Blend(fertility,semiAnchor,fieldsLimit));
+                float humid=Blend(cover.MoistureRaw,766_667f,900_000f);
+                soil=soil.Lerp(forest,humid);
+            }
             // Preserve the special retained-wetland material and its
             // existing canopy shading, rather than recolor it as desert.
             if(wetland)
@@ -152,6 +164,17 @@ public partial class SuefLab
                 !Near(ClimateTint(new SuefLandCoverReading(750_000,0,1_000_000),false),new Color("#cbd1cd"))||
                 !Near(ClimateTint(new SuefLandCoverReading(100_000,0,1_000_000),false),new Color("#cbd1cd")))
                 throw new InvalidOperationException("Wetland and snow material overrides must be preserved.");
+            // Same moisture and trees, distinct economic fertility. The
+            // actual founder-8 witness is dry, flat, fertile barley land.
+            var dryClimate=SuefLandCoverReading.FromClimate(275_793,-494_671);
+            var productive=dryClimate.WithNaturalCrop(1_458_937,1_562_500);
+            var infertile=dryClimate.WithNaturalCrop(200_000,1_562_500);
+            if(!Near(ClimateTint(productive,false,313_421),fields)||
+                !Near(ClimateTint(infertile,false,313_421),sand)||
+                productive.RepresentativeTrees!=dryClimate.RepresentativeTrees||
+                !Near(ClimateTint(SuefLandCoverReading.FromClimate(900_000,0).WithNaturalCrop(1_500_000,1_562_500),false),forest)||
+                !Near(ClimateTint(SuefLandCoverReading.FromClimate(900_000,-700_000).WithNaturalCrop(0,1_562_500),false),new Color("#cbd1cd")))
+                throw new InvalidOperationException("Bound fertility tint must distinguish productive dry land and preserve vegetation/snow.");
             var mineral=new Color("#76655d");
             var highlandColors=new List<Color>();
             foreach(long moisture in new long[]{100_000,425_000,650_000,900_000})

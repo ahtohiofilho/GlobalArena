@@ -74,6 +74,25 @@ public sealed class SuefLandCoverTests
     }
 
     [Fact]
+    public void NaturalCropFractionIsIndependentOfHistoricalVegetationBands()
+    {
+        var dry=SuefLandCoverReading.FromClimate(275_793,-494_671);
+        var fertile=dry.WithNaturalCrop(1_458_937,1_562_500);
+        var poor=dry.WithNaturalCrop(200_000,1_562_500);
+        Assert.Null(dry.NaturalCropFractionMicro);
+        Assert.Equal(933_719,fertile.NaturalCropFractionMicro);
+        Assert.Equal(933_719L,fertile.GroundFertilityMicro);
+        Assert.Equal(128_000L,poor.GroundFertilityMicro);
+        Assert.Equal(356_110L,fertile.AgriculturalReferenceMicro);
+        Assert.Equal(dry.VisualBand,fertile.VisualBand);
+        Assert.Equal(dry.RepresentativeTrees,fertile.RepresentativeTrees);
+        Assert.Equal(dry.RepresentativeTrees,poor.RepresentativeTrees);
+        Assert.Equal(dry.SnowMicro,fertile.SnowMicro);
+        Assert.Equal(0L,dry.WithNaturalCrop(0,1_562_500).GroundFertilityMicro);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>dry.WithNaturalCrop(1,0));
+    }
+
+    [Fact]
     public void EqualYieldOnOppositeSidesHasDifferentVisualIdentity()
     {
         var dry=SuefLandCoverReading.FromClimate(475_000L,0);

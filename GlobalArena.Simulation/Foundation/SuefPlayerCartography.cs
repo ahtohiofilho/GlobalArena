@@ -19,7 +19,17 @@ internal readonly record struct SuefLandCoverReading(long MoistureRaw,int Forest
     internal const long OptimumMoistureRaw=650_000L;
     internal const long DesertYieldCeiling=400_000L;
     internal const long FieldsYieldFloor=900_000L;
+    // Actual economic potential normalized by the configured crop reference.
+    // Null means the historical/detached palette has no bound crop provider.
+    // This is not a percentile, realized harvest, or additional game state.
+    internal int? NaturalCropFractionMicro {get;init;}
     internal long AgriculturalReferenceMicro=>WorldGenerationV2AgriculturalProductivity.MoistureYield(MoistureRaw);
+    internal long GroundFertilityMicro=>NaturalCropFractionMicro is { } actual?actual:AgriculturalReferenceMicro;
+    internal SuefLandCoverReading WithNaturalCrop(ulong output,ulong reference)
+    {
+        if(reference==0||output>reference)throw new ArgumentOutOfRangeException(nameof(output));
+        return this with {NaturalCropFractionMicro=checked((int)((UInt128)output*1_000_000U/reference))};
+    }
     internal SuefAgriculturalVisualBand VisualBand
     {
         get
@@ -164,6 +174,7 @@ internal sealed class SuefPlayerCartography
     private readonly Dictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> _membership;
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
     private readonly SuefPreparedFaultWorld? _recomposed;
+    private readonly SuefPrimaryProduction? _primary;
     private readonly Dictionary<StrategicEdgeId,SuefMapRiver> _recomposedRivers=new();
     private readonly Dictionary<StrategicEdgeId,SuefRiverMouthApproach.Terminal> _mouths=new();
     private readonly Dictionary<StrategicCellId,double> _retainedWaterLevels;
@@ -180,9 +191,17 @@ internal sealed class SuefPlayerCartography
     private SuefLandCoverReading? LandCover(StrategicCellId id)
     {
         if(_recomposed is { } actual)
-            return actual.SurfaceAt(id)==FoundationFineSurfaceKind.Land?
-                SuefLandCoverReading.FromClimate(actual.EffectiveMoistureAt(id),
-                    actual.Geography.Tiles[checked((int)id.Value-1)].TemperatureRaw):null;
+        {
+            if(actual.SurfaceAt(id)!=FoundationFineSurfaceKind.Land)return null;
+            var cover=SuefLandCoverReading.FromClimate(actual.EffectiveMoistureAt(id),
+                actual.Geography.Tiles[checked((int)id.Value-1)].TemperatureRaw);
+            if(_primary is null)return cover;
+            var node=new PhysicalTacticalTileId(actual.Topology.Parameters,id);
+            ulong best=0;
+            foreach(var item in _primary.Crops.Values)
+                best=Math.Max(best,_primary.Quote(node,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput);
+            return cover.WithNaturalCrop(best,_primary.References.CropYieldMicro);
+        }
         var source=_geography.Surface.Source;
         if(source.SharedRelief is null||_geography.Surface.SurfaceAt(id)!=FoundationFineSurfaceKind.Land)return null;
         var tile=source.World.Tiles[checked((int)id.Value-1)];
@@ -205,11 +224,15 @@ internal sealed class SuefPlayerCartography
     }
 
     internal SuefPlayerCartography(SuefPreparedWorldGeography geography):this(geography,null){}
-    internal SuefPlayerCartography(SuefPreparedFaultWorld world):this(world.Donor,world){}
+    internal SuefPlayerCartography(SuefPreparedFaultWorld world,SuefPrimaryProduction? primary=null):this(world.Donor,world,primary){}
 
-    private SuefPlayerCartography(SuefPreparedWorldGeography geography,SuefPreparedFaultWorld? recomposed)
+    private SuefPlayerCartography(SuefPreparedWorldGeography geography,SuefPreparedFaultWorld? recomposed,
+        SuefPrimaryProduction? primary=null)
     {
+        if(primary is not null&&(recomposed is null||primary.Binding!=RuntimeWorldBinding.FromRecomposedSuef(recomposed)))
+            throw new ArgumentException("Agricultural palette requires the bound natural production provider.");
         _recomposed=recomposed;
+        _primary=primary;
         _geography=geography??throw new ArgumentNullException(nameof(geography));
         _membership=geography.Boards.SelectMany(b=>b.Value.Select(tile=>(Tile:tile,Region:b.Key)))
             .GroupBy(x=>x.Tile).ToDictionary(g=>g.Key,g=>

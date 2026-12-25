@@ -403,6 +403,18 @@ public partial class SuefLab
                         throw new InvalidOperationException("Founder not projectable.");
                 }
                 _navigation.SetCenter(center,NorthAxis);
+                // Actual opening on the owner's G96 inspection seed: the
+                // previously sandy founder 8 must be green in BOTH paths,
+                // with the same natural yield and no forced new trees.
+                var eighth=_initialFounders.Single(f=>f.Owner.Value==8UL);
+                var witness=DisplayMap.Tiles.Single(t=>t.State.Tile==eighth.Tile);
+                var cover=witness.LandCover!.Value;
+                if(witness.State.Tile.FineStrategicCellId.Value!=18465UL||
+                    cover.NaturalCropFractionMicro!=933_719||cover.RepresentativeTrees!=0||
+                    DisplayTileColor(witness)!=new Color("#89b45e")||
+                    PlayerRelief.ContinuousLandTint(witness)!=new Color("#89b45e"))
+                    throw new InvalidOperationException("Actual fertile dry founder must use bound crop color in flat and relief palette.");
+                GD.Print("GA_SUEF_FERTILITY_PALETTE_PASS tile=18465 crop_fraction=933719 trees=0 flat=true relief=true");
                 ToggleRecomposedReview();
                 if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                     throw new InvalidOperationException("Founder review altered accepted opening.");

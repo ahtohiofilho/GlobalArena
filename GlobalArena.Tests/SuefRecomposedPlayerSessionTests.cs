@@ -65,6 +65,14 @@ public sealed class SuefRecomposedPlayerSessionTests
         {
             var id=tile.State.Tile.FineStrategicCellId;
             Assert.Equal(world.Relief.Center(id)-world.Geography.SeaLevelRaw,tile.RelativeElevationRaw);
+            if(world.SurfaceAt(id)==FoundationFineSurfaceKind.Land)
+            {
+                ulong best=provider.Primary.Crops.Values.Max(item=>provider.Primary.Quote(tile.State.Tile,
+                    PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput);
+                int expected=(int)((UInt128)best*1_000_000U/provider.Primary.References.CropYieldMicro);
+                Assert.Equal(expected,tile.LandCover!.Value.NaturalCropFractionMicro);
+            }
+            else Assert.Null(tile.LandCover);
             Assert.Equal(world.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds.Count,tile.ReliefBanks.Count);
             foreach(var bank in tile.ReliefBanks)
             {
@@ -232,6 +240,13 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Null(review.FaultReview);
         Assert.Equal(review.Physical.StrategicCellCount,(ulong)review.Tiles.Count);
         Assert.All(review.Tiles,t=>Assert.NotEmpty(t.ReliefBanks));
+        var reviewByTile=review.Tiles.ToDictionary(t=>t.State.Tile);
+        Assert.All(normal.Tiles,t=>Assert.Equal(t.LandCover,reviewByTile[t.State.Tile].LandCover));
+        Assert.All(review.Tiles,t=>{
+            if(SuefTerrainClassifier.Surface(t.State.Terrain)==FoundationFineSurfaceKind.Land)
+                Assert.InRange(t.LandCover!.Value.NaturalCropFractionMicro!.Value,0,1_000_000);
+            else Assert.Null(t.LandCover);
+        });
         Assert.All(review.Tiles.Where(t=>!known.Contains(t.State.Tile)),t=>{
             Assert.False(t.State.KnownByScouts);
             Assert.False(t.State.UnitVisible);
