@@ -382,7 +382,7 @@ public partial class SuefLab
                     }
                 }
                 if(mouthTriangles==0)throw new InvalidOperationException("No finite-width mouth contact on the actual water plane.");
-                GD.Print($"GA_SUEF_UNIFIED_RIVER_PASS ordinary_triangles={ordinaryTriangles} fallback_triangles={fallbackTriangles} mouth_triangles={mouthTriangles} screen_strokes=0 common_material=true finite_contact=true authority=true");
+                GD.Print($"GA_SUEF_UNIFIED_RIVER_PASS ordinary_triangles={ordinaryTriangles} fallback_triangles={fallbackTriangles} mouth_triangles={mouthTriangles} screen_strokes=0 common_material=true finite_contact=true buried_overlap=true authority=true");
                 _navigation.SetCenter(restoreFocus,NorthAxis);
                 ToggleRecomposedReview();
                 if(_geographyReview||!ReferenceEquals(_map,normalMap)||_civilian.Read().OpeningHash!=initial)
