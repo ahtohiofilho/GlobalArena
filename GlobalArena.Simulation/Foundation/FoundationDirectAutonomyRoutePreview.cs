@@ -297,11 +297,11 @@ public sealed class FoundationDirectAutonomyRoutePreview
             for(var at=winner;at.Parent is not null;at=at.Parent!)
                 count=checked(count+1);
             var compact=new FoundationExactAutonomyStep[count];
-            var label=winner;
+            var cursor=winner;
             for(int i=count-1;i>=0;i--)
             {
-                compact[i]=label.ExactStep??=Step(label);
-                label=label.Parent!;
+                compact[i]=cursor.ExactStep??=Step(cursor);
+                cursor=cursor.Parent!;
             }
             return new(winner.Total,Array.AsReadOnly(compact),expandedWater,arcs,accepted);
         }
