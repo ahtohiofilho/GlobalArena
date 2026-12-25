@@ -167,10 +167,8 @@ public partial class SuefLab
         _civilianBuild=ActionButton(context,"Queue construction",QueueRecomposedConstruction);
         _terrainReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};context.AddChild(_terrainReadout);
         _civilianCancel=ActionButton(context,"Cancel draft (X)",ClearRecomposedDraft);
-        var planet=Card("PLANET");
-        _planetReadout=new Label();planet.AddChild(_planetReadout);
-        _planetCanvas=new Control{CustomMinimumSize=new Vector2(220,160),MouseFilter=MouseFilterEnum.Ignore};
-        planet.AddChild(_planetCanvas);_planetCanvas.Draw+=DrawPlanetInset;
+        _planetReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        panel.AddChild(_planetReadout);
         _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
     }
 
@@ -384,6 +382,10 @@ public partial class SuefLab
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
+            if(_planetReadout.GetParent()!=_civilianPanel||
+                _civilianPanel.GetChildren().OfType<PanelContainer>().Count()!=2)
+                throw new InvalidOperationException("Civilian shell must contain only unit/context cards and textual world readout.");
+            GD.Print("GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2");
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_SMOKE")=="1")
             {
                 int requested=int.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")!);
@@ -459,7 +461,7 @@ public partial class SuefLab
             float cameraZoom=_tacticalZoom;
             if(!_playerRelief!.Perspective)throw new InvalidOperationException("Strategic perspective must be the civilian default.");
             _playerRelief.VerifyStrategicCamera();
-            (float Far,float Near) CheckInsetFootprint()
+            (float Far,float Near) CheckCameraFootprint()
             {
                 var perimeter=ReadPlanetFootprint();
                 var segments=ProjectPlanetFootprint(perimeter,Vector2.Zero,100f);
@@ -469,13 +471,13 @@ public partial class SuefLab
                 return(segments[0].DistanceTo(segments[2*FootprintSamplesPerSide]),
                     segments[4*FootprintSamplesPerSide].DistanceTo(segments[6*FootprintSamplesPerSide]));
             }
-            var perspectiveFootprint=CheckInsetFootprint();
+            var perspectiveFootprint=CheckCameraFootprint();
             if(perspectiveFootprint.Far<=perspectiveFootprint.Near)
                 throw new InvalidOperationException("Perspective planet footprint must widen toward the far edge.");
             var cameraFaces=_playerRelief.SubmittedFaces;
             RecomposedKey(new InputEventKey{Keycode=Key.F7,Pressed=true});
             ReliefPresentation();_playerRelief.VerifyStrategicCamera();
-            var orthoFootprint=CheckInsetFootprint();
+            var orthoFootprint=CheckCameraFootprint();
             if(Mathf.Abs(orthoFootprint.Far-orthoFootprint.Near)>.01f)
                 throw new InvalidOperationException("Orthographic footprint should have parallel equal-width edges.");
             if(_playerRelief.Perspective||_playerRelief.SubmittedFaces!=cameraFaces)
@@ -492,19 +494,14 @@ public partial class SuefLab
                 OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=button,Position=_canvas.Size*.5f});
                 if(_tacticalZoom!=limit)throw new InvalidOperationException("Strategic tactical zoom escaped limits.");
                 ReliefPresentation();_playerRelief.VerifyStrategicCamera();
-                float width=CheckInsetFootprint().Far;
+                float width=CheckCameraFootprint().Far;
                 if(limit==StrategicMinZoom)widestFootprint=width;
                 else if(width>=widestFootprint)throw new InvalidOperationException("Planet footprint failed to respond to zoom.");
             }
             _tacticalZoom=cameraZoom;ReliefPresentation();
             if(_navigation.Center(NorthAxis)!=cameraFocus||_civilian.Read().OpeningHash!=initial)
                 throw new InvalidOperationException("Strategic camera changed focus or accepted authority.");
-            var insetProjection=ProjectAt(Vector2.Zero,100f,true,source:DisplayMap,includeRegions:false);
-            var strategicProjection=ProjectAt(Vector2.Zero,100f,true,source:DisplayMap);
-            if(insetProjection.Regions.Count!=0||
-                !insetProjection.Tiles.Select(t=>t.Tile.State.Tile).SequenceEqual(strategicProjection.Tiles.Select(t=>t.Tile.State.Tile)))
-                throw new InvalidOperationException("Removing inset region lines changed physical map coverage.");
-            GD.Print("GA_SUEF_CAMERA_UX03_PASS footprint=true perspective=true orthographic=true zoom=true region_mesh=false authority=true");
+            GD.Print("GA_SUEF_CAMERA_UX03_PASS footprint=true perspective=true orthographic=true zoom=true inset_removed=true authority=true");
             GD.Print($"GA_SUEF_CAMERA_UX01_PASS tilt={StrategicTiltDegrees:F0} fov={StrategicVerticalFovDegrees:F0} bounded_zoom=true footprint=true picking=true restore=true authority=true");
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1")
             {
@@ -547,7 +544,7 @@ public partial class SuefLab
                 var resident=NavigationSample(true);
                 if(baseline.Builds!=steps||resident.Builds!=0||resident.Reuses!=steps)
                     throw new InvalidOperationException("Bounded navigation did not reuse the resident mesh.");
-                CheckInsetFootprint();
+                CheckCameraFootprint();
                 var movedProbe=relief.Probe();
                 if(relief.Pick(movedProbe.Point)!=movedProbe.Tile||!DisplayMap.Tiles.Any(t=>t.State.Tile==movedProbe.Tile))
                     throw new InvalidOperationException("Resident camera lost canonical tile picking.");

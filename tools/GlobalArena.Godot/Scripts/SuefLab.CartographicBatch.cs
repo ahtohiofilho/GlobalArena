@@ -6,7 +6,7 @@ namespace GlobalArena.Godot;
 public partial class SuefLab
 {
     // Batch existing screen-space polygons, not a second geography or LOD.
-    // Keep one cached mesh per canvas; camera or source changes replace it.
+    // Keep one cached mesh for the main map; camera or source changes replace it.
     // Tile hit tests and authoritative projections remain untouched.
     private sealed class CartographicBatch
     {
@@ -77,15 +77,13 @@ public partial class SuefLab
         }
     }
 
-    private CartographicBatch? _mainBatch,_insetBatch;
-    private CartographicBatch Batch(LocalView view,Vector2 size,bool outlines,bool inset)
+    private CartographicBatch? _mainBatch;
+    private CartographicBatch Batch(LocalView view,Vector2 size,bool outlines)
     {
-        var old=inset?_insetBatch:_mainBatch;
+        var old=_mainBatch;
         if(old is not null&&ReferenceEquals(old.View,view)&&old.Size==size&&old.Outlines==outlines)return old;
         using var perf=_perf.Measure(PerfPhase.BatchBuild);
-        var batch=new CartographicBatch(view,size,outlines,DisplayTileColor);
-        if(inset)_insetBatch=batch;else _mainBatch=batch;
-        return batch;
+        return _mainBatch=new CartographicBatch(view,size,outlines,DisplayTileColor);
     }
 
     private static Vector2[] RiverLines(IEnumerable<SuefMapRiver> rivers,LocalView view)

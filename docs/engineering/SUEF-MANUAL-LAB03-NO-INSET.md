@@ -1,0 +1,7 @@
+# MANUAL-LAB03 — Remove secondary planet widget
+
+Owner's G96 full review F9 sample: 22.072 s, 28.27 FPS, 35 gaps above 100 ms, maximum gap 1371.87 ms. Secondary inset 7055.71 ms across 55 draws, 52 projection builds; cartographic batch 6863.98 ms across both maps. Nested CPU spans overlap, not additive; sample mixed strategic and tactical views. Owner elected to remove the low-ROI secondary globe entirely rather than introduce another LOD.
+
+Remove canvas, draw callback, inset projection/batch cache, redraw cadence and inset performance spans from both SuefLab shells. Retain lightweight text metadata, existing primary strategic map (M), compass, fog/diagnostic review (F8), founder markers, camera and main cartographic batch. The shared legacy Main scene and generic column class are untouched. Native SuefLab hides the old slot; civilian shell has only unit/context cards. Retain camera ray/perimeter checks strictly in explicit smoke/audit paths; no per-frame footprint work. No simulation, worldgen, military or save changes.
+
+CI: existing G48/G96 naming, actual 24-founder review and native military visual smoke with no secondary globe. Existing camera audit marker updated for the removed widget. Depth/hash skipped for presentation-only delta. Local repeat of identical F9 sample is necessary before claiming FPS improvement. No merge.

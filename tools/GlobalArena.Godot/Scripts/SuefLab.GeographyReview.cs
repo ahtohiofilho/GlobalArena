@@ -123,14 +123,6 @@ public partial class SuefLab
         if(_lakeReviewButton is null||!_lakeReviewButton.Visible||!_lakeReviewButton.Disabled||_lakeOverlayButton is null||_lakeOverlayButton.Visible)
             throw new InvalidOperationException("Lake review mouse controls not initialized.");
         VerifyBoundedReviewProjection();
-        // Deterministic cadence contract, independent of machine speed.
-        _nextReviewInsetDragMs=0;
-        if(!ReviewInsetDragDue(1000)||ReviewInsetDragDue(1001)||ReviewInsetDragDue(1099)||!ReviewInsetDragDue(1100))
-            throw new InvalidOperationException("Review inset cadence is not bounded.");
-        RequestMapRedraw();
-        if(!ReviewInsetDragDue(1101))
-            throw new InvalidOperationException("Final redraw did not reset review inset cadence.");
-        _nextReviewInsetDragMs=0;
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F9});
         if(!_perf.Active)throw new InvalidOperationException("Performance probe did not start.");
         var projected=Project();
@@ -166,15 +158,16 @@ public partial class SuefLab
         await capture("15b_review_flat_batch");
         if(_mainBatch is null||!_mainBatch.Outlines)throw new InvalidOperationException("Review flat did not use batched outlines.");
         VerifyBatch(_mainBatch);
-        if(!ReferenceEquals(_mainBatch,Batch(Project(),_canvas.Size,true,false)))
+        if(!ReferenceEquals(_mainBatch,Batch(Project(),_canvas.Size,true)))
             throw new InvalidOperationException("Unchanged flat batch was rebuilt.");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.V});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         if(!_atlas||ReliefActive||ReferenceEquals(projected,Project()))throw new InvalidOperationException("Review strategic mode or projection invalidation failed.");
         await capture("16_review_atlas");
-        if(_mainBatch is null||_insetBatch is null)throw new InvalidOperationException("Review atlas or inset did not use batched drawing.");
-        VerifyBatch(_mainBatch);VerifyBatch(_insetBatch);
-        GD.Print("GA_SUEF_BATCH_PASS atlas=true inset=true triangles=true edges=true");
+        if(_mainBatch is null||_column.Planet.IsVisibleInTree()||_planetReadout.GetParent()!=_column)
+            throw new InvalidOperationException("Review atlas missing main batch or secondary globe still mounted.");
+        VerifyBatch(_mainBatch);
+        GD.Print("GA_SUEF_BATCH_PASS atlas=true inset=false triangles=true edges=true");
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.M});
         _UnhandledKeyInput(new InputEventKey{Pressed=true,Keycode=Key.F8});
         if(_geographyReview||!ReferenceEquals(DisplayMap,normal)||_selectedTile!=selected||_selected!=worker||
