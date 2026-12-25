@@ -1,4 +1,5 @@
 using System.Numerics;
+using GlobalArena.Foundation.Agriculture;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
@@ -18,6 +19,36 @@ public sealed class SuefFounderOpeningIntegrationTests
         Assert.Equal(count-1,config.Ai.Count);
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.MilitaryCandidate(104729,48,25,manualRoster:true));
         Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.MilitaryCandidate(104729,48,24));
+    }
+
+    [Fact]
+    public void CurrentAgriculturalFormulaAndVisualCurveHaveDifferentMoistureOptima()
+    {
+        // Documentary witness of the CURRENT formula, not a desired balance
+        // target. Sorgo can attain full suitability inside the visual desert.
+        var profile=CropCatalog.Get(CropId.Sorghum);
+        var optimum=new AgriculturalNode(profile.IdealTemperature,profile.IdealMoisture,0,true);
+        var cover=SuefLandCoverReading.FromClimate(optimum.MoistureRaw,optimum.TemperatureRaw);
+        Assert.Equal(AgriculturalSuitability.Scale,AgriculturalSuitability.Evaluate(CropId.Sorghum,optimum));
+        Assert.Equal(SuefAgriculturalVisualBand.Desert,cover.VisualBand);
+        Assert.Equal(185_000L,cover.AgriculturalReferenceMicro);
+        var zero=optimum with {MoistureRaw=0};
+        int zeroScore=AgriculturalSuitability.Evaluate(CropId.Sorghum,zero);
+        Assert.Equal(908_614,zeroScore);
+        Assert.Equal(50_000L,SuefLandCoverReading.FromClimate(0,zero.TemperatureRaw).AgriculturalReferenceMicro);
+        Console.WriteLine($"GA_AGRICULTURE_FORMULA_WITNESS crop=Sorghum temperature={optimum.TemperatureRaw} moisture={optimum.MoistureRaw} visual_band={cover.VisualBand} visual_reference={cover.AgriculturalReferenceMicro} crop_suitability={AgriculturalSuitability.Scale} zero_moisture_suitability={zeroScore}");
+        foreach(int moisture in new[]{0,100_000,150_000,200_000,300_000,400_000,500_000,650_000,800_000,1_000_000})
+        {
+            // Each crop at its own temperature optimum, flat snow-free land
+            // except for the actual existing thermal (snow) response.
+            var rows=CropCatalog.All.Select(c=>{
+                var node=new AgriculturalNode(c.IdealTemperature,moisture,0,true);
+                var output=FoundationLandClimateResponse.LimitAgriculturalOutput(
+                    (ulong)AgriculturalSuitability.Evaluate(c.Id,node),node.TemperatureRaw);
+                return $"{c.Id}:{output}";
+            });
+            Console.WriteLine($"GA_AGRICULTURE_CURVE moisture={moisture} visual_reference={WorldGenerationV2AgriculturalProductivity.MoistureYield(moisture)} crop_reference_fraction={string.Join(",",rows)}");
+        }
     }
 
     [Fact]
@@ -92,6 +123,62 @@ public sealed class SuefFounderOpeningIntegrationTests
         for(int k=0;k<count;k++)
             Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY seed={seed} owner={k+1} old_tile={previous[k]+1} old_crop={crop[previous[k]]} old_percentile={Percentile(crop[previous[k]]):F2} new_tile={actualSites[k]+1} new_crop={crop[actualSites[k]]} new_percentile={Percentile(crop[actualSites[k]]):F2}"));
         Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY_PASS seed={seed} physical=96 model=GeologicalHistory count={count} marine={profile.MarineMilli} old_mean={previous.Average(j=>(double)crop[j]):F2} new_mean={actualSites.Average(j=>(double)crop[j]):F2} old_min={previous.Min(j=>crop[j])} new_min={actualSites.Min(j=>crop[j])} exact=true"));
+        AuditAgriculture(world,primary,land,crop,actualSites,seed);
+    }
+
+    // Read-only audit of the SAME prepared world and bound economic quote.
+    // No extra world generation, accepted turns, new thresholds or policies.
+    private static void AuditAgriculture(SuefPreparedFaultWorld world,SuefPrimaryProduction primary,
+        bool[] land,ulong[] crop,int[] founders,ulong seed)
+    {
+        var areas=world.ConservedLakes!.ProductiveArea;
+        var reference=primary.References.CropYieldMicro;
+        var sorted=crop.Where((_,j)=>land[j]).OrderBy(q=>q).ToArray();
+        ulong topDecile=sorted[(sorted.Length-1)*90/100];
+        var rows=Enumerable.Range(0,land.Length).Where(j=>land[j]).Select(j=>{
+            var tile=world.Geography.Tiles[j];
+            var soil=world.Soil[j];
+            var cover=SuefLandCoverReading.FromClimate(world.EffectiveMoistureAt(tile.Cell),tile.TemperatureRaw);
+            Assert.Equal(soil.EffectiveMoistureRaw,cover.MoistureRaw);
+            return (Index:j,Band:cover.VisualBand,Visual:cover.AgriculturalReferenceMicro,
+                Snow:cover.SnowMicro,Terrain:soil.Terrain,Output:crop[j]);
+        }).ToArray();
+        Console.WriteLine($"GA_AGRICULTURE_WORLD seed={seed} physical=96 model=GeologicalHistory land={rows.Length} crop_reference={reference} p90_output={topDecile}");
+        foreach(var band in Enum.GetValues<SuefAgriculturalVisualBand>())
+        {
+            // Ordinary snow-free land only: the palette has independent
+            // snow, highland and wetland accents. No forced band quota.
+            var group=rows.Where(r=>r.Band==band&&r.Snow==0&&r.Terrain!=SuefTerrainKind.Wetland).ToArray();
+            if(group.Length==0){Console.WriteLine($"GA_AGRICULTURE_BAND band={band} count=0");continue;}
+            Console.WriteLine(FormattableString.Invariant($"GA_AGRICULTURE_BAND band={band} count={group.Length} top_decile={group.Count(r=>r.Output>=topDecile)} mean_output={group.Average(r=>(double)r.Output):F2} max_output={group.Max(r=>r.Output)} mean_visual={group.Average(r=>(double)r.Visual):F2} founders={group.Count(r=>founders.Contains(r.Index))}"));
+        }
+        foreach(int j in founders)
+        {
+            var t=world.Geography.Tiles[j];
+            var soil=world.Soil[j];
+            var area=areas[j];
+            var cover=SuefLandCoverReading.FromClimate(world.EffectiveMoistureAt(t.Cell),t.TemperatureRaw);
+            var node=new PhysicalTacticalTileId(world.Topology.Parameters,t.Cell);
+            var quotes=CropCatalog.All.Select(c=>(Crop:c.Id,Output:primary.Quote(node,
+                PhysicalWorkerOccupation.Agriculture,primary.Crops[c.Id]).WholeTurnOutput)).ToArray();
+            // Independently reconstruct the exact arithmetic of the live
+            // quote from the disclosed climate and cultivable fraction.
+            foreach(var q in quotes)
+            {
+                int suitability=AgriculturalSuitability.Evaluate(q.Crop,new AgriculturalNode(
+                    checked((int)t.TemperatureRaw),checked((int)soil.EffectiveMoistureRaw),0,true));
+                ulong unbounded=(ulong)((UInt128)reference*(uint)suitability/AgriculturalSuitability.Scale);
+                ulong thermal=FoundationLandClimateResponse.LimitAgriculturalOutput(unbounded,t.TemperatureRaw);
+                ulong actual=(ulong)((UInt128)thermal*(uint)area.CultivableMicro/SuefGeometricProductiveArea.Scale);
+                Assert.Equal(actual,q.Output);
+            }
+            var best=quotes.OrderByDescending(q=>q.Output).ThenBy(q=>q.Crop).First();
+            Assert.Equal(crop[j],best.Output);
+            long height=world.Relief.Center(t.Cell)-world.Geography.SeaLevelRaw;
+            double percentile=100.0*sorted.Count(q=>q<=best.Output)/sorted.Length;
+            Console.WriteLine(FormattableString.Invariant($"GA_AGRICULTURE_FOUNDER owner={Array.IndexOf(founders,j)+1} tile={j+1} terrain={soil.Terrain} visual_band={cover.VisualBand} climate_moisture={t.MoistureRaw} effective_moisture={soil.EffectiveMoistureRaw} temperature={t.TemperatureRaw} elevation_raw={height} snow={cover.SnowMicro} wet_area={area.WetMicro} slope_loss={area.DrySlopeLossMicro} cultivable={area.CultivableMicro} visual_reference={cover.AgriculturalReferenceMicro} best={best.Crop} output={best.Output} percentile={percentile:F2} crops={string.Join(",",quotes.Select(q=>$"{q.Crop}:{q.Output}"))}"));
+        }
+        Console.WriteLine($"GA_AGRICULTURE_AUDIT_PASS seed={seed} founders={founders.Length} same_world=true quotes_reconstructed=true no_policy_change=true");
     }
 
     [Fact]
