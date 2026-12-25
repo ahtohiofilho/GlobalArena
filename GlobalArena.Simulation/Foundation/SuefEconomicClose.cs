@@ -25,7 +25,7 @@ internal static class SuefEconomicClose
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,IEnumerable<CivilizationId> civilizations,
         ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation,
-        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false)
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null,bool referenceGlobalTargets=false,bool referenceExactWitness=false,bool referenceFreshWorkspace=false,bool referenceAuditStorage=false)
     {
         ArgumentNullException.ThrowIfNull(opening);ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);ArgumentNullException.ThrowIfNull(taxes);
@@ -37,7 +37,7 @@ internal static class SuefEconomicClose
             expectedProductionMicro!=market.TotalActiveCapacityMicroPerTurn||congestionRelaxation==0U||
             learningRelaxation==0U||learningRelaxation>uint.MaxValue/2)
             throw new ArgumentException("Incomplete exact economic opening or invalid close parameters.");
-        var arm=FoundationRiverShadowMarket.EvaluateSuefExact(market,cargo,taxes,opening.Sellers,provinceDiagnostic,referenceGlobalTargets,referenceExactWitness,referenceFreshWorkspace);
+        var arm=FoundationRiverShadowMarket.EvaluateSuefExact(market,cargo,taxes,opening.Sellers,provinceDiagnostic,referenceGlobalTargets,referenceExactWitness,referenceFreshWorkspace,referenceAuditStorage);
         var accounting=FoundationMixedTemporalFinancialBridge.Reconcile(market,arm,roster,expectedProductionMicro);
         var sales=arm.Sales.ToLookup(s=>s.Seller);
         var deliveries=opening.Sellers.Keys.ToDictionary(c=>c,c=>
@@ -46,7 +46,7 @@ internal static class SuefEconomicClose
                     cargo.CargoUnitCode,FoundationMixedLocation.Ground(s.Source.FineStrategicCellId),
                     FoundationMixedLocation.Ground(s.Destination.FineStrategicCellId),
                     s.ExactAutonomyRoute??throw new InvalidOperationException("Missing allocated exact witness."))).ToArray());
-        var history=opening.Owner.NextExact(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation);
+        var history=opening.Owner.NextExact(opening,cargo.CargoUnitCode,deliveries,congestionRelaxation,learningRelaxation,referenceAuditStorage);
         return new(arm,accounting,history);
     }
 
