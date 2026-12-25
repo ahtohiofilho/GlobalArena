@@ -141,6 +141,34 @@ public partial class SuefLab
                 !rows.Any(f=>Mathf.Min(f.CA.A,Mathf.Min(f.CB.A,f.CC.A))<0.5f))
                 throw new InvalidOperationException("Coastal bedrock field is missing or invalid.");
         }
+        internal (int Sand,int Rock) VerifyMarineExposedMaterial(StrategicCellId id)
+        {
+            var tile=_residentTiles!.Single(t=>t.Tile.State.Tile.FineStrategicCellId==id).Tile;
+            if(tile.State.Terrain!=SuefTerrainKind.OpenWater||tile.RetainedLake)
+                throw new InvalidOperationException("Marine material witness requires nominal open ocean.");
+            // Ocean datum is zero in the relative-coordinate mesh.
+            var mesh=_mesh.Mesh??throw new InvalidOperationException("Missing shore surface.");
+            using var arrays=mesh.SurfaceGetArrays(0);
+            var uv=arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+            var colors=arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+            int sand=0,rock=0;
+            for(int i=0;i<_faces.Count;i++)
+            {
+                var f=_faces[i];
+                if(f.Tile.FineStrategicCellId!=id||f.Wall||f.Water||
+                    Mathf.Max(f.A.Y,Mathf.Max(f.B.Y,f.C.Y))<=0f)continue;
+                if(!f.ShoreBed||f.LandRock)throw new InvalidOperationException("Exposed marine bed lost its dedicated material.");
+                for(int j=0;j<3;j++)
+                {
+                    float w=colors[3*i+j].A;
+                    if(uv[3*i+j].X!=-1f||!float.IsFinite(w)||w<0f||w>1f)
+                        throw new InvalidOperationException("Submitted marine material lost its coverage or shader selector.");
+                    if(w<.5f)sand++;else rock++;
+                }
+            }
+            if(sand+rock==0)throw new InvalidOperationException("No exposed marine material submitted.");
+            return(sand,rock);
+        }
         internal int VerifyFrozenExposedBed(StrategicCellId id,float stage)
         {
             var faces=_faces.Where(f=>f.Tile.FineStrategicCellId==id&&!f.Wall).ToArray();
@@ -833,6 +861,11 @@ public partial class SuefLab
                     // Full snow remains an opaque cover. Partial snow
                     // attenuates exposed rock, not the physical gradient.
                     bool shoreBlend=water&&!frozenBed&&CoastalBeach;
+                    // Marine exposed material is distinct from terrestrial rock.
+                    // In the conserved-water viewer, fully submerged marine
+                    // faces must not contaminate the exposed vertex blend.
+                    bool exposedMarineOnly=shoreBlend&&scopedLake is not null&&!row.Tile.RetainedLake;
+                    float bedStage=DrawHeight((float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d));
                     float snow=row.Tile.LandCover is { } cover?cover.SnowMicro/1_000_000f:
                         t.Terrain is SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain?1f:0f;
                     bool landBlend=!water&&snow<1f;
@@ -912,7 +945,8 @@ public partial class SuefLab
                             var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
                             int bedIndex=_faces.Count;
                             Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,shoreBlend,landBlend);
-                            if(blend is not null&&_faces.Count>bedIndex)
+                            if(blend is not null&&_faces.Count>bedIndex&&
+                                (!exposedMarineOnly||Mathf.Max(bedTop.Y,Mathf.Max(a.Y,b.Y))>bedStage))
                             {
                                 // Actual terrain is the bedrock body; no
                                 // detached boulders or fabricated cliffs.
@@ -1028,7 +1062,7 @@ public partial class SuefLab
                     }
                     if(blend is not null)
                     {
-                        float stage=DrawHeight((float)((row.Tile.RelativeWaterLevelRaw??0d)/1_000_000d));
+                        float stage=bedStage;
                         Color Tint(Color basis,float coverage)=>new(basis.R,basis.G,basis.B,
                             shoreBlend?coverage:coverage*(1f-snow));
                         foreach(var s in shoreFaces!)
