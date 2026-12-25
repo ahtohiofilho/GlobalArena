@@ -896,6 +896,22 @@ jobs:
           grep -q 'GA_SUEF_RECOMPOSED_PASS revision=3 scoped=true draft=true cancel=true conversion=true close=true scale=true' "$log"
           grep -q 'GA_SUEF_RECOMPOSED_BUILD_PASS draft=true cancel=true commissioned=true rendered=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Start actual civilian scene with weighted founders and mandatory ring
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
+        shell: bash
+        env:
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '0'
+          GA_SUEF_FOUNDER_STYLE: Mixed
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-weighted-founders.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn --quit-after 120 2>&1 | tee "$log"
+          grep -q 'GA_SUEF_FOUNDER_STYLE seed=104729 style=Mixed marine=500 mandatory_wars=7' "$log"
+          grep -q 'GA_SUEF_RECOMPOSED_READY seed=104729 model=CurrentParent revision=1' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Publish one actual conserved lake civilian turn
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash
