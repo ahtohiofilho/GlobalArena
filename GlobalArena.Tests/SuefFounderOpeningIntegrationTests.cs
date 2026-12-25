@@ -41,16 +41,18 @@ public sealed class SuefFounderOpeningIntegrationTests
         Assert.All(before.Workers.Workers,w=>Assert.True(w.OutputMicroPerTurn>=rules.FounderMinimumCropOutputMicro));
         var founders=SuefNewGame.PlaceFounders(geography,game.Session.CurrentProvider.PrimaryProduction!,config.Roster,true,
             rules.FounderMinimumCropOutputMicro,SuefFounderOpeningCatalogue.Profile(SuefFounderOpeningStyle.Mixed,seed));
-        // Player session may publish an opening close on construction;
-        // actual founding nodes remain unchanged in that stationary close.
+        Assert.Equal(0UL,before.Revision);
         Assert.Equal(founders.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray(),
             before.Workers.Workers.Select(w=>(w.Owner,w.TacticalTileId)).ToArray());
+        var first=game.Session.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(1UL,first.State.Revision);
+        Assert.Equal(before.Diplomacy.MandatoryWarRing.ToArray(),first.State.Diplomacy.MandatoryWarRing.ToArray());
         using var archive=new MemoryStream();
         SuefEconomicReplayArchive.Write(archive,game.Session);
         byte[] bytes=archive.ToArray();
         var restored=SuefNewGame.RestoreAcceptedPrepared(new MemoryStream(bytes),geography,rules,config.Roster,config.Human);
         var hasher=new CanonicalWorldStateHasher();
-        Assert.Equal(hasher.Compute(before),hasher.Compute(restored.Session.Current));
+        Assert.Equal(first.Hash,hasher.Compute(restored.Session.Current));
         Assert.Equal(before.Diplomacy.MandatoryWarRing.ToArray(),restored.Session.Current.Diplomacy.MandatoryWarRing.ToArray());
         Assert.Throws<InvalidDataException>(()=>SuefNewGame.RestoreAcceptedPrepared(new MemoryStream(bytes),geography,
             config.Rules,config.Roster,config.Human));
