@@ -25,19 +25,37 @@ internal static class SuefProvinceMatchedCloseAudit
             market.TotalCommodityDemandMicro,market.TotalActiveCapacityMicroPerTurn);
         Assert.Equal(market.SupplyLots.Count,ordered.Length);
         Assert.True(market.SupplyLots.ToHashSet().SetEquals(ordered));
-        string[] modes={"fine","pooled","order_only","joint"};
+        string[] modes={"fine","fine_global_reference","pooled","order_only","joint"};
+        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference";
+        var globalDemand=market.MarketDemand.ToLookup(d=>d.Commodity);
+        long globalRows=0,knownRows=0,globalTargets=0,knownTargets=0;
+        foreach(var lot in market.SupplyLots)
+        {
+            globalRows+=globalDemand[lot.Commodity].Count();
+            knownRows+=globalDemand[lot.Commodity].Count(d=>opening.Sellers[lot.Owner].KnowsGround(d.Tile.FineStrategicCellId));
+        }
+        foreach(var origin in market.SupplyLots.GroupBy(l=>(l.Owner,l.Tile)))
+        {
+            var targets=origin.Select(l=>l.Commodity).Distinct().SelectMany(c=>globalDemand[c])
+                .Select(d=>d.Tile.FineStrategicCellId).Distinct().ToArray();
+            globalTargets+=targets.Length;
+            knownTargets+=targets.Count(opening.Sellers[origin.Key.Owner].KnowsGround);
+        }
+        Assert.True(knownRows<=globalRows&&knownTargets<=globalTargets);
+        Console.WriteLine($"GA_ECON_KNOWN_INDEX physical={physical} stock={stock} global_demand_visits={globalRows} known_demand_visits={knownRows} global_target_slots={globalTargets} known_target_slots={knownTargets}");
         var reference=new Dictionary<string,SuefEconomicCloseResult>();
         var times=modes.ToDictionary(m=>m,_=>new List<long>());
         var allocated=modes.ToDictionary(m=>m,_=>new List<long>());
         SuefEconomicCloseResult Close(string mode)
         {
-            var diagnostic=mode=="fine"?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
+            var diagnostic=IsFine(mode)?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
             return SuefEconomicClose.EvaluateExact(opening,mode=="order_only"?reordered:market,cargo,taxes,owners,
-                expected,congestion,learning,diagnostic);
+                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference");
         }
-        // One untimed warm-up per mode and four balanced rotations:
+        // One untimed warm-up per mode and five balanced rotations:
         // each mode occupies every ordinal once, on the same frozen input.
         foreach(var mode in modes)reference.Add(mode,Close(mode));
+        VerifyRepeat("fine_global_reference",reference["fine"]);
         for(int round=0;round<modes.Length;round++)
             for(int offset=0;offset<modes.Length;offset++)
             {
@@ -80,7 +98,7 @@ internal static class SuefProvinceMatchedCloseAudit
             ulong cross=Sum(arm.Sales.Where(Cross).Select(s=>s.GoodsMicro));
             ulong parallel=Sum(arm.Sales.Where(s=>Cross(s)&&Short(s)&&!Via(s)).Select(s=>s.GoodsMicro));
             ulong international=Sum(arm.Sales.Where(s=>s.Seller!=s.Buyer).Select(s=>s.GoodsMicro));
-            if(mode!="fine")
+            if(!IsFine(mode))
             {
                 foreach(var g in arm.Sales.GroupBy(s=>(partition.Component(s.Destination),s.Commodity)))
                 {
@@ -91,7 +109,7 @@ internal static class SuefProvinceMatchedCloseAudit
                     Assert.All(g,s=>Assert.Equal(price,s.PriceMicro));
                 }
             }
-            Console.WriteLine($"GA_PROVINCE_MATCHED_SUMMARY physical={physical} stock={stock} mode={mode} samples=4 median_us={(ts[1]+ts[2])/2} min_us={ts[0]} max_us={ts[3]} median_alloc_bytes={(bs[1]+bs[2])/2} lots={market.SupplyLots.Count} physical_markets={market.MarketDemand.Count} pools={partition.PoolCount} order_changed={!ordered.SequenceEqual(market.SupplyLots)} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} cross_region={cross} short_parallel={parallel} international={international} delivery_l1_micro={delta} order_control_l1_micro={orderDelta} owner_net_l1_scaled={ownerNetL1} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled}");
+            Console.WriteLine($"GA_PROVINCE_MATCHED_SUMMARY physical={physical} stock={stock} mode={mode} samples={ts.Length} median_us={ts[ts.Length/2]} min_us={ts[0]} max_us={ts[^1]} median_alloc_bytes={bs[bs.Length/2]} lots={market.SupplyLots.Count} physical_markets={market.MarketDemand.Count} pools={partition.PoolCount} order_changed={!ordered.SequenceEqual(market.SupplyLots)} sold={arm.SoldGoodsMicro} sales={arm.Sales.Count} cross_region={cross} short_parallel={parallel} international={international} delivery_l1_micro={delta} order_control_l1_micro={orderDelta} owner_net_l1_scaled={ownerNetL1} gross_scaled={arm.GrossScaled} freight_scaled={arm.FreightScaled} net_scaled={arm.NetScaled}");
             // Profile a separate replay, never mix instrumentation with timing.
             using var phases=FoundationTurnProfiler.Begin(true)!;
             VerifyRepeat(mode,Close(mode));
@@ -109,6 +127,19 @@ internal static class SuefProvinceMatchedCloseAudit
                 s.Commodity,s.Occupation,s.GoodsMicro,s.PriceMicro,s.GrossScaled,s.FreightScaled,s.TollScaled,s.TaxScaled,s.NetScaled)).ToArray(),
                 arm.Sales.Select(s=>(s.Ordinal,s.Seller,s.Buyer,s.Source,s.Destination,s.Commodity,s.Occupation,
                     s.GoodsMicro,s.PriceMicro,s.GrossScaled,s.FreightScaled,s.TollScaled,s.TaxScaled,s.NetScaled)).ToArray());
+            if(IsFine(mode))
+            {
+                Assert.Equal(first.Market.MarketTotals.ToArray(),arm.MarketTotals.ToArray());
+                for(int i=0;i<arm.Sales.Count;i++)
+                {
+                    var a=first.Market.Sales[i];var b=arm.Sales[i];
+                    Assert.Equal(a.Route.Links.ToArray(),b.Route.Links.ToArray());
+                    Assert.Equal(a.ExactAutonomyRoute!.Cost,b.ExactAutonomyRoute!.Cost);
+                    Assert.Equal(a.ExactAutonomyRoute.Steps.ToArray(),b.ExactAutonomyRoute.Steps.ToArray());
+                }
+                Assert.Equal(first.NextAquaticHistory.Memory.OrderBy(p=>p.Key.ToString()).ToArray(),
+                    result.NextAquaticHistory.Memory.OrderBy(p=>p.Key.ToString()).ToArray());
+            }
             Assert.Equal(first.Accounting.Accounts.ToArray(),result.Accounting.Accounts.ToArray());
             Assert.Equal(first.NextAquaticHistory.Quotes.ToArray(),result.NextAquaticHistory.Quotes.ToArray());
         }
