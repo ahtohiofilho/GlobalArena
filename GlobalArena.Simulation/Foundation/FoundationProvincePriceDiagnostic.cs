@@ -163,7 +163,8 @@ internal sealed class FoundationProvincePriceDiagnostic
     {
         var p=_pools[Market(tile,item)];
         if(p.Reserved!=0||p.Delivered==0)throw new InvalidOperationException("Require completed served price pool.");
-        return p.Price??=checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
+        p.Price??=checked((ulong)FoundationPhysicalMarginalIntegratedUtility.IntegerSqrt(
             new BigInteger(p.Demand)*Micro*Micro/p.Delivered));
+        return p.Price.Value;
     }
 }
