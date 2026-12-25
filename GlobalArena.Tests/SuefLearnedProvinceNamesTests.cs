@@ -67,7 +67,45 @@ public sealed class SuefLearnedProvinceNamesTests
             Assert.Equal(expected.Workers.Select(w=>(w.Worker,w.DisplayName)).ToArray(),
                 actual.Workers.Select(w=>(w.Worker,w.DisplayName)).ToArray());
         }
+        // The new archive pins eight naming versions and commits the
+        // reconstructed identities, independently of the economic hash.
+        var encoded=archive.ToArray();
+        const int formatOffset=8, versionsOffset=56, versionsLength=32;
+        Assert.Equal(2U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(encoded.AsSpan(formatOffset,4)));
+        Assert.Equal(SuefNamingReplayCommitment.Compute(second),encoded[^32..]);
+        Assert.Equal(SuefNamingReplayCommitment.Compute(second),SuefNamingReplayCommitment.Compute(restored));
+        using var roundtrip=new MemoryStream();
+        SuefExactCivilianReplayArchive.Write(roundtrip,restored);
+        Assert.Equal(encoded,roundtrip.ToArray());
+        SuefRecomposedFirstPublication Read(byte[] data)=>SuefExactCivilianReplayArchive.Read(
+            new MemoryStream(data),source,config.Rules.Time,provider,config.Rules.Settlement,policy);
+        for(int i=0;i<versionsLength;i+=4)
+        {
+            var badVersion=encoded.ToArray();badVersion[versionsOffset+i]^=0x80;
+            Assert.Contains("naming policy versions",
+                Assert.Throws<InvalidDataException>(()=>Read(badVersion)).Message);
+        }
+        var badDigest=encoded.ToArray();badDigest[^1]^=1;
+        Assert.Contains("committed names or knowledge",
+            Assert.Throws<InvalidDataException>(()=>Read(badDigest)).Message);
+        Assert.Throws<InvalidDataException>(()=>Read(encoded[..^1]));
+        Assert.Throws<InvalidDataException>(()=>Read(encoded.Append((byte)0).ToArray()));
+        // Reconstruct the exact former v1 wire layout (same command rows
+        // and accepted hashes). Reading upgrades it with today's naming
+        // rules, not a retroactive guarantee of its old display strings.
+        var legacy=encoded[..versionsOffset].Concat(encoded[(versionsOffset+versionsLength)..^32]).ToArray();
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(legacy.AsSpan(formatOffset,4),1U);
+        var upgraded=Read(legacy);
+        Assert.Equal(second.Hash,upgraded.Hash);
+        using var upgradedArchive=new MemoryStream();
+        SuefExactCivilianReplayArchive.Write(upgradedArchive,upgraded);
+        Assert.Equal(encoded,upgradedArchive.ToArray());
+        var continued=restored.Advance(commands);
+        var expectedNext=second.Advance(commands);
+        Assert.Equal(expectedNext.Hash,continued.Hash);
+        Assert.Equal(SuefNamingReplayCommitment.Compute(expectedNext),SuefNamingReplayCommitment.Compute(continued));
         Assert.Equal(0UL,source.Current.Revision);
+        Console.WriteLine($"GA_SUEF_NAMING_REPLAY_V2 bytes={encoded.Length} overhead={encoded.Length-legacy.Length} versions=true digest=true legacy_upgrade=true continuation=true");
         Console.WriteLine($"GA_SUEF_LEARNED_NAMES_REPLAY turns={restored.State.Revision} names={restored.ProvincePresence.Assignment.Names.Count} matched=true");
     }
 }
