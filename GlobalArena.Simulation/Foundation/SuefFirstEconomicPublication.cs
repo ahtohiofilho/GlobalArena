@@ -209,6 +209,7 @@ internal sealed class SuefFirstEconomicPublication
         {
             if(conquest.CaptureWorkers)settledOwners=ending.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
             state=state.PublishVerifiedSuefConquests(verified.EffectiveProvider.Geography,conquest.CaptureWorkers,conquest.CaptureIndustry,conquest.CaptureProductive,conquest.CaptureGenerators,conquest.CaptureEdges,verified.Physical.LandArrivals);
+            if(conquest.CaptureWorkers)state=state.CompleteVerifiedConquestLifecycle();
         }
         var publication=new SuefFirstEconomicPublication(state,verified.Witness,finalEconomic,
             maintenance,sustainability,verified.Physical.InstalledDemand){SettledWorkerOwners=settledOwners,PostCombatGroundTraversals=postCombat};
