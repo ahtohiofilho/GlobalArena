@@ -1866,6 +1866,60 @@ public partial class SuefLab : Control
         _inspector.PopupCentered(new Vector2I(420,260));
     }
 
+    private const int FootprintSamplesPerSide=8;
+    private static IEnumerable<Vector2> FootprintViewportSamples(Vector2 size)
+    {
+        var corners=new[]{Vector2.Zero,new Vector2(size.X,0),size,new Vector2(0,size.Y)};
+        for(int edge=0;edge<4;edge++)
+            for(int i=0;i<FootprintSamplesPerSide;i++)
+                yield return corners[edge].Lerp(corners[(edge+1)%4],(float)i/FootprintSamplesPerSide);
+    }
+    private static Vector3 FootprintSpherePoint(Vector3 normal,Vector3 up,Vector2 offset)
+    {
+        // Inverse of the existing orthographic globe projection. At an
+        // extreme viewport aspect, clamp samples to the front hemisphere.
+        if(offset.LengthSquared()>1f)offset=offset.Normalized();
+        var right=up.Cross(normal).Normalized();
+        return (normal*Mathf.Sqrt(Mathf.Max(0f,1f-offset.LengthSquared()))+
+            right*offset.X-up*offset.Y).Normalized();
+    }
+    private Vector3[] ReadPlanetFootprint()
+    {
+        // M already displays the strategic hemisphere, not a tactical
+        // camera window. Keep its existing center marker instead.
+        if(_atlas)return Array.Empty<Vector3>();
+        if(ReliefActive)
+        {
+            ReliefPresentation(); // same cached frame as the main draw
+            return _playerRelief!.PlanetGroundFootprint();
+        }
+        var size=_canvas.Size;
+        var center=_navigation.Center(NorthAxis);var north=ViewNorth(_navigation);
+        return FootprintViewportSamples(size).Select(p=>
+            FootprintSpherePoint(center,north,(p-size*.5f)/ProjectionScale())).ToArray();
+    }
+    private Vector2[] ProjectPlanetFootprint(Vector3[] perimeter,Vector2 origin,float scale)
+    {
+        var center=_navigation.Center(NorthAxis);var north=ViewNorth(_navigation);
+        var right=north.Cross(center).Normalized();
+        var segments=new List<Vector2>(perimeter.Length*2);
+        for(int i=0;i<perimeter.Length;i++)
+        {
+            var a=perimeter[i];var b=perimeter[(i+1)%perimeter.Length];
+            // Clip crossing segments to the visible globe hemisphere.
+            float da=a.Dot(center),db=b.Dot(center);
+            if(da<0f&&db<0f)continue;
+            if(da<0f||db<0f)
+            {
+                var cut=a.Lerp(b,da/(da-db)).Normalized();
+                if(da<0f)a=cut;else b=cut;
+            }
+            Vector2 Point(Vector3 p)=>origin+new Vector2(p.Dot(right),-p.Dot(north))*scale;
+            segments.Add(Point(a));segments.Add(Point(b));
+        }
+        return segments.ToArray();
+    }
+
     // The inset uses exactly the same disclosed polygons and camera bearing
     // as the main map. No hidden geography or legacy atlas mesh.
     private void DrawPlanetInset()
@@ -1880,7 +1934,7 @@ public partial class SuefLab : Control
         if(!ReferenceEquals(source,_insetSource)||key!=_insetKey||_insetView is null)
         {
             using var build=_perf.Measure(PerfPhase.InsetBuild);
-            _insetView=ProjectAt(origin,scale,true,source:source);
+            _insetView=ProjectAt(origin,scale,true,source:source,includeRegions:false);
             _insetSource=source;_insetKey=key;
         }
         var view=_insetView;
@@ -1888,9 +1942,14 @@ public partial class SuefLab : Control
         if(_geographyReview)Batch(view,size,false,true).DrawFill(_planetCanvas);
         else foreach(var tile in view.Tiles)
             _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile));
-        foreach(var region in view.Regions)
-            _planetCanvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
-        _planetCanvas.DrawCircle(origin,3f,Colors.White);
+        var footprint=ProjectPlanetFootprint(ReadPlanetFootprint(),origin,scale);
+        if(footprint.Length>0)
+        {
+            // Contrast outline only: leave terrain inside the view clear.
+            _planetCanvas.DrawMultiline(footprint,new Color("#26323a"),3f,true);
+            _planetCanvas.DrawMultiline(footprint,Colors.White,1.4f,true);
+        }
+        else _planetCanvas.DrawCircle(origin,3f,Colors.White);
     }
 
     private bool CalibrationCandidate => ApplicationCandidate ||
@@ -2027,7 +2086,7 @@ public partial class SuefLab : Control
     }
 
     private LocalView ProjectAt(Vector2 origin,float scale,bool atlas,CanonicalNorthUpNavigation? navigation=null,
-        IReadOnlySet<PhysicalTacticalTileId>? subset=null,SuefPlayerMap? source=null,Vector2? tacticalSize=null)
+        IReadOnlySet<PhysicalTacticalTileId>? subset=null,SuefPlayerMap? source=null,Vector2? tacticalSize=null,bool includeRegions=true)
     {
         source??=_map;
         var projection=navigation??_navigation;
@@ -2048,7 +2107,7 @@ public partial class SuefLab : Control
         var tiles=candidates.Where(t=>Front(t.Center)&&t.Boundary.All(vertices.ContainsKey))
             .Select(t=>new ViewTile(t,Point(t.Center),t.Boundary.Select(id=>vertices[id]).ToArray())).ToArray();
         var regions=Array.Empty<Vector2[]>();
-        if(atlas)
+        if(atlas&&includeRegions)
         {
             var regionalVertices=source.RegionalVertices.Where(v=>Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
             regions=source.Regions.Where(r=>Front(r.Center)&&r.Boundary.All(regionalVertices.ContainsKey))
