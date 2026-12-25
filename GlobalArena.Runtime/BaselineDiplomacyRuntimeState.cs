@@ -14,6 +14,12 @@ public sealed class BaselineDiplomacyRuntimeState
         (CivilizationId First, CivilizationId Second),
         BaselineDiplomacyRelationKind> _relationsByPair;
 
+    private readonly IReadOnlyList<CivilizationId> _mandatoryWarRing;
+    private readonly HashSet<(CivilizationId First,CivilizationId Second)> _mandatoryWars;
+
+    // Empty means the historical, unrestricted diplomacy contract.
+    public IReadOnlyList<CivilizationId> MandatoryWarRing => _mandatoryWarRing;
+
     public static BaselineDiplomacyRuntimeState Empty =>
         EmptyInstance;
 
@@ -22,6 +28,10 @@ public sealed class BaselineDiplomacyRuntimeState
 
     public BaselineDiplomacyRuntimeState(
         IEnumerable<BaselineDiplomacyRelationEntry> relations)
+        : this(relations,Array.Empty<CivilizationId>()) { }
+
+    private BaselineDiplomacyRuntimeState(IEnumerable<BaselineDiplomacyRelationEntry> relations,
+        IReadOnlyList<CivilizationId> ring)
     {
         ArgumentNullException.ThrowIfNull(
             relations);
@@ -83,6 +93,41 @@ public sealed class BaselineDiplomacyRuntimeState
                     ),
                 relation =>
                     relation.Relation);
+        _mandatoryWarRing=Array.AsReadOnly(ring.ToArray());
+        _mandatoryWars=RingPairs(_mandatoryWarRing);
+        if(_mandatoryWars.Any(p=>!_relationsByPair.TryGetValue(p,out var relation)||
+            relation!=BaselineDiplomacyRelationKind.Enemy))
+            throw new ArgumentException("Every mandatory war must be an enemy relation.",nameof(relations));
+    }
+
+    // Founding-only factory. Rotation and reflection of a circular order
+    // represent the same undirected diplomatic structure.
+    public static BaselineDiplomacyRuntimeState CreateMandatoryWarRing(IEnumerable<CivilizationId> order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        var input=order.ToArray();
+        if(input.Length==0||input.Any(c=>!c.IsValid)||input.Distinct().Count()!=input.Length)
+            throw new ArgumentException("Require a nonempty ring of distinct valid civilizations.",nameof(order));
+        ulong first=input.Min(x=>x.Value);
+        int start=Array.FindIndex(input,c=>c.Value==first);
+        var ring=Enumerable.Range(0,input.Length).Select(i=>input[(start+i)%input.Length]).ToArray();
+        if(ring.Length>2&&ring[1].Value>ring[^1].Value)Array.Reverse(ring,1,ring.Length-1);
+        return new BaselineDiplomacyRuntimeState(RingPairs(ring).Select(p=>
+            new BaselineDiplomacyRelationEntry(p.First,p.Second,BaselineDiplomacyRelationKind.Enemy)),ring);
+    }
+
+    private static HashSet<(CivilizationId First,CivilizationId Second)> RingPairs(IReadOnlyList<CivilizationId> ring)
+    {
+        var pairs=new HashSet<(CivilizationId,CivilizationId)>();
+        if(ring.Count>1)
+            for(int i=0;i<ring.Count;i++)pairs.Add(CanonicalizePair(ring[i],ring[(i+1)%ring.Count]));
+        return pairs;
+    }
+
+    public bool IsMandatoryWar(CivilizationId first,CivilizationId second)
+    {
+        ValidateCivilization(first,nameof(first));ValidateCivilization(second,nameof(second));
+        return first!=second&&_mandatoryWars.Contains(CanonicalizePair(first,second));
     }
 
     public BaselineDiplomacyRelationKind GetRelation(
@@ -151,6 +196,13 @@ public sealed class BaselineDiplomacyRuntimeState
                 first,
                 second);
 
+        if(_mandatoryWars.Contains(pair))
+        {
+            if(relation!=BaselineDiplomacyRelationKind.Enemy)
+                throw new InvalidOperationException("Mandatory war cannot be ended by a diplomatic relation change.");
+            return this;
+        }
+
         var updated =
             _relations
                 .Where(
@@ -168,13 +220,12 @@ public sealed class BaselineDiplomacyRuntimeState
                     relation));
         }
 
-        if (updated.Count == 0)
+        if (updated.Count == 0 && _mandatoryWarRing.Count==0)
         {
             return Empty;
         }
 
-        return new BaselineDiplomacyRuntimeState(
-            updated);
+        return new BaselineDiplomacyRuntimeState(updated,_mandatoryWarRing);
     }
 
     private static (
