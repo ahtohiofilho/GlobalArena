@@ -162,7 +162,11 @@ internal static class SuefEconomicReplayArchive
         w.Flush(); return SHA256.HashData(stream.ToArray());
     }
 
-    internal static void Write(Stream destination,SuefConsecutiveEconomicSession session,bool commitNaming=true)
+    internal static void Write(Stream destination,SuefConsecutiveEconomicSession session)
+        =>Write(destination,session,commitNaming:true);
+
+    // Explicit legacy fixture writer; all ordinary callers commit names.
+    internal static void Write(Stream destination,SuefConsecutiveEconomicSession session,bool commitNaming)
     {
         ArgumentNullException.ThrowIfNull(destination); ArgumentNullException.ThrowIfNull(session);
         using var opening=new MemoryStream(); session.WriteOpening(opening);
