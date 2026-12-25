@@ -8,8 +8,8 @@ public sealed class SuefToponymCatalogueTests
     [Fact]
     public void PilotMatricesHaveDistinctCompleteComposableForms()
     {
-        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.Portuguese,
-            SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian},
+        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
+            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -77,6 +77,25 @@ public sealed class SuefToponymCatalogueTests
         Assert.Contains(feminine,names);
         Assert.DoesNotContain(wrongMasculine,names);
         Assert.DoesNotContain(wrongFeminine,names);
+    }
+
+    [Theory]
+    [InlineData(4,"Abendforst","Buchenkopf","Nebelfurt","Taubenwald")]
+    [InlineData(14,"Avondgaard","Bliksemlaan","Maangracht","Sneeuwveld")]
+    public void GermanicInventoriesUseWholeCompoundRootsAndLowercaseEndings(int matrixId,
+        string first,string second,string third,string fourth)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var lexicon));
+        var pattern=Assert.Single(lexicon!.Patterns);
+        Assert.Equal(SuefToponymJoin.Compound,pattern.Join);
+        Assert.Equal(50,pattern.Leading.Count);
+        Assert.Equal(50,pattern.Trailing.Count);
+        Assert.All(pattern.Trailing,s=>Assert.Equal(s.ToLowerInvariant(),s));
+        var names=Names(lexicon).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.All(names,n=>Assert.DoesNotContain(" ",n));
+        foreach(string sample in new[]{first,second,third,fourth})
+            Assert.Contains(sample,names);
     }
 
     [Fact]
