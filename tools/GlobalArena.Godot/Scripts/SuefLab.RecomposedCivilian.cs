@@ -392,6 +392,36 @@ public partial class SuefLab
                     SuefTerrainClassifier.Surface(rows[p.Key.Cell].State.Terrain)==FoundationFineSurfaceKind.Land)
                     .OrderByDescending(p=>p.Value.AreaMicro).First();
                 var restoreFocus=_navigation.Center(NorthAxis);
+                // Exercise actual nominal marine beds on the two playable
+                // worlds, not only the detached historical fault viewer.
+                var physicalVertices=DisplayMap.PhysicalVertices.ToDictionary(v=>v.Id,v=>v.Position);
+                var marineSamples=new List<(SuefMapTile Tile,double Coverage)>();
+                foreach(var tile in DisplayMap.Tiles.Where(t=>t.State.Terrain==SuefTerrainKind.OpenWater&&
+                    !t.RetainedLake&&t.RelativeElevationRaw.HasValue&&t.RelativeWaterLevelRaw==0d))
+                {
+                    double sum=0d;int count=0;
+                    foreach(var bank in tile.ReliefBanks)
+                        for(int q=0;q<4;q++)
+                        {
+                            if(Math.Max(tile.RelativeElevationRaw!.Value,Math.Max(bank.RelativeHeight.At(q),bank.RelativeHeight.At(q+1)))<=0L)continue;
+                            var face=SuefGeometricTerrain.Face(tile.Center,physicalVertices[bank.From],physicalVertices[bank.To],
+                                tile.RelativeElevationRaw.Value,bank.RelativeHeight,q);
+                            sum+=SuefExposedShoreMaterial.Coverage(face.Gradient);count++;
+                        }
+                    if(count>0)marineSamples.Add((tile,sum/count));
+                }
+                if(marineSamples.Count==0)throw new InvalidOperationException("Missing real exposed marine beds.");
+                int marineSand=0,marineRock=0;
+                foreach(var sample in new[]{marineSamples.MinBy(t=>t.Coverage),marineSamples.MaxBy(t=>t.Coverage)})
+                {
+                    _navigation.SetCenter(V(sample.Tile.Center),NorthAxis);
+                    ReliefPresentation();
+                    var material=_playerRelief!.VerifyMarineExposedMaterial(sample.Tile.State.Tile.FineStrategicCellId);
+                    marineSand+=material.Sand;marineRock+=material.Rock;
+                }
+                if(marineSand==0||marineRock==0||_civilian.Read().OpeningHash!=initial)
+                    throw new InvalidOperationException("Playable marine bed lost sand/rock differentiation or authority.");
+                GD.Print($"GA_SUEF_MARINE_MATERIAL_PASS sand_vertices={marineSand} rock_vertices={marineRock} marine_tiles={marineSamples.Count} authority=true");
                 // Matched small navigation steps on the actual full-review
                 // scene. Measure main-thread preparation, not GPU FPS.
                 var equatorial=V(DisplayMap.Tiles.MinBy(t=>Mathf.Abs(V(t.Center).Dot(NorthAxis)))!.Center);
