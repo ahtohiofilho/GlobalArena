@@ -381,6 +381,8 @@ internal sealed class SuefPlayerSession
         var trade=view.CommercialVisible.ToHashSet();
         var provider=_session.CurrentProvider;
         var surface=provider.Geography.Surface;
+        ulong namingSeed=provider.Geography.PhysicalIdentity.Seed;
+        var ownObservations=_opening.SuefExploration!.Observations.Where(o=>o.Owner==Owner).ToDictionary(o=>o.Worker);
         var primary=provider.PrimaryProduction;
         var assessed=primary?.Minerals is null?new HashSet<PhysicalTacticalTileId>():
             _opening.Workers.Workers.Where(w=>w.Owner==Owner && w.TacticalTileId.HasValue &&
@@ -406,6 +408,7 @@ internal sealed class SuefPlayerSession
                 var travel=pending.GetValueOrDefault(w.Id);
                 return new SuefPlayerWorker(w.Id,w.TacticalTileId!.Value,w.Activity,w.Occupation,w.Commodity,
                     travel?.Destination,travel?.RemainingMicro??0UL) {
+                    DisplayName=SuefPersonalNameAssignment.Worker(namingSeed,ownObservations[w.Id]).DisplayName,
                     HumanEfficiencyMicro=_opening.HumanEfficiency is { AppliesToProduction:true } h
                         ? h.ReadProductionEfficiency(w,_opening.Treasury.LastSettledEconomicCycleOrdinal):null
                 };
@@ -419,7 +422,8 @@ internal sealed class SuefPlayerSession
                 PendingProductiveWork=Array.AsReadOnly(_productiveWork),
                 PendingGroundFunding=Array.AsReadOnly(_groundFunding),
                 PendingGroundWork=Array.AsReadOnly(_groundWork),
-                OwnMilitaryFigures=Array.AsReadOnly(OwnMilitaryUnits().Select(SuefMilitaryFigures.Own).ToArray()),
+                OwnMilitaryFigures=Array.AsReadOnly(OwnMilitaryUnits().Select(u=>SuefMilitaryFigures.Own(u) with {
+                    OwnCommanderName=SuefPersonalNameAssignment.Commander(namingSeed,u.Id,u.Owner).DisplayName}).ToArray()),
                 DetectedMilitaryUnits=view.DetectedMilitary,
                 MilitaryTileControl=SuefMilitaryTerritorialControl.ForOwner(
                     SuefMilitaryTerritorialControl.Read(_opening),Owner,view.UnitVisible),
