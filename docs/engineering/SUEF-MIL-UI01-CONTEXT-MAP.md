@@ -1,0 +1,11 @@
+# MIL-UI01 — Direct contextual military map commands
+
+Stack base: NAMES-07 #1877, 4f0f3a7e2072d1c8f8bf849cddb2caeba684f8e9. Documentation-only parent has no registered checks; functional NAMES-06D was the previously validated baseline. This increment changes the existing isolated native military preview first, so the interaction can be reused when the recomposed host admits military commands. No native provider substitution or change to game laws.
+
+- Tactical player map: left-click selects an own military unit; right-click on a tile queues an engagement against a detected enemy at that position, otherwise a move. Shift+click retains the existing qualified river position convention. No arm button required. The optional military dialog remains for industry, purchase, explicit hostility, inspection and stack disambiguation.
+- Diplomacy is read at the accepted opening, scoped to the player and detected owners. Neutral/ally contacts do not trigger an attack or automatic declaration. No undisclosed contacts are queried. Native admission decides reach, rights, costs and legality; an attack is not converted to a fabricated movement/approach.
+- A draft for the same unit can be replaced before End Turn. Failed admission retains the draft. Existing one-action slot remains for this isolated increment (different-unit batching is a separate player-session boundary task); production/hostility drafts cannot be overwritten by map gestures. G remains an explicit civilian movement shortcut on shared worker/military tiles. Esc deselects, not cancel.
+- Stable unit identity breaks ties on shared positions; precise per-figure picking and bulk selection are outside scope. Strategic and geography-review views remain non-commanding. No new military attributes, coefficients, AI or geometry.
+- Actual Godot smoke now selects a purchased infantry via left mouse and directly drafts/replaces/moves via right mouse, checks opening hash before publication, cancellation and accepted native move. A detached owner-scoped fixture checks hostile vs neutral, river vs tile target and inert engagement draft. It is not a native combat gameplay test. CI and local/manual acceptance pending.
+
+Remaining: multi-unit atomic player orders; recomposed G96/G12 military provider/calendar/publication integration; actual opposing contact combat and full map-play acceptance. No merge.

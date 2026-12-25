@@ -9,12 +9,12 @@ public partial class SuefLab
 {
     // The isolated preview has no persistence. Keep one explicit military
     // intention until the normal End Turn publishes it with civilian drafts.
+    // Map gestures may replace a draft for the same unit, never another unit's.
     // No optimistic simulation, treasury debit, or movement on a UI click.
     private sealed record MilitaryDraft(string Description,Action Publish,PhysicalTacticalTileId? Origin=null,PhysicalTacticalTileId? Target=null,
-        PhysicalTacticalEdgeId? OriginRiver=null,PhysicalTacticalEdgeId? TargetRiver=null);
+        PhysicalTacticalEdgeId? OriginRiver=null,PhysicalTacticalEdgeId? TargetRiver=null,MilitaryUnitId? Unit=null);
     private MilitaryDraft? _militaryDraft;
     private MilitaryUnitId? _militarySelected;
-    private bool _militaryMoveArmed;
     private Button _militaryOpen=null!,_militaryFactory=null!,_militaryContinue=null!,_militaryBuy=null!,_militaryArm=null!,_militaryEngage=null!,_militaryHostile=null!,_militaryCancel=null!;
     private AcceptDialog _militaryDialog=null!;
     private Label _militaryContext=null!;
@@ -33,12 +33,12 @@ public partial class SuefLab
             _militaryDraft=null;
         }
         else _player.Advance();
-        _moveArmed=false;_militaryMoveArmed=false;
+        _moveArmed=false;
     }
 
     private void CancelMilitaryDraft()
     {
-        _militaryDraft=null;_militaryMoveArmed=false;
+        _militaryDraft=null;
     }
 
     private void RefreshMilitaryButton()
@@ -74,9 +74,9 @@ public partial class SuefLab
         _militaryBuy=Command("Queue unit purchase",QueueMilitaryPurchase);
         _militaryOwn=Choice("Own unit to command");
         _militaryOwn.ItemSelected+=i=>{
-            if(i>=0&&i<_militaryOwnRows.Count){_militarySelected=_militaryOwnRows[(int)i].Unit;RequestMapRedraw();}
+            if(i>=0&&i<_militaryOwnRows.Count){_militarySelected=_militaryOwnRows[(int)i].Unit;_moveArmed=false;RequestMapRedraw();}
         };
-        _militaryArm=Command("Arm move — right-click tile / Shift+right-click river",ArmMilitaryMove);
+        _militaryArm=Command("Select unit on map (optional)",SelectMilitaryForMap);
         _militaryContact=Choice("Detected foreign contact at selected tile");
         _militaryEngage=Command("Queue engagement",QueueMilitaryEngagement);
         _militaryHostile=Command("Queue declaration of hostility",QueueMilitaryHostility);
@@ -118,7 +118,7 @@ public partial class SuefLab
         bool free=_militaryDraft is null&&!_atlas;
         _militaryFactory.Disabled=_militaryContinue.Disabled=!free||worker?.Tile!=_militarySite||_militaryTypes.Count==0;
         _militaryBuy.Disabled=!free||_militaryTypes.Count==0||_militaryProvinces.Count==0;
-        _militaryArm.Disabled=!free||_militaryOwnRows.Count==0;
+        _militaryArm.Disabled=_atlas||_militaryOwnRows.Count==0;
         _militaryEngage.Disabled=!free||_militaryOwnRows.Count==0||_militaryContactRows.Count==0;
         _militaryHostile.Disabled=!free||_militaryContactRows.Count==0;
         _militaryCancel.Disabled=_militaryDraft is null;
@@ -140,9 +140,11 @@ public partial class SuefLab
 
     private void SetMilitaryDraft(MilitaryDraft draft)
     {
-        if(!MilitaryPreview||_atlas||_militaryDraft is not null)
-            throw new InvalidOperationException("Cancel the existing military draft or return to tactical view.");
-        _militaryDraft=draft;_militaryMoveArmed=false;_moveArmed=false;
+        if(!MilitaryPreview||_atlas||_geographyReview)
+            throw new InvalidOperationException("Return to tactical player view.");
+        if(_militaryDraft is { } previous&&(!draft.Unit.HasValue||previous.Unit!=draft.Unit))
+            throw new InvalidOperationException("One military action per turn in this preview. Cancel the other draft first.");
+        _militaryDraft=draft;_moveArmed=false;
         _militaryDialog.Hide();RefreshOrders();RefreshMilitaryButton();RequestMapRedraw();
         _status.Text=draft.Description+" — pending End Turn.";
     }
@@ -167,8 +169,10 @@ public partial class SuefLab
         ?$"river {edge.FineStrategicEdgeId.Value}":$"tile {unit.Tile.FineStrategicCellId.Value}";
     private void SelectMilitaryAt(PhysicalTacticalTileId tile)
     {
-        var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.TilePosition==tile&&u.Owner==_state.Owner);
-        if(unit is not null)_militarySelected=unit.Unit;
+        var unit=_map.MilitaryUnits.Where(u=>u.TilePosition==tile&&u.Owner==_state.Owner)
+            .OrderBy(u=>u.Unit.Value).FirstOrDefault();
+        _militarySelected=unit?.Unit;
+        if(unit is not null)_moveArmed=false;
     }
     // Explicit river picking keeps the ordinary tile action unambiguous,
     // even where a visible river runs through a small relief polygon.
@@ -190,20 +194,38 @@ public partial class SuefLab
         =>PickMilitaryRiver(_map,ReliefActive?ReliefPresentation():Project(),point);
     private void SelectMilitaryRiver(PhysicalTacticalEdgeId edge)
     {
-        var unit=_map.MilitaryUnits.FirstOrDefault(u=>u.River==edge&&u.Owner==_state.Owner);
+        var unit=_map.MilitaryUnits.Where(u=>u.River==edge&&u.Owner==_state.Owner)
+            .OrderBy(u=>u.Unit.Value).FirstOrDefault();
+        _militarySelected=unit?.Unit;
         if(unit is null){_status.Text=$"River {edge.FineStrategicEdgeId.Value} — no own unit.";return;}
-        _militarySelected=unit.Unit;_status.Text=$"Selected {unit.Kind} #{unit.Unit.Value} on river {edge.FineStrategicEdgeId.Value}.";
+        _moveArmed=false;_status.Text=$"Selected {unit.Kind} #{unit.Unit.Value} on river {edge.FineStrategicEdgeId.Value}.";
     }
-    private void ArmMilitaryMove()
+    private void SelectMilitaryForMap()
     {
-        if(_atlas||_militaryDraft is not null)throw new InvalidOperationException("Military draft slot unavailable.");
-        var own=MilitaryOwn();
-        if(own.OwnRemainingTravelMicro.HasValue)throw new InvalidOperationException("Unit is travelling; End Turn continues its existing order.");
-        _militarySelected=own.Unit;_moveArmed=false;_militaryMoveArmed=true;
+        if(_atlas||_geographyReview)throw new InvalidOperationException("Return to tactical player view.");
+        _militarySelected=MilitaryOwn().Unit;_moveArmed=false;
         _militaryDialog.Hide();RequestMapRedraw();
-        _status.Text="Military move armed: right-click a tile, or Shift+right-click a visible river.";
+        _status.Text="Right-click to move or attack a detected enemy; Shift+right-click a visible river.";
     }
-    private void QueueMilitaryMove(PhysicalTacticalTileId destination)=>QueueMilitaryPosition(destination,null);
+
+    // Resolve intent from the owner-scoped map, not the hidden world.
+    // Diplomacy only distinguishes an enemy from a neutral/ally; native
+    // admission still decides range, movement, combat and transport.
+    private static SuefMapMilitaryUnit? MilitaryEnemyAt(IEnumerable<SuefMapMilitaryUnit> visible,
+        CivilizationId owner,PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river,
+        Func<CivilizationId,bool> isEnemy)
+        =>visible.Where(u=>u.Owner!=owner&&u.TilePosition==tile&&u.River==river&&isEnemy(u.Owner))
+            .OrderBy(u=>u.Unit.Value).FirstOrDefault();
+
+    private void QueueMilitaryContext(PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river)
+    {
+        if(tile.HasValue==river.HasValue)throw new ArgumentException("Choose exactly one destination.");
+        var own=_map.MilitaryUnits.Single(u=>u.Unit==_militarySelected&&u.Owner==_state.Owner);
+        var enemy=MilitaryEnemyAt(_map.MilitaryUnits,_state.Owner,tile,river,_player.IsMilitaryEnemy);
+        if(enemy is not null)
+            SetMilitaryDraft(CreateMilitaryEngagementDraft(own,enemy,()=>_player.AdvanceWithMilitaryEngagement(own.Unit,enemy.Unit)));
+        else QueueMilitaryPosition(tile,river);
+    }
     private void QueueMilitaryPosition(PhysicalTacticalTileId? tile,PhysicalTacticalEdgeId? river)
     {
         if(tile.HasValue==river.HasValue)throw new ArgumentException("Choose exactly one destination.");
@@ -222,13 +244,16 @@ public partial class SuefLab
         if(unit.TilePosition==tile&&unit.River==river)throw new ArgumentException("Choose a different destination.");
         string target=river is { } edge?$"river {edge.FineStrategicEdgeId.Value}":$"tile {tile!.Value.FineStrategicCellId.Value}";
         return new($"Move unit {unit.Unit.Value} to {target}",publish,
-            unit.TilePosition,tile,unit.River,river);
+            unit.TilePosition,tile,unit.River,river,unit.Unit);
     }
+    private static MilitaryDraft CreateMilitaryEngagementDraft(SuefMapMilitaryUnit attacker,SuefMapMilitaryUnit defender,Action publish)
+        =>new($"Engage contact {defender.Unit.Value} with {attacker.Unit.Value}",publish,
+            attacker.TilePosition,defender.TilePosition,attacker.River,defender.River,attacker.Unit);
     private void QueueMilitaryEngagement()
     {
         var attacker=MilitaryOwn();var defender=MilitaryContact();
-        SetMilitaryDraft(new($"Engage contact {defender.Unit.Value} with {attacker.Unit.Value}",
-            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit),attacker.TilePosition,defender.TilePosition,attacker.River,defender.River));
+        SetMilitaryDraft(CreateMilitaryEngagementDraft(attacker,defender,
+            ()=>_player.AdvanceWithMilitaryEngagement(attacker.Unit,defender.Unit)));
     }
     private void QueueMilitaryHostility()
     {

@@ -1000,6 +1000,14 @@ internal sealed class SuefPlayerSession
             Array.Empty<SuefIndustrialWorkOrder>(),move:order);
     }
 
+    // The UI already knows the detected owner's identity. Expose only its
+    // relation to the player, not a query for hidden military contacts.
+    internal bool IsMilitaryEnemy(CivilizationId other)
+    {
+        RequireOpening();
+        return other!=Owner&&_opening.Diplomacy.GetRelation(Owner,other)==BaselineDiplomacyRelationKind.Enemy;
+    }
+
     internal SuefAiGrowthTurnReceipt AdvanceWithMilitaryEngagement(MilitaryUnitId attacker,MilitaryUnitId defender)
         =>AdvanceWithConstructionOrders(_electricalFunding,_electricalWork,Array.Empty<SuefIndustrialFundingOrder>(),
             Array.Empty<SuefIndustrialWorkOrder>(),engagement:new SuefMilitaryEngagementOrder(Owner,attacker,defender));
