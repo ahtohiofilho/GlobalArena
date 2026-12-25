@@ -448,6 +448,15 @@ public sealed class SuefMilitaryNativeCombatTests
                     var captured=victory.State.Workers.Workers.Single(w=>w.Id==original.Id);
                     Assert.Equal(original.WithConquestOwner(owners[0]),captured);
                     Assert.Equal(original.Owner,closedKnowledge.Observations.Single(r=>r.Worker==original.Id).AcquisitionOwner);
+                    // Real accepted capture changes political allegiance,
+                    // never the original linguistic identity or personal name.
+                    ulong namingSeed=game.Geography.PhysicalIdentity.Seed;
+                    var beforeName=SuefPersonalNameAssignment.Worker(namingSeed,
+                        formation.State.SuefExploration!.Observations.Single(r=>r.Worker==original.Id));
+                    var afterName=SuefPersonalNameAssignment.Worker(namingSeed,
+                        closedKnowledge.Observations.Single(r=>r.Worker==original.Id));
+                    Assert.Equal(beforeName,afterName);
+                    Assert.Equal(SuefPersonalNameAssignment.MatrixFor(namingSeed,original.Owner),afterName.Matrix);
                     var record=h.Records.Single(r=>r.Worker==original.Id);
                     var settled=diet.Records.Single(r=>r.Worker==original.Id);
                     Assert.Equal(original.Owner,settled.Owner);Assert.Equal(owners[0],record.Owner);
