@@ -45,14 +45,14 @@ public sealed class SuefPersonalNameCatalogueTests
     }
 
     [Theory]
-    [InlineData(3,"José María","María Pilar","García")]
+    [InlineData(3,"José","Pilar","García")]
     [InlineData(10,"Émile","Renée","Lefèvre")]
     public void EuropeanPilotsPreserveTraditionalForms(int matrixId,string masculine,string feminine,string family)
     {
         var matrix=(SuefLinguisticMatrix)matrixId;
         Assert.True(SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon));
-        Assert.Equal(50,lexicon!.Masculine.Count);
-        Assert.Equal(50,lexicon.Feminine.Count);
+        Assert.Equal(matrix==SuefLinguisticMatrix.Spanish?48:50,lexicon!.Masculine.Count);
+        Assert.Equal(matrix==SuefLinguisticMatrix.Spanish?42:50,lexicon.Feminine.Count);
         Assert.Equal(100,lexicon.FamilyNames.Count);
         Assert.Equal(SuefPersonalNamePattern.GivenAndFamily,lexicon.Pattern);
         Assert.Contains(masculine,lexicon.Masculine);
@@ -91,13 +91,30 @@ public sealed class SuefPersonalNameCatalogueTests
     }
 
     [Fact]
+    public void CompactDisplayRejectsCompoundGivenNamesAndDoubleSurnamesButAllowsParticles()
+    {
+        Assert.True(SuefPersonalNameCatalogue.TryGet(SuefLinguisticMatrix.Spanish,out var pilot));
+        var valid=pilot!;
+        SuefPersonalNameLexicon Build(IEnumerable<string> given,IEnumerable<string> family)
+            =>new(valid.Matrix,given,valid.Feminine,family,"test fixture");
+        Assert.All(valid.Masculine.Concat(valid.Feminine),n=>Assert.DoesNotContain(" ",n));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Skip(1).Append("José María"),valid.FamilyNames));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Skip(1).Append("José-María"),valid.FamilyNames));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine,valid.FamilyNames.Skip(1).Append("García Martínez")));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine,valid.FamilyNames.Skip(1).Append("García-Martínez")));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine,valid.FamilyNames.Skip(1).Append("van der Berg")));
+        var compact=Build(valid.Masculine,valid.FamilyNames.Skip(1).Append("de la Cruz"));
+        Assert.Contains("de la Cruz",compact.FamilyNames);
+    }
+
+    [Fact]
     public void ValidationRejectsIncompleteDuplicatedAndNoncanonicalInventories()
     {
         Assert.True(SuefPersonalNameCatalogue.TryGet(SuefLinguisticMatrix.English,out var pilot));
         var valid=pilot!;
         SuefPersonalNameLexicon Build(IEnumerable<string> names)=>new(valid.Matrix,names,
             valid.Feminine,valid.FamilyNames,"test fixture");
-        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Skip(1)));
+        Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Take(24)));
         Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Take(49).Append(valid.Masculine[0].ToUpperInvariant())));
         Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Take(49).Append(" ")));
         Assert.Throws<ArgumentException>(()=>Build(valid.Masculine.Take(49).Append("A\u0301")));
