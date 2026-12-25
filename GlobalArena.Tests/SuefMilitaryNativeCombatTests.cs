@@ -9,12 +9,13 @@ namespace GlobalArena.Tests;
 public sealed class SuefMilitaryNativeCombatTests
 {
     [Theory]
-    [InlineData(false,false,false,false)]
-    [InlineData(true,false,false,false)]
-    [InlineData(true,true,false,false)]
-    [InlineData(false,false,true,false)]
-    [InlineData(true,true,true,true)]
-    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified,bool physicalMovement,bool sharedVictory)
+    [InlineData(false,false,false,false,false)]
+    [InlineData(true,false,false,false,false)]
+    [InlineData(true,true,false,false,false)]
+    [InlineData(false,false,true,false,false)]
+    [InlineData(true,true,true,true,false)]
+    [InlineData(true,true,true,true,true)]
+    public void TwoOwnersFundAcquireDeclareAndFightThroughVerifiedNativeTurns(bool victoryScenario,bool unified,bool physicalMovement,bool sharedVictory,bool mandatoryRing)
     {
         var template=physicalMovement?SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2,
             continuousGeography:true,geographyComparison:sharedVictory?SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers:SuefHistoricalTerrainAudit.Mode.DenseMicroRelief,
@@ -47,7 +48,8 @@ public sealed class SuefMilitaryNativeCombatTests
                 PhysicalWorkerOccupation.Agriculture,tile);
         var workers=new[]{Worker(1,owners[0],a.CellId,origin,a.Commodity),Worker(2,owners[0],a.CellId,origin,a.Commodity),
             Worker(3,owners[1],province,target,candidate.Item),Worker(4,owners[1],province,target,candidate.Item)};
-        var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition);
+        var openingDiplomacy=mandatoryRing?BaselineDiplomacyRuntimeState.CreateMandatoryWarRing(owners):null;
+        var genesis=WorldState.SuefGenesisExploration.Create(game.Geography,config.Roster,new PhysicalWorkerRuntimeState(workers,true,true),rules.Nutrition,openingDiplomacy);
         var loss=rules.CapitalLossPolicy!;
         var territorial=new FoundationTerritorialProjection(FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,origin.FineGoldbergParameters);
         var energy=new SuefElectricalPolicy(origin.FineGoldbergParameters,
@@ -92,7 +94,15 @@ public sealed class SuefMilitaryNativeCombatTests
         if(sharedVictory)
         {
             Assert.True(provider.Policy.RiverLoadCongestion);
-            session.Advance(moves,militaryHostility:new[]{new SuefMilitaryHostilityOrder(owners[0],owners[1])});
+            if(mandatoryRing)
+            {
+                Assert.True(acquired.State.Diplomacy.IsMandatoryWar(owners[0],owners[1]));
+                Assert.Equal(BaselineDiplomacyRelationKind.Enemy,acquired.State.Diplomacy.GetRelation(owners[0],owners[1]));
+                Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryHostility:new[]{new SuefMilitaryHostilityOrder(owners[0],owners[1])}));
+                Assert.Equal(acquired.Hash,new CanonicalWorldStateHasher().Compute(session.Current));
+                session.Advance(moves);
+            }
+            else session.Advance(moves,militaryHostility:new[]{new SuefMilitaryHostilityOrder(owners[0],owners[1])});
             var purchase=new SuefMilitaryPurchaseOrder(owners[0],origin,a.CellId,1U);
             var assembled=session.Advance(moves,militaryPurchases:Enumerable.Repeat(purchase,4));
             var attackers=assembled.State.Warfare.Units.Where(u=>u.Owner==owners[0]&&u.IsActiveSuefUnit).ToArray();
@@ -125,6 +135,7 @@ public sealed class SuefMilitaryNativeCombatTests
                 assembled.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale),
                 civilian+militaryCargo,quote.Profile.NaturalReferenceCargoMicro,rules.Cycle.LearningRelaxation);
             Assert.Equal(residual,close.Economic.History.ReadResiduals().GetValueOrDefault(key,FoundationGroundUseConsolidationPreview.ShareScale));
+            if(mandatoryRing)Assert.True(replay.Current.Diplomacy.IsMandatoryWar(owners[0],owners[1]));
             var repeated=replay.Advance(moves,militaryMoves:orders.Reverse().ToArray());
             Assert.Equal(close.Hash,repeated.Hash);
             Assert.Equal(close.PostCombatGroundTraversals.ToArray(),repeated.PostCombatGroundTraversals.ToArray());

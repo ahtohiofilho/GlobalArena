@@ -37,6 +37,8 @@ internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance { get; init; }
     internal SuefIndustrialEffectsPolicy? IndustrialEffects { get; init; }
     internal SuefMilitaryUnitPolicy? MilitaryUnits {get;init;}
+    // Native military lab only. Null preserves historical recipe hashes.
+    internal SuefFounderOpeningStyle? FounderStyle {get;init;}
 }
 
 // Trusted composition result only. A presentation consumer receives Player,
@@ -168,9 +170,13 @@ internal static class SuefNewGame
             CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
             new CommodityId(1U),new CommodityId(2U),
             rules.MineralYieldMicro is { } yield?new SuefMineralProduction(geography,yield):null);
-        var founders=PlaceFounders(geography,primary,roster,requireAgriculturalStart:rules.Nutrition is not null,
-            minimumCropOutputMicro:rules.FounderMinimumCropOutputMicro);
-        var genesis=Session.Create(geography,roster,founders,rules.Nutrition);
+        if(rules.FounderStyle.HasValue&&rules.MilitaryUnits?.Combat?.UseRuntimeDiplomacy!=true)
+            throw new ArgumentException("Native founder ring requires runtime military diplomacy.");
+        var profile=rules.FounderStyle is { } style?SuefFounderOpeningCatalogue.Profile(style,geography.Surface.Source.World.Seed):null;
+        var founders=PlaceFounders(geography,primary,roster,requireAgriculturalStart:rules.Nutrition is not null||profile is not null,
+            minimumCropOutputMicro:rules.FounderMinimumCropOutputMicro,distribution:profile);
+        var diplomacy=profile is null?null:SuefFounderRing.OpeningDiplomacy(geography.PhysicalGeometry,founders,roster);
+        var genesis=Session.Create(geography,roster,founders,rules.Nutrition,diplomacy);
         primary.Require(genesis.Current,rules.Settlement.Demand);
         bool territorial=rules.TerritorialProduction is not null;
         if(territorial && (!rules.SettleExperimentalMaintenance || primary.Minerals is null ||
