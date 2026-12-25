@@ -21,18 +21,11 @@ internal sealed partial class SuefRecomposedFirstPublication
         var pending=state.EdgeTravels.Pending.Where(p=>p.Owner==owner).ToDictionary(p=>p.Worker);
         var primary=_provider.Primary;
         var presence=ProvincePresence;
-        // Never expose the complete planetary naming ledger. A name is
-        // currently disclosed only in a province with actual current sight
-        // or commercial visibility, not merely historical terrain knowledge.
-        var visibleProvinces=presence is null?new HashSet<StrategicCellId>():
-            view.Visible.Select(presence.ProvinceOf).ToHashSet();
+        // Learned names persist even after sight is lost, but only on
+        // already disclosed tiles. They cannot disclose geography by themselves.
         string? ProvinceName(PhysicalTacticalTileId tile)
-        {
-            if(presence is null)return null;
-            var province=presence.ProvinceOf(tile);
-            return visibleProvinces.Contains(province)&&presence.Assignment.Names.TryGetValue(province,out var name)?
-                name.DisplayName:null;
-        }
+            =>presence is null?null:
+                LearnedProvinceNames.Read(owner,presence.ProvinceOf(tile),presence.Assignment);
         var ownObservations=state.SuefExploration!.Observations.Where(o=>o.Owner==owner)
             .ToDictionary(o=>o.Worker);
         ulong seed=_provider.World.Donor.PhysicalIdentity.Seed;

@@ -84,11 +84,16 @@ public sealed class SuefRecomposedFirstPublicationTests
         {
             var projection=first.ReadPlayer(owner).Snapshot;
             var visibility=SuefVisibilitySnapshot.BuildRecomposed(first,world).For(owner);
-            var visible=visibility.Visible.Select(history.ProvinceOf).ToHashSet();
+            var learnedAtGenesis=genesis.SuefExploration!.Observations.Where(o=>o.Owner==owner)
+                .SelectMany(o=>o.KnownTiles).Select(history.ProvinceOf).Where(founderProvinces.ContainsKey);
+            var visible=visibility.Visible.Select(history.ProvinceOf).Where(history.Assignment.Names.ContainsKey);
+            var learned=learnedAtGenesis.Concat(visible).ToHashSet();
+            Assert.Equal(learned.OrderBy(p=>p.Value).ToArray(),first.LearnedProvinceNames.For(owner).ToArray());
+            Assert.Equal(first.LearnedProvinceNames.For(owner).ToArray(),replay.LearnedProvinceNames.For(owner).ToArray());
             foreach(var tile in projection.Tiles)
             {
                 var province=history.ProvinceOf(tile.Tile);
-                var expected=visible.Contains(province)&&history.Assignment.Names.TryGetValue(province,out var named)?
+                var expected=learned.Contains(province)&&history.Assignment.Names.TryGetValue(province,out var named)?
                     named.DisplayName:null;
                 Assert.Equal(expected,tile.ProvinceName);
             }
@@ -113,6 +118,14 @@ public sealed class SuefRecomposedFirstPublicationTests
             .Where(e=>e.Kind==SuefCalendarMotionKind.Arrive).Select(e=>continuedHistory.ProvinceOf(e.Step.Target)))
             .Concat(continued.State.Workers.Workers.Select(w=>continuedHistory.ProvinceOf(w.TacticalTileId!.Value))).ToHashSet();
         Assert.True(continuedExpected.SetEquals(continuedHistory.Assignment.Names.Keys));
+        foreach(var owner in continued.State.Civilizations.Civilizations)
+        {
+            var expected=first.LearnedProvinceNames.For(owner).Concat(
+                SuefVisibilitySnapshot.BuildRecomposed(continued,world).For(owner).Visible
+                    .Select(continuedHistory.ProvinceOf).Where(continuedHistory.Assignment.Names.ContainsKey))
+                .Distinct().OrderBy(p=>p.Value).ToArray();
+            Assert.Equal(expected,continued.LearnedProvinceNames.For(owner).ToArray());
+        }
         Assert.NotEqual(first.Hash,carry.Hash);
         Assert.Same(genesis,source.Current);
         Assert.False(source.Current.Treasury.IsInitialized);Assert.Empty(source.AcceptedSteps);
