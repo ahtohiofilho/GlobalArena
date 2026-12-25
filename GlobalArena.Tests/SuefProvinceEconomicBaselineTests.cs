@@ -189,11 +189,11 @@ public sealed class SuefProvinceEconomicBaselineTests
     }
 
     private sealed record RoadStep(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
-        PhysicalTacticalEdgeId Edge,PhysicalWorkerId Builder);
+        PhysicalTacticalEdgeId Edge);
 
-    // Start both arms from exactly the same measured stationary 300-worker
-    // checkpoint. Construct real assets with earned cash and worker time.
-    // This is a first terrestrial corridor, not a mature global network.
+    // Paired frozen market experiment: installed stock is explicit detached
+    // evidence, not an asset the early census can afford or has constructed.
+    // Use actual known topology, actual previous work and actual market inputs.
     private static void CompareCommissionedCorridor(SuefRecomposedFirstPublication opening,
         SuefRecomposedCalendarProvider provider,SuefNewGameRules rules,
         IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,int physical)
@@ -203,40 +203,24 @@ public sealed class SuefProvinceEconomicBaselineTests
         var loads=opening.Close.Economic.Result.NextAquaticHistory.Quotes
             .Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing)
             .ToDictionary(q=>q.Profile.Resource.Primary,q=>q.ObservedCargoMicro);
-        var people=opening.State.Workers.Workers;
-        var rate=rules.Logistics.ConstructionMoneyMicroPerWholeWork!.Value;
+        var owners=opening.State.Civilizations.Civilizations.OrderBy(o=>o.Value).ToArray();
         RoadStep[]? best=null;
         CivilizationId chosenOwner=default;
-        ulong funding=0UL;
         BigInteger bestLoad=-1;
         int bestCross=-1;
-        foreach(var group in people.GroupBy(w=>w.Owner).OrderBy(g=>g.Key.Value))
+        foreach(var owner in owners)
         {
-            var owner=group.Key;
-            // Treasury balance is signed. Maintenance may leave an owner
-            // insolvent; exclude it before any unsigned funding conversion.
-            var cash=opening.State.Treasury.Get(owner).CashScaled;
-            if(cash.Sign<=0)continue;
-            ulong amount=checked((ulong)BigInteger.Min(rate/2UL,cash/
-                (GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*length)));
-            if(amount==0UL)continue;
-            var byTile=group.ToDictionary(w=>w.TacticalTileId!.Value);
+            var known=authority.KnownLand(owner);
             var links=new List<RoadStep>();
-            foreach(var c in authority.KnownLand(owner).Crossings.OrderBy(c=>c.Edge.FineStrategicEdgeId.Value))
+            foreach(var c in known.Crossings.OrderBy(c=>c.Edge.FineStrategicEdgeId.Value))
             {
-                if(!byTile.TryGetValue(c.A,out var a)||!byTile.TryGetValue(c.B,out var b)||
-                    !provider.Logistics.HasFinanceableEdge(c.Edge))continue;
-                if(!authority.IsKnownConstructionSite(owner,c.Edge,a.TacticalTileId,null)||
-                    !authority.IsKnownConstructionSite(owner,c.Edge,b.TacticalTileId,null))continue;
-                links.Add(new(c.A,c.B,c.Edge,a.Id));links.Add(new(c.B,c.A,c.Edge,b.Id));
+                if(!provider.Logistics.HasFinanceableEdge(c.Edge))continue;
+                links.Add(new(c.A,c.B,c.Edge));links.Add(new(c.B,c.A,c.Edge));
             }
             var adjacent=links.ToLookup(l=>l.From);
             var path=new List<RoadStep>(length);
-            foreach(var root in byTile.Keys.OrderBy(t=>t.FineStrategicCellId.Value))
-            {
-                var seen=new HashSet<PhysicalTacticalTileId>{root};
-                Visit(root,seen);
-            }
+            foreach(var root in known.Land.OrderBy(t=>t.FineStrategicCellId.Value))
+                Visit(root,new HashSet<PhysicalTacticalTileId>{root});
             void Visit(PhysicalTacticalTileId node,HashSet<PhysicalTacticalTileId> seen)
             {
                 if(path.Count==length)
@@ -245,7 +229,7 @@ public sealed class SuefProvinceEconomicBaselineTests
                     int cross=path.Count(l=>regions[l.From.FineStrategicCellId]!=regions[l.To.FineStrategicCellId]);
                     if(load>bestLoad||(load==bestLoad&&cross>bestCross))
                     {
-                        best=path.ToArray();chosenOwner=owner;funding=amount;bestLoad=load;bestCross=cross;
+                        best=path.ToArray();chosenOwner=owner;bestLoad=load;bestCross=cross;
                     }
                     return;
                 }
@@ -256,58 +240,79 @@ public sealed class SuefProvinceEconomicBaselineTests
                 }
             }
         }
-        if(best is null)throw new InvalidOperationException("No financeable occupied three-edge corridor in the controlled census.");
+        if(best is null)throw new InvalidOperationException("No known three-edge corridor in the controlled census.");
         var corridor=best;
-        var edges=corridor.Select(l=>l.Edge).ToHashSet();
+        var edgeIds=corridor.Select(l=>l.Edge.FineStrategicEdgeId.Value).ToHashSet();
         var initial=opening.Hash;
-        var none=Array.Empty<SuefFounderStep>();
-        var orders=corridor.Select(l=>new SuefEdgeFundingOrder(chosenOwner,l.Edge,funding)).ToArray();
-        var pending=opening.Advance(none,edgeFunding:orders);
-        Assert.Equal(length,pending.State.Constructions.Projects.Count);
-        Assert.All(pending.State.Constructions.Projects,p=>Assert.False(p.IsActivated));
-        var assignments=corridor.Select(l=>new FoundationConstructionWorkerAssignment(l.Builder,
-            pending.State.Constructions.Projects.Single(p=>p.Edge==l.Edge).Id)).ToArray();
-        var built=pending.Advance(none,edgeConstruction:assignments);
-        Assert.Equal(length,built.State.Constructions.Projects.Count(p=>p.IsActivated));
-        Assert.Equal(built.Hash,pending.Advance(none,edgeConstruction:assignments).Hash);
-        Assert.Equal(opening.State.Treasury.Get(chosenOwner).TotalInfrastructureInvestmentScaled+
-            GlobalArenaMoneyScale.FromMoneyMicro(checked((ulong)length*funding)),
-            built.State.Treasury.Get(chosenOwner).TotalInfrastructureInvestmentScaled);
-        var bare=opening.Advance(none).Advance(none);
-        Assert.Equal(bare.State.Revision,built.State.Revision);
-        Assert.Equal(initial,opening.Hash);
-        Console.WriteLine($"GA_PROVINCE_CORRIDOR_SETUP physical={physical} workers={people.Count} owner={chosenOwner.Value} edges={string.Join(",",corridor.Select(l=>l.Edge.FineStrategicEdgeId.Value))} cross_region_edges={bestCross} prior_edge_cargo_sum={bestLoad} funded_per_edge={funding} active={length}");
-        var edgeIds=edges.Select(e=>e.FineStrategicEdgeId.Value).ToHashSet();
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var market=opening.Close.Physical.Market;
+        var expected=opening.Close.Physical.Calendar.TotalProductionMicro;
+        var taxes=owners.ToDictionary(o=>o,_=>100U);
+        // One whole work-turn of hypothetical surviving money per edge,
+        // independent of early cash. No construction or treasury injection.
+        ulong capital=rules.Logistics.ConstructionMoneyMicroPerWholeWork!.Value;
+        var installed=corridor.ToDictionary(l=>l.Edge,_=>(Owner:chosenOwner,Money:capital));
+        var emptyCapital=new Dictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)>();
+        var banks=new Dictionary<FoundationAquaticBankAccess,(CivilizationId Owner,ulong Money)>();
+        var rates=new Dictionary<(CivilizationId Owner,CivilizationId Seller),ulong>();
+        var bare=Capture(emptyCapital);
+        var built=Capture(installed);
+        Assert.Equal(bare.Sellers.Keys.OrderBy(o=>o.Value),built.Sellers.Keys.OrderBy(o=>o.Value));
+        Console.WriteLine($"GA_PROVINCE_CORRIDOR_SETUP physical={physical} workers={opening.State.Workers.Workers.Count} owner={chosenOwner.Value} edges={string.Join(",",edgeIds.OrderBy(e=>e))} cross_region_edges={bestCross} prior_edge_cargo_sum={bestLoad} hypothetical_capital_per_edge={capital} detached=true");
         var bareSamples=new List<long>();var builtSamples=new List<long>();
+        SuefEconomicCloseResult? bareFirst=null,builtFirst=null;
         for(int i=0;i<3;i++)
         {
-            if(i%2==0){bare=Measure(bare,"bare",bareSamples);built=Measure(built,"built",builtSamples);}
-            else{built=Measure(built,"built",builtSamples);bare=Measure(bare,"bare",bareSamples);}
-            Assert.Equal(bare.State.Revision,built.State.Revision);
+            if(i%2==0){Measure(bare,"bare",bareSamples,ref bareFirst);Measure(built,"built",builtSamples,ref builtFirst);}
+            else{Measure(built,"built",builtSamples,ref builtFirst);Measure(bare,"bare",bareSamples,ref bareFirst);}
         }
         bareSamples.Sort();builtSamples.Sort();
-        Console.WriteLine($"GA_PROVINCE_CORRIDOR_SUMMARY physical={physical} samples=3 bare_median_us={bareSamples[1]} built_median_us={builtSamples[1]}");
+        Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(opening.State));
+        Assert.Empty(opening.State.Constructions.Projects);
+        Console.WriteLine($"GA_PROVINCE_CORRIDOR_SUMMARY physical={physical} samples=3 bare_median_us={bareSamples[1]} built_median_us={builtSamples[1]} detached=true");
 
-        SuefRecomposedFirstPublication Measure(SuefRecomposedFirstPublication prior,string arm,List<long> samples)
+        SuefAquaticResourceScope.Shared.ExactOpening Capture(
+            IReadOnlyDictionary<PhysicalTacticalEdgeId,(CivilizationId Owner,ulong Money)> active)
+        {
+            var land=new Dictionary<CivilizationId,SuefFrozenLandFreight>();
+            var scopes=new Dictionary<CivilizationId,SuefAquaticResourceScope>();
+            foreach(var owner in owners)
+            {
+                var local=provider.Logistics.CaptureKnownRights(authority.Knowledge(owner),owner,
+                    checked(opening.State.Revision+1UL),opening.Close.Economic.Ordinal,
+                    opening.Close.ClosedWork,active,banks,rates,rates);
+                land.Add(owner,local.Land);scopes.Add(owner,local.Scope);
+            }
+            var shared=new SuefAquaticResourceScope.Shared(scopes,land,policy.Sensitivity.GroundMicro);
+            shared.RequireCyclePolicy(policy);
+            // Both arms start with the same empty congestion/learning memory.
+            return shared.FreezeExact(land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,null,policy.PenaltyMicro);
+        }
+
+        void Measure(SuefAquaticResourceScope.Shared.ExactOpening frozen,string arm,List<long> samples,
+            ref SuefEconomicCloseResult? first)
         {
             long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
-            var next=prior.Advance(none);
+            var result=SuefEconomicClose.EvaluateExact(frozen,market,policy.Cargo,taxes,owners,expected,
+                policy.CongestionRelaxation,policy.LearningRelaxation);
             long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
             long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
             samples.Add(us);
-            Verify(next,Owners*MaximumWorkersPerOwner,prior.State.Revision+1UL);
-            var result=next.Close.Economic.Result.Market;
-            var physicalQuotes=next.Close.Economic.Result.NextAquaticHistory.Quotes
-                .Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing&&edgeIds.Contains(q.Profile.Resource.Primary)).ToArray();
-            if(arm=="built")
+            Assert.Equal(expected,result.Market.SoldGoodsMicro);
+            if(first is not null)
             {
-                Assert.Equal(length,next.State.Constructions.Projects.Count(p=>p.IsActivated));
-                Assert.Contains(physicalQuotes,q=>q.Profile.ActivatedCapitalMoneyMicro>0UL);
+                Assert.Equal(first.Market.NetScaled,result.Market.NetScaled);
+                Assert.Equal(first.Market.FreightScaled,result.Market.FreightScaled);
+                Assert.Equal(first.Market.Sales.Select(s=>(s.Ordinal,s.Seller,s.Buyer,s.Source,s.Destination,s.Commodity,s.GoodsMicro)).ToArray(),
+                    result.Market.Sales.Select(s=>(s.Ordinal,s.Seller,s.Buyer,s.Source,s.Destination,s.Commodity,s.GoodsMicro)).ToArray());
             }
-            else Assert.Empty(next.State.Constructions.Projects);
-            // Count goods once per sale for corridor use, not once per edge.
+            else first=result;
+            var physicalQuotes=result.NextAquaticHistory.Quotes
+                .Where(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.GroundCrossing&&edgeIds.Contains(q.Profile.Resource.Primary)).ToArray();
+            Assert.Equal(length,physicalQuotes.Length);
+            Assert.All(physicalQuotes,q=>Assert.Equal(arm=="built"?capital:0UL,q.Profile.ActivatedCapitalMoneyMicro));
             ulong via=0UL,cross=0UL,parallel=0UL,international=0UL;
-            foreach(var sale in result.Sales)
+            foreach(var sale in result.Market.Sales)
             {
                 bool uses=sale.Route.Links.Any(l=>l.GroundEdge is { } e&&edgeIds.Contains(e.Value));
                 bool across=regions[sale.Source.FineStrategicCellId]!=regions[sale.Destination.FineStrategicCellId];
@@ -319,8 +324,7 @@ public sealed class SuefProvinceEconomicBaselineTests
                     if(!uses)parallel=checked(parallel+sale.GoodsMicro);
                 }
             }
-            Console.WriteLine($"GA_PROVINCE_CORRIDOR_TURN physical={physical} arm={arm} revision={next.State.Revision} elapsed_us={us} thread_alloc_bytes={allocated} sales={result.Sales.Count} remote={result.RemoteGoodsMicro} cross_region={cross} international={international} corridor_goods={via} other_cross_region_goods={parallel} loaded_corridor_edges={physicalQuotes.Count(q=>q.ObservedCargoMicro>0UL)} corridor_cargo_sum={physicalQuotes.Aggregate(BigInteger.Zero,(sum,q)=>sum+q.ObservedCargoMicro)} freight_scaled={result.FreightScaled}");
-            return next;
+            Console.WriteLine($"GA_PROVINCE_CORRIDOR_TURN physical={physical} arm={arm} elapsed_us={us} thread_alloc_bytes={allocated} sales={result.Market.Sales.Count} remote={result.Market.RemoteGoodsMicro} cross_region={cross} international={international} corridor_goods={via} other_cross_region_goods={parallel} loaded_corridor_edges={physicalQuotes.Count(q=>q.ObservedCargoMicro>0UL)} corridor_cargo_sum={physicalQuotes.Aggregate(BigInteger.Zero,(sum,q)=>sum+q.ObservedCargoMicro)} freight_scaled={result.Market.FreightScaled} detached=true");
         }
     }
 
