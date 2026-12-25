@@ -68,14 +68,16 @@ public sealed class SuefRecomposedPurchasedGrowthTests
         {
             var child=children[i];var parent=reservation.Parents[i];
             Assert.Equal(owner,child.Owner);
-            Assert.Equal(SuefPersonalNameAssignment.MatrixFor(donor.PhysicalIdentity.Seed,owner),
-                boughtNames[child.Id].Matrix);
+            Assert.Equal(openingNames[parent.Worker].Matrix,boughtNames[child.Id].Matrix);
             Assert.Equal(parent.Node,child.TacticalTileId!.Value);
             Assert.Equal(child.TacticalTileId,child.NatalNode);
             Assert.Equal(PhysicalWorkerActivity.Other,child.Activity);
             Assert.Equal(PhysicalWorkerOccupation.Unassigned,child.Occupation!.Value);
             Assert.Null(child.BirthWaitTurns);
             var observation=bought.State.SuefExploration!.Observations.Single(row=>row.Worker==child.Id);
+            var parentObservation=opening.State.SuefExploration!.Observations.Single(row=>row.Worker==parent.Worker);
+            Assert.Equal(owner,observation.AcquisitionOwner);
+            Assert.Equal(parentObservation.LinguisticOriginOwner,observation.LinguisticOriginOwner);
             Assert.Equal(0,observation.StepCount);
             Assert.Equal(parent.Node,observation.Position);
             var inherited=bought.State.HumanEfficiency!.Inherited.Single(row=>row.Worker==child.Id);
