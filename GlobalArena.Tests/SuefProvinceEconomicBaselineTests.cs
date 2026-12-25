@@ -282,6 +282,10 @@ public sealed class SuefProvinceEconomicBaselineTests
             if(i%2==0){Measure(bare,"bare",bareSamples,ref bareFirst);Measure(built,"built",builtSamples,ref builtFirst);}
             else{Measure(built,"built",builtSamples,ref builtFirst);Measure(bare,"bare",bareSamples,ref bareFirst);}
         }
+        // Weight sparse routing omissions by actual accepted commerce,
+        // outside the timed close and without altering the market.
+        SuefProvinceFlowAudit.Read(bare,market,bareFirst!.Market,policy.Cargo,regions,edgeIds,physical,"natural");
+        SuefProvinceFlowAudit.Read(built,market,builtFirst!.Market,policy.Cargo,regions,edgeIds,physical,"installed");
         bareSamples.Sort();builtSamples.Sort();
         Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Empty(opening.State.Constructions.Projects);
