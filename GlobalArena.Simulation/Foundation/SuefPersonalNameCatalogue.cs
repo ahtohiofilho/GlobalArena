@@ -28,12 +28,12 @@ internal enum SuefLinguisticMatrix
     Bengali=20
 }
 
-// Internal lexical variants, never separate civilizations or cultures.
+// Internal lexical composition patterns, never separate civilizations or cultures.
 internal enum SuefPersonalNamePattern
 {
     GivenAndFamily=1,
-    MalayPatronymic=2,
-    JavaneseMononym=3
+    // Values 2 and 3 belonged to retired, unactivated pilots.
+    BetawiPersonalName=4
 }
 
 // Immutable lexical inventory. Composition and assignment are separate gates.
@@ -58,12 +58,7 @@ internal sealed class SuefPersonalNameLexicon
             throw new ArgumentException("Unsupported linguistic pattern for matrix.");
         Matrix=matrix;
         Pattern=pattern;
-        int givenCount=pattern switch
-        {
-            SuefPersonalNamePattern.MalayPatronymic=>30,
-            SuefPersonalNamePattern.JavaneseMononym=>25,
-            _=>50
-        };
+        int givenCount=pattern==SuefPersonalNamePattern.BetawiPersonalName?25:50;
         Masculine=Validate(masculine,givenCount);
         Feminine=Validate(feminine,givenCount);
         FamilyNames=Validate(familyNames,pattern==SuefPersonalNamePattern.GivenAndFamily?100:0);
@@ -94,24 +89,19 @@ internal static class SuefPersonalNameCatalogue
         Split("Mary|Dorothy|Helen|Betty|Margaret|Ruth|Virginia|Doris|Mildred|Frances|Elizabeth|Evelyn|Anna|Marie|Alice|Jean|Shirley|Barbara|Irene|Marjorie|Florence|Lois|Martha|Rose|Lillian|Louise|Catherine|Ruby|Eleanor|Patricia|Gladys|Annie|Josephine|Thelma|Edna|Norma|Pauline|Lucille|Edith|Gloria|Ethel|Phyllis|Grace|Hazel|June|Bernice|Marion|Dolores|Rita|Lorraine"),
         Split("Smith|Johnson|Williams|Jones|Brown|Davis|Miller|Wilson|Moore|Taylor|Anderson|Thomas|Jackson|White|Harris|Martin|Thompson|Robinson|Clark|Lewis|Lee|Walker|Hall|Allen|Young|King|Wright|Hill|Scott|Green|Adams|Baker|Nelson|Carter|Mitchell|Roberts|Turner|Phillips|Campbell|Parker|Evans|Edwards|Collins|Stewart|Morris|Rogers|Reed|Cook|Morgan|Bell|Murphy|Bailey|Cooper|Richardson|Cox|Howard|Ward|Peterson|Gray|James|Watson|Brooks|Kelly|Sanders|Price|Bennett|Wood|Barnes|Ross|Henderson|Coleman|Jenkins|Perry|Powell|Long|Patterson|Hughes|Washington|Butler|Simmons|Foster|Bryant|Alexander|Russell|Griffin|Hayes|Myers|Ford|Hamilton|Graham|Sullivan|Wallace|Woods|Cole|West|Jordan|Owens|Reynolds|Fisher|Ellis"),
         "Pilot: SSA US births 1920–1929 top 50 per sex; 100 curated English-language-compatible surnames from US Census 1990 frequency file. Not an aggregate 1900–1949 ranking.");
-    // Curated traditional pilot entries; not claimed historical frequency rankings.
-    private static readonly SuefPersonalNameLexicon Malay=new(SuefLinguisticMatrix.MalayIndonesian,
-        Split("Ahmad|Abdullah|Abdul Rahman|Abdul Aziz|Abdul Hamid|Abdul Karim|Abdul Latif|Abdul Majid|Abdul Jalil|Abdul Wahab|Abdul Samad|Abdul Halim|Abdul Ghani|Hassan|Hussein|Ibrahim|Ismail|Osman|Omar|Yusuf|Musa|Mahmud|Muhammad|Ali|Idris|Salleh|Daud|Hamzah|Zainal Abidin|Sulaiman"),
-        Split("Aminah|Aisyah|Fatimah|Khadijah|Zainab|Mariam|Halimah|Salmah|Rahimah|Zaleha|Rokiah|Kalsom|Hasnah|Hamidah|Saadiah|Safiah|Ramlah|Maimunah|Siti Aminah|Siti Aisyah|Siti Fatimah|Siti Hajar|Siti Mariam|Siti Zainab|Siti Hawa|Habsah|Azizah|Jamilah|Latifah|Zubaidah"),
+    // Single Jakarta/Betawi reference, not a mixture of national traditions.
+    // Complete display forms (possibly multiword), not hereditary surnames.
+    private static readonly SuefPersonalNameLexicon Betawi=new(SuefLinguisticMatrix.MalayIndonesian,
+        Split("Abdul Hamid|Abdullah|Abdul Rahman|Abdul Khadir|Abdul Latif|Abdul Gofur|Ali|Umar|Usman|Ibrahim|Salim|Amat|Mamat|Kosim|Ayup|Karim|Sahri|Sairun|Amsar|Ismail|Yusuf|Hamzah|Hasyim|Mahmud|Senan"),
+        Split("Amne|Nuraini|Maryam|Siti Zulaikha|Siti Sarah|Aminah|Fatimah|Khadijah|Zainab|Halimah|Aisyah|Salmah|Rahmah|Rukiah|Hasnah|Hamidah|Saadiah|Jamilah|Latifah|Azizah|Maimunah|Safiah|Siti Hajar|Siti Hawa|Tinah"),
         Array.Empty<string>(),
-        "Curated Malay patronymic pilot; IIUM (2011), IFLA Malaysia naming conventions (2023). No verified 1900–1949 frequency series.",
-        SuefPersonalNamePattern.MalayPatronymic);
-    private static readonly SuefPersonalNameLexicon Javanese=new(SuefLinguisticMatrix.MalayIndonesian,
-        Split("Sukarno|Suharto|Sudirman|Sutomo|Sumarno|Suparman|Suprapto|Supardi|Sugeng|Slamet|Bambang|Joko|Widodo|Hartono|Haryono|Wibowo|Suryono|Suyono|Sutrisno|Suroso|Suyanto|Purnomo|Pranoto|Wiyono|Sarjono"),
-        Split("Kartini|Suharti|Sulastri|Sumarti|Sumarni|Sutini|Sutinah|Surati|Suwarti|Rahayu|Lestari|Sumarah|Wulandari|Ningsih|Sari|Suparti|Sukarti|Suparmi|Sukini|Suyati|Suryati|Wati|Sri|Narti|Suminah"),
-        Array.Empty<string>(),
-        "Curated Javanese mononym pilot; traditional naming literature, modernized spelling. No verified 1900–1949 frequency series.",
-        SuefPersonalNamePattern.JavaneseMononym);
+        "Curated Betawi pilot for 1900–1949; Si Doel Anak Betawi (1932), traditional naming descriptions and early-1950s literary corroboration. Modernized spelling; not a historical frequency ranking.",
+        SuefPersonalNamePattern.BetawiPersonalName);
 
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
-    private static readonly IReadOnlyList<SuefPersonalNameLexicon> MalayIndonesianVariants=Array.AsReadOnly(new[]{Malay,Javanese});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> MalayIndonesianVariants=Array.AsReadOnly(new[]{Betawi});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
@@ -119,7 +109,7 @@ internal static class SuefPersonalNameCatalogue
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 
-    // A caller must explicitly select a variant when there is more than one.
+    // No fallback to another matrix. A single reference is sufficient for each pilot.
     internal static bool TryGet(SuefLinguisticMatrix matrix,out SuefPersonalNameLexicon? lexicon)
     {
         var variants=Variants(matrix);
