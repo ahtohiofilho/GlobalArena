@@ -404,6 +404,7 @@ public sealed class SuefRecomposedFaultGeographyLabTests
             }
             Assert.True(weighted.Workers.SequenceEqual(SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,true,minimum,profile).Workers));
         }
+        SuefFounderDistributionCalibration.Read(seed,model,onConsumers,rules.FounderMinimumCropOutputMicro);
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
     }
 }
