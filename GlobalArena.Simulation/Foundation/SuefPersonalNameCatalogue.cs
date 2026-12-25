@@ -61,7 +61,7 @@ internal sealed class SuefPersonalNameLexicon
         Masculine=Validate(masculine,25,50);
         Feminine=Validate(feminine,25,50);
         int familyCount=pattern==SuefPersonalNamePattern.GivenAndFamily
-            ?(matrix==SuefLinguisticMatrix.Korean?50:100):0;
+            ?(matrix is SuefLinguisticMatrix.Korean or SuefLinguisticMatrix.Arabic or SuefLinguisticMatrix.Persian?50:100):0;
         FamilyNames=Validate(familyNames,familyCount,familyCount);
         if(pattern==SuefPersonalNamePattern.GivenAndFamily&&
             (Masculine.Concat(Feminine).Any(n=>!SingleComponent(n))||
@@ -92,6 +92,7 @@ internal sealed class SuefPersonalNameLexicon
             SuefLinguisticMatrix.Dutch=>prefix is "van" or "van de" or "van den" or "van der" or "de" or "ter" or "ten",
             SuefLinguisticMatrix.German=>prefix is "von" or "von der" or "zu" or "zur" or "zum",
             SuefLinguisticMatrix.Italian=>prefix is "di" or "de" or "da" or "della" or "del",
+            SuefLinguisticMatrix.Arabic=>prefix is "el",
             _=>false
         };
     }
@@ -195,6 +196,24 @@ internal static class SuefPersonalNameCatalogue
         Split("Kim|Lee|Park|Choi|Jung|Kang|Cho|Yoon|Jang|Lim|Han|Oh|Seo|Shin|Kwon|Hwang|Ahn|Song|Jeon|Hong|Yoo|Ko|Moon|Yang|Son|Bae|Baek|Heo|Nam|Shim|Noh|Ha|Gwak|Seong|Cha|Ju|Woo|Gu|Min|Ryu|Na|Jin|Ji|Eom|Chae|Won|Cheon|Bang|Gong|Hyeon"),
         "1940s Korean given-name study (Names: A Journal of Onomastics, Table 2) and traditional near-period supplementary forms, not full-period ranking. Family inventory: 50 distinct commonly encountered Latin spellings informed by 2015 Statistics Korea surname aggregates. Editorial compact joined Revised Romanization-style given names, conventional family spelling; no inferred historical frequencies.");
 
+    private static readonly SuefPersonalNameLexicon Arabic=new(SuefLinguisticMatrix.Arabic,
+        Split("Mohamed|Ahmed|Mahmoud|Mostafa|Ali|Hassan|Hussein|Ibrahim|Ismail|Osman|Omar|Youssef|Moussa|Khalil|Kamal|Kamel|Anwar|Amin|Saad|Said|Hamza|Salem|Salah|Fouad|Farid|Farouk|Fathi|Hafez|Hamdi|Hamed|Hani|Tawfik|Zaki|Naguib|Rashad|Mansour|Abbas|Abdullah|Abdelrahman|Abdelaziz"),
+        Split("Fatma|Aisha|Zeinab|Khadiga|Amina|Mariam|Halima|Salma|Hafsa|Asma|Samira|Souad|Nawal|Nadia|Hoda|Fawzia|Fathia|Zakia|Naima|Aziza|Karima|Gamila|Latifa|Safia|Nafisa|Ruqaya|Hassiba|Sakina|Rahma|Habiba|Ragaa|Sana|Amal|Siham|Zahra|Badia|Bahiga|Haniya|Nabawia|Wadida"),
+        Split("Hassan|Hussein|Mahmoud|Ahmed|Ali|Ibrahim|Osman|Ismail|Khalil|Youssef|Mansour|Salem|Farag|Saad|Said|Hamdy|Fahmy|Fawzy|Shaker|Nassar|Shalaby|Badawy|Gohar|Kamel|Kamal|Amin|Nasr|Sharaf|Anwar|Tawfik|Zaki|Naguib|Wahba|Gabr|Soliman|Mourad|Riad|Hamza|Lotfy|Madkour|Mahfouz|Shafie|Attia|Sobhi|Awad|Fekry|Abdelrahman|El Sayed|El Masry|El Sherif"),
+        "Editorial traditional Egyptian Arabic reference, informed by Egyptian naming conventions and modern Forebears aggregate name samples. No verified 1900–1949 ranking. Compact given plus one family or lineage designation; Egyptian Latin spellings, including necessary El article.");
+
+    private static readonly SuefPersonalNameLexicon Turkish=new(SuefLinguisticMatrix.Turkish,
+        Split("Mehmet|Mustafa|Ahmet|Ali|Hüseyin|Hasan|İbrahim|İsmail|Osman|Halil|Süleyman|Yusuf|Ömer|Abdullah|Mahmut|Salih|Kemal|Ramazan|Recep|Yaşar|Bekir|İsmet|Abdurrahman|Nuri|Rıza|Zeki|Kamil|Fikret|Refik|Emin|Ethem|Şükrü|Hakkı|Sadık|Sabri|Tahsin|Şevket|Celal|Cemal|Orhan"),
+        Split("Fatma|Ayşe|Emine|Hatice|Zeynep|Şerife|Hanife|Meryem|Sultan|Zehra|Havva|Hayriye|Cemile|Zeliha|Elif|Gülsüm|Naciye|Fadime|Hacer|Sevim|Nazmiye|Döndü|Kadriye|Nuriye|Nezihe|Şükriye|Sabiha|Semiha|Halide|Hamide|Safiye|Afife|Leman|Nimet|Adile|Refika|Rabia|Melahat|Muazzez|Müzeyyen"),
+        Split("Yılmaz|Kaya|Demir|Çelik|Şahin|Yıldız|Yıldırım|Öztürk|Aydın|Özdemir|Arslan|Doğan|Kılıç|Aslan|Çetin|Kara|Koç|Kurt|Özkan|Şimşek|Polat|Korkmaz|Erdoğan|Çakır|Yavuz|Can|Acar|Şen|Aktaş|Güler|Yalçın|Güneş|Bozkurt|Bulut|Keskin|Işık|Turan|Özcan|Ünal|Gül|Özer|Kaplan|Tekin|Taş|Köse|Avcı|Karaca|Aksoy|Öz|Gündüz|Yiğit|Karataş|Duman|Eren|Çoban|Çiçek|Uçar|Çınar|Kalkan|Yüksel|Bayram|Güngör|Tunç|Akbaş|Akın|Ay|Koçak|Çetinkaya|Yaman|Çalışkan|Ergin|Sezer|Ateş|Balcı|Baran|Başaran|Baş|Aksu|Altun|Alkan|Aydoğan|Bayraktar|Boz|Çevik|Dağ|Demirci|Dursun|Durmaz|Ekici|Erdem|Eroğlu|Gök|Gökçe|Gültekin|Karaman|Kavak|Keleş|Kocaman|Kösemen|Toprak"),
+        "Traditional given-name selection informed by Yildirim (2016), tables 1 and 2, 1923–1950 cohorts and editorial additions. Family forms curated using modern aggregate surname references and the 1934 surname reform context; not exact historical rankings. Turkish spelling.");
+
+    private static readonly SuefPersonalNameLexicon Persian=new(SuefLinguisticMatrix.Persian,
+        Split("Reza|Ali|Mohammad|Hassan|Hossein|Mahmud|Ahmad|Ebrahim|Ismail|Mostafa|Abbas|Mehdi|Jafar|Karim|Rahim|Gholamreza|Abdolhossein|Abdolkarim|Morteza|Javad|Kazem|Taghi|Bagher|Naser|Hamid|Majid|Farhad|Bahram|Bahman|Rostam|Jamshid|Fereydun|Esfandiar|Iraj|Kaveh|Parviz|Manuchehr|Hushang|Dariush|Shapur"),
+        Split("Fatemeh|Zahra|Khadijeh|Zeynab|Maryam|Masumeh|Roghayeh|Sakineh|Robabeh|Batul|Afsar|Tajolmoluk|Moluk|Monir|Forugh|Parvin|Parichehr|Pari|Puran|Touran|Azar|Iran|Shirin|Leili|Mahnaz|Mahin|Mahvash|Mahbanu|Mehrangiz|Mehrbanu|Giti|Gohar|Golnar|Goli|Nasrin|Narges|Simin|Shahnaz|Shahin|Zarrin"),
+        Split("Mohammadi|Hosseini|Ahmadi|Hassani|Rezaei|Karimi|Rahimi|Ebrahimi|Jafari|Ghasemi|Moradi|Mousavi|Sadeghi|Akbari|Abbasi|Asadi|Heidari|Hashemi|Mahmoudi|Amini|Rostami|Ramezani|Yousefi|Soleimani|Habibi|Gholami|Kazemi|Shirazi|Isfahani|Yazdi|Kermani|Tabrizi|Tehrani|Kashani|Mazandarani|Gilani|Araki|Qazvini|Dehghan|Fallah|Najafi|Nouri|Taheri|Farhadi|Bahrami|Farahani|Shafiei|Rahmani|Naderi|Ansari"),
+        "Editorial traditional Iranian Persian reference, informed by Iranian Genealogy on civil registration reform in 1918 and 1925 and modern Forebears aggregate name samples. No verified 1900–1949 ranking. Latin display spellings; integral Persian name compounds kept joined.");
+
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
@@ -210,6 +229,9 @@ internal static class SuefPersonalNameCatalogue
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> ChineseVariants=Array.AsReadOnly(new[]{Chinese});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> JapaneseVariants=Array.AsReadOnly(new[]{Japanese});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> KoreanVariants=Array.AsReadOnly(new[]{Korean});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> ArabicVariants=Array.AsReadOnly(new[]{Arabic});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> TurkishVariants=Array.AsReadOnly(new[]{Turkish});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> PersianVariants=Array.AsReadOnly(new[]{Persian});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
@@ -225,6 +247,9 @@ internal static class SuefPersonalNameCatalogue
         SuefLinguisticMatrix.Chinese=>ChineseVariants,
         SuefLinguisticMatrix.Japanese=>JapaneseVariants,
         SuefLinguisticMatrix.Korean=>KoreanVariants,
+        SuefLinguisticMatrix.Arabic=>ArabicVariants,
+        SuefLinguisticMatrix.Turkish=>TurkishVariants,
+        SuefLinguisticMatrix.Persian=>PersianVariants,
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 
