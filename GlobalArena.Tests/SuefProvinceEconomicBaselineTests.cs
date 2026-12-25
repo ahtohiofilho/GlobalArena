@@ -17,6 +17,33 @@ public sealed class SuefProvinceEconomicBaselineTests
     private const ulong Seed=104729UL;
     private sealed record Entry(int Rank,PhysicalWorkerRuntimeRecord Worker);
 
+    private sealed record DiagnosticBuyer(FoundationPhysicalCommodityDemandLine Demand,
+        BigInteger BaseQuoteScaled,BigInteger CostScaled,ulong PreviousGoodsMicro,
+        ulong CargoQuantum,ulong MaximumAdditionalGoodsMicro)
+        :FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer;
+
+    [Fact]
+    public void ProvincialPlanningRespectsIndividualCargoQuantaAndResidualCaps()
+    {
+        var partition=new Dictionary<StrategicCellId,StrategicCellId>{{new(1UL),new(1UL)},
+            {new(2UL),new(1UL)},{new(3UL),new(2UL)}};
+        var diagnostic=new FoundationProvinceAllocationDiagnostic(partition,false);
+        var physical=new GoldbergParameters(48,0);
+        DiagnosticBuyer Buyer(ulong tile,ulong cap)=>new(
+            new(new PhysicalTacticalTileId(physical,new StrategicCellId(tile)),
+                new CivilizationId(1UL),new CommodityId(1UL),1,1_000_000UL),
+            2_000_000_000_000L,tile*1000UL,0UL,2UL,cap);
+        var buyers=new[]{Buyer(1,3),Buyer(2,5),Buyer(3,100)};
+        var keys=new FoundationProvinceAllocationDiagnostic.GroupKey[]{
+            new(new(1UL),1UL,false),new(new(1UL),1UL,false),new(new(2UL),3UL,true)};
+        var allocated=diagnostic.Distribute(buyers,keys,12UL);
+        Assert.Equal(6UL,allocated.Aggregate(0UL,(sum,q)=>checked(sum+q)));
+        Assert.True(allocated[0]<=1UL);Assert.True(allocated[1]<=2UL);
+        Assert.True(allocated[2]>=3UL);
+        Assert.Equal(1L,diagnostic.GroupedLots);
+        Assert.Equal(2L,diagnostic.FirstPassBuyers);
+    }
+
     [Fact]
     public void FineFirstCivilianBaselineUsesTwentyOwnersAndReportsActualCloses()
     {
