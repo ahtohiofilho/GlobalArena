@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
@@ -30,22 +31,37 @@ internal static class SuefNamingReplayCommitment
         using(var w=new BinaryWriter(expected,Encoding.UTF8,leaveOpen:true))WriteVersions(w);
         byte[] versions=expected.ToArray();
         if(!r.ReadBytes(versions.Length).SequenceEqual(versions))
-            throw new InvalidDataException("Unsupported civilian naming policy versions.");
+            throw new InvalidDataException("Unsupported naming policy versions.");
     }
 
     internal static byte[] Compute(SuefRecomposedFirstPublication publication)
     {
         ArgumentNullException.ThrowIfNull(publication);
+        return ComputeCore(publication.State,publication.Hash,publication.NamingWorldSeed,
+            publication.ProvincePresence,publication.LearnedProvinceNames,false);
+    }
+
+    internal static byte[] ComputeNative(SuefConsecutiveEconomicSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        var state=session.Current;
+        var naming=session.ReadProvinceNaming();
+        return ComputeCore(state,new CanonicalWorldStateHasher().Compute(state),
+            session.CurrentProvider.Geography.PhysicalIdentity.Seed,naming.Presence,naming.Learned,true);
+    }
+
+    private static byte[] ComputeCore(WorldState state,WorldStateHash hash,ulong seed,
+        SuefProvincePresenceHistory? presence,SuefLearnedProvinceNames learned,bool native)
+    {
         using var bytes=new MemoryStream();
         using(var w=new BinaryWriter(bytes,Encoding.UTF8,leaveOpen:true))
         {
-            w.Write("GA-SUEF-NAMING");
+            w.Write(native?"GA-SUEF-NATIVE-NAMING":"GA-SUEF-NAMING");
             WriteVersions(w);
-            w.Write(publication.Hash.FormatVersion);
-            w.Write(publication.Hash.HexDigest);
-            ulong seed=publication.NamingWorldSeed;
+            w.Write(hash.FormatVersion);
+            w.Write(hash.HexDigest);
             w.Write(seed);
-            var observations=publication.State.SuefExploration!.Observations.OrderBy(o=>o.Worker.Value).ToArray();
+            var observations=state.SuefExploration!.Observations.OrderBy(o=>o.Worker.Value).ToArray();
             w.Write(observations.Length);
             foreach(var observation in observations)
             {
@@ -56,7 +72,6 @@ internal static class SuefNamingReplayCommitment
                 w.Write((byte)name.Form);
                 w.Write(name.DisplayName);
             }
-            var presence=publication.ProvincePresence;
             w.Write(presence is not null);
             if(presence is not null)
             {
@@ -71,14 +86,27 @@ internal static class SuefNamingReplayCommitment
             }
             // Include all historical observers, not only current roster,
             // so elimination does not silently erase committed knowledge.
-            var owners=publication.LearnedProvinceNames.Observers;
+            var owners=learned.Observers;
             w.Write(owners.Count);
             foreach(var owner in owners)
             {
                 w.Write(owner.Value);
-                var provinces=publication.LearnedProvinceNames.For(owner);
+                var provinces=learned.For(owner);
                 w.Write(provinces.Count);
                 foreach(var province in provinces)w.Write(province.Value);
+            }
+            // Native commitment is domain-separated from the unchanged
+            // civilian v2 digest. Commander names are presentation only.
+            if(native)
+            {
+                var units=state.Warfare.Units.Where(u=>u.IsActiveSuefUnit).OrderBy(u=>u.Id.Value).ToArray();
+                w.Write(units.Length);
+                foreach(var unit in units)
+                {
+                    var name=SuefPersonalNameAssignment.Commander(seed,unit.Id,unit.Owner);
+                    w.Write(unit.Id.Value);w.Write(unit.Owner.Value);
+                    w.Write((uint)name.Matrix);w.Write((byte)name.Form);w.Write(name.DisplayName);
+                }
             }
         }
         bytes.Position=0;
