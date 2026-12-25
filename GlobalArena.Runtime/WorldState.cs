@@ -329,10 +329,33 @@ public sealed partial class WorldState
     {
         var next=Diplomacy.AfterVerifiedEliminations(eliminated);
         if(ReferenceEquals(next,Diplomacy))return this;
-        return new WorldState(Revision,WorldBinding,Civilizations,Territory,next,Economy,Population,Warfare,
+        return CopyVerifiedLifecycleDiplomacy(next);
+    }
+
+    // Minimal lifecycle law for the existing verified conquest path.
+    // No new combat, surrender, territory or victory mechanics.
+    internal static BaselineDiplomacyRuntimeState DeriveVerifiedSurvivorDiplomacy(
+        BaselineDiplomacyRuntimeState prior,PhysicalWorkerRuntimeState workers,WarfareRuntimeState warfare)
+    {
+        if(prior.ActiveWarRing.Count==0)return prior;
+        var living=workers.Workers.Select(w=>w.Owner).Concat(
+            warfare.Units.Where(u=>u.UnitType==0U||u.IsActiveSuefUnit).Select(u=>u.Owner)).ToHashSet();
+        var eliminated=prior.ActiveWarRing.Where(c=>!living.Contains(c)).ToArray();
+        return eliminated.Length==0?prior:prior.AfterVerifiedEliminations(eliminated);
+    }
+
+    internal WorldState CompleteVerifiedConquestLifecycle()
+    {
+        var next=DeriveVerifiedSurvivorDiplomacy(Diplomacy,Workers,Warfare);
+        return ReferenceEquals(next,Diplomacy)?this:CopyVerifiedLifecycleDiplomacy(next);
+    }
+
+    // Private canonical copy, also used to verify conquest under its original
+    // diplomacy before checking the subsequent survivor transition.
+    private WorldState CopyVerifiedLifecycleDiplomacy(BaselineDiplomacyRuntimeState next)
+        =>new WorldState(Revision,WorldBinding,Civilizations,Territory,next,Economy,Population,Warfare,
             Workers,Transport,Treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
             PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
-    }
 
     public WorldState WithEconomy(
         EconomyRuntimeState economy)

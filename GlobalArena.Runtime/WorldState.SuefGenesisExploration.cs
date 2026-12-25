@@ -174,22 +174,29 @@ public sealed partial class WorldState
                 var expected=PreviewVerifiedMilitaryMove(before.Owner,before.Id,before.TacticalTile.Value,after.TacticalTile.Value).Moved;
                 return expected.StrategicCellId==after.StrategicCellId && MilitaryUnitRuntimeState.MatchesVerifiedLoss(expected,after);
             }
-            var expectedTitles=persistentConquest?published.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects,ending.Treasury.SuefElectricalProjects,captureEdges,ending.Constructions.Projects,landArrivals):ending.Warfare.ConquestTitles;
-            var (edgeTransfers,lineTransfers)=captureEdges?published.DeriveSuefEdgeTransfers(_geography,ending.Constructions.Projects,ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
+            // Conquest itself must use the pre-succession diplomatic pairs.
+            // Only after validating the transferred census do we admit the
+            // independently derived survivor diplomacy at this same close.
+            var expectedDiplomacy=persistentConquest&&captureWorkers?
+                DeriveVerifiedSurvivorDiplomacy(ending.Diplomacy,published.Workers,published.Warfare):ending.Diplomacy;
+            var conquestState=published.Diplomacy.HasSameRingLifecycle(ending.Diplomacy)?
+                published:published.CopyVerifiedLifecycleDiplomacy(ending.Diplomacy);
+            var expectedTitles=persistentConquest?conquestState.DeriveSuefConquestTitles(ending.Warfare.ConquestTitles,_geography,ending.Workers.Workers,ending.Treasury.SuefIndustrialProjects,ending.ProductiveInfrastructure.Projects,ending.Treasury.SuefElectricalProjects,captureEdges,ending.Constructions.Projects,landArrivals):ending.Warfare.ConquestTitles;
+            var (edgeTransfers,lineTransfers)=captureEdges?conquestState.DeriveSuefEdgeTransfers(_geography,ending.Constructions.Projects,ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
                 ((IReadOnlyDictionary<(PhysicalTacticalEdgeId Edge,StrategicCellId? Bank),CivilizationId>)new Dictionary<(PhysicalTacticalEdgeId,StrategicCellId?),CivilizationId>(),
                  (IReadOnlyDictionary<PhysicalTacticalEdgeId,CivilizationId>)new Dictionary<PhysicalTacticalEdgeId,CivilizationId>());
             var expectedConstructions=ending.Constructions.AfterConquest(edgeTransfers);
-            var generatorTransfers=captureGenerators?published.DeriveSuefGeneratorTransfers(ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
+            var generatorTransfers=captureGenerators?conquestState.DeriveSuefGeneratorTransfers(ending.Treasury.SuefElectricalProjects,expectedTitles,landArrivals):
                 new Dictionary<ulong,CivilizationId>();
-            var productiveTransfers=captureProductive?published.DeriveSuefProductiveTransfers(ending.ProductiveInfrastructure.Projects,expectedTitles,landArrivals):
+            var productiveTransfers=captureProductive?conquestState.DeriveSuefProductiveTransfers(ending.ProductiveInfrastructure.Projects,expectedTitles,landArrivals):
                 new Dictionary<FoundationProductiveTarget,CivilizationId>();
             var expectedProductive=ending.ProductiveInfrastructure.AfterConquest(productiveTransfers);
-            var industrialTransfers=captureIndustry?published.DeriveSuefIndustrialTransfers(ending.Treasury.SuefIndustrialProjects,expectedTitles,landArrivals):
+            var industrialTransfers=captureIndustry?conquestState.DeriveSuefIndustrialTransfers(ending.Treasury.SuefIndustrialProjects,expectedTitles,landArrivals):
                 new Dictionary<ulong,CivilizationId>();
             var observations=published.SuefExploration!.Observations.ToDictionary(r=>r.Worker);
             var originalChildren=published.Workers.Workers.Skip(ending.Workers.Workers.Count)
                 .Select(w=>w.WithConquestOwner(observations[w.Id].AcquisitionOwner)).ToArray();
-            var transfers=captureWorkers?published.DeriveSuefWorkerTransfers(ending.Workers.Workers.Concat(originalChildren).ToArray(),expectedTitles,landArrivals):
+            var transfers=captureWorkers?conquestState.DeriveSuefWorkerTransfers(ending.Workers.Workers.Concat(originalChildren).ToArray(),expectedTitles,landArrivals):
                 new Dictionary<PhysicalWorkerId,CivilizationId>();
             bool MatchesWorker(PhysicalWorkerRuntimeRecord before,PhysicalWorkerRuntimeRecord after)
             {
@@ -220,7 +227,10 @@ public sealed partial class WorldState
                 published.Workers.Workers.Count<ending.Workers.Workers.Count ||
                 !ending.Workers.Workers.Zip(published.Workers.Workers,MatchesWorker).All(ok=>ok) ||
                 !expectedKnowledge.SameWorkerKnowledge(published.SuefExploration!) ||
-                !ReferenceEquals(published.Diplomacy,ending.Diplomacy) ||
+                !(ReferenceEquals(published.Diplomacy,expectedDiplomacy)||
+                    (!ReferenceEquals(expectedDiplomacy,ending.Diplomacy)&&
+                     published.Diplomacy.HasSameRingLifecycle(expectedDiplomacy)&&
+                     published.Diplomacy.Relations.SequenceEqual(expectedDiplomacy.Relations))) ||
                 !ReferenceEquals(published.EdgeTravels,ending.EdgeTravels) ||
                 published.Warfare.Units.Count!=ending.Warfare.Units.Count ||
                 !ending.Warfare.Units.Zip(published.Warfare.Units,MatchesMilitary).All(ok=>ok) ||

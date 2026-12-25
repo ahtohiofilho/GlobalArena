@@ -97,6 +97,9 @@ public sealed class SuefMilitaryNativeCombatTests
             if(mandatoryRing)
             {
                 Assert.True(acquired.State.Diplomacy.IsMandatoryWar(owners[0],owners[1]));
+                var withoutDefenderWorkers=new PhysicalWorkerRuntimeState(acquired.State.Workers.Workers.Where(w=>w.Owner!=owners[1]),true,true);
+                Assert.Same(acquired.State.Diplomacy,WorldState.DeriveVerifiedSurvivorDiplomacy(
+                    acquired.State.Diplomacy,withoutDefenderWorkers,acquired.State.Warfare));
                 Assert.Equal(BaselineDiplomacyRelationKind.Enemy,acquired.State.Diplomacy.GetRelation(owners[0],owners[1]));
                 Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryHostility:new[]{new SuefMilitaryHostilityOrder(owners[0],owners[1])}));
                 Assert.Equal(acquired.Hash,new CanonicalWorldStateHasher().Compute(session.Current));
@@ -138,6 +141,24 @@ public sealed class SuefMilitaryNativeCombatTests
             if(mandatoryRing)Assert.True(replay.Current.Diplomacy.IsMandatoryWar(owners[0],owners[1]));
             var repeated=replay.Advance(moves,militaryMoves:orders.Reverse().ToArray());
             Assert.Equal(close.Hash,repeated.Hash);
+            if(mandatoryRing)
+            {
+                Assert.DoesNotContain(close.State.Workers.Workers,w=>w.Owner==owners[1]);
+                Assert.Equal(new[]{owners[0]},close.State.Diplomacy.ActiveWarRing.ToArray());
+                Assert.Equal(new[]{owners[1]},close.State.Diplomacy.EliminatedCivilizations.ToArray());
+                Assert.Empty(close.State.Diplomacy.Relations);
+                Assert.Equal(2,close.State.Civilizations.Civilizations.Count);
+                Assert.Equal(CanonicalWorldStateHasher.MandatoryWarSuccessionFormatVersion,close.Hash.FormatVersion);
+                Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryPurchases:new[]{
+                    new SuefMilitaryPurchaseOrder(owners[1],target,province,1U)}));
+                Assert.Equal(close.Hash,new CanonicalWorldStateHasher().Compute(session.Current));
+                using var eliminatedArchive=new MemoryStream();
+                SuefEconomicReplayArchive.Write(eliminatedArchive,session);
+                eliminatedArchive.Position=0;
+                var loaded=SuefEconomicReplayArchive.Read(eliminatedArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                Assert.Equal(close.Hash,new CanonicalWorldStateHasher().Compute(loaded.Current));
+                Assert.Equal(close.State.Diplomacy.EliminatedCivilizations.ToArray(),loaded.Current.Diplomacy.EliminatedCivilizations.ToArray());
+            }
             Assert.Equal(close.PostCombatGroundTraversals.ToArray(),repeated.PostCombatGroundTraversals.ToArray());
             Assert.Equal(quote,Assert.Single(repeated.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource));
             Assert.Equal(session.Advance(moves).Hash,replay.Advance(moves).Hash);
