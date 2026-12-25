@@ -77,6 +77,8 @@ internal sealed class SuefExactAutonomyOpening
     // Global demand can name markets outside this seller's revealed graph.
     // These targets have no available quote, not an invalid search origin.
     // Keep the low-level frontier strict and never add unknown endpoints.
+    internal bool KnowsGround(StrategicCellId tile)=>_ground.Contains(tile);
+
     internal IReadOnlyDictionary<StrategicCellId,FoundationExactAutonomySearchResult?> FindKnownRoutes(
         FoundationDirectAutonomyRoutePreview search,StrategicCellId origin,IEnumerable<StrategicCellId> destinations)
     {
