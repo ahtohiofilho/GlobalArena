@@ -140,18 +140,42 @@ internal static class SuefPersonalNameCatalogue
         Split("Martin|Bernard|Thomas|Petit|Robert|Richard|Dubois|Durand|Moreau|Laurent|Simon|Michel|Lefebvre|Leroy|David|Roux|Morel|Bertrand|Fournier|Girard|Fontaine|Lambert|Dupont|Bonnet|Rousseau|Vincent|Muller|Lefèvre|Faure|André|Mercier|Guérin|Boyer|Blanc|Garnier|Chevalier|François|Legrand|Gauthier|Perrin|Robin|Clément|Morin|Henry|Nicolas|Roussel|Gautier|Mathieu|Masson|Duval|Marchand|Denis|Lemaire|Dumont|Marie|Noël|Meyer|Dufour|Meunier|Blanchard|Brun|Rivière|Lucas|Joly|Giraud|Brunet|Gaillard|Barbier|Gérard|Arnaud|Renard|Roche|Schmitt|Roy|Leroux|Caron|Colin|Vidal|Picard|Roger|Fabre|Aubert|Lemoine|Renaud|Dumas|Payet|Olivier|Lacroix|Philippe|Pierre|Bourgeois|Benoît|Leclerc|Rey|Leclercq|Lecomte|Rolland|Guillaume|Jean|Dupuy"),
         "INSEE 1920 birth first names, top 50 per sex; 1891–2000 family-name frequency inventory with four later-rising Spanish forms replaced by Rolland, Guillaume, Jean and Dupuy from Filae. Editorial accents; not an aggregate 1900–1949 ranking.");
 
+    private static readonly SuefPersonalNameLexicon German=new(SuefLinguisticMatrix.German,
+        Split("Hans|Horst|Karl|Günther|Klaus|Gerhard|Peter|Heinz|Helmut|Dieter|Werner|Manfred|Wolfgang|Jürgen|Walter|Rolf|Joachim|Hermann|Herbert|Uwe|Georg|Franz|Kurt|Harald|Ernst|Gerd|Rudolf|Heinrich|Siegfried|Alfred|Otto|Egon|Friedrich|Paul|Wilhelm|Erwin|Erich|Willi|Lothar|Harry|Bernhard|Fritz|Ulrich|Bernd|Rainer|Dietrich|Eckhard|Adolf|Michael|Jens"),
+        Split("Gisela|Helga|Ursula|Ingrid|Inge|Renate|Eva|Erika|Christa|Ingeborg|Gerda|Karin|Maria|Waltraud|Ilse|Irmgard|Marianne|Elisabeth|Barbara|Edith|Luise|Brigitte|Hildegard|Sigrid|Monika|Hannelore|Christel|Ruth|Lieselotte|Margot|Rita|Anneliese|Gertrud|Elfriede|Rosemarie|Marion|Jutta|Margarete|Annemarie|Christine|Elke|Lisa|Anna|Vera|Käthe|Margrit|Hertha|Erna|Irma|Else"),
+        Split("Müller|Schmidt|Schneider|Fischer|Weber|Meyer|Wagner|Becker|Schulz|Hoffmann|Schäfer|Bauer|Koch|Richter|Klein|Wolf|Schröder|Neumann|Schwarz|Braun|Hofmann|Zimmermann|Schmitt|Hartmann|Krüger|Schmid|Werner|Lange|Schmitz|Meier|Krause|Maier|Lehmann|Huber|Mayer|Herrmann|Köhler|Walter|König|Schulze|Fuchs|Kaiser|Lang|Weiß|Peters|Scholz|Jung|Möller|Hahn|Keller|Vogel|Schubert|Roth|Frank|Friedrich|Beck|Günther|Berger|Winkler|Lorenz|Baumann|Schuster|Kraus|Böhm|Simon|Franke|Albrecht|Winter|Ludwig|Martin|Krämer|Schumacher|Vogt|Jäger|Stein|Otto|Groß|Sommer|Haas|Graf|Heinrich|Seidel|Schreiber|Ziegler|Brandt|Kuhn|Schulte|Dietrich|Kühn|Engel|Pohl|Horn|Sauer|Arnold|Thomas|Bergmann|Busch|Pfeiffer|Voigt|Götz"),
+        "Baby-Vornamen.de 1930s average annual ranks (nonofficial reconstruction); Welt 2011 surname frequency list. Period pilot, not 1900–1949 aggregate.");
+
+    private static readonly SuefPersonalNameLexicon Portuguese=new(SuefLinguisticMatrix.Portuguese,
+        Split("Manuel|José|António|João|Joaquim|Francisco|Fernando|Carlos|Domingos|Luís|Pedro|Miguel|Augusto|Sebastião|Alfredo|Jerónimo|Henrique|Vicente|Inácio|André|Mário|Eduardo|Artur|Jorge|Alberto|Armando|Aníbal|Américo|Adelino|Álvaro|Antão|Aurélio|Abílio|Afonso|Bernardo|Cândido|Daniel|Ernesto|Estêvão|Filipe|Gaspar|Gonçalo|Humberto|Jaime|Júlio|Leonel|Lourenço|Raul|Rui|Vítor"),
+        Split("Maria|Rosa|Ana|Emília|Deolinda|Teresa|Fernanda|Margarida|Joaquina|Ilda|Isabel|Antónia|Catarina|Joana|Francisca|Mariana|Luísa|Josefa|Gertrudes|Domingas|Júlia|Rita|Inês|Adelaide|Adelina|Amélia|Alice|Alzira|Beatriz|Cecília|Clara|Conceição|Cristina|Ermelinda|Eugénia|Fátima|Gracinda|Helena|Idalina|Laura|Leonor|Lídia|Lurdes|Manuela|Natália|Olívia|Palmira|Rosaura|Salomé|Virgínia"),
+        Split("Silva|Santos|Ferreira|Pereira|Rodrigues|Costa|Oliveira|Martins|Sousa|Gonçalves|Fernandes|Gomes|Lopes|Marques|Alves|Almeida|Ribeiro|Jesus|Carvalho|Dias|Pinto|Correia|Teixeira|Mendes|Nunes|Conceição|Vieira|Moreira|Soares|Duarte|Cardoso|Monteiro|Pires|Rocha|Coelho|Freitas|Neves|Cruz|Ramos|Reis|Simões|Matos|Antunes|Cunha|Maria|Fonseca|Rosa|Tavares|Machado|Lourenço|Figueiredo|Araújo|Manuel|José|Henriques|Castro|António|Barbosa|Lima|Andrade|Azevedo|Guerreiro|Batista|Abreu|Augusto|Afonso|Faria|Esteves|Magalhães|Pinheiro|Barros|Miranda|Morais|Francisco|Luís|Borges|Brito|Nascimento|Melo|Nogueira|Mota|Baptista|Campos|Gouveia|Jorge|Vaz|Garcia|Amaral|Sá|Gaspar|Vicente|Domingues|Joaquim|Carmo|Pedro|Moura|Neto|Branco|Leite|Valente"),
+        "Traditional curated given names informed by Portuguese 1930 registration figures reproduced by Nomes e mais Nomes and historical NÓS Portugueses aggregates, supplemented editorially; Mapa de Sobrenomes top 100 family frequency list. Not exact historical ranks.");
+
+    private static readonly SuefPersonalNameLexicon Italian=new(SuefLinguisticMatrix.Italian,
+        Split("Giuseppe|Giovanni|Antonio|Luigi|Francesco|Mario|Angelo|Vincenzo|Salvatore|Domenico|Carlo|Pietro|Paolo|Michele|Giulio|Giorgio|Enrico|Umberto|Achille|Annibale|Attilio|Aurelio|Cesare|Erminio|Ettore|Ezio|Orazio|Remo|Romolo|Virgilio|Virginio|Alfredo|Armando|Nello|Dino|Gino|Rino|Giacomo|Sergio|Bruno|Emilio|Alberto|Renato|Rodolfo|Roberto|Giovambattista|Alessandro|Raffaele|Pasquale|Vittorio"),
+        Split("Maria|Rosa|Anna|Angela|Teresa|Giuseppina|Giovanna|Lucia|Carmela|Francesca|Antonia|Paola|Luigia|Elena|Margherita|Caterina|Concetta|Domenica|Assunta|Vittoria|Virginia|Adelaide|Ada|Adele|Agata|Agnese|Amalia|Anita|Bice|Carolina|Clara|Clotilde|Elisa|Emilia|Erminia|Ester|Eugenia|Felicita|Gemma|Gina|Iolanda|Irma|Laura|Lidia|Luisa|Matilde|Nella|Nina|Olga|Rita"),
+        Split("Rossi|Ferrari|Russo|Bianchi|Esposito|Colombo|Romano|Ricci|Gallo|Greco|Conti|Marino|De Luca|Bruno|Costa|Giordano|Mancini|Lombardi|Barbieri|Moretti|Fontana|Rizzo|Santoro|Caruso|Mariani|Martini|Ferrara|Galli|Rinaldi|Leone|Serra|Conte|Villa|Marini|Ferri|Bianco|Monti|De Santis|Parisi|Fiore|De Angelis|Longo|Sanna|Sala|Romeo|Martinelli|Grassi|Neri|Marchetti|Vitale|Mari|Gentile|Viola|Marchi|Rossetti|Bellini|Grasso|Fabbri|Franco|Messina|Rosso|Rizzi|D'Angelo|Morelli|Giorgi|Riva|Mazza|De Rosa|Testa|Coppola|Amato|Donati|Palumbo|Ferro|Basile|Ferraro|Castelli|Lombardo|Farina|Carli|Bruni|Piras|Giuliani|Martino|Poli|Gasparini|Montanari|Morlando|Alberti|Bernardi|Silvestri|Ferretti|Pellegrino|Sartori|Palmieri|Cattaneo|Vitali|Benedetti|Valenti|Bassi"),
+        "Traditional curated given names informed by Treccani 1900/1950 onomastic analysis, supplemented editorially; PaginaInizio surname list with duplicate Palumbo replaced by Vitali (Treccani). Not exact historical ranks.");
+
     private static string[] Split(string source)=>source.Split('|');
 
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> EnglishVariants=Array.AsReadOnly(new[]{English});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> MalayIndonesianVariants=Array.AsReadOnly(new[]{Betawi});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> SpanishVariants=Array.AsReadOnly(new[]{Spanish});
     private static readonly IReadOnlyList<SuefPersonalNameLexicon> FrenchVariants=Array.AsReadOnly(new[]{French});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> GermanVariants=Array.AsReadOnly(new[]{German});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> PortugueseVariants=Array.AsReadOnly(new[]{Portuguese});
+    private static readonly IReadOnlyList<SuefPersonalNameLexicon> ItalianVariants=Array.AsReadOnly(new[]{Italian});
     internal static IReadOnlyList<SuefPersonalNameLexicon> Variants(SuefLinguisticMatrix matrix)=>matrix switch
     {
         SuefLinguisticMatrix.English=>EnglishVariants,
         SuefLinguisticMatrix.MalayIndonesian=>MalayIndonesianVariants,
         SuefLinguisticMatrix.Spanish=>SpanishVariants,
         SuefLinguisticMatrix.French=>FrenchVariants,
+        SuefLinguisticMatrix.German=>GermanVariants,
+        SuefLinguisticMatrix.Portuguese=>PortugueseVariants,
+        SuefLinguisticMatrix.Italian=>ItalianVariants,
         _=>Array.Empty<SuefPersonalNameLexicon>()
     };
 
