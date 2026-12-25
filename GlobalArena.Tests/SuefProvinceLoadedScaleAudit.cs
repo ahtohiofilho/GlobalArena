@@ -105,10 +105,14 @@ internal static class SuefProvinceLoadedScaleAudit
         SuefAquaticResourceScope.Shared.History? warm=null;
         for(int turn=1;turn<=2;turn++)
         {
-            var result=Close(Freeze(warm),"fine");
+            var frozen=Freeze(warm);
+            long bytes=GC.GetAllocatedBytesForCurrentThread();start=Stopwatch.GetTimestamp();
+            var result=Close(frozen,"fine");
+            long us=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            long alloc=GC.GetAllocatedBytesForCurrentThread()-bytes;
             Verify(result);
             warm=result.NextAquaticHistory;
-            Log(result,"warm_fine",turn,0,0);
+            Log(result,"warm_fine",turn,us,alloc);
         }
         Assert.NotNull(warm);
         Assert.Contains(warm!.Quotes,q=>q.ObservedCargoMicro>0);
