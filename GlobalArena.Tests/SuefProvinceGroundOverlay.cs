@@ -1,4 +1,6 @@
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using GlobalArena.Runtime;
 
 namespace GlobalArena.Tests;
 
@@ -102,10 +104,10 @@ internal sealed class SuefProvinceGroundOverlay
 
     private static Tree Search(ulong source,Func<ulong,IEnumerable<Arc>> adjacent,Action settled)
     {
-        var distances=new Dictionary<ulong,UInt128>{{source,0}};
+        var distances=new Dictionary<ulong,UInt128>{{source,0UL}};
         var previous=new Dictionary<ulong,(ulong From,Arc Arc)>();
         var queue=new PriorityQueue<ulong,(UInt128 Cost,ulong Node)>();
-        queue.Enqueue(source,(0,source));
+        queue.Enqueue(source,(0UL,source));
         while(queue.TryDequeue(out var n,out var priority))
         {
             if(distances[n]!=priority.Cost)continue;
