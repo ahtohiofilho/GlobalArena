@@ -31,7 +31,7 @@ public sealed class SuefProvinceEconomicBaselineTests
         var physical=new GoldbergParameters(48,0);
         DiagnosticBuyer Buyer(ulong tile,ulong cap)=>new(
             new(new PhysicalTacticalTileId(physical,new StrategicCellId(tile)),
-                new CivilizationId(1UL),new CommodityId(1UL),1,1_000_000UL),
+                new CivilizationId(1UL),new CommodityId(1),1,1_000_000UL),
             2_000_000_000_000L,tile*1000UL,0UL,2UL,cap);
         var buyers=new[]{Buyer(1,3),Buyer(2,5),Buyer(3,100)};
         var keys=new FoundationProvinceAllocationDiagnostic.GroupKey[]{
@@ -334,7 +334,7 @@ public sealed class SuefProvinceEconomicBaselineTests
                     Assert.Equal(reference.Market.SoldGoodsMicro,arm.SoldGoodsMicro);
                     Assert.Equal(arm.GrossScaled,arm.FreightScaled+arm.TreasuryCreditScaled);
                     Assert.All(arm.Sales,s=>Assert.True(s.NetScaled.Sign>=0));
-                    Assert.Equal(market.SupplyLots.Count,diagnostic.Lots);
+                    Assert.Equal((long)market.SupplyLots.Count,diagnostic.Lots);
                     Assert.True(diagnostic.FirstPassBuyers<=diagnostic.FineBuyers);
                     Assert.True(diagnostic.GroupedLots>0);
                     if(first is not null)
