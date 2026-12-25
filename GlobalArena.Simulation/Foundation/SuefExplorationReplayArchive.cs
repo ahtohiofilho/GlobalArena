@@ -15,6 +15,7 @@ public static class SuefExplorationReplayArchive
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFR1");
     public const uint FormatVersion=1U;
     public const uint NutritionFormatVersion=2U;
+    public const uint MandatoryWarRingFormatVersion=3U;
     // Defensive archive reader/writer limit, not a game population or turn rule.
     private const int MaxRows=1_000_000;
 
@@ -26,6 +27,12 @@ public static class SuefExplorationReplayArchive
         var current=session.Current;
         if (current.Treasury.IsInitialized || current.EdgeTravels.IsInitialized)
             throw new InvalidOperationException("Exploration archive cannot encode economic publications.");
+        if(!genesis.Diplomacy.HasSameRingLifecycle(current.Diplomacy)||
+            genesis.Diplomacy.EliminatedCivilizations.Count!=0||
+            !genesis.Diplomacy.Relations.SequenceEqual(current.Diplomacy.Relations)||
+            genesis.Diplomacy.Relations.Any(r=>!genesis.Diplomacy.IsMandatoryWar(r.First,r.Second)))
+            throw new InvalidOperationException("Exploration archive only admits original founding diplomacy.");
+        bool hasRing=genesis.Diplomacy.MandatoryWarRing.Count!=0;
         var steps=session.AcceptedSteps;
         var binding=genesis.WorldBinding!;
         var hasher=new CanonicalWorldStateHasher();
@@ -34,11 +41,12 @@ public static class SuefExplorationReplayArchive
         RequireCount(steps.Count);
         using var writer=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         writer.Write(Magic);
-        writer.Write(genesis.HumanEfficiency is null?FormatVersion:NutritionFormatVersion);
+        writer.Write(hasRing?MandatoryWarRingFormatVersion:genesis.HumanEfficiency is null?FormatVersion:NutritionFormatVersion);
         writer.Write(SuefExplorationRuntimeState.PolicyVersion);
         writer.Write(binding.WorldSignatureFormatVersion);
         writer.Write(Convert.FromHexString(binding.WorldSignatureSha256Hex));
         WriteHash(writer,hasher.Compute(genesis));
+        if(hasRing)writer.Write(genesis.HumanEfficiency is not null);
         if(genesis.HumanEfficiency is { } nutrition)
         {
             writer.Write(nutrition.SubsistenceMicroPerWholeGood);
@@ -49,6 +57,12 @@ public static class SuefExplorationReplayArchive
         {
             writer.Write(row.Id.Value);
             writer.Write(row.StartCellId?.Value ?? 0UL);
+        }
+        if(hasRing)
+        {
+            RequireCount(genesis.Diplomacy.MandatoryWarRing.Count);
+            writer.Write(genesis.Diplomacy.MandatoryWarRing.Count);
+            foreach(var member in genesis.Diplomacy.MandatoryWarRing)writer.Write(member.Value);
         }
         writer.Write(genesis.Workers.Workers.Count);
         foreach(var worker in genesis.Workers.Workers)
@@ -86,14 +100,21 @@ public static class SuefExplorationReplayArchive
             if(!ReadExact(reader,Magic.Length).SequenceEqual(Magic))
                 throw new InvalidDataException("Invalid SUEF archive magic.");
             uint format=reader.ReadUInt32();
-            if ((format!=FormatVersion && format!=NutritionFormatVersion) ||
+            if ((format!=FormatVersion && format!=NutritionFormatVersion && format!=MandatoryWarRingFormatVersion) ||
                 reader.ReadUInt32()!=SuefExplorationRuntimeState.PolicyVersion ||
                 reader.ReadInt32()!=SuefPreparedWorldGeography.SignatureFormatVersion ||
                 !ReadExact(reader,32).SequenceEqual(Convert.FromHexString(geography.Sha256Hex)))
                 throw new InvalidDataException("Archive does not match SUEF format, policy or exact geography.");
             var expectedGenesis=ReadHash(reader);
-            var nutrition=format==NutritionFormatVersion
-                ? new SuefNutritionPolicy(reader.ReadUInt64(),reader.ReadUInt64(),reader.ReadUInt64()):null;
+            bool hasRing=format==MandatoryWarRingFormatVersion;
+            bool hasNutrition=format==NutritionFormatVersion;
+            if(hasRing)
+            {
+                byte flag=reader.ReadByte();
+                if(flag>1)throw new InvalidDataException("Invalid opening nutrition flag.");
+                hasNutrition=flag==1;
+            }
+            var nutrition=hasNutrition?new SuefNutritionPolicy(reader.ReadUInt64(),reader.ReadUInt64(),reader.ReadUInt64()):null;
             var civilizationCount=ReadCount(reader);
             var civilizations=new List<CivilizationRuntimeRecord>();
             for(int i=0;i<civilizationCount;i++)
@@ -102,6 +123,16 @@ public static class SuefExplorationReplayArchive
                 var start=reader.ReadUInt64();
                 civilizations.Add(start==0UL?new CivilizationRuntimeRecord(id):
                     new CivilizationRuntimeRecord(id,new StrategicCellId(start)));
+            }
+            BaselineDiplomacyRuntimeState? diplomacy=null;
+            if(hasRing)
+            {
+                int ringCount=ReadCount(reader);
+                if(ringCount==0||ringCount!=civilizationCount)throw new InvalidDataException("Incomplete founding ring.");
+                var order=new CivilizationId[ringCount];
+                for(int i=0;i<ringCount;i++)order[i]=new CivilizationId(reader.ReadUInt64());
+                diplomacy=BaselineDiplomacyRuntimeState.CreateMandatoryWarRing(order);
+                if(!order.SequenceEqual(diplomacy.MandatoryWarRing))throw new InvalidDataException("Noncanonical founding ring order.");
             }
             var workerCount=ReadCount(reader);
             var workers=new List<PhysicalWorkerRuntimeRecord>();
@@ -124,7 +155,7 @@ public static class SuefExplorationReplayArchive
                     birthWaitTurns:birth==ulong.MaxValue?null:birth));
             }
             var session=Session.Create(geography,new CivilizationRuntimeState(civilizations),
-                new PhysicalWorkerRuntimeState(workers,true,true),nutrition);
+                new PhysicalWorkerRuntimeState(workers,true,true),nutrition,diplomacy);
             var hasher=new CanonicalWorldStateHasher();
             if (hasher.Compute(session.Genesis)!=expectedGenesis)
                 throw new InvalidDataException("Archive genesis hash mismatch.");
