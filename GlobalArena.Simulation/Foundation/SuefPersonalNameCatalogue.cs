@@ -58,20 +58,50 @@ internal sealed class SuefPersonalNameLexicon
             throw new ArgumentException("Unsupported linguistic pattern for matrix.");
         Matrix=matrix;
         Pattern=pattern;
-        int givenCount=pattern==SuefPersonalNamePattern.BetawiPersonalName?25:50;
-        Masculine=Validate(masculine,givenCount);
-        Feminine=Validate(feminine,givenCount);
-        FamilyNames=Validate(familyNames,pattern==SuefPersonalNamePattern.GivenAndFamily?100:0);
+        Masculine=Validate(masculine,25,50);
+        Feminine=Validate(feminine,25,50);
+        FamilyNames=Validate(familyNames,pattern==SuefPersonalNamePattern.GivenAndFamily?100:0,
+            pattern==SuefPersonalNamePattern.GivenAndFamily?100:0);
+        if(pattern==SuefPersonalNamePattern.GivenAndFamily&&
+            (Masculine.Concat(Feminine).Any(n=>!SingleComponent(n))||
+             FamilyNames.Any(n=>!CompactFamilyName(matrix,n))))
+            throw new ArgumentException("Display names require one given and one family component; only admitted particles may extend a family name.");
+        if(pattern==SuefPersonalNamePattern.BetawiPersonalName&&
+            Masculine.Concat(Feminine).Any(n=>n.Split(' ').Length>2||n.Split(' ').Any(p=>!SingleComponent(p))))
+            throw new ArgumentException("Betawi complete display forms must contain one or two components.");
         Provenance=provenance;
     }
 
-    private static IReadOnlyList<string> Validate(IEnumerable<string> values,int count)
+    private static bool SingleComponent(string value)
+        =>value.Length!=0&&!value.Any(c=>char.IsWhiteSpace(c)||c=='-'||c=='‐'||c=='‑');
+
+    // Particles are permitted only as part of a single family name, not
+    // as permission to concatenate surnames. Extend explicitly per grammar.
+    private static bool CompactFamilyName(SuefLinguisticMatrix matrix,string value)
+    {
+        var parts=value.Split(' ');
+        if(!parts.All(SingleComponent))return false;
+        if(parts.Length==1)return true;
+        var prefix=string.Join(" ",parts.Take(parts.Length-1)).ToLowerInvariant();
+        return matrix switch
+        {
+            SuefLinguisticMatrix.Spanish=>prefix is "de" or "del" or "de la" or "de los" or "de las",
+            SuefLinguisticMatrix.Portuguese=>prefix is "de" or "da" or "do" or "das" or "dos",
+            SuefLinguisticMatrix.French=>prefix is "de" or "du" or "des" or "de la",
+            SuefLinguisticMatrix.Dutch=>prefix is "van" or "van de" or "van den" or "van der" or "de" or "ter" or "ten",
+            SuefLinguisticMatrix.German=>prefix is "von" or "von der" or "zu" or "zur" or "zum",
+            SuefLinguisticMatrix.Italian=>prefix is "di" or "de" or "da" or "della" or "del",
+            _=>false
+        };
+    }
+
+    private static IReadOnlyList<string> Validate(IEnumerable<string> values,int minimum,int maximum)
     {
         ArgumentNullException.ThrowIfNull(values);
         var rows=values.ToArray();
-        if(rows.Length!=count||rows.Any(s=>string.IsNullOrWhiteSpace(s)||s!=s.Trim()||
+        if((rows.Length<minimum||rows.Length>maximum)||rows.Any(s=>string.IsNullOrWhiteSpace(s)||s!=s.Trim()||
             !s.IsNormalized(NormalizationForm.FormC)||s.Any(char.IsControl))||
-            rows.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=count)
+            rows.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=rows.Length)
             throw new ArgumentException("Require complete, distinct, normalized lexical entries.");
         return Array.AsReadOnly(rows);
     }
@@ -99,10 +129,10 @@ internal static class SuefPersonalNameCatalogue
         SuefPersonalNamePattern.BetawiPersonalName);
 
     private static readonly SuefPersonalNameLexicon Spanish=new(SuefLinguisticMatrix.Spanish,
-        Split("José|Antonio|Manuel|Francisco|Juan|Pedro|Luis|Ángel|Miguel|Jesús|Rafael|Vicente|Ramón|José María|José Luis|José Antonio|Joaquín|Fernando|Enrique|Andrés|Emilio|Julián|Félix|Julio|Santiago|Carlos|Tomás|Salvador|Mariano|Agustín|Domingo|Jaime|Alfonso|Juan José|Eduardo|Ricardo|Pablo|Felipe|Gregorio|Diego|Josep|Juan Antonio|José Manuel|Eugenio|Alejandro|Alberto|Lorenzo|Sebastián|Ignacio|Alfredo"),
-        Split("María|Carmen|Josefa|María Carmen|Dolores|Francisca|Antonia|Isabel|Pilar|Concepción|Teresa|Juana|Manuela|Rosa|Ana|María Pilar|Mercedes|Rosario|María Teresa|María Luisa|Encarnación|María Dolores|Julia|María Ángeles|Ángeles|Ana María|Ángela|Margarita|Amparo|Consuelo|Luisa|Emilia|María Josefa|Josefina|Victoria|Catalina|Vicenta|Aurora|María Jesús|Felisa|Milagros|Montserrat|Purificación|Esperanza|María Rosa|Asunción|Elena|Matilde|María Concepción|Trinidad"),
+        Split("José|Antonio|Manuel|Francisco|Juan|Pedro|Luis|Ángel|Miguel|Jesús|Rafael|Vicente|Ramón|Joaquín|Fernando|Enrique|Andrés|Emilio|Julián|Félix|Julio|Santiago|Carlos|Tomás|Salvador|Mariano|Agustín|Domingo|Jaime|Alfonso|Eduardo|Ricardo|Pablo|Felipe|Gregorio|Diego|Josep|Eugenio|Alejandro|Alberto|Lorenzo|Sebastián|Ignacio|Alfredo|Joan|Esteban|Benito|Gabriel"),
+        Split("María|Carmen|Josefa|Dolores|Francisca|Antonia|Isabel|Pilar|Concepción|Teresa|Juana|Manuela|Rosa|Ana|Mercedes|Rosario|Encarnación|Julia|Ángeles|Ángela|Margarita|Amparo|Consuelo|Luisa|Emilia|Josefina|Victoria|Catalina|Vicenta|Aurora|Felisa|Milagros|Montserrat|Purificación|Esperanza|Asunción|Elena|Matilde|Trinidad|Natividad|Lucía|Petra"),
         Split("García|Rodríguez|González|Fernández|López|Martínez|Sánchez|Pérez|Gómez|Martín|Jiménez|Hernández|Ruiz|Díaz|Moreno|Muñoz|Álvarez|Romero|Gutiérrez|Alonso|Torres|Navarro|Domínguez|Ramírez|Ramos|Vázquez|Gil|Serrano|Morales|Molina|Suárez|Castro|Blanco|Delgado|Ortega|Ortiz|Marín|Rubio|Medina|Núñez|Castillo|Cortés|Sanz|Iglesias|Santos|Garrido|Guerrero|Lozano|Flores|Cruz|Herrera|Cano|Méndez|Peña|León|Prieto|Cabrera|Márquez|Reyes|Gallego|Campos|Vidal|Calvo|Vega|Fuentes|Aguilar|Vargas|Carrasco|Caballero|Nieto|Díez|Rojas|Santana|Giménez|Benítez|Arias|Hidalgo|Montero|Santiago|Pascual|Durán|Mora|Herrero|Lorenzo|Ibáñez|Ferrer|Carmona|Soto|Vicente|Rivera|Silva|Román|Parra|Crespo|Mendoza|Velasco|Pastor|Bravo|Rivas|Moya"),
-        "INE residents born 1930–1939 surviving in Spain on 2025-01-01, top 50 per sex; first-surname frequency table at 2024-01-01, top 100. Orthography restored editorially; not a whole-period birth ranking.");
+        "INE 1930s surviving birth-cohort top 50 filtered to simple given names and supplemented with distinct simple names from the pre-1930 cohort; 2024 first-surname top 100. Editorial orthography, not a whole-period birth ranking.");
 
     private static readonly SuefPersonalNameLexicon French=new(SuefLinguisticMatrix.French,
         Split("Jean|André|Pierre|René|Marcel|Roger|Louis|Henri|Georges|Robert|Maurice|Paul|Joseph|Raymond|Albert|Lucien|Jacques|Charles|Émile|François|Fernand|Eugène|Léon|Gaston|Michel|Gilbert|Auguste|Bernard|Gabriel|Antoine|Jules|Yves|Guy|Alfred|Roland|Julien|Marius|Victor|Edmond|Camille|Édouard|Ernest|Claude|Armand|Alphonse|Francis|Aimé|Étienne|Gustave|Daniel"),
