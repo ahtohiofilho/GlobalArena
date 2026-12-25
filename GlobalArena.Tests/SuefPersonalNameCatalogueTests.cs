@@ -16,9 +16,9 @@ public sealed class SuefPersonalNameCatalogueTests
         foreach(var matrix in matrices)
         {
             bool exists=SuefPersonalNameCatalogue.TryGet(matrix,out var lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian,exists);
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish,exists);
             if(!exists)Assert.Null(lexicon);
-            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian?1:0,
+            Assert.Equal(matrix is SuefLinguisticMatrix.English or SuefLinguisticMatrix.MalayIndonesian or SuefLinguisticMatrix.Spanish or SuefLinguisticMatrix.French or SuefLinguisticMatrix.German or SuefLinguisticMatrix.Portuguese or SuefLinguisticMatrix.Italian or SuefLinguisticMatrix.Russian or SuefLinguisticMatrix.Dutch or SuefLinguisticMatrix.Polish?1:0,
                 SuefPersonalNameCatalogue.Variants(matrix).Count);
         }
         Assert.False(SuefPersonalNameCatalogue.TryGet((SuefLinguisticMatrix)0,out _));
@@ -50,6 +50,9 @@ public sealed class SuefPersonalNameCatalogueTests
     [InlineData(4,"Günther","Käthe","Müller")]
     [InlineData(9,"António","Deolinda","Gonçalves")]
     [InlineData(12,"Giuseppe","Giuseppina","De Luca")]
+    [InlineData(7,"Aleksandr","Tatyana","Ivanov")]
+    [InlineData(14,"Willem","Johanna","van der Meer")]
+    [InlineData(15,"Stanisław","Zofia","Wiśniewski")]
     public void EuropeanPilotsPreserveTraditionalForms(int matrixId,string masculine,string feminine,string family)
     {
         var matrix=(SuefLinguisticMatrix)matrixId;
