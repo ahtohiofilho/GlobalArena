@@ -52,6 +52,9 @@ internal sealed class SuefConsecutiveEconomicSession
     private readonly HashSet<CivilizationId> _knownInvestmentOwners=new();
     private readonly Dictionary<CivilizationId,SuefTerritorialProvinceScope> _collectiveProvinceScopes=new();
     private SuefVisibilitySnapshot? _visibility;
+    private SuefProvincePresenceHistory? _nativeProvincePresence;
+    private SuefLearnedProvinceNames _nativeLearnedNames=SuefLearnedProvinceNames.Empty;
+    private int _nativeNamingCloses;
     // Explicit manual laboratory opt-in; never present in existing recipes.
     // Versioned replay binds this state independently of legacy world hashes.
     private FoundationTileSpecializationState? _tileSpecialization;
@@ -321,6 +324,43 @@ internal sealed class SuefConsecutiveEconomicSession
     // sales. No caller-supplied observations, routes or geography.
     internal SuefOwnerVisibility VisibilityFor(CivilizationId owner)=>
         (_visibility ??= SuefVisibilitySnapshot.Build(Current,_provider.Geography,_previous,_provider.MilitaryUnits?.Detection)).For(owner);
+    // Presentation-only incremental reconstruction from the accepted native
+    // journal. A forecast that has no original genesis cannot disclose names.
+    // No naming work is required by the ordinary economic close itself.
+    internal (SuefProvincePresenceHistory? Presence,SuefLearnedProvinceNames Learned) ReadProvinceNaming()
+    {
+        var geography=_openingProvider.Geography;
+        if(geography.RegionalTopology.Parameters!=new GoldbergParameters(12,0)||_opening.Current.Revision!=0UL)
+            return (null,SuefLearnedProvinceNames.Empty);
+        var presence=_nativeProvincePresence;
+        var learned=_nativeLearnedNames;
+        if(presence is null)
+        {
+            var genesis=_opening.Current;
+            presence=SuefProvincePresenceHistory.BeginNative(geography,genesis)!;
+            var initial=SuefVisibilitySnapshot.Build(genesis,geography,null,_openingProvider.MilitaryUnits?.Detection);
+            learned=ObserveNames(learned,presence,genesis,initial);
+        }
+        for(int i=_nativeNamingCloses;i<_accepted.Count;i++)
+        {
+            var close=_accepted[i];
+            var beginning=i==0?_opening.Current:_accepted[i-1].State;
+            presence=presence.AdvanceNative(beginning,close);
+            var visibility=i==_accepted.Count-1&&_visibility is not null?_visibility:
+                SuefVisibilitySnapshot.Build(close.State,geography,close,close.Witness.Provider.MilitaryUnits?.Detection);
+            learned=ObserveNames(learned,presence,close.State,visibility);
+        }
+        _nativeProvincePresence=presence;
+        _nativeLearnedNames=learned;
+        _nativeNamingCloses=_accepted.Count;
+        return (presence,learned);
+    }
+
+    private static SuefLearnedProvinceNames ObserveNames(SuefLearnedProvinceNames learned,
+        SuefProvincePresenceHistory presence,WorldState state,SuefVisibilitySnapshot visibility)
+        =>learned.Observe(presence.Assignment,state.Civilizations.Civilizations.SelectMany(owner=>
+            visibility.For(owner).Visible.Select(tile=>(owner,presence.ProvinceOf(tile)))));
+
     internal bool IsKnownConstructionSite(CivilizationId owner,PhysicalTacticalEdgeId edge,PhysicalTacticalTileId node,StrategicCellId? riverBank=null)=>
         _physical.IsKnownConstructionSite(owner,edge,node,riverBank);
     // Native owner-known land crossing census for bounded local discovery.
@@ -1967,6 +2007,9 @@ internal sealed class SuefConsecutiveEconomicSession
         _settlement=source._settlement;
         _policy=source._policy;
         _accepted.AddRange(source._accepted);
+        _nativeProvincePresence=source._nativeProvincePresence;
+        _nativeLearnedNames=source._nativeLearnedNames;
+        _nativeNamingCloses=source._nativeNamingCloses;
         TileProductivity=source.TileProductivity;
         _tileSpecialization=source._tileSpecialization;
         _openingSpecializationDigest=source._openingSpecializationDigest;

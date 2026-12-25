@@ -383,6 +383,9 @@ internal sealed class SuefPlayerSession
         var surface=provider.Geography.Surface;
         ulong namingSeed=provider.Geography.PhysicalIdentity.Seed;
         var ownObservations=_opening.SuefExploration!.Observations.Where(o=>o.Owner==Owner).ToDictionary(o=>o.Worker);
+        var naming=_session.ReadProvinceNaming();
+        string? ProvinceName(PhysicalTacticalTileId tile)=>naming.Presence is { } presence?
+            naming.Learned.Read(Owner,presence.ProvinceOf(tile),presence.Assignment):null;
         var primary=provider.PrimaryProduction;
         var assessed=primary?.Minerals is null?new HashSet<PhysicalTacticalTileId>():
             _opening.Workers.Workers.Where(w=>w.Owner==Owner && w.TacticalTileId.HasValue &&
@@ -401,7 +404,7 @@ internal sealed class SuefPlayerSession
         var tiles=known.Concat(units).Concat(trade).Distinct()
             .OrderBy(n=>n.FineStrategicCellId.Value)
             .Select(n=>new SuefPlayerTile(n,surface.TerrainAt(n.FineStrategicCellId),
-                known.Contains(n),units.Contains(n),trade.Contains(n)) {LocalMinerals=LocalMinerals(n)}).ToArray();
+                known.Contains(n),units.Contains(n),trade.Contains(n)) {LocalMinerals=LocalMinerals(n),ProvinceName=ProvinceName(n)}).ToArray();
         var pending=_opening.EdgeTravels.Pending.Where(p=>p.Owner==Owner).ToDictionary(p=>p.Worker);
         var workers=_opening.Workers.Workers.Where(w=>w.Owner==Owner).OrderBy(w=>w.Id.Value)
             .Select(w=>{
