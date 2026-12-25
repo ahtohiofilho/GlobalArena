@@ -42,12 +42,14 @@ public sealed partial class WorldState
         public WorldState Current { get; private set; }
 
         private SuefGenesisExploration(SuefPreparedWorldGeography geography,
-            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
-            :this(WorldState.CreateSuefBound(geography,civilizations,founders,nutrition),geography,null) { }
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null,
+            BaselineDiplomacyRuntimeState? openingDiplomacy=null)
+            :this(WorldState.CreateSuefBound(geography,civilizations,founders,nutrition,openingDiplomacy),geography,null) { }
 
         internal static SuefGenesisExploration CreateRecomposed(SuefPreparedFaultWorld world,
-            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
-            =>new(WorldState.CreateRecomposedSuefGenesis(world,civilizations,founders,nutrition),null,world);
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null,
+            BaselineDiplomacyRuntimeState? openingDiplomacy=null)
+            =>new(WorldState.CreateRecomposedSuefGenesis(world,civilizations,founders,nutrition,openingDiplomacy),null,world);
 
         private SuefGenesisExploration(WorldState genesis,SuefPreparedWorldGeography? native,SuefPreparedFaultWorld? fault)
         {
@@ -71,8 +73,9 @@ public sealed partial class WorldState
         }
 
         public static SuefGenesisExploration Create(SuefPreparedWorldGeography geography,
-            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null) =>
-            new(geography,civilizations,founders,nutrition);
+            CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null,
+            BaselineDiplomacyRuntimeState? openingDiplomacy=null) =>
+            new(geography,civilizations,founders,nutrition,openingDiplomacy);
 
         public static SuefGenesisExploration Replay(SuefPreparedWorldGeography geography,
             CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,
@@ -95,8 +98,9 @@ public sealed partial class WorldState
             // reconstruct additional scouts at their authoritative natal node.
             var nutrition=Genesis.HumanEfficiency is { } h
                 ? new SuefNutritionPolicy(h.SubsistenceMicroPerWholeGood,h.BetaNumerator,h.BetaDenominator):null;
-            var fork=_faultWorld is { } fault?CreateRecomposed(fault,Genesis.Civilizations,Genesis.Workers,nutrition):
-                new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers,nutrition);
+            var diplomacy=Genesis.Diplomacy.MandatoryWarRing.Count==0?null:Genesis.Diplomacy;
+            var fork=_faultWorld is { } fault?CreateRecomposed(fault,Genesis.Civilizations,Genesis.Workers,nutrition,diplomacy):
+                new SuefGenesisExploration(_geography,Genesis.Civilizations,Genesis.Workers,nutrition,diplomacy);
             foreach(var child in Current.Workers.Workers.Where(w=>!fork._scouts.ContainsKey(w.Id)))
                 fork.RegisterNewScout(child,child.NatalNode??throw new InvalidOperationException("Missing newborn origin."));
             foreach(var step in _acceptedSteps)
@@ -741,6 +745,8 @@ public sealed partial class WorldState
             ArgumentNullException.ThrowIfNull(diplomacy);
             if(ReferenceEquals(Current.Diplomacy,diplomacy))return;
             var before=Current.Diplomacy;
+            if(!before.MandatoryWarRing.SequenceEqual(diplomacy.MandatoryWarRing))
+                throw new InvalidOperationException("Military declarations cannot replace the mandatory war ring.");
             if(before.Relations.Any(r=>diplomacy.GetRelation(r.First,r.Second)!=r.Relation &&
                     diplomacy.GetRelation(r.First,r.Second)!=BaselineDiplomacyRelationKind.Enemy) ||
                 diplomacy.Relations.Any(r=>before.GetRelation(r.First,r.Second)!=r.Relation &&

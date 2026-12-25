@@ -100,31 +100,33 @@ public sealed partial class WorldState
     /// No transport, money, exploration or movement replay is deployed.</summary>
     public static WorldState CreateSuefBound(SuefPreparedWorldGeography geography,
         CivilizationRuntimeState civilizations, PhysicalWorkerRuntimeState founders,
-        SuefNutritionPolicy? nutrition = null)
+        SuefNutritionPolicy? nutrition = null, BaselineDiplomacyRuntimeState? openingDiplomacy = null)
     {
         ArgumentNullException.ThrowIfNull(geography);
         ArgumentNullException.ThrowIfNull(civilizations);
         ArgumentNullException.ThrowIfNull(founders);
         return CreateSuefGenesisCore(RuntimeWorldBinding.FromSuef(geography),geography.Boards,
-            geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,civilizations,founders,nutrition);
+            geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,civilizations,founders,nutrition,openingDiplomacy);
     }
 
     // Only the trusted composition path can supply candidate founder
     // records. This is an opening snapshot, not a playable session yet.
     internal static WorldState CreateRecomposedSuefGenesis(SuefPreparedFaultWorld world,
-        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null)
+        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition=null,
+        BaselineDiplomacyRuntimeState? openingDiplomacy=null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(civilizations);
         ArgumentNullException.ThrowIfNull(founders);
         return CreateSuefGenesisCore(RuntimeWorldBinding.FromRecomposedSuef(world),world.Donor.Boards,
-            world.Topology,world.SurfaceAt,civilizations,founders,nutrition);
+            world.Topology,world.SurfaceAt,civilizations,founders,nutrition,openingDiplomacy);
     }
 
     private static WorldState CreateSuefGenesisCore(RuntimeWorldBinding binding,
         IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> boards,
         StrategicTopology topology,Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
-        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition)
+        CivilizationRuntimeState civilizations,PhysicalWorkerRuntimeState founders,SuefNutritionPolicy? nutrition,
+        BaselineDiplomacyRuntimeState? openingDiplomacy)
     {
         if (civilizations.Civilizations.Count==0 || !founders.IsInitialized ||
             !founders.HasAuthoritativeTacticalLocations || !founders.HasAuthoritativeOccupations ||
@@ -142,8 +144,12 @@ public sealed partial class WorldState
                 worker.NatalCity.HasValue || worker.UniformCityDemography)
                 throw new ArgumentException("Founder must occupy actual SUEF land in an incident presentation region.",nameof(founders));
         }
+        if(openingDiplomacy is not null &&
+            (!civilizations.Civilizations.ToHashSet().SetEquals(openingDiplomacy.MandatoryWarRing)||
+             openingDiplomacy.Relations.Any(r=>!openingDiplomacy.IsMandatoryWar(r.First,r.Second))))
+            throw new ArgumentException("Opening diplomacy must be the complete founder ring with no voluntary relations.",nameof(openingDiplomacy));
         return new WorldState(0UL,binding,civilizations,StrategicTerritoryRuntimeState.Empty,
-            BaselineDiplomacyRuntimeState.Empty,EconomyRuntimeState.Empty,PopulationRuntimeState.Uninitialized,
+            openingDiplomacy??BaselineDiplomacyRuntimeState.Empty,EconomyRuntimeState.Empty,PopulationRuntimeState.Uninitialized,
             WarfareRuntimeState.Empty,founders,
             humanEfficiency:nutrition is null?null:new FoundationHumanEfficiencyRuntimeState(
                 0UL,nutrition.Conversion,nutrition.BetaNumerator,nutrition.BetaDenominator,
@@ -298,6 +304,9 @@ public sealed partial class WorldState
     {
         ArgumentNullException.ThrowIfNull(
             diplomacy);
+        if(!Diplomacy.MandatoryWarRing.SequenceEqual(diplomacy.MandatoryWarRing)&&
+            (Revision!=0UL||Diplomacy.MandatoryWarRing.Count!=0))
+            throw new InvalidOperationException("An established mandatory war ring cannot be replaced by ordinary diplomacy.");
 
         return new WorldState(
             Revision,
@@ -1478,6 +1487,9 @@ public sealed partial class WorldState
                     $"Territorial control references strategic cell {control.StrategicCellId.Value}, which does not belong to the bound generated world.");
             }
         }
+
+        if(diplomacy.MandatoryWarRing.Count!=0&&!civilizationIds.SetEquals(diplomacy.MandatoryWarRing))
+            throw new InvalidOperationException("Mandatory war ring must cover the complete founder roster.");
 
         foreach (var relation in
             diplomacy.Relations)

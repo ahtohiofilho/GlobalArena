@@ -403,6 +403,21 @@ public sealed class SuefRecomposedFaultGeographyLabTests
                 Assert.Equal(onConsumers.Production[I(id)].Crops[Array.FindIndex(CropCatalog.All.ToArray(),c=>(uint)c.Id+2U==w.Commodity.Value)],w.OutputMicroPerTurn);
             }
             Assert.True(weighted.Workers.SequenceEqual(SuefNewGame.PlaceFaultFounders(onConsumers,config.Roster,true,minimum,profile).Workers));
+            var opening=SuefNewGame.ComposeFaultGenesis(onConsumers,weighted,config.Roster,rules.Nutrition,mandatoryWarRing:true);
+            var exploration=SuefNewGame.ComposeFaultExploration(onConsumers,weighted,config.Roster,rules.Nutrition,mandatoryWarRing:true);
+            var hasher=new GlobalArena.Simulation.CanonicalWorldStateHasher();
+            Assert.Equal(hasher.Compute(opening),hasher.Compute(exploration.Genesis));
+            Assert.Equal(config.Roster.Civilizations.Count,opening.Diplomacy.Relations.Count);
+            Assert.Equal(config.Roster.Civilizations.OrderBy(c=>c.Value).ToArray(),
+                opening.Diplomacy.MandatoryWarRing.OrderBy(c=>c.Value).ToArray());
+            Assert.All(opening.Diplomacy.Relations,r=>Assert.True(opening.Diplomacy.IsMandatoryWar(r.First,r.Second)));
+            var fork=exploration.Fork();
+            Assert.Equal(hasher.Compute(exploration.Genesis),hasher.Compute(fork.Genesis));
+            Assert.Equal(hasher.Compute(exploration.Current),hasher.Compute(fork.Current));
+            var oldOpening=SuefNewGame.ComposeFaultGenesis(onConsumers,weighted,config.Roster,rules.Nutrition);
+            Assert.Empty(oldOpening.Diplomacy.MandatoryWarRing);
+            Assert.Empty(oldOpening.Diplomacy.Relations);
+            Assert.NotEqual(hasher.Compute(oldOpening),hasher.Compute(opening));
         }
         SuefFounderDistributionCalibration.Read(seed,model,onConsumers,rules.FounderMinimumCropOutputMicro);
         SuefPhysicalGeographySignature.RequireExact(prepared.PhysicalIdentity,surface);
