@@ -17,6 +17,7 @@ internal sealed partial class SuefRecomposedFirstPublication
     internal WorldStateHash Hash {get;}
     // Derived naming history; not a new territorial or canonical hash field.
     internal SuefProvincePresenceHistory? ProvincePresence {get;private set;}
+    internal SuefLearnedProvinceNames LearnedProvinceNames {get;private set;}=SuefLearnedProvinceNames.Empty;
     // Lightweight accepted batches only, never retain previous world states.
     internal SuefExactCivilianReplayArchive.Entry? ReplayTail {get;private set;}
     internal SuefRecomposedEconomicClose Close {get;}
@@ -175,6 +176,18 @@ internal sealed partial class SuefRecomposedFirstPublication
         var presence=previous is null?SuefProvincePresenceHistory.Begin(provider.World,close.Physical.Beginning):
             previous.ProvincePresence;
         publication.ProvincePresence=presence?.Advance(close.Physical,state);
+        if(publication.ProvincePresence is { } named)
+        {
+            var learned=previous?.LearnedProvinceNames??SuefLearnedProvinceNames.Empty;
+            // Genesis knowledge is exactly the founders' initial scout rings.
+            // Observe against the genesis ledger before any later naming.
+            if(previous is null)
+                learned=learned.Observe(presence!.Assignment,close.Physical.Beginning.SuefExploration!.Observations
+                    .SelectMany(o=>o.KnownTiles.Select(t=>(o.Owner,presence.ProvinceOf(t)))));
+            var visibility=SuefVisibilitySnapshot.BuildRecomposed(publication,provider.World);
+            publication.LearnedProvinceNames=learned.Observe(named.Assignment,state.Civilizations.Civilizations
+                .SelectMany(o=>visibility.For(o).Visible.Select(t=>(o,named.ProvinceOf(t)))));
+        }
         // Hypothetical growth branches cannot become a durable accepted
         // command journal. A descendant of such a branch remains ineligible.
         if(policy.ExactCivilianMarket&&!hypotheticalParent.HasValue&&(previous is null||previous.ReplayTail is not null))
