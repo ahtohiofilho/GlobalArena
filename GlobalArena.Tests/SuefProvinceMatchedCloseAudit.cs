@@ -25,8 +25,8 @@ internal static class SuefProvinceMatchedCloseAudit
             market.TotalCommodityDemandMicro,market.TotalActiveCapacityMicroPerTurn);
         Assert.Equal(market.SupplyLots.Count,ordered.Length);
         Assert.True(market.SupplyLots.ToHashSet().SetEquals(ordered));
-        string[] modes={"fine","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
-        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference";
+        string[] modes={"fine","fine_workspace_reference","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
+        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference"||mode=="fine_workspace_reference";
         var globalDemand=market.MarketDemand.ToLookup(d=>d.Commodity);
         long globalRows=0,knownRows=0,globalTargets=0,knownTargets=0;
         foreach(var lot in market.SupplyLots)
@@ -50,13 +50,14 @@ internal static class SuefProvinceMatchedCloseAudit
         {
             var diagnostic=IsFine(mode)?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
             return SuefEconomicClose.EvaluateExact(opening,mode=="order_only"?reordered:market,cargo,taxes,owners,
-                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference");
+                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference",referenceFreshWorkspace:mode=="fine_workspace_reference");
         }
-        // One untimed warm-up per mode and six balanced rotations:
+        // One untimed warm-up per mode and seven balanced rotations:
         // each mode occupies every ordinal once, on the same frozen input.
         foreach(var mode in modes)reference.Add(mode,Close(mode));
         VerifyRepeat("fine_global_reference",reference["fine"]);
         VerifyRepeat("fine_witness_reference",reference["fine"]);
+        VerifyRepeat("fine_workspace_reference",reference["fine"]);
         for(int round=0;round<modes.Length;round++)
             for(int offset=0;offset<modes.Length;offset++)
             {
