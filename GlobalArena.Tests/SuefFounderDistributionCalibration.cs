@@ -108,6 +108,7 @@ internal static class SuefFounderDistributionCalibration
                     var p=positions[sites[a]];var q=positions[sites[b]];
                     angles[a,b]=angles[b,a]=Math.Acos(Math.Clamp(p.X*q.X+p.Y*q.Y+p.Z*q.Z,-1d,1d))*180/Math.PI;
                 }
+            SuefFounderRingCalibration.Read(seed,model,profile,neighbors,sites,angles);
             foreach(int count in new[]{7,24,48,96})
             {
                 var subset=sites.Take(count).ToArray();
