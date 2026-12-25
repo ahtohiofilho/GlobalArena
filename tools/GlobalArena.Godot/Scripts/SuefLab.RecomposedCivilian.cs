@@ -37,10 +37,11 @@ public partial class SuefLab
         var modelText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL")??"CurrentParent";
         if(!Enum.TryParse<SuefPlanetMorphologyLab.Model>(modelText,out var model)||model.ToString()!=modelText)
             throw new ArgumentException("Select a named morphology.");
-        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,true,
+        bool namingProduction=System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G96")=="1";
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,namingProduction?96:48,7,true,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true);
         // Explicit G12 naming preview, without changing legacy world recipes.
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
+        if(namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
             config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
         bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
@@ -369,6 +370,27 @@ public partial class SuefLab
             {
                 if(_map.Regional!=new GoldbergParameters(12,0)||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                     throw new InvalidOperationException("Naming smoke requires unchanged accepted G12 opening.");
+                if(System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G96")=="1")
+                {
+                    if(_map.Physical!=new GoldbergParameters(96,0))
+                        throw new InvalidOperationException("Require actual G96 physical topology.");
+                    // Both views must retain the selected identity and accepted
+                    // hash. No review-mode revelation or turn publication.
+                    var selected=_state.Workers.Single(w=>w.Worker==_selected);
+                    string name=selected.DisplayName!;
+                    var provinceName=_state.Tiles.Single(t=>t.Tile==selected.Tile).ProvinceName!;
+                    ToggleMap();
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    ToggleMap();
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    if(_civilian.Read().OpeningHash!=initial||_state.Turn!=turn||
+                        _state.Workers.Single(w=>w.Worker==selected.Worker).DisplayName!=name||
+                        _state.Tiles.Single(t=>t.Tile==selected.Tile).ProvinceName!=provinceName||
+                        _workers.GetItemText(_workers.Selected)!=name||
+                        !_unitReadout.Text.Contains(provinceName))
+                        throw new InvalidOperationException("G96 naming presentation changed during map-mode switch.");
+                    GD.Print("GA_SUEF_NAMING_G96_PASS physical=96 regional=12 worker=true province=true modes=true unchanged=true");
+                }
                 GetTree().Quit(0);return;
             }
             var cameraFocus=_navigation.Center(NorthAxis);
