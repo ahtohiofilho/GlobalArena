@@ -543,7 +543,7 @@ internal sealed class SuefConsecutiveEconomicSession
             var specialization=SuefTileSpecializationAdmission.Advance(_tileSpecialization,hypothetical);
             var close=SuefFirstEconomicPublication.PublishVerified(hypothetical);
             var fork=new SuefConsecutiveEconomicSession(this);
-            fork._physical=hypothetical.Physical.ForkPublished(close.State);
+            fork._physical=hypothetical.Physical.ForkPublished(close.State,verifiedGrowth:hypothetical.Witness.GrowthReservations);
             fork._previous=close;fork._provider=hypothetical.EffectiveProvider;
             fork._accepted.Add(close);fork._tileSpecialization=specialization;
             fork._specializationDigests.Add(SuefTileSpecializationEvidence.Compute(
@@ -1834,7 +1834,7 @@ internal sealed class SuefConsecutiveEconomicSession
     // advances, saves, or becomes the authoritative gameplay session.
     private SuefConsecutiveEconomicSession(SuefTimedEconomicClose verified,SuefFirstEconomicPublication closing)
     {
-        _physical=verified.Physical.ForkPublished(closing.State);
+        _physical=verified.Physical.ForkPublished(closing.State,verifiedGrowth:verified.Witness.GrowthReservations);
         _opening=_physical.Fork();
         _previous=closing;
         _accepted.Add(closing);
@@ -5070,7 +5070,7 @@ internal sealed class SuefConsecutiveEconomicSession
         var publication=SuefFirstEconomicPublication.PublishVerified(verified);
         var next=verified.Physical.ForkPublished(publication.State,
             allowAssignedNewborns:verified.EffectiveProvider.TerritorialProduction is {AllocateNewborns:true},
-            reassignedArrivals:CompletedAutomaticArrivals(verified));
+            reassignedArrivals:CompletedAutomaticArrivals(verified),verifiedGrowth:verified.Witness.GrowthReservations);
         var specializationDigest=specialization is null?null:SuefTileSpecializationEvidence.Compute(
             specialization,verified.EffectiveProvider.Geography,publication.Hash);
         // No state, journal or prior checkpoint mutation before all checks.
