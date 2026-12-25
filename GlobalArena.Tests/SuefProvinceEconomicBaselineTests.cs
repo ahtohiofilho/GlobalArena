@@ -60,7 +60,11 @@ public sealed class SuefProvinceEconomicBaselineTests
     public void G96MatchedProvincialCloseRetainsPhysicalSettlement()
         =>RunBaseline(96,true);
 
-    private static void RunBaseline(int physical,bool homologationOnly)
+    [Fact]
+    public void G96ExpandedSixHundredWorkerMarketRetainsLoadedHistory()
+        =>RunBaseline(96,true,true);
+
+    private static void RunBaseline(int physical,bool homologationOnly,bool loadedScale=false)
     {
         // Stress the commercial allocator with permissive monetary freight.
         // This is an explicit test-local reference, never a gameplay default.
@@ -105,11 +109,12 @@ public sealed class SuefProvinceEconomicBaselineTests
             foreach(var tile in board.Value)regions.TryAdd(tile,board.Key);
         var founders=SuefNewGame.PlaceFaultFounders(consumers,roster,true,rules.FounderMinimumCropOutputMicro,
             SuefFounderOpeningCatalogue.Profile(SuefFounderOpeningStyle.Mixed,Seed));
+        int maximum=loadedScale?30:MaximumWorkersPerOwner;
         var entries=BuildCensus(world,provider.Primary,regions,founders.Workers,
-            MaximumWorkersPerOwner,out int nonlocalPlacements);
+            maximum,out int nonlocalPlacements);
         Console.WriteLine($"GA_PROVINCE_BASE_SETUP freight_divisor={freightDivisor} seed={Seed} physical={physical} regions={donor.Boards.Count} fine_nodes={world.Topology.Cells.Count} owners={Owners} prepare_ms={prepareMs} fixture_ms={clock.ElapsedMilliseconds-prepareMs} nonlocal_placements={nonlocalPlacements} runtime={RuntimeInformation.FrameworkDescription.Replace(' ','_')} arch={RuntimeInformation.ProcessArchitecture} processors={Environment.ProcessorCount}");
         Assert.Equal(1442,donor.Boards.Count);
-        foreach(int perOwner in homologationOnly?new[]{15}:new[]{1,5,15})
+        foreach(int perOwner in homologationOnly?new[]{maximum}:new[]{1,5,15})
         {
             var workers=entries.Where(e=>e.Rank<perOwner).Select(e=>e.Worker).OrderBy(w=>w.Id.Value).ToArray();
             Assert.Equal(Owners*perOwner,workers.Length);
@@ -162,11 +167,16 @@ public sealed class SuefProvinceEconomicBaselineTests
             }
             elapsed.Sort();
             Console.WriteLine($"GA_PROVINCE_BASE_SUMMARY freight_divisor={freightDivisor} physical={physical} workers={workers.Length} consecutive_samples={elapsed.Count} min_us={elapsed[0]} median_us={elapsed[elapsed.Count/2]} max_us={elapsed[^1]}");
-            if(perOwner==MaximumWorkersPerOwner)
+            if(perOwner==maximum)
             {
-                if(!homologationOnly)
-                    CompareContactOpening(consumers,provider,rules,policy,roster,entries,physical,freightDivisor);
-                CompareCommissionedCorridor(prior!,provider,rules,regions,physical,homologationOnly);
+                if(loadedScale)
+                    SuefProvinceLoadedScaleAudit.Read(prior!,consumers,provider,rules,regions,physical);
+                else
+                {
+                    if(!homologationOnly)
+                        CompareContactOpening(consumers,provider,rules,policy,roster,entries,physical,freightDivisor);
+                    CompareCommissionedCorridor(prior!,provider,rules,regions,physical,homologationOnly);
+                }
             }
             Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
