@@ -150,7 +150,8 @@ public sealed class SuefMilitaryCrossDomainNativeTests
         Assert.Throws<InvalidOperationException>(()=>session.Advance(steps,militaryEngagements:new[]{new SuefMilitaryEngagementOrder(b,ship.Id,sub.Id)}));
         Assert.Same(hostile.State,session.Current);
         using var archive=new MemoryStream();SuefEconomicReplayArchive.Write(archive,session);
-        Assert.Equal(31U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        Assert.Equal(SuefEconomicReplayArchive.NamingFormatVersion,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(8,4)));
+        Assert.Equal(31U,System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(archive.ToArray().AsSpan(44,4)));
         archive.Position=0;
         var replay=SuefEconomicReplayArchive.Read(archive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
         var intercept=new SuefMilitaryEngagementOrder(b,ship.Id,passenger.Id);

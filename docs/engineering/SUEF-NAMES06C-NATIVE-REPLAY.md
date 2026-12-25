@@ -1,0 +1,17 @@
+# NAMES-06C — Native versioned naming replay
+
+Base #1874 / 13fcd38e72385c28d5240627da7b0a08c8a9ece6: all four workflow conclusions successful; focused 28/28 (51828881719). Native G12 log GA_NATIVE_CIVILIAN_NAMES founders=7 final=8 replay=true; actual capture/growth log births=12 inherited=6 paid=true replay=true. Godot/depth/hash were intentionally skipped in that read-model increment.
+
+## Native naming commitment
+
+Ordinary native economic replay writes now wrap the existing format in version 35. The additional 4-byte wrapper marker and eight 4-byte naming policy versions precede the unchanged existing version/order body. Append a 32-byte SHA-256 naming commitment after the existing final economic hash and optional specialization digest. Fixed 68-byte overhead per archive, zero per turn. The existing formats (including qualified military orders 33 and specialization wrapper 34) remain intact within the new envelope. Legacy unwrapped archives remain readable under the existing economic verification rules and are upgraded when rewritten. An explicit internal legacy encoder is retained only to generate compatibility fixtures; the ordinary two-argument write entrypoint always emits the new envelope.
+
+Use the same naming version tuple as the exact civilian replay and a separate native digest domain. Commit final worker identities, inherited origin, name matrix/form/display string, G12 permanent province names and original naming owners, all learned-name observers including eliminated civilizations, and active military unit IDs, owners and commander names. Use the canonical world hash and actual planet seed. The shared digest implementation preserves the exact civilian v2 byte sequence (no extra military count or domain change in the civilian path). No extra canonical economic hash fields, catalogue changes, public culture labels or gameplay effects. Name derivation is reconstructed, not deserialized from untrusted strings. Not cryptographic authentication against an adversary who can rewrite the entire archive. No historical adapter yet for future catalogue changes, and no individual historical commander string for a destroyed unit in the final naming digest; the committed versions cover replay reconstruction under the current policy.
+
+## Validation
+
+Extend the actual G12 civilian-arrival test with format marker, exact additive byte parity, corrupted version and final digest rejection, truncation/trailing-byte rejection, legacy read and byte-identical rewrite after upgrade, same native naming digest and same final projection after replay. Update qualified-river and cross-domain military tests to verify both outer wrapper and preserved inner order version. Request existing native capture/birth, military river/cross-domain, industrial, electrical, specialization, native and recomposed naming replay contracts, cross-platform hash and existing graphical native save/load smoke. New head not locally compiled or executed. Archive generation/verification cost not benchmarked; native lazy name reconstruction may traverse the journal on first save. No new work in the future AI roadmap. Exactly twenty matrices.
+
+## Remaining integrated acceptance
+
+Only actual completed civilian arrivals assign provincial names; no military event is an assignment input. The dedicated G12 military-only arrival test into a previously unnamed province remains a separate integration gate, as does final production G96/G12 startup/layout review. No merge. Do not close the naming cycle before the remaining targeted checks.

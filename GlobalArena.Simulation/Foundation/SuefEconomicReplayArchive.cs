@@ -17,6 +17,7 @@ internal static class SuefEconomicReplayArchive
     internal const uint FormatVersion=24U; // authoritative purchased growth
     internal const uint QualifiedMilitaryOrdersFormatVersion=33U;
     internal const uint SpecializationFormatVersion=34U;
+    internal const uint NamingFormatVersion=35U;
     private const int MaxRows=1_000_000;
     private const int MaxOpeningBytes=128*1024*1024;
 
@@ -162,6 +163,10 @@ internal static class SuefEconomicReplayArchive
     }
 
     internal static void Write(Stream destination,SuefConsecutiveEconomicSession session)
+        =>Write(destination,session,commitNaming:true);
+
+    // Explicit legacy fixture writer; all ordinary callers commit names.
+    internal static void Write(Stream destination,SuefConsecutiveEconomicSession session,bool commitNaming)
     {
         ArgumentNullException.ThrowIfNull(destination); ArgumentNullException.ThrowIfNull(session);
         using var opening=new MemoryStream(); session.WriteOpening(opening);
@@ -183,6 +188,11 @@ internal static class SuefEconomicReplayArchive
         uint orderVersion=qualified?QualifiedMilitaryOrdersFormatVersion:infrastructure?32U:diplomacy?31U:militaryCombat?30U:militaryMovement?29U:military?28U:industry?26U:manualEnergy?25U:FormatVersion;
         bool specialized=session.TileSpecialization is not null;
         w.Write(Magic);
+        if(commitNaming)
+        {
+            w.Write(NamingFormatVersion);
+            SuefNamingReplayCommitment.WriteVersions(w);
+        }
         if(specialized)w.Write(SpecializationFormatVersion);
         w.Write(orderVersion); w.Write(session.PolicyDigest());
         w.Write(checked((int)opening.Length)); w.Write(opening.ToArray());
@@ -241,6 +251,7 @@ internal static class SuefEconomicReplayArchive
         }
         WriteHash(w,new CanonicalWorldStateHasher().Compute(session.Current));
         if(specialized)w.Write(Convert.FromHexString(session.SpecializationDigest!));
+        if(commitNaming)w.Write(SuefNamingReplayCommitment.ComputeNative(session));
     }
 
     internal static SuefConsecutiveEconomicSession Read(Stream source,SuefPreparedWorldGeography geography,
@@ -262,6 +273,12 @@ internal static class SuefEconomicReplayArchive
             if(!Exact(r,Magic.Length).SequenceEqual(Magic))
                 throw new InvalidDataException("Economic archive magic mismatch.");
             uint version=r.ReadUInt32();
+            bool naming=version==NamingFormatVersion;
+            if(naming)
+            {
+                SuefNamingReplayCommitment.RequireVersions(r);
+                version=r.ReadUInt32();
+            }
             bool specialized=version==SpecializationFormatVersion;
             if(specialized!=specializeTiles)
                 throw new InvalidDataException("Economic archive specialization policy mismatch.");
@@ -370,6 +387,9 @@ internal static class SuefEconomicReplayArchive
                 throw new InvalidDataException("Economic archive final hash mismatch.");
             if(specialized&&!Exact(r,32).SequenceEqual(Convert.FromHexString(result.SpecializationDigest!)))
                 throw new InvalidDataException("Economic archive final specialization mismatch.");
+            if(naming&&!Exact(r,SuefNamingReplayCommitment.DigestLength)
+                .SequenceEqual(SuefNamingReplayCommitment.ComputeNative(result)))
+                throw new InvalidDataException("Economic archive naming commitment mismatch.");
             if(r.BaseStream.ReadByte()!=-1)throw new InvalidDataException("Economic archive trailing data mismatch.");
             return result;
         }
