@@ -8,7 +8,8 @@ public sealed class SuefToponymCatalogueTests
     [Fact]
     public void PilotMatricesHaveDistinctCompleteComposableForms()
     {
-        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Portuguese},
+        Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.Portuguese,
+            SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -55,6 +56,27 @@ public sealed class SuefToponymCatalogueTests
             english.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
         Assert.Equal(new[]{(25,50),(25,50)},
             portuguese.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
+    }
+
+    [Theory]
+    [InlineData(3,"Alcázar Boreal","Encina Escondida","Alcázar Escondida","Encina Escondido")]
+    [InlineData(10,"Châtaignier Mystérieux","Églantine Douce","Châtaignier Mystérieuse","Églantine Doux")]
+    [InlineData(12,"Abete Armonioso","Edera Fiera","Abete Armoniosa","Edera Fiero")]
+    public void RomanceInventoriesHaveIndependentGenderAgreementAndFullCapacity(int matrixId,
+        string masculine,string feminine,string wrongMasculine,string wrongFeminine)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var lexicon=selected!;
+        Assert.Equal(new[]{(25,50),(25,50)},
+            lexicon.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
+        Assert.All(lexicon.Patterns,p=>Assert.Equal(SuefToponymJoin.Space,p.Join));
+        Assert.Empty(lexicon.Patterns[0].Leading.Intersect(lexicon.Patterns[1].Leading,StringComparer.OrdinalIgnoreCase));
+        var names=Names(lexicon).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.Contains(masculine,names);
+        Assert.Contains(feminine,names);
+        Assert.DoesNotContain(wrongMasculine,names);
+        Assert.DoesNotContain(wrongFeminine,names);
     }
 
     [Fact]

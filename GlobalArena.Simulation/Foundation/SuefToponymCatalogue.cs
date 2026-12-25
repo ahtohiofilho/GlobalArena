@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=2U;
+    internal const uint Version=3U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -98,8 +98,27 @@ internal static class SuefToponymCatalogue
         Phrase("Bruma|Aurora|Acácia|Amendoeira|Oliveira|Andorinha|Garça|Cotovia|Hera|Lavanda|Rosa|Pérola|Âncora|Torre|Ponte|Fonte|Gruta|Colina|Charneca|Enseada|Ribeira|Vereda|Várzea|Memória|Alameda","Alta|Ampla|Antiga|Azul|Bela|Branca|Branda|Bravia|Brilhante|Calma|Castanha|Celeste|Clara|Coberta|Distante|Encantada|Escarlate|Escura|Esplêndida|Eterna|Fecunda|Firme|Florida|Formosa|Fria|Generosa|Gloriosa|Grande|Ilustre|Imensa|Livre|Luminosa|Mansa|Misteriosa|Nobre|Nova|Oculta|Pacífica|Pálida|Pequena|Perene|Plácida|Prateada|Próspera|Radiante|Régia|Remota|Rubra|Serena|Vasta")
     },"Open Portuguese noun/adjective phrases, with separate grammatical genders; no terrain inputs.");
 
+    private static readonly SuefToponymLexicon Spanish=new(SuefLinguisticMatrix.Spanish,new[]
+    {
+        Phrase("Alcázar|Almendro|Altar|Barranco|Bastión|Ciervo|Clavel|Coral|Cuervo|Estandarte|Fresno|Gavilán|Hayedo|Jazmín|Laurel|Manantial|Mirador|Naranjo|Olmo|Pedernal|Roble|Santuario|Sendero|Trigal|Umbral","Abierto|Amable|Ámbar|Antiguo|Ardiente|Azul|Blanco|Boreal|Brillante|Calado|Callado|Carmesí|Celeste|Claro|Dichoso|Distante|Dorado|Dulce|Elevado|Escondido|Esmeralda|Espacioso|Estrellado|Fecundo|Fiel|Florido|Fugaz|Gallardo|Gentil|Gris|Hermoso|Ilustre|Indómito|Lejano|Limpio|Lúcido|Magnífico|Manso|Morado|Nevado|Nítido|Noble|Olvidado|Perdido|Plácido|Remoto|Rosado|Sereno|Solemne|Venerable"),
+        Phrase("Atalaya|Azucena|Bahía|Campana|Candela|Cañada|Cascada|Cigüeña|Concha|Cornisa|Corona|Dehesa|Encina|Ermita|Espiga|Fortaleza|Gaviota|Hoguera|Ladera|Llanura|Marisma|Montaña|Ráfaga|Sabina|Senda","Abierta|Amable|Ámbar|Antigua|Ardiente|Azul|Blanca|Boreal|Brillante|Calada|Callada|Carmesí|Celeste|Clara|Dichosa|Distante|Dorada|Dulce|Elevada|Escondida|Esmeralda|Espaciosa|Estrellada|Fecunda|Fiel|Florida|Fugaz|Gallarda|Gentil|Gris|Hermosa|Ilustre|Indómita|Lejana|Limpia|Lúcida|Magnífica|Mansa|Morada|Nevada|Nítida|Noble|Olvidada|Perdida|Plácida|Remota|Rosada|Serena|Solemne|Venerable")
+    },"Independently curated Spanish noun and postposed modifier pools, explicit grammatical agreement and no geographic screening.");
+
+    private static readonly SuefToponymLexicon French=new(SuefLinguisticMatrix.French,new[]
+    {
+        Phrase("Aigle|Arceau|Bastion|Beffroi|Bocage|Bouclier|Canal|Cèdre|Châtaignier|Chêne|Colombier|Corbeau|Coteau|Courtil|Cyprès|Donjon|Écu|Étendard|Faucon|Hêtre|Laurier|Merle|Moulin|Orme|Verger","Abrité|Aérien|Alpin|Ambré|Ancien|Argenté|Ardent|Azur|Boisé|Brillant|Brumeux|Caché|Céleste|Charmant|Clair|Cuivré|Désert|Doré|Douillet|Doux|Éclatant|Égaré|Émeraude|Endormi|Enchanté|Éternel|Fidèle|Fleuri|Hardi|Heureux|Immense|Joyeux|Lointain|Lumineux|Lustré|Majestueux|Mystérieux|Neigeux|Noble|Paisible|Pourpre|Radieux|Rare|Retiré|Royal|Serein|Silencieux|Sombre|Vaillant|Verdoyant"),
+        Phrase("Abbaye|Abeille|Aigrette|Anse|Aubépine|Aurore|Bruyère|Cime|Clairière|Colombe|Combe|Couronne|Églantine|Étoile|Falaise|Flèche|Fontaine|Garenne|Grange|Hirondelle|Lisière|Louve|Prairie|Rocaille|Vallée","Abritée|Aérienne|Alpine|Ambrée|Ancienne|Argentée|Ardente|Azur|Boisée|Brillante|Brumeuse|Cachée|Céleste|Charmante|Claire|Cuivrée|Déserte|Dorée|Douillette|Douce|Éclatante|Égarée|Émeraude|Endormie|Enchantée|Éternelle|Fidèle|Fleurie|Hardie|Heureuse|Immense|Joyeuse|Lointaine|Lumineuse|Lustrée|Majestueuse|Mystérieuse|Neigeuse|Noble|Paisible|Pourpre|Radieuse|Rare|Retirée|Royale|Sereine|Silencieuse|Sombre|Vaillante|Verdoyante")
+    },"Independently curated French noun and postposed modifier pools, explicit grammatical agreement and no geographic screening.");
+
+    private static readonly SuefToponymLexicon Italian=new(SuefLinguisticMatrix.Italian,new[]
+    {
+        Phrase("Abete|Acero|Altare|Aratro|Campanile|Capriolo|Carpino|Cavaliere|Cipresso|Colle|Corallo|Dardo|Faro|Fico|Fienile|Frassino|Giglio|Grano|Leccio|Melo|Monastero|Nibbio|Olivo|Pergolato|Portico","Acceso|Allegro|Alpino|Ambrato|Ancestrale|Antico|Argenteo|Armonioso|Aureo|Azzurro|Beato|Candido|Celeste|Chiaro|Coraggioso|Dorato|Eterno|Fedele|Fertile|Fiero|Fiorito|Fragrante|Gentile|Glorioso|Grigio|Illustre|Incantato|Infinito|Lontano|Lucente|Lunare|Mansueto|Meridiano|Mite|Nascosto|Nebuloso|Nevoso|Nobile|Quieto|Radioso|Regale|Remoto|Roseo|Sacro|Selvaggio|Sereno|Silvestre|Ventoso|Vasto|Vermiglio"),
+        Phrase("Anfora|Aquila|Baita|Basilica|Betulla|Cascina|Cetra|Chiusa|Cicogna|Conca|Contrada|Duna|Edera|Felce|Fiamma|Ghirlanda|Ginestra|Loggia|Lucciola|Magnolia|Quercia|Rondine|Rugiada|Terrazza|Vite","Accesa|Allegra|Alpina|Ambrata|Ancestrale|Antica|Argentea|Armoniosa|Aurea|Azzurra|Beata|Candida|Celeste|Chiara|Coraggiosa|Dorata|Eterna|Fedele|Fertile|Fiera|Fiorita|Fragrante|Gentile|Gloriosa|Grigia|Illustre|Incantata|Infinita|Lontana|Lucente|Lunare|Mansueta|Meridiana|Mite|Nascosta|Nebulosa|Nevosa|Nobile|Quieta|Radiosa|Regale|Remota|Rosea|Sacra|Selvaggia|Serena|Silvestre|Ventosa|Vasta|Vermiglia")
+    },"Independently curated Italian noun and postposed modifier pools, explicit grammatical agreement and no geographic screening.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
-        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Portuguese});
+        Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.Portuguese,
+            SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -109,6 +128,9 @@ internal static class SuefToponymCatalogue
         {
             SuefLinguisticMatrix.English=>English,
             SuefLinguisticMatrix.Portuguese=>Portuguese,
+            SuefLinguisticMatrix.Spanish=>Spanish,
+            SuefLinguisticMatrix.French=>French,
+            SuefLinguisticMatrix.Italian=>Italian,
             _=>null
         };
         return lexicon is not null;
