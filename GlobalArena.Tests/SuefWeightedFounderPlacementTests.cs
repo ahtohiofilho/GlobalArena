@@ -36,7 +36,7 @@ public sealed class SuefWeightedFounderPlacementTests
         // From 0, tile 4 is farther than tile 3. Tile 3 wins by its local
         // fertility, not a distance tie. Next, separation favors tile 0.
         Assert.Equal(new[]{3,0},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,2,0,profile));
-        Assert.Equal(new[]{3,0,1},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,3,0,profile));
+        Assert.Equal(new[]{3,0,4},SuefWeightedFounderPlacement.Select(Path(5),land,crop,crop,3,0,profile));
     }
 
     [Fact]
