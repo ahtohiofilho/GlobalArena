@@ -25,7 +25,8 @@ public sealed class SuefMilitaryNativeCombatTests
         config=config with {Rules=config.Rules with {
             Logistics=physicalMovement?template.Rules.Logistics:config.Rules.Logistics,
             Production=config.Rules.Production with {CropYieldMicro=25_000_000UL},
-            FounderMinimumCropOutputMicro=2_000_000UL}};
+            FounderMinimumCropOutputMicro=2_000_000UL,
+            Growth=mandatoryRing?new SuefPurchasedGrowthPricePolicy(1UL):config.Rules.Growth}};
         var game=config.Start();var rules=config.Rules;
         var owners=config.Roster.Civilizations.OrderBy(o=>o.Value).ToArray();
         var a=game.Session.Current.Workers.Workers.First(w=>w.Owner==owners[0]);
@@ -90,6 +91,21 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefMilitaryPurchaseOrder(owners[1],target,province,1U)});
         var units=acquired.State.Warfare.Units.OrderBy(u=>u.Owner.Value).ToArray();
         Assert.Equal(2,units.Length);
+        if(mandatoryRing)
+        {
+            var player=new SuefPlayerSession(session,config.Human,config.Ai);
+            var snapshot=player.Snapshot();
+            var seed=game.Geography.PhysicalIdentity.Seed;
+            var own=units.Single(u=>u.Owner==config.Human);
+            Assert.Equal(SuefPersonalNameAssignment.Commander(seed,own.Id,own.Owner).DisplayName,
+                Assert.Single(snapshot.OwnMilitaryFigures).OwnCommanderName);
+            Assert.All(snapshot.Workers,w=>Assert.Equal(SuefPersonalNameAssignment.Worker(seed,
+                acquired.State.SuefExploration!.Observations.Single(o=>o.Worker==w.Worker)).DisplayName,w.DisplayName));
+            var map=player.Map(1);
+            Assert.All(map.MilitaryUnits.Where(u=>u.Owner!=config.Human),u=>Assert.Null(u.OwnCommanderName));
+            Assert.Equal(Assert.Single(snapshot.OwnMilitaryFigures).OwnCommanderName,
+                Assert.Single(map.MilitaryUnits,u=>u.Unit==own.Id).OwnCommanderName);
+        }
         Assert.All(units,u=>{Assert.Equal(SuefMilitaryDomain.Land,military.ProfileFor(u)!.Domain);Assert.Equal(sharedVictory?1000U:10U,military.GroundSpeedFor(u));});
         if(sharedVictory)
         {
@@ -162,6 +178,48 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.Equal(close.PostCombatGroundTraversals.ToArray(),repeated.PostCombatGroundTraversals.ToArray());
             Assert.Equal(quote,Assert.Single(repeated.Economic.Result.NextAquaticHistory.Quotes,q=>q.Profile.Resource==resource));
             Assert.Equal(session.Advance(moves).Hash,replay.Advance(moves).Hash);
+            if(mandatoryRing)
+            {
+                // Real native paid births after verified capture, including
+                // the actual lottery parent, not a hypothetical birth branch.
+                var before=session.Current;
+                ulong seed=game.Geography.PhysicalIdentity.Seed;
+                var origins=before.SuefExploration!.Observations.ToDictionary(o=>o.Worker);
+                Assert.Contains(origins.Values,o=>o.Owner==owners[0]&&o.LinguisticOriginOwner==owners[1]);
+                var growth=new[]{new SuefGrowthPurchaseOrder(owners[0],12UL)};
+                var born=session.Advance(moves,growthOrders:growth);
+                var bornAgain=replay.Advance(moves,growthOrders:growth);
+                Assert.Equal(born.Hash,bornAgain.Hash);
+                var reservation=Assert.Single(born.Witness.GrowthReservations);
+                Assert.Equal(12,reservation.Parents.Count);
+                var children=born.State.SuefExploration!.Observations.Where(o=>!origins.ContainsKey(o.Worker))
+                    .OrderBy(o=>o.Worker.Value).ToArray();
+                Assert.Equal(reservation.Parents.Count,children.Length);
+                int inherited=0;
+                for(int i=0;i<children.Length;i++)
+                {
+                    var child=children[i];
+                    var parent=origins[reservation.Parents[i].Worker];
+                    Assert.Equal(owners[0],child.Owner);
+                    Assert.Equal(owners[0],child.AcquisitionOwner);
+                    Assert.Equal(parent.LinguisticOriginOwner,child.LinguisticOriginOwner);
+                    Assert.Equal(SuefPersonalNameAssignment.Worker(seed,parent).Matrix,
+                        SuefPersonalNameAssignment.Worker(seed,child).Matrix);
+                    if(parent.LinguisticOriginOwner==owners[1])inherited++;
+                }
+                Assert.True(inherited>0,"Fixture must exercise a captured parent's actual funded birth.");
+                Assert.Equal(CanonicalWorldStateHasher.SuefInheritedLinguisticOriginFormatVersion,born.Hash.FormatVersion);
+                Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(4095UL),
+                    born.State.Treasury.Get(owners[0]).TotalDemographicPurchaseDebitsScaled-
+                    before.Treasury.Get(owners[0]).TotalDemographicPurchaseDebitsScaled);
+                using var lineageArchive=new MemoryStream();
+                SuefEconomicReplayArchive.Write(lineageArchive,session);lineageArchive.Position=0;
+                var restored=SuefEconomicReplayArchive.Read(lineageArchive,game.Geography,rules.Time,provider,rules.Settlement,rules.Cycle);
+                Assert.Equal(born.Hash,new CanonicalWorldStateHasher().Compute(restored.Current));
+                Assert.Equal(born.State.SuefExploration!.Observations.Select(o=>SuefPersonalNameAssignment.Worker(seed,o)).ToArray(),
+                    restored.Current.SuefExploration!.Observations.Select(o=>SuefPersonalNameAssignment.Worker(seed,o)).ToArray());
+                Console.WriteLine($"GA_NATIVE_CAPTURE_LINEAGE births={children.Length} inherited={inherited} paid=true replay=true");
+            }
             Console.WriteLine($"GA_SHARED_GROUND_ADVANCE arrivals={arrived.Length} cargo={militaryCargo} commercial={civilian} surcharge={quote.ForwardNextSurchargeHalfMicro}");
             return;
         }
