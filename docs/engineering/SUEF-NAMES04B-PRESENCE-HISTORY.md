@@ -1,0 +1,21 @@
+# NAMES-04B — Actual civilian presence and original worker linguistic identity
+
+Base #1867 / c4746ffea6ce9a3b601f3939ddc84d180225d378: all four workflows successful, focused 71/71 (51819073176); unrelated Godot/depth/state-hash scopes explicitly skipped.
+
+## Accepted civilian publication
+
+Attach an immutable derived G12 province presence history to SuefRecomposedFirstPublication after adopting the actual private fork. It uses the actual prepared donor regional boards, assigning overlapping fine cells to the lowest regional ID (same primary incidence rule used in provincial economic audits). Build the map once at genesis and share it with continuations. The naming history is limited to the approved G(12,0) partition; other legacy/laboratory regional resolutions keep their previous behavior. No changes to regional geometry, economic or military authority.
+
+First effective civilian presence is provisionally defined as a founder's actual tile, a completed chronological worker arrival (including a passage followed by departure), or actual closing resident/purchased-worker presence. Mere known tiles, uncompleted crossings, previews and fog discoveries never name a province. For simultaneous eligible presence by different owners in one unnamed province, use the lowest stable worker ID (owner ID defensive tie-break); process equal-time province requests by ascending province ID. Genesis precedes movement, actual arrivals precede the closing census. This is a deterministic naming convention, not an entitlement to ownership, or an economic or military priority. Provincial names use the political civilization responsible for the first event; a captured worker's personal name is independent of that rule. Existing province names remain unchanged through all later civilian events and absent residents. No independent manual setter. The history checks the accepted opening reference, world binding, revision and workforce observations before advancing.
+
+The existing exact civilian replay recreates this derived history by reexecuting accepted publications. It is not yet a new canonical state/hash field, persisted naming manifest, or save-policy migration. Older or different-resolution sessions are not remapped. The UI and the actual interactive world configuration have not been changed here. Military-first naming, native military provincial history, formal saved-name/version compatibility, owner visibility and viewer integration remain later gates.
+
+## Original linguistic identity of captured workers
+
+User reaffirmed 2026-12-25 that conquered workers keep their original culture. Existing AcquisitionOwner already survives verified worker transfers; SuefPersonalNameAssignment derives the name and grammatical form from that original owner and stable worker ID, not current political allegiance. No separate public culture attribute or gameplay trait is introduced. Extend the actual native military conquest regression to compare the complete assigned personal name (matrix, form, display string) before and after a verified capture. No change to capture mechanics, demography or the current original-owner rule for newly purchased workers.
+
+## Validation
+
+Extend real recomposed first-close test with explicit G12 geography: actual founder names, no name from pending movement alone, exact set of names derived from accepted arrival and resident events, deterministic repeat, immutable continuation. The test checks actual events, not an assertion that every fixture has a cross-province arrival. Extend weighted civilian G12 opening and exact replay to compare derived provincial names after restoration and prior-name continuity. Extend existing native military capture test as above. Focused C# regression requested including existing catalogue and assignment tests. No local C# compile or execution. Godot/depth/hash jobs explicitly skipped because presentation history does not change canonical state or renderer; canonical state hash/replay assertions are present in the focused integration tests. No merge.
+
+Next: inspect actual interactive G12 startup and integrate the viewer, including knowledge-scoped provincial names and worker labels. Evaluate lifecycle/version persistence and remaining military-first naming scope separately before final closeout. Keep exactly twenty canonical linguistic matrices.
