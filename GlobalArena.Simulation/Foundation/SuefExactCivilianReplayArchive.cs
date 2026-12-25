@@ -11,7 +11,8 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefExactCivilianReplayArchive
 {
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFX1");
-    internal const uint FormatVersion=1U;
+    internal const uint LegacyFormatVersion=1U;
+    internal const uint FormatVersion=2U;
     // Same structural row budget as the native economic replay. It is
     // an archive resource guard, not a cap on any economic magnitude.
     private const int MaxRows=1_000_000;
@@ -56,7 +57,9 @@ internal static class SuefExactCivilianReplayArchive
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         var physical=publication.State.WorldBinding!.SuefPhysicalParameters!.Value;
         w.Write(Magic);w.Write(FormatVersion);w.Write(physical.M);w.Write(physical.N);
-        WriteHash(w,entries.Peek().Before);w.Write(entries.Count);
+        WriteHash(w,entries.Peek().Before);
+        SuefNamingReplayCommitment.WriteVersions(w);
+        w.Write(entries.Count);
         int total=0;
         void Rows<T>(IReadOnlyList<T> rows,Action<T> write)
         {
@@ -89,6 +92,7 @@ internal static class SuefExactCivilianReplayArchive
             Rows(b.Occupations,o=>{w.Write(o.Owner.Value);w.Write(o.Worker.Value);Tile(o.Node);w.Write((uint)o.Occupation);w.Write(o.Commodity.Value);});
             WriteHash(w,entry.After);expected=entry.After;
         }
+        w.Write(SuefNamingReplayCommitment.Compute(publication));
     }
 
     internal static SuefRecomposedFirstPublication Load(string path,Session genesis,SuefPhysicalCalendarPolicy time,
@@ -111,10 +115,16 @@ internal static class SuefExactCivilianReplayArchive
         using var r=new BinaryReader(source,Encoding.UTF8,leaveOpen:true);
         try
         {
-            if(!Exact(r,Magic.Length).SequenceEqual(Magic)||r.ReadUInt32()!=FormatVersion||
+            if(!Exact(r,Magic.Length).SequenceEqual(Magic))
+                throw new InvalidDataException("Foreign exact civilian replay magic.");
+            uint version=r.ReadUInt32();
+            if((version!=LegacyFormatVersion&&version!=FormatVersion)||
                 r.ReadInt32()!=physical.M||r.ReadInt32()!=physical.N||
                 ReadHash(r)!=new CanonicalWorldStateHasher().Compute(beginning))
                 throw new InvalidDataException("Foreign exact civilian replay genesis or format.");
+            // V1 predates naming commitments: replay with current rules,
+            // without claiming historic display-name compatibility.
+            if(version==FormatVersion)SuefNamingReplayCommitment.RequireVersions(r);
             int turns=Count(r.ReadInt32()),total=0;
             if(turns==0)throw new InvalidDataException("No accepted civilian publication.");
             T[] Rows<T>(Func<T> read)
@@ -179,6 +189,9 @@ internal static class SuefExactCivilianReplayArchive
                 if(accepted.Hash!=expected||accepted.State.Revision!=(ulong)turn+1UL)
                     throw new InvalidDataException("Exact civilian replay diverged from accepted publication.");
             }
+            if(version==FormatVersion&&!Exact(r,SuefNamingReplayCommitment.DigestLength)
+                .SequenceEqual(SuefNamingReplayCommitment.Compute(accepted!)))
+                throw new InvalidDataException("Exact civilian replay diverged from committed names or knowledge.");
             if(source.ReadByte()!=-1||!ReferenceEquals(genesis.Current,beginning))
                 throw new InvalidDataException("Trailing replay bytes or changed genesis.");
             return accepted!;

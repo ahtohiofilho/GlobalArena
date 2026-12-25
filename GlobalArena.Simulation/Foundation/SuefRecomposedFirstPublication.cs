@@ -14,6 +14,7 @@ internal sealed partial class SuefRecomposedFirstPublication
 {
     private readonly Session _accepted;
     internal WorldState State=>_accepted.Current;
+    internal ulong NamingWorldSeed=>_provider.World.Donor.PhysicalIdentity.Seed;
     internal WorldStateHash Hash {get;}
     // Derived naming history; not a new territorial or canonical hash field.
     internal SuefProvincePresenceHistory? ProvincePresence {get;private set;}

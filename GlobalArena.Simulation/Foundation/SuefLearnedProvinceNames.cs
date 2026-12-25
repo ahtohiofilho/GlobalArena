@@ -14,6 +14,8 @@ internal sealed class SuefLearnedProvinceNames
     private SuefLearnedProvinceNames(Dictionary<CivilizationId,HashSet<StrategicCellId>> learned)
         =>_learned=learned;
 
+    internal IReadOnlyList<CivilizationId> Observers=>Array.AsReadOnly(_learned.Keys.OrderBy(o=>o.Value).ToArray());
+
     internal bool Knows(CivilizationId owner,StrategicCellId province)
         =>_learned.TryGetValue(owner,out var names)&&names.Contains(province);
 
