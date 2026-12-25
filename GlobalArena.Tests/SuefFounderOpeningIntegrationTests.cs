@@ -8,6 +8,18 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefFounderOpeningIntegrationTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(24)]
+    public void ManualRosterIsExplicitAndLegacyBoundRemains(int count)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729,48,count,manualRoster:true);
+        Assert.Equal(count,config.Roster.Civilizations.Count);
+        Assert.Equal(count-1,config.Ai.Count);
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.MilitaryCandidate(104729,48,25,manualRoster:true));
+        Assert.Throws<ArgumentException>(()=>SuefExperimentalStartup.MilitaryCandidate(104729,48,24));
+    }
+
     [Fact]
     public void CatalogueHasFourDistinctReproducibleStyles()
     {

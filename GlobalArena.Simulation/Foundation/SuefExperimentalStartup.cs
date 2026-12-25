@@ -105,10 +105,11 @@ internal static class SuefExperimentalStartup
             new GoldbergParameters(8,0),35,new SuefRetentionProjectionProfile(500_000,50_000),500_000L),7);
 
     // Bounded interactive candidate choices; not production scale approval.
-    internal static SuefExperimentalStartConfiguration Candidate(ulong seed,int physical,int civilizationCount,uint recipeVersion=SuefCandidateSaveFile.RecipeVersion)
+    internal static SuefExperimentalStartConfiguration Candidate(ulong seed,int physical,int civilizationCount,uint recipeVersion=SuefCandidateSaveFile.RecipeVersion,bool manualRoster=false)
     {
-        if(physical is not (48 or 96) || civilizationCount is <2 or >7)
-            throw new ArgumentException("Select G48 or G96 and 2–7 civilizations.");
+        int maximum=manualRoster?24:7;
+        if(physical is not (48 or 96) || civilizationCount<2 || civilizationCount>maximum)
+            throw new ArgumentException($"Select G48 or G96 and 2–{maximum} civilizations.");
         if(recipeVersion is not (1U or 2U or 3U or 4U)) throw new ArgumentException("Unsupported candidate recipe version.");
         var config=Compose(new(false,true,true,true),
             new SuefNewWorldOptions(seed,new GoldbergParameters(physical,0),
@@ -133,9 +134,9 @@ internal static class SuefExperimentalStartup
 
     // Opt-in playable laboratory, not a new candidate save recipe. Reuse
     // the existing territorial reference and bounded provincial controller.
-    internal static SuefExperimentalStartConfiguration TerritorialCandidate(ulong seed,int physical,int civilizationCount,bool allocateNewborns=true,bool allocateArrivals=false)
+    internal static SuefExperimentalStartConfiguration TerritorialCandidate(ulong seed,int physical,int civilizationCount,bool allocateNewborns=true,bool allocateArrivals=false,bool manualRoster=false)
     {
-        var config=Candidate(seed,physical,civilizationCount,3U);
+        var config=Candidate(seed,physical,civilizationCount,3U,manualRoster);
         return config with {Rules=config.Rules with {TerritorialProduction=new(
             FoundationTerritorialProductionPolicy.SurfaceCandidate(),6_000_000UL,config.World.Physical){AllocateNewborns=allocateNewborns,AutomaticArrivalOwner=allocateArrivals?config.Human:null}},
             Ai=Array.AsReadOnly(config.Ai.Select(r=>r with {EnableTerritorialBootstrap=true,EnableTerritorialStrategic=true}).ToArray())};
@@ -143,9 +144,9 @@ internal static class SuefExperimentalStartup
 
     // Explicit opt-in playable energy profile. The technical values are
     // QA sizing references, not differentiated generator balance.
-    internal static SuefExperimentalStartConfiguration ElectricalCandidate(ulong seed,int physical,int civilizationCount,bool volcanicGeography=false,bool naturalGeneration=false)
+    internal static SuefExperimentalStartConfiguration ElectricalCandidate(ulong seed,int physical,int civilizationCount,bool volcanicGeography=false,bool naturalGeneration=false,bool manualRoster=false)
     {
-        var config=TerritorialCandidate(seed,physical,civilizationCount,allocateArrivals:true);
+        var config=TerritorialCandidate(seed,physical,civilizationCount,allocateArrivals:true,manualRoster:manualRoster);
         var electrical=new SuefElectricalPolicy(config.World.Physical,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,100_000UL,1_000_000UL,1_000_000UL)),
             new FoundationElectricalLineReference(100_000UL,1_000_000UL,1_000_000UL,950_000U),
@@ -155,9 +156,9 @@ internal static class SuefExperimentalStartup
 
     // Explicit military laboratory only. Historical save recipes and the
     // existing electrical/territorial startup are left unchanged.
-    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false,SuefHistoricalTerrainAudit.Mode? geographyComparison=null,bool differentiatedCargo=false)
+    internal static SuefExperimentalStartConfiguration MilitaryCandidate(ulong seed,int physical,int civilizationCount,bool continuousGeography=false,SuefHistoricalTerrainAudit.Mode? geographyComparison=null,bool differentiatedCargo=false,bool manualRoster=false)
     {
-        var config=ElectricalCandidate(seed,physical,civilizationCount);
+        var config=ElectricalCandidate(seed,physical,civilizationCount,manualRoster:manualRoster);
         if(geographyComparison.HasValue&&!continuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
         if(continuousGeography)config=config with
         {

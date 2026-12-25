@@ -916,6 +916,27 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_NAMING_G96_PASS physical=96 regional=12 worker=true province=true modes=true unchanged=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Verify 24 actual founders in manual strategic review
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-naming'
+        shell: bash
+        env:
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_NAMING_G12: '1'
+          GA_SUEF_MANUAL_CIVS: '24'
+          GA_SUEF_FOUNDER_STYLE: 'Seeded'
+          GA_SUEF_MANUAL_FOUNDER_REVIEW: '1'
+          GA_SUEF_MANUAL_FOUNDER_SMOKE: '1'
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-manual-founders.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=24 actual=true unchanged=true' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash
