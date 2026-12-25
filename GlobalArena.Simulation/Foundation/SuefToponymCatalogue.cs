@@ -39,8 +39,8 @@ internal sealed class SuefToponymPattern
         return Array.AsReadOnly(rows);
     }
 
-    // Index-driven review surface only. Generation, seed selection and
-    // collision handling will be implemented after the catalogue gates.
+    // Stable index-driven composition; assignment uses the validated
+    // ordered forms cached by the lexicon.
     internal string Compose(int leading,int trailing)
     {
         if((uint)leading>=(uint)Leading.Count)throw new ArgumentOutOfRangeException(nameof(leading));
@@ -54,6 +54,8 @@ internal sealed class SuefToponymLexicon
     internal SuefLinguisticMatrix Matrix {get;}
     internal IReadOnlyList<SuefToponymPattern> Patterns {get;}
     internal string EditorialNote {get;}
+    internal IReadOnlyList<string> Forms {get;}
+    internal int Capacity=>Forms.Count;
 
     internal SuefToponymLexicon(SuefLinguisticMatrix matrix,IEnumerable<SuefToponymPattern> patterns,string editorialNote)
     {
@@ -64,12 +66,18 @@ internal sealed class SuefToponymLexicon
         if(rows.Length==0||rows.Any(p=>p is null))
             throw new ArgumentException("Require nonempty compatible pattern inventory.");
         var distinct=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var forms=new List<string>();
         foreach(var pattern in rows)
             for(int i=0;i<pattern.Leading.Count;i++)
                 for(int j=0;j<pattern.Trailing.Count;j++)
-                    if(!distinct.Add(pattern.Compose(i,j)))
+                {
+                    string form=pattern.Compose(i,j);
+                    if(!distinct.Add(form))
                         throw new ArgumentException("Duplicate composed form in matrix.");
+                    forms.Add(form);
+                }
         Matrix=matrix;Patterns=Array.AsReadOnly(rows);EditorialNote=editorialNote;
+        Forms=Array.AsReadOnly(forms.ToArray());
     }
 }
 
