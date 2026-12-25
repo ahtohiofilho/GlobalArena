@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=7U;
+    internal const uint Version=8U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -168,11 +168,27 @@ internal static class SuefToponymCatalogue
         Phrase("Kuh e|Dasht e|Bagh e|Rud e|Pol e|Borj e|Qasr e|Kakh e|Dezh e|Shahr e|Deh e|Kuy e|Marz e|Band e|Sang e|Takht e|Darband e|Tang e|Keshtzar e|Gozar e|Rah e|Meydan e|Bazar e|Mahal e|Manzel e|Manzar e|Sahil e|Khalij e|Kenar e|Gonbad e|Karvansaray e|Golshan e|Golzar e|Bostan e|Chaman e|Marghzar e|Bam e|Daman e|Sarv e|Chenar e|Bid e|Nahal e|Gol e|Sonbol e|Anar e|Morgh e|Shahin e|Simorgh e|Akhtar e|Mehr e","Roshan|Tireh|Zarrin|Simin|Laal|Nilgun|Firuzeh|Sabz|Sorkh|Sefid|Siah|Banafsheh|Now|Kohan|Bozorg|Kuchak|Boland|Dur|Nazdik|Aram|Khamush|Shad|Khosh|Narm|Sakht|Pak|Saf|Noorani|Delneshin|Delara|Azad|Javid|Paydar|Ostovar|Tavana|Farakh|Vasi|Sard|Garm|Bahari|Payizi|Zemestani|Barfani|Barani|Taban|Derakhshan|Foruzan|Asemani|Royayi|Marmarin")
     },"Persian noun and modifier phrases with explicit ezafe e after selected consonant-final heads; compact editorial Latin display, no terrain input.");
 
+    private static readonly SuefToponymLexicon MalayIndonesian=new(SuefLinguisticMatrix.MalayIndonesian,new[]
+    {
+        Phrase("Bukit|Gunung|Lembah|Dataran|Rimba|Hutan|Taman|Kebun|Ladang|Sawah|Padang|Sungai|Tasik|Telaga|Pantai|Teluk|Tanjung|Pulau|Selat|Kuala|Muara|Air|Batu|Pasir|Karang|Gua|Kota|Kampung|Desa|Dusun|Bandar|Istana|Balai|Pintu|Jambatan|Menara|Benteng|Dermaga|Bunga|Melati|Teratai|Bambu|Kelapa|Beringin|Cendana|Meranti|Rusa|Rajawali|Merpati|Pelangi","Abadi|Agung|Aman|Asri|Baru|Bening|Besar|Biru|Cahaya|Cemerlang|Cerah|Damai|Elok|Emas|Fajar|Gemilang|Harum|Hijau|Indah|Jernih|Kencana|Kecil|Kekal|Kenanga|Lestari|Luhur|Makmur|Manis|Megah|Mekar|Merah|Mulia|Murni|Nyaman|Perak|Permai|Putih|Raya|Rindang|Sakti|Sari|Sejahtera|Selaras|Sentosa|Sejuk|Suci|Suria|Teduh|Tenang|Utama")
+    },"Shared Malay-Indonesian editorial inventory of noun heads and postposed descriptive or nominal modifiers; recognizable regional vocabulary rather than a claim of identical usage in both languages. No terrain input.");
+
+    private static readonly SuefToponymLexicon Thai=new(SuefLinguisticMatrix.Thai,new[]
+    {
+        Phrase("Ban|Mueang|Wiang|Nakhon|Khet|Tambon|Khok|Non|Don|Noen|Doi|Phu|Khao|Pha|Hin|Tham|Pa|Dong|Suan|Thung|Na|Rai|Nong|Bueng|Huai|Khlong|Nam|Wang|Bo|Sa|Than|Namtok|Thale|Ao|Hat|Ko|Laem|Pak|Tha|Saphan|Pratu|Wat|Sala|Prasat|Chedi|Pong|Lan|Khum|Kaeng|Samnak","Thong|Ngoen|Phet|Kaeo|Muk|Daeng|Hom|Dam|Khiao|Fa|Lueang|Som|Ngam|Mai|Kao|Yai|Noi|Sung|Tam|Kwang|Yao|Chai|Suk|Santi|Si|Siri|Rung|Dao|Duean|Tawan|Chan|Saeng|Fon|Mok|Lom|Bua|Mali|Kulap|Dok|Sak|Sai|Phai|Yang|Mak|Maphrao|Nok|Hong|Chang|Suea|Krachang")
+    },"Thai place and nature heads with postposed modifiers or meaningful nouns, spaced editorial Latin readings without tones or context-sensitive spelling. No terrain input.");
+
+    private static readonly SuefToponymLexicon Vietnamese=new(SuefLinguisticMatrix.Vietnamese,new[]
+    {
+        Phrase("Núi|Đồi|Đèo|Dốc|Thung|Rừng|Vườn|Ruộng|Đồng|Bãi|Cồn|Gò|Sông|Suối|Hồ|Ao|Đầm|Giếng|Thác|Biển|Vịnh|Đảo|Bến|Cầu|Đường|Cổng|Tháp|Thành|Làng|Xóm|Phố|Chợ|Đình|Chùa|Miếu|Đền|Điện|Cung|Lầu|Nhà|Tre|Trúc|Thông|Mai|Sen|Lan|Hạc|Én|Sáo|Trăng","An|Bạch|Bình|Cẩm|Cao|Cát|Châu|Chiêu|Dạ|Diệu|Đông|Đức|Hạ|Hải|Hạnh|Hiền|Hiển|Hoa|Hoàng|Hồng|Huy|Hưng|Khánh|Kim|Lam|Linh|Long|Lộc|Minh|Nam|Ngọc|Nhật|Ninh|Phúc|Phú|Quang|Quý|Sơn|Tân|Thanh|Thái|Thiên|Thịnh|Thu|Thụy|Tiên|Tĩnh|Trường|Vân|Vĩnh")
+    },"Vietnamese noun heads with postposed evocative nominal or descriptive elements, including conventional Sino-Vietnamese morphemes; preserve Vietnamese diacritics. No terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
         Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
             SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
-            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Persian});
+            SuefLinguisticMatrix.MalayIndonesian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
+            SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Thai,
+            SuefLinguisticMatrix.Persian,SuefLinguisticMatrix.Vietnamese});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -195,6 +211,9 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.Arabic=>Arabic,
             SuefLinguisticMatrix.Turkish=>Turkish,
             SuefLinguisticMatrix.Persian=>Persian,
+            SuefLinguisticMatrix.MalayIndonesian=>MalayIndonesian,
+            SuefLinguisticMatrix.Thai=>Thai,
+            SuefLinguisticMatrix.Vietnamese=>Vietnamese,
             _=>null
         };
         return lexicon is not null;
