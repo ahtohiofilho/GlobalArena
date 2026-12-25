@@ -2009,7 +2009,7 @@ public partial class SuefLab : Control
         for(int i=0;i<_state.Workers.Count;i++)
         {
             var w=_state.Workers[i];
-            _workers.AddItem($"Worker {w.Worker.Value}");
+            _workers.AddItem(w.DisplayName??$"Worker {w.Worker.Value}");
             if(w.Worker==_selected) _workers.Select(i);
         }
         var growth=_player.Growth;
