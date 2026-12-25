@@ -324,6 +324,31 @@ public partial class SuefLab
             if(_player is not null||_map.FaultReview is not null||_map.GeographyReview||
                 _map.Tiles.Count==0||_map.Tiles.Any(t=>t.ReliefBanks.Count==0)||ReliefPresentation().Tiles.Count==0)
                 throw new InvalidOperationException("Require actual scoped civilian scene.");
+            var cameraFocus=_navigation.Center(NorthAxis);
+            float cameraZoom=_tacticalZoom;
+            if(!_playerRelief!.Perspective)throw new InvalidOperationException("Strategic perspective must be the civilian default.");
+            _playerRelief.VerifyStrategicCamera();
+            var cameraFaces=_playerRelief.SubmittedFaces;
+            RecomposedKey(new InputEventKey{Keycode=Key.F7,Pressed=true});
+            ReliefPresentation();_playerRelief.VerifyStrategicCamera();
+            if(_playerRelief.Perspective||_playerRelief.SubmittedFaces!=cameraFaces)
+                throw new InvalidOperationException("Orthographic comparison changed terrain budget.");
+            RecomposedKey(new InputEventKey{Keycode=Key.F7,Pressed=true});
+            ReliefPresentation();
+            var cameraProbe=_playerRelief.Probe();
+            if(!_playerRelief.Perspective||_playerRelief.Pick(cameraProbe.Point)!=cameraProbe.Tile)
+                throw new InvalidOperationException("Strategic perspective lost tile picking.");
+            foreach(var (limit,button) in new[]{(StrategicMinZoom,MouseButton.WheelDown),(StrategicMaxZoom,MouseButton.WheelUp)})
+            {
+                _tacticalZoom=limit;
+                OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=button,Position=_canvas.Size*.5f});
+                if(_tacticalZoom!=limit)throw new InvalidOperationException("Strategic tactical zoom escaped limits.");
+                ReliefPresentation();_playerRelief.VerifyStrategicCamera();
+            }
+            _tacticalZoom=cameraZoom;ReliefPresentation();
+            if(_navigation.Center(NorthAxis)!=cameraFocus||_civilian.Read().OpeningHash!=initial)
+                throw new InvalidOperationException("Strategic camera changed focus or accepted authority.");
+            GD.Print($"GA_SUEF_CAMERA_UX01_PASS tilt={StrategicTiltDegrees:F0} fov={StrategicVerticalFovDegrees:F0} bounded_zoom=true footprint=true picking=true restore=true authority=true");
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1")
             {
                 if(_map.ScopedLakeReview is null)throw new InvalidOperationException("Conserved lake projection missing.");
