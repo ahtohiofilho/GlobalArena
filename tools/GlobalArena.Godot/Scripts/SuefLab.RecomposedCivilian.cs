@@ -403,6 +403,13 @@ public partial class SuefLab
                         throw new InvalidOperationException("Founder not projectable.");
                 }
                 _navigation.SetCenter(center,NorthAxis);
+                // Real G96 conserved-lakes tactical scene, not a synthetic
+                // geometry benchmark. Force two rebuilds of the same source.
+                ToggleMap();
+                if(!ReliefActive)throw new InvalidOperationException("Expected tactical relief during PERF01 smoke.");
+                EnsurePlayerRelief();
+                _playerRelief!.VerifyIndexedRebuild(ReliefPresentation);
+                ToggleMap();
                 ToggleRecomposedReview();
                 if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                     throw new InvalidOperationException("Founder review altered accepted opening.");
