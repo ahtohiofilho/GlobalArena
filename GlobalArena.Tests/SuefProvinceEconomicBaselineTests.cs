@@ -363,6 +363,8 @@ public sealed class SuefProvinceEconomicBaselineTests
                                 Assert.True(seen==0||seen==g.Count());
                             }
                         }
+                        if(sample==0)
+                            SuefProvinceConsolidationAudit.Read(frozen,market,pools,arm,policy.Cargo,regions,physical,stock);
                         Console.WriteLine($"GA_PROVINCE_PRICE_POOL physical={physical} stock={stock} sample={sample+1} physical_markets={market.MarketDemand.Count} price_pools={pools.PoolCount} served_pools={pools.ServedPools} fine_buyers={pools.FineBuyers} pool_buyers={pools.PoolBuyers} physical_distribution_buyers={pools.PhysicalDistributionBuyers} physical_distribution_calls={pools.PhysicalDistributionCalls} restricted_source_groups={pools.RestrictedSourceGroups}");
                     }
                     else
