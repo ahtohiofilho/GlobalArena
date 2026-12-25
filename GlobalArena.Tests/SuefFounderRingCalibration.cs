@@ -1,4 +1,5 @@
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
 
 namespace GlobalArena.Tests;
 
