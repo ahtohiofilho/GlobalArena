@@ -2422,11 +2422,18 @@ public partial class SuefLab : Control
                 ResetMapPointer();
             if(_dragging)
             {
-                if(!_dragMoved && motion.Position.DistanceTo(_pressPosition)>6f) _dragMoved=true;
+                var delta=motion.Relative;
+                if(!_dragMoved && motion.Position.DistanceTo(_pressPosition)>6f)
+                {
+                    _dragMoved=true;
+                    // Preserve the initial accumulated displacement rather
+                    // than losing the first six pixels of a civilian drag.
+                    if(RecomposedCivilianPreview)delta=motion.Position-_pressPosition;
+                }
                 if(_dragMoved)
                 {
                     var scale=ProjectionScale();
-                    PanView(-motion.Relative.X/scale,motion.Relative.Y/(scale*(ReliefActive?0.70710678f:1f)));
+                    PanView(-delta.X/scale,delta.Y/(scale*(ReliefActive?ReliefDragVerticalScale:1f)));
                     _hoverTile=null; RequestDragRedraw();
                 }
             }
@@ -2491,7 +2498,8 @@ public partial class SuefLab : Control
         {
             float factor=click.ButtonIndex==MouseButton.WheelUp?1.12f:1f/1.12f;
             if(_atlas) _atlasZoom=Mathf.Clamp(_atlasZoom*factor,0.75f,3f);
-            else _tacticalZoom=Mathf.Clamp(_tacticalZoom*factor,0.4f,2.5f);
+            else _tacticalZoom=Mathf.Clamp(_tacticalZoom*factor,
+                RecomposedCivilianPreview?StrategicMinZoom:.4f,RecomposedCivilianPreview?StrategicMaxZoom:2.5f);
             _hoverTile=null; RequestMapRedraw();
         }
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
