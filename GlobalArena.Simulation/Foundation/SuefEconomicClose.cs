@@ -24,7 +24,8 @@ internal static class SuefEconomicClose
         SuefAquaticResourceScope.Shared.ExactOpening opening,
         FoundationPhysicalCommodityMarketInputs market,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,IEnumerable<CivilizationId> civilizations,
-        ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation)
+        ulong expectedProductionMicro,uint congestionRelaxation,uint learningRelaxation,
+        FoundationProvinceAllocationDiagnostic? provinceDiagnostic=null)
     {
         ArgumentNullException.ThrowIfNull(opening);ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(cargo);ArgumentNullException.ThrowIfNull(taxes);
@@ -36,7 +37,7 @@ internal static class SuefEconomicClose
             expectedProductionMicro!=market.TotalActiveCapacityMicroPerTurn||congestionRelaxation==0U||
             learningRelaxation==0U||learningRelaxation>uint.MaxValue/2)
             throw new ArgumentException("Incomplete exact economic opening or invalid close parameters.");
-        var arm=FoundationRiverShadowMarket.EvaluateSuefExact(market,cargo,taxes,opening.Sellers);
+        var arm=FoundationRiverShadowMarket.EvaluateSuefExact(market,cargo,taxes,opening.Sellers,provinceDiagnostic);
         var accounting=FoundationMixedTemporalFinancialBridge.Reconcile(market,arm,roster,expectedProductionMicro);
         var sales=arm.Sales.ToLookup(s=>s.Seller);
         var deliveries=opening.Sellers.Keys.ToDictionary(c=>c,c=>
