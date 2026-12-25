@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=4U;
+    internal const uint Version=5U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -126,9 +126,22 @@ internal static class SuefToponymCatalogue
         Compound("Avond|Baken|Barnsteen|Berk|Beuken|Bliksem|Bloesem|Brons|Dageraad|Dassen|Distel|Donder|Droom|Duiven|Eiken|Elzen|Esdoorn|Fluweel|Ganzen|Goud|Hulst|Hazelaar|Herten|Honing|Iepen|IJzer|Jasmijn|Kersen|Klaver|Koper|Koren|Kraaien|Kristal|Linden|Maan|Merel|Morgen|Nevel|Noten|Olmen|Parel|Reiger|Rozen|Saffraan|Sneeuw|Valken|Vlam|Wilgen|Zilver|Zonne","baai|beek|berg|bos|brug|burg|dam|dal|dijk|donk|dorp|duin|gaard|gracht|grens|grind|grond|haag|heide|hoek|hof|hol|hoogte|horst|kamp|kapel|kloof|kroon|kust|laan|land|meer|molen|poort|rade|rand|riet|ring|rots|schans|singel|sluis|spits|steen|terp|tocht|toren|veen|veld|waard")
     },"Independently curated Dutch compound stems and place-name endings; fixed linking forms, broad semantic freedom, no terrain input.");
 
+    private static readonly SuefToponymLexicon Russian=new(SuefLinguisticMatrix.Russian,new[]
+    {
+        Phrase("Alyy|Barkhatnyy|Belyy|Blagorodnyy|Blistatelnyy|Bronzovyy|Buryy|Vecherniy|Vesenniy|Vesyolyy|Vetrenyy|Volnyy|Gornyy|Goryachiy|Divnyy|Dobryy|Drevniy|Zavetnyy|Zelyonyy|Zimniy|Zolotoy|Izumrudnyy|Kamenistyy|Kedrovyy|Khrustalnyy|Lazurnyy|Ledyanoy|Lesnoy|Letniy|Lunnyy|Mednyy|Moguchiy|Mramornyy|Nadezhnyy|Nebesnyy|Nezhnyy|Ognennyy|Otradnyy|Peschanyy|Pryamoy|Raduzhnyy|Rassvetnyy|Severnyy|Serebristyy|Siniy|Svetlyy|Tikhiy|Tumannyy|Yantarnyy|Yasnyy","Bereg|Bor|Brod|Val|Vostok|Grad|Grot|Dub|Zakat|Zaslon|Istok|Klyuch|Kolokol|Kurgan|Les|Mayak|Most|Mys|Obryv|Oryol|Ostrov|Rodnik|Sokol|Utyos|Vozdukh"),
+        Phrase("Alaya|Barkhatnaya|Belaya|Blagorodnaya|Blistatelnaya|Bronzovaya|Buraya|Vechernyaya|Vesennyaya|Vesyolaya|Vetrenaya|Volnaya|Gornaya|Goryachaya|Divnaya|Dobraya|Drevnyaya|Zavetnaya|Zelyonaya|Zimnyaya|Zolotaya|Izumrudnaya|Kamenistaya|Kedrovaya|Khrustalnaya|Lazurnaya|Ledyanaya|Lesnaya|Letnyaya|Lunnaya|Mednaya|Moguchaya|Mramornaya|Nadezhnaya|Nebesnaya|Nezhnaya|Ognennaya|Otradnaya|Peschanaya|Pryamaya|Raduzhnaya|Rassvetnaya|Severnaya|Serebristaya|Sinyaya|Svetlaya|Tikhaya|Tumannaya|Yantarnaya|Yasnaya","Beryoza|Bukhta|Volna|Gora|Dolina|Zarya|Zvezda|Zemlya|Iva|Kosa|Laguna|Lipa|Luna|Mechta|Melnitsa|Polyana|Reka|Roshcha|Skala|Sosna|Tishina|Tropa|Chayka|Rosa|Yagoda")
+    },"Independently curated Russian preposed adjective and noun pools; explicit singular gender agreement, editorial Latin transliteration, no terrain input.");
+
+    private static readonly SuefToponymLexicon Polish=new(SuefLinguisticMatrix.Polish,new[]
+    {
+        Phrase("Aksamitny|Biały|Błękitny|Brązowy|Bursztynowy|Cichy|Cienisty|Cudowny|Czerwony|Dawny|Daleki|Dostojny|Dziki|Górski|Gwiezdny|Jasny|Jesienny|Kasztanowy|Koralowy|Królewski|Kryształowy|Leśny|Letni|Lodowy|Łagodny|Mglisty|Miedziany|Nocny|Nowy|Ognisty|Perłowy|Północny|Promienny|Purpurowy|Radosny|Rozległy|Różany|Słoneczny|Srebrny|Stary|Szafirowy|Świetlisty|Tajemniczy|Uroczy|Wiosenny|Wolny|Wschodni|Zielony|Zimowy|Złoty","Bór|Brzeg|Brzask|Dąb|Dwór|Dzwon|Gaj|Głaz|Gościniec|Gród|Jastrząb|Jar|Kasztan|Klasztor|Klon|Kurhan|Las|Most|Ogród|Orzeł|Potok|Sokół|Szlak|Wąwóz|Zamek"),
+        Phrase("Aksamitna|Biała|Błękitna|Brązowa|Bursztynowa|Cicha|Cienista|Cudowna|Czerwona|Dawna|Daleka|Dostojna|Dzika|Górska|Gwiezdna|Jasna|Jesienna|Kasztanowa|Koralowa|Królewska|Kryształowa|Leśna|Letnia|Lodowa|Łagodna|Mglista|Miedziana|Nocna|Nowa|Ognista|Perłowa|Północna|Promienna|Purpurowa|Radosna|Rozległa|Różana|Słoneczna|Srebrna|Stara|Szafirowa|Świetlista|Tajemnicza|Urocza|Wiosenna|Wolna|Wschodnia|Zielona|Zimowa|Złota","Brama|Brzezina|Czapla|Dolina|Grota|Gwiazda|Jabłoń|Jaskółka|Jodła|Korona|Kotlina|Latarnia|Łąka|Mewa|Mgła|Ostoja|Polana|Przełęcz|Róża|Rzeka|Skała|Sosna|Strażnica|Wierzba|Zatoka")
+    },"Independently curated Polish preposed adjective and noun pools; explicit singular gender agreement, Polish diacritics, no terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
         Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch});
+            SuefLinguisticMatrix.Russian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,
+            SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish});
 
     // Incomplete matrices are explicit. Never substitute English names
     // or use a personal name as a fallback province toponym.
@@ -143,6 +156,8 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.Italian=>Italian,
             SuefLinguisticMatrix.German=>German,
             SuefLinguisticMatrix.Dutch=>Dutch,
+            SuefLinguisticMatrix.Russian=>Russian,
+            SuefLinguisticMatrix.Polish=>Polish,
             _=>null
         };
         return lexicon is not null;

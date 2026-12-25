@@ -9,7 +9,8 @@ public sealed class SuefToponymCatalogueTests
     public void PilotMatricesHaveDistinctCompleteComposableForms()
     {
         Assert.Equal(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Spanish,SuefLinguisticMatrix.German,
-            SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch},
+            SuefLinguisticMatrix.Russian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,
+            SuefLinguisticMatrix.Italian,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish},
             SuefToponymCatalogue.CompletedMatrices.ToArray());
         foreach(var matrix in SuefPersonalNameCatalogue.Matrices)
         {
@@ -96,6 +97,28 @@ public sealed class SuefToponymCatalogueTests
         Assert.All(names,n=>Assert.DoesNotContain(" ",n));
         foreach(string sample in new[]{first,second,third,fourth})
             Assert.Contains(sample,names);
+    }
+
+    [Theory]
+    [InlineData(7,"Alyy Dub","Gornaya Sosna","Alyy Sosna","Gornaya Dub")]
+    [InlineData(15,"Aksamitny Głaz","Dzika Rzeka","Aksamitny Rzeka","Dzika Głaz")]
+    public void SlavicInventoriesUsePreposedModifiersAndSingularGenderAgreement(int matrixId,
+        string masculine,string feminine,string wrongFeminine,string wrongMasculine)
+    {
+        Assert.True(SuefToponymCatalogue.TryGet((SuefLinguisticMatrix)matrixId,out var selected));
+        var lexicon=selected!;
+        Assert.Equal(new[]{(50,25),(50,25)},
+            lexicon.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
+        Assert.All(lexicon.Patterns,p=>Assert.Equal(SuefToponymJoin.Space,p.Join));
+        Assert.Empty(lexicon.Patterns[0].Trailing.Intersect(lexicon.Patterns[1].Trailing,StringComparer.OrdinalIgnoreCase));
+        var names=Names(lexicon).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(2500,names.Count);
+        Assert.Contains(masculine,names);
+        Assert.Contains(feminine,names);
+        Assert.DoesNotContain(wrongFeminine,names);
+        Assert.DoesNotContain(wrongMasculine,names);
+        Assert.All(names,n=>Assert.Equal(2,n.Split(' ').Length));
+        if(matrixId==7)Assert.All(names,n=>Assert.All(n,c=>Assert.True(c<=127)));
     }
 
     [Fact]
