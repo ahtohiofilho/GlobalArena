@@ -15,3 +15,7 @@ Candidate profiles (marine, coast barrier), in thousandths of the reference crop
 No candidate has been calibrated or approved. FOUNDERS-02 will compare the same seeds and planet morphologies, including viable crop output, continental/island occupancy, coast distance, minimum founder separation and performance. More than one distribution style may be accepted if each has a distinct useful behavior. No premature production default or random style selection. The next gates are circular ordering and mandatory bilateral war, including extinction, persistence and small-roster cases.
 
 Tests: synthetic graphs for reference discard, productive-space expansion, barren reference, eligibility, symmetry, coefficients and profile-sensitive placement; real native and recomposed bound founder paths in the existing CurrentParent geography fixture. Existing historical paths remain default. CI and local validation are not yet reported at commit time.
+
+## CI admission correction
+
+The initial PR head compiled successfully (zero errors) but all four workflows rejected the missing explicit head-commit CI plan before running tests. This correction supplies the required exact-head trailers against CAMERA-UX-03. Focused weighted-placement and recomposed geography tests plus cross-platform state hash are selected; Godot and depth diagnostics are explicitly skipped because this increment does not change the viewer, default opening or terrain generation. No test expectations or implementation are weakened.
