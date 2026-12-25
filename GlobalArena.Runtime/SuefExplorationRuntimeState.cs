@@ -14,6 +14,8 @@ public sealed class SuefExplorationRuntimeState
         public PhysicalWorkerId Worker { get; }
         public CivilizationId Owner { get; }
         internal CivilizationId AcquisitionOwner {get;}
+        // Presentation ancestry is independent of the purchasing account.
+        internal CivilizationId LinguisticOriginOwner {get;}
         public PhysicalTacticalTileId Position { get; }
         public int StepCount { get; }
         public long EffortSpent { get; }
@@ -22,9 +24,12 @@ public sealed class SuefExplorationRuntimeState
 
         internal Observation(PhysicalWorkerId worker,CivilizationId owner,PhysicalTacticalTileId position,
             int steps,long effort,IEnumerable<PhysicalTacticalTileId> known,IEnumerable<PhysicalTacticalTileId> visited,
-            CivilizationId? acquisitionOwner=null)
+            CivilizationId? acquisitionOwner=null,CivilizationId? linguisticOriginOwner=null)
         {
-            Worker=worker; Owner=owner; AcquisitionOwner=acquisitionOwner??owner; Position=position; StepCount=steps; EffortSpent=effort;
+            Worker=worker; Owner=owner; AcquisitionOwner=acquisitionOwner??owner;
+            LinguisticOriginOwner=linguisticOriginOwner??AcquisitionOwner;
+            if(!LinguisticOriginOwner.IsValid)throw new ArgumentException("Invalid linguistic origin.");
+            Position=position; StepCount=steps; EffortSpent=effort;
             KnownTiles=Ordered(known);
             VisitedTiles=Ordered(visited);
         }
@@ -103,19 +108,34 @@ public sealed class SuefExplorationRuntimeState
             throw new InvalidOperationException("Exploration command does not match canonical observation.");
         var next=new Observation(prior.Worker,prior.Owner,step.Target,checked(prior.StepCount+1),
             checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(topology,step.Target)),
-            prior.VisitedTiles.Append(step.Target),prior.AcquisitionOwner);
+            prior.VisitedTiles.Append(step.Target),prior.AcquisitionOwner,prior.LinguisticOriginOwner);
         return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations);
     }
 
     internal SuefExplorationRuntimeState AppendNewborns(SuefPreparedWorldGeography geography,
-        IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
-        =>AppendNewborns(geography.Surface.Source.World.PhysicalTopology,children);
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> children,IReadOnlyList<PhysicalWorkerId> origins)
+        =>AppendNewborns(geography.Surface.Source.World.PhysicalTopology,children,origins);
 
     internal SuefExplorationRuntimeState AppendNewborns(StrategicTopology topology,
-        IReadOnlyList<PhysicalWorkerRuntimeRecord> children)
-        => children.Count==0?this:new(Observations.Concat(children.Select(w=>
-            new Observation(w.Id,w.Owner,w.TacticalTileId!.Value,0,0L,
-                Ring(topology,w.TacticalTileId.Value),new[]{w.TacticalTileId.Value}))),MilitaryObservations);
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> children,IReadOnlyList<PhysicalWorkerId> origins)
+    {
+        if(children.Count!=origins.Count)
+            throw new ArgumentException("Every newborn requires its verified existing parent.");
+        if(children.Count==0)return this;
+        var parents=Observations.ToDictionary(r=>r.Worker);
+        var newborns=new Observation[children.Count];
+        for(int i=0;i<children.Count;i++)
+        {
+            var child=children[i];
+            if(!parents.TryGetValue(origins[i],out var parent)||parent.Owner!=child.Owner||
+                parent.Position!=child.TacticalTileId||parents.ContainsKey(child.Id))
+                throw new InvalidOperationException("Newborn does not match its accepted parent.");
+            var position=child.TacticalTileId!.Value;
+            newborns[i]=new Observation(child.Id,child.Owner,position,0,0L,
+                Ring(topology,position),new[]{position},child.Owner,parent.LinguisticOriginOwner);
+        }
+        return new(Observations.Concat(newborns),MilitaryObservations);
+    }
 
     // Preserve the previous civilization's geography even after its last
     // worker changes sides. The existing owner-level discovery union stores
@@ -129,14 +149,14 @@ public sealed class SuefExplorationRuntimeState
             if(!transfers.TryGetValue(r.Worker,out var owner) || owner==r.Owner)return r;
             if(!retained.TryGetValue(r.Owner,out var known))retained.Add(r.Owner,known=new());
             known.UnionWith(r.KnownTiles);
-            return new Observation(r.Worker,owner,r.Position,r.StepCount,r.EffortSpent,r.KnownTiles,r.VisitedTiles,r.AcquisitionOwner);
+            return new Observation(r.Worker,owner,r.Position,r.StepCount,r.EffortSpent,r.KnownTiles,r.VisitedTiles,r.AcquisitionOwner,r.LinguisticOriginOwner);
         }).ToArray();
         return new(rows,retained.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value))));
     }
 
     internal bool SameWorkerKnowledge(SuefExplorationRuntimeState other)
         =>Observations.Count==other.Observations.Count && Observations.Zip(other.Observations,(a,b)=>
-            a.Worker==b.Worker && a.Owner==b.Owner && a.AcquisitionOwner==b.AcquisitionOwner && a.Position==b.Position &&
+            a.Worker==b.Worker && a.Owner==b.Owner && a.AcquisitionOwner==b.AcquisitionOwner && a.LinguisticOriginOwner==b.LinguisticOriginOwner && a.Position==b.Position &&
             a.StepCount==b.StepCount && a.EffortSpent==b.EffortSpent && a.KnownTiles.SequenceEqual(b.KnownTiles) &&
             a.VisitedTiles.SequenceEqual(b.VisitedTiles)).All(ok=>ok);
 

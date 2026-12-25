@@ -102,7 +102,7 @@ public sealed partial class WorldState
         }
         return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
             census,Transport,cash,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
-            ledger,efficiency,SuefExploration!.AppendNewborns(topology,children),SuefEconomicCloseDigest,SuefCapitalTracking);
+            ledger,efficiency,SuefExploration!.AppendNewborns(topology,children,origins),SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
     // The final optional finance step is part of the same verified close.

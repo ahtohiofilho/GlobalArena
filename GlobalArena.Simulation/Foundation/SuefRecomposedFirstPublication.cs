@@ -167,7 +167,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 account.TotalInfrastructureInvestmentScaled!=(prior?.TotalInfrastructureInvestmentScaled??BigInteger.Zero)+debit)
                 throw new InvalidOperationException("Published balance and investment must reconcile to actual receipts and funding.");
         }
-        var accepted=close.Physical.ForkPublished(state);
+        var accepted=close.Physical.ForkPublished(state,verifiedGrowth:reservations);
         if(!ReferenceEquals(session.Current,close.Physical.Beginning))
             throw new InvalidOperationException("Source changed during first publication.");
         var publication=new SuefRecomposedFirstPublication(accepted,close,nutrition,specialization,time,provider,settlement,
