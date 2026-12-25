@@ -25,8 +25,8 @@ internal static class SuefProvinceMatchedCloseAudit
             market.TotalCommodityDemandMicro,market.TotalActiveCapacityMicroPerTurn);
         Assert.Equal(market.SupplyLots.Count,ordered.Length);
         Assert.True(market.SupplyLots.ToHashSet().SetEquals(ordered));
-        string[] modes={"fine","fine_workspace_reference","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
-        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference"||mode=="fine_workspace_reference";
+        string[] modes={"fine","fine_audit_reference","fine_workspace_reference","fine_witness_reference","fine_global_reference","pooled","order_only","joint"};
+        bool IsFine(string mode)=>mode=="fine"||mode=="fine_global_reference"||mode=="fine_witness_reference"||mode=="fine_workspace_reference"||mode=="fine_audit_reference";
         var globalDemand=market.MarketDemand.ToLookup(d=>d.Commodity);
         long globalRows=0,knownRows=0,globalTargets=0,knownTargets=0;
         foreach(var lot in market.SupplyLots)
@@ -50,14 +50,15 @@ internal static class SuefProvinceMatchedCloseAudit
         {
             var diagnostic=IsFine(mode)?null:new FoundationProvinceAllocationDiagnostic(regions,false,true,mode=="joint");
             return SuefEconomicClose.EvaluateExact(opening,mode=="order_only"?reordered:market,cargo,taxes,owners,
-                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference",referenceFreshWorkspace:mode=="fine_workspace_reference");
+                expected,congestion,learning,diagnostic,referenceGlobalTargets:mode=="fine_global_reference",referenceExactWitness:mode=="fine_witness_reference",referenceFreshWorkspace:mode=="fine_workspace_reference",referenceAuditStorage:mode=="fine_audit_reference");
         }
-        // One untimed warm-up per mode and seven balanced rotations:
+        // One untimed warm-up per mode and eight balanced rotations:
         // each mode occupies every ordinal once, on the same frozen input.
         foreach(var mode in modes)reference.Add(mode,Close(mode));
         VerifyRepeat("fine_global_reference",reference["fine"]);
         VerifyRepeat("fine_witness_reference",reference["fine"]);
         VerifyRepeat("fine_workspace_reference",reference["fine"]);
+        VerifyRepeat("fine_audit_reference",reference["fine"]);
         for(int round=0;round<modes.Length;round++)
             for(int offset=0;offset<modes.Length;offset++)
             {
@@ -138,6 +139,31 @@ internal static class SuefProvinceMatchedCloseAudit
                     Assert.Equal(a.Route.Links.ToArray(),b.Route.Links.ToArray());
                     Assert.Equal(a.ExactAutonomyRoute!.Cost,b.ExactAutonomyRoute!.Cost);
                     Assert.Equal(a.ExactAutonomyRoute.Steps.ToArray(),b.ExactAutonomyRoute.Steps.ToArray());
+                }
+                // Compare actual independent receipts, not just the
+                // winning search witnesses or aggregate financial totals.
+                Assert.Equal(first.Market.RouteAudits.Count,arm.RouteAudits.Count);
+                for(int i=0;i<arm.RouteAudits.Count;i++)
+                {
+                    var a=first.Market.RouteAudits[i];var b=arm.RouteAudits[i];
+                    Assert.Equal(a.Seller,b.Seller);Assert.Equal(a.CargoUnitCode,b.CargoUnitCode);
+                    Assert.Equal(a.DeliveredCargoMicro,b.DeliveredCargoMicro);
+                    Assert.Equal(a.TraversalCargoMicro,b.TraversalCargoMicro);
+                    Assert.Equal(a.CoastalScaleCargoMicro,b.CoastalScaleCargoMicro);
+                    Assert.Equal(a.PhysicalFreightScaled,b.PhysicalFreightScaled);
+                    Assert.Equal(a.ExternalTollsScaled,b.ExternalTollsScaled);
+                    Assert.Equal(a.Loads.ToArray(),b.Loads.ToArray());
+                    Assert.Equal(a.OwnerTolls.ToArray(),b.OwnerTolls.ToArray());
+                    Assert.Equal(a.CoastalScaleLoads.ToArray(),b.CoastalScaleLoads.ToArray());
+                    Assert.Equal(a.Deliveries.Count,b.Deliveries.Count);
+                    for(int j=0;j<b.Deliveries.Count;j++)
+                    {
+                        var x=a.Deliveries[j];var y=b.Deliveries[j];
+                        Assert.Equal((x.DeliveryOrdinal,x.Commodity,x.CargoMicro,x.Origin,x.Destination,x.PhysicalFreightScaled,x.ExternalTollsScaled),
+                            (y.DeliveryOrdinal,y.Commodity,y.CargoMicro,y.Origin,y.Destination,y.PhysicalFreightScaled,y.ExternalTollsScaled));
+                        Assert.Equal(x.Steps.ToArray(),y.Steps.ToArray());
+                        Assert.Equal(x.CoastalScales.ToArray(),y.CoastalScales.ToArray());
+                    }
                 }
                 Assert.Equal(first.NextAquaticHistory.Memory.Count,result.NextAquaticHistory.Memory.Count);
                 Assert.All(first.NextAquaticHistory.Memory,p=>Assert.Equal(p.Value,result.NextAquaticHistory.Memory[p.Key]));
