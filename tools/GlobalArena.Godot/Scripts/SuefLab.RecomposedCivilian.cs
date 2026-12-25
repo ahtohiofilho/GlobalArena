@@ -55,7 +55,21 @@ public partial class SuefLab
             .Select(o=>new SuefRecomposedDiscoveryRequest(o,2,0,0,SuefTileFinalistObjective.CashAndSurvivingCapital,
                 budget,ProductiveInvestmentMoneyMicro:100_000UL,LogisticsInvestmentMoneyMicro:100_000UL,
                 EnableConversion:true)).ToArray();
-        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,regionalRoughness:roughness,conservedLakes:conservedLakes);
+        SuefFounderOpeningStyle? founderStyle=null;
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_FOUNDER_STYLE") is { } founderText)
+        {
+            if(!Enum.TryParse<SuefFounderOpeningStyle>(founderText,out var parsed)||parsed.ToString()!=founderText||
+                (parsed!=SuefFounderOpeningStyle.Seeded&&!SuefFounderOpeningCatalogue.Styles.Contains(parsed)))
+                throw new ArgumentException("Select Seeded, Continental, Dispersed, Mixed or Maritime founder style.");
+            founderStyle=parsed;
+        }
+        var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
+            regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle);
+        if(founderStyle is { } style)
+        {
+            var resolved=SuefFounderOpeningCatalogue.Resolve(style,seed);
+            GD.Print($"GA_SUEF_FOUNDER_STYLE seed={seed} style={resolved} marine={(int)resolved} mandatory_wars={host.Current.State.Diplomacy.Relations.Count}");
+        }
         if(shoreline&&(!host.Current.Close.Economic.Policy.ExperimentalShorelineMarket||
             !host.Current.Close.Economic.History.ShorelineResources))
             throw new InvalidOperationException("Calibrated shoreline preview requires accepted experimental market history.");
