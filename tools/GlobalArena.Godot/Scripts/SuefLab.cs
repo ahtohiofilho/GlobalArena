@@ -16,9 +16,9 @@ public partial class SuefLab : Control
     private PhysicalWorkerId _selected;
     private Label _status=null!,_treasury=null!,_population=null!,_turn=null!,_purchasePrice=null!;
     private Label _unitReadout=null!,_terrainReadout=null!,_planetReadout=null!;
-    private Control _canvas=null!,_planetCanvas=null!;
+    private Control _canvas=null!;
     private GaOperationalColumnLayout _column=null!;
-    private PanelContainer _unitCard=null!,_contextCard=null!,_planetCard=null!;
+    private PanelContainer _unitCard=null!,_contextCard=null!;
     private Button _cancelMove=null!,_unitDetails=null!,_terrainDetails=null!;
     private MenuButton _productionMenu=null!;
     private IReadOnlyList<SuefPlayerProductionChoice> _productionChoices=Array.Empty<SuefPlayerProductionChoice>();
@@ -541,10 +541,9 @@ public partial class SuefLab : Control
             for(int frame=0;frame<3;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var unitRect=_column.Unit.GetGlobalRect();
             var contextRect=_column.Context.GetGlobalRect();
-            var planetRect=_column.Planet.GetGlobalRect();
             if(unitRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
                 contextRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
-                planetRect.Size.Y<GaOperationalColumnLayout.PlanetMinimumHeight ||
+                _column.Planet.IsVisibleInTree() ||
                 _canvas.GetGlobalRect().End.X>unitRect.Position.X+1f)
                 throw new InvalidOperationException("Territorial map and stable column overlap.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Escape});
@@ -552,7 +551,7 @@ public partial class SuefLab : Control
             _column.Unit.AssertNeutralSelectionShell();
             _column.Context.AssertNeutralSelectionShell();
             if(_column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
-                _column.Planet.GetGlobalRect()!=planetRect || !_column.Planet.IsVisibleInTree())
+                _column.Planet.IsVisibleInTree())
                 throw new InvalidOperationException("Territorial selection changed fixed layout.");
             await Capture("01_tactical");
             bool atlas=_atlas;
@@ -898,17 +897,11 @@ public partial class SuefLab : Control
             SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaVisualFoundation.StyleHudIdentity(_terrainReadout); terrainRow.AddChild(_terrainReadout);
 
-        var planet=Card("GANextPlanetSlot","PLANET");
-        _planetCard=planet.Card;
-        _planetCanvas=new Control {SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,
-            MouseFilter=MouseFilterEnum.Ignore,CustomMinimumSize=new Vector2(0,72)};
-        planet.Body.AddChild(_planetCanvas);
-        _planetCanvas.Draw+=DrawPlanetInset;
-        _planetCanvas.Resized+=()=>_planetCanvas.QueueRedraw();
-        _planetReadout=new Label(); GaVisualFoundation.StyleHudMetric(_planetReadout);
-        planet.Body.AddChild(_planetReadout);
-        Add(planet.Body,"Map (M)",ToggleMap,"globe");
-        _column.Planet.Present(_planetCard);
+        // No secondary globe: the main strategic map already provides it.
+        _column.Planet.Hide();
+        _planetReadout=new Label {AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        GaVisualFoundation.StyleHudMetric(_planetReadout);
+        _column.AddChild(_planetReadout);
 
         var footer=new PanelContainer {MouseFilter=MouseFilterEnum.Stop};
         footer.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudOperationalCardSurface());
@@ -1705,31 +1698,12 @@ public partial class SuefLab : Control
         RequestMapRedraw();
     }
 
-    // The full-review inset costs ~23 ms per rebuild on the measured
-    // Intel UHD. Keep the main map immediate; coalesce only drag updates
-    // of this small overview, and always flush on release/reset/mode change.
-    private ulong _nextReviewInsetDragMs;
-    private const ulong ReviewInsetDragIntervalMs=100;
-    private bool ReviewInsetDragDue(ulong now)
-    {
-        if(now<_nextReviewInsetDragMs)return false;
-        _nextReviewInsetDragMs=now+ReviewInsetDragIntervalMs;
-        return true;
-    }
-
-    private void RequestDragRedraw()
-    {
-        if(!_geographyReview&&!RecomposedCivilianPreview){RequestMapRedraw();return;}
-        _canvas.QueueRedraw();
-        if(ReviewInsetDragDue(Time.GetTicksMsec()))_planetCanvas.QueueRedraw();
-    }
+    private void RequestDragRedraw()=>_canvas.QueueRedraw();
 
     private void RequestMapRedraw()
     {
-        _nextReviewInsetDragMs=0;
         if(!ReliefActive)_playerRelief?.Suspend();
         _canvas?.QueueRedraw();
-        _planetCanvas?.QueueRedraw();
     }
 
     // Presentation units only. Accept either decimal separator, never
@@ -1866,6 +1840,8 @@ public partial class SuefLab : Control
         _inspector.PopupCentered(new Vector2I(420,260));
     }
 
+    // Camera geometry retained solely for explicit smoke/audit assertions.
+    // No normal frame requests or draws this perimeter.
     private const int FootprintSamplesPerSide=8;
     private static IEnumerable<Vector2> FootprintViewportSamples(Vector2 size)
     {
@@ -1918,38 +1894,6 @@ public partial class SuefLab : Control
             segments.Add(Point(a));segments.Add(Point(b));
         }
         return segments.ToArray();
-    }
-
-    // The inset uses exactly the same disclosed polygons and camera bearing
-    // as the main map. No hidden geography or legacy atlas mesh.
-    private void DrawPlanetInset()
-    {
-        using var perf=_perf.Measure(PerfPhase.Inset);
-        if(_map is null || !_navigationReady) return;
-        var size=_planetCanvas.Size;
-        var origin=size*0.5f;
-        var scale=Math.Max(1f,Math.Min(size.X,size.Y)*0.45f);
-        var source=DisplayMap;
-        var key=(size,_navigation.Center(NorthAxis),ViewNorth(_navigation),scale,true);
-        if(!ReferenceEquals(source,_insetSource)||key!=_insetKey||_insetView is null)
-        {
-            using var build=_perf.Measure(PerfPhase.InsetBuild);
-            _insetView=ProjectAt(origin,scale,true,source:source,includeRegions:false);
-            _insetSource=source;_insetKey=key;
-        }
-        var view=_insetView;
-        _planetCanvas.DrawCircle(origin,scale,GaGraphiteTokens.Recess);
-        if(_geographyReview)Batch(view,size,false,true).DrawFill(_planetCanvas);
-        else foreach(var tile in view.Tiles)
-            _planetCanvas.DrawColoredPolygon(tile.Polygon,DisplayTileColor(tile.Tile));
-        var footprint=ProjectPlanetFootprint(ReadPlanetFootprint(),origin,scale);
-        if(footprint.Length>0)
-        {
-            // Contrast outline only: leave terrain inside the view clear.
-            _planetCanvas.DrawMultiline(footprint,new Color("#26323a"),3f,true);
-            _planetCanvas.DrawMultiline(footprint,Colors.White,1.4f,true);
-        }
-        else _planetCanvas.DrawCircle(origin,3f,Colors.White);
     }
 
     private bool CalibrationCandidate => ApplicationCandidate ||
@@ -2062,9 +2006,6 @@ public partial class SuefLab : Control
     private SuefPlayerMap? _projectedMap;
     private LocalView? _projectedView;
     private (Vector2 Size,Vector3 Center,Vector3 North,float Scale,bool Atlas) _projectionKey;
-    private SuefPlayerMap? _insetSource;
-    private LocalView? _insetView;
-    private (Vector2 Size,Vector3 Center,Vector3 North,float Scale,bool Atlas) _insetKey;
 
     private float ProjectionScale()
     {
@@ -2234,7 +2175,7 @@ public partial class SuefLab : Control
         if(ReliefActive && _playerRelief is { } relief)
             _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
-        var batch=_geographyReview&&!ReliefActive?Batch(view,_canvas.Size,!_atlas,false):null;
+        var batch=_geographyReview&&!ReliefActive?Batch(view,_canvas.Size,!_atlas):null;
         if(batch is not null){batch.DrawFill(_canvas);batch.DrawEdges(_canvas);}
         foreach(var tile in batch is null?view.Tiles:batch.VisibleTiles)
         {
@@ -3161,10 +3102,9 @@ public partial class SuefLab : Control
             for(int frame=0;frame<3;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             var unitRect=_column.Unit.GetGlobalRect();
             var contextRect=_column.Context.GetGlobalRect();
-            var planetRect=_column.Planet.GetGlobalRect();
             if(unitRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
                 contextRect.Size.Y<GaOperationalColumnLayout.SelectionHeight ||
-                planetRect.Size.Y<GaOperationalColumnLayout.PlanetMinimumHeight ||
+                _column.Planet.IsVisibleInTree() ||
                 _canvas.GetGlobalRect().End.X>unitRect.Position.X+1f)
                 throw new InvalidOperationException("Map and stable column overlap or have invalid dimensions.");
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Escape});
@@ -3172,7 +3112,7 @@ public partial class SuefLab : Control
             _column.Unit.AssertNeutralSelectionShell();
             _column.Context.AssertNeutralSelectionShell();
             if(_column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
-                _column.Planet.GetGlobalRect()!=planetRect || !_column.Planet.IsVisibleInTree())
+                _column.Planet.IsVisibleInTree())
                 throw new InvalidOperationException("Selection changed fixed layout.");
             var own=Project().Tiles.Single(t=>t.Tile.State.Tile==_state.Workers[0].Tile);
             OnMapGuiInput(new InputEventMouseButton {Pressed=true,ButtonIndex=MouseButton.Left,Position=own.Center});
@@ -3231,7 +3171,7 @@ public partial class SuefLab : Control
             _UnhandledKeyInput(new InputEventKey {Pressed=true,Keycode=Key.Tab});
             for(int frame=0;frame<2;frame++) await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             if(!_column.Visible || _column.Unit.GetGlobalRect()!=unitRect || _column.Context.GetGlobalRect()!=contextRect ||
-                _column.Planet.GetGlobalRect()!=planetRect || _turn.Text!="0" || _population.Text!="1" || _treasury.Text!="0")
+                _column.Planet.IsVisibleInTree() || _turn.Text!="0" || _population.Text!="1" || _treasury.Text!="0")
                 throw new InvalidOperationException("Restored shell or authoritative opening metrics failed.");
             if(_state.Turn!=0 || _state.Workers.Count!=1 || _buy.Disabled==false ||
                 _map.Tiles.Count==0 || Project().Tiles.Count==0)
