@@ -56,7 +56,10 @@ public sealed class SuefMandatoryWarRingTests
         Assert.Equal(Ring(1,2,3,4,5).MandatoryWarRing.ToArray(),state.MandatoryWarRing.ToArray());
         Assert.Throws<ArgumentException>(()=>Ring());
         Assert.Throws<ArgumentException>(()=>Ring(1,2,1));
-        Assert.Throws<ArgumentException>(()=>Ring(0,2));
+        // Zero is rejected by CivilizationId itself; default represents
+        // the invalid identity that can actually reach the ring boundary.
+        Assert.Throws<ArgumentOutOfRangeException>(()=>Id(0));
+        Assert.Throws<ArgumentException>(()=>BaselineDiplomacyRuntimeState.CreateMandatoryWarRing(new[]{default(CivilizationId),Id(2)}));
     }
 
     [Fact]
