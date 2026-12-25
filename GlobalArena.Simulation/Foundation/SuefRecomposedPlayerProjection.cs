@@ -20,6 +20,22 @@ internal sealed partial class SuefRecomposedFirstPublication
         var residents=state.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value).ToArray();
         var pending=state.EdgeTravels.Pending.Where(p=>p.Owner==owner).ToDictionary(p=>p.Worker);
         var primary=_provider.Primary;
+        var presence=ProvincePresence;
+        // Never expose the complete planetary naming ledger. A name is
+        // currently disclosed only in a province with actual current sight
+        // or commercial visibility, not merely historical terrain knowledge.
+        var visibleProvinces=presence is null?new HashSet<StrategicCellId>():
+            view.Visible.Select(presence.ProvinceOf).ToHashSet();
+        string? ProvinceName(PhysicalTacticalTileId tile)
+        {
+            if(presence is null)return null;
+            var province=presence.ProvinceOf(tile);
+            return visibleProvinces.Contains(province)&&presence.Assignment.Names.TryGetValue(province,out var name)?
+                name.DisplayName:null;
+        }
+        var ownObservations=state.SuefExploration!.Observations.Where(o=>o.Owner==owner)
+            .ToDictionary(o=>o.Worker);
+        ulong seed=_provider.World.Donor.PhysicalIdentity.Seed;
         var assessed=residents.Where(w=>w.TacticalTileId.HasValue&&!pending.ContainsKey(w.Id)&&
             w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
             .Select(w=>w.TacticalTileId!.Value).ToHashSet();
@@ -34,13 +50,14 @@ internal sealed partial class SuefRecomposedFirstPublication
         }
         var tiles=known.Concat(units).Concat(trade).Distinct().OrderBy(n=>n.FineStrategicCellId.Value)
             .Select(n=>new SuefPlayerTile(n,_provider.World.Soil[checked((int)n.FineStrategicCellId.Value-1)].Terrain,
-                known.Contains(n),units.Contains(n),trade.Contains(n)){LocalMinerals=Minerals(n)}).ToArray();
+                known.Contains(n),units.Contains(n),trade.Contains(n)){LocalMinerals=Minerals(n),ProvinceName=ProvinceName(n)}).ToArray();
         var workers=residents.Select(w=>
         {
             var travel=pending.GetValueOrDefault(w.Id);
             return new SuefPlayerWorker(w.Id,w.TacticalTileId!.Value,w.Activity,w.Occupation,w.Commodity,
                 travel?.Destination,travel?.RemainingMicro??0UL)
             {
+                DisplayName=SuefPersonalNameAssignment.Worker(seed,ownObservations[w.Id]).DisplayName,
                 HumanEfficiencyMicro=state.HumanEfficiency is {AppliesToProduction:true} h?
                     h.ReadProductionEfficiency(w,state.Treasury.LastSettledEconomicCycleOrdinal):null
             };
