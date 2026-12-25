@@ -1,0 +1,19 @@
+# NAMES-06B — Civilian first presence, including the native military-capable session
+
+Base #1873 / 3bb47b448152abc2c754622f685953918af9ab90: all four checks successful, focused 36/36 (51827458976). Actual native conquest and funded growth logged GA_NATIVE_CAPTURE_LINEAGE births=12 inherited=6 paid=true replay=true. Cross-platform hash and actual Godot commander presentation passed; depth intentionally skipped.
+
+## User decision superseding previous military-first roadmap
+
+2026-12-25: the first effective civilian arrival names an unnamed province. Military occupation, transit, discovery, territorial titles or exclusive military conquest do not assign names. A soldier may arrive long before any worker; the first later civilian arrival still names the province. A military observer can learn an existing name under the existing visibility policy, without naming it. Once named, a province retains that name through ownership changes, conquest, departure, abandonment and subsequent arrivals. Keep current civilization's naming matrix for first presence, as in NAMES-04B; do not change inherited personal identity. If civil arrivals occur at different instants in one turn, earliest completed arrival wins; for truly simultaneous arrivals keep the provisional stable worker-ID tie-break. No new title, territory or ownership effect.
+
+Cancel the proposed military-trigger naming task. Replace it with integration of the existing civilian-only rule into the native military-capable session, not a new military mechanic.
+
+## Implementation
+
+Share the same fixed G12 primary incidence partition and chronological civilian arrival rules for the native and recomposed paths. Native read history is derived lazily from the session's trusted original genesis and accepted publication journal, including each verified witness's civilian MotionEvents (Arrive only) and actual closing worker census. Military movement and conquest events are excluded from this input. The existing permanent ledger chooses names; no changes to catalogues, seed policy or allocation. Native learned memory uses the existing owner-scoped accepted visibility at genesis and each accepted close. The lazy cache processes each accepted close once when first read; immutable snapshots can be shared by diagnostic forks, with no authoritative mutation. Forecast-only views with no original genesis cannot disclose names. No per-close naming work imposed on the economic evaluators when the native naming surface is not read.
+
+Native player snapshots now expose learned provincial names on disclosed tiles only. Non-G12 native and recomposed sessions retain previous behavior; no geography or startup default changes. Existing Godot military and worker name presentation unchanged; this increment adds the native scoped data surface, not a new graphical label.
+
+## Validation and limitations
+
+Add actual native G48/G12 fixture for founding names, a revealed but unnamed neighboring province, completed civil arrival, permanence, learned memory and native command replay reconstruction, plus existing recomposed, native capture/growth and naming contracts. The fixture accelerates worker movement only for the test. The new test requires a suitable border crossing in its fixed seed; this has not yet executed. No independent end-to-end G12 military-only arrival into a previously unnamed province has been exercised in this increment; the implementation excludes military events structurally. Native archive still reconstructs naming under current versions and does not have the civilian V2 naming-version commitment; explicit next gate. No standalone save changes, canonical hash changes, new gameplay or AI scope. Exactly twenty matrices. No local compile/test; new head awaits focused CI. Godot/depth/state-hash explicitly skipped because this increment changes derived read data only. No merge.
