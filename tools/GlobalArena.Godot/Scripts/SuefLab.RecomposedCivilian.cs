@@ -365,6 +365,12 @@ public partial class SuefLab
                 _selectedTile=previousSelection;RefreshRecomposedSelection();
                 GD.Print("GA_SUEF_NAMING_G12_PASS scoped=true worker=true province=true");
             }
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_SMOKE")=="1")
+            {
+                if(_map.Regional!=new GoldbergParameters(12,0)||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                    throw new InvalidOperationException("Naming smoke requires unchanged accepted G12 opening.");
+                GetTree().Quit(0);return;
+            }
             var cameraFocus=_navigation.Center(NorthAxis);
             float cameraZoom=_tacticalZoom;
             if(!_playerRelief!.Perspective)throw new InvalidOperationException("Strategic perspective must be the civilian default.");
