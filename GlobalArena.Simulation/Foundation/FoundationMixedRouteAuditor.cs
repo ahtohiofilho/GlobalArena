@@ -150,33 +150,47 @@ public static class FoundationMixedRouteAuditor
     // immutable opening. The search's labels, totals and charges are
     // assertions to check, never the authoritative monetary inputs.
     internal static FoundationMixedRouteAuditResult AuditSuefExact(SuefExactAutonomyOpening opening,
-        string cargoUnitCode,IEnumerable<FoundationExactAutonomyDeliveryEvidence> deliveries)
+        string cargoUnitCode,IEnumerable<FoundationExactAutonomyDeliveryEvidence> deliveries,
+        bool referenceAuditStorage=false)
     {
         ArgumentNullException.ThrowIfNull(opening);ArgumentNullException.ThrowIfNull(deliveries);
         var graph=opening.Graph;
+        // Exclusive scratch owned by this synchronous audit, not by the
+        // opening or the search. No delivery's visited state is retained.
+        var scratch=referenceAuditStorage?null:new ExactAuditScratch();
         var inputs=deliveries.Select(d=>
         {
             if(d is null||d.Route?.Steps is null)throw new ArgumentException("Invalid exact delivery.");
             return new Input(d.DeliveryOrdinal,d.Commodity,d.CargoMicro,d.CargoUnitCode,
-                d.Origin,d.Destination,d.Route.Cost,(known,scales)=>ExactSteps(opening,d,known,scales));
+                d.Origin,d.Destination,d.Route.Cost,(known,scales)=>ExactSteps(opening,d,known,scales,scratch));
         });
         var result=WithInterior(AuditCore(graph.Seller,graph.Locations,graph.Links,cargoUnitCode,
-            inputs,graph.HasRiverBankTitle,exactMoney:true),opening.Interior);
+            inputs,graph.HasRiverBankTitle,exactMoney:true,ownedReadOnlySteps:!referenceAuditStorage),opening.Interior);
         return opening.Shoreline is { } shoreline?
             result with {ShorelineTransits=shoreline.ReadReceipts(result.Deliveries)}:result;
     }
 
+    private sealed class ExactAuditScratch
+    {
+        internal readonly HashSet<FoundationMixedLocation> Land=new();
+        internal readonly HashSet<(FoundationMixedLocation At,FoundationMixedLocation? Arrival)> Water=new();
+    }
+
     private static IReadOnlyList<FoundationMixedDirectedStep> ExactSteps(SuefExactAutonomyOpening opening,
         FoundationExactAutonomyDeliveryEvidence delivery,HashSet<FoundationSpillMixedLink> known,
-        List<FoundationCoastalScaleReceipt> scales)
+        List<FoundationCoastalScaleReceipt> scales,ExactAuditScratch? scratch)
     {
         var at=delivery.Origin;
-        var visitedLand=new HashSet<FoundationMixedLocation>{at};
-        var visitedWater=new HashSet<(FoundationMixedLocation At,FoundationMixedLocation? Arrival)>();
+        var visitedLand=scratch?.Land??new HashSet<FoundationMixedLocation>();
+        var visitedWater=scratch?.Water??new HashSet<(FoundationMixedLocation At,FoundationMixedLocation? Arrival)>();
+        visitedLand.Clear();visitedWater.Clear();visitedLand.Add(at);
         FoundationMixedLocation? previous=null;
         ulong distance=0,capability=0,sea=0;
         FoundationWideMoney total=default;
-        var steps=new List<FoundationMixedDirectedStep>();
+        // At most one directed traversal per chronological witness.
+        // Stationary operations occupy their own separate receipt list.
+        var steps=scratch is null?new List<FoundationMixedDirectedStep>():
+            new List<FoundationMixedDirectedStep>(delivery.Route.Steps.Count);
         foreach(var witness in delivery.Route.Steps)
         {
             if(witness is null||witness.From!=at)throw new InvalidOperationException("Discontinuous exact witness.");
@@ -253,7 +267,8 @@ public static class FoundationMixedRouteAuditor
                     default:throw new InvalidOperationException("Unknown exact resource kind.");
                 }
                 total+=physical+new FoundationWideMoney(step.TariffHalfMicro);
-                steps.Add(step with {PhysicalExact=physical});at=step.To;
+                steps.Add(scratch is not null&&step.PhysicalExact==physical?step:
+                    step with {PhysicalExact=physical});at=step.To;
             }
             if(witness.SeaDistanceScale!=opening.SeaDistanceScale||
                 witness.Additive!=additive||witness.Interior!=interior||witness.SeaDistance!=delta||
@@ -263,7 +278,9 @@ public static class FoundationMixedRouteAuditor
         if(at!=delivery.Destination||at.Kind!=FoundationMixedLocationKind.GroundTile||
             total!=delivery.Route.Cost||capability!=0)
             throw new InvalidOperationException("Exact delivery endpoints or total do not reconcile.");
-        return steps;
+        // Every delivery still owns its own immutable ordered collection.
+        // No reference to the reusable visited sets is exposed.
+        return scratch is null?steps:steps.AsReadOnly();
     }
 
     private static FoundationMixedRouteAuditResult WithInterior(FoundationMixedRouteAuditResult result,SuefInteriorWaterTransit? book)
@@ -452,7 +469,7 @@ public static class FoundationMixedRouteAuditor
     private static FoundationMixedRouteAuditResult AuditCore(CivilizationId seller,
         IReadOnlyList<FoundationMixedLocation> graphLocations, IReadOnlyList<FoundationSpillMixedLink> graphLinks,
         string cargoUnitCode, IEnumerable<Input> deliveries,
-        Func<FoundationMixedDirectedStep,bool>? detachedRiverTitle=null,bool exactMoney=false)
+        Func<FoundationMixedDirectedStep,bool>? detachedRiverTitle=null,bool exactMoney=false,bool ownedReadOnlySteps=false)
     {
         if (string.IsNullOrWhiteSpace(cargoUnitCode) || cargoUnitCode != cargoUnitCode.Trim())
             throw new ArgumentException("A snapshot seller and explicit common cargo unit are required.");
@@ -533,7 +550,8 @@ public static class FoundationMixedRouteAuditor
             delivered = checked(delivered + delivery.Cargo);
             receipts.Add(new(delivery.Ordinal, delivery.Commodity, delivery.Cargo,
                 delivery.Origin, delivery.Destination,
-                steps.Count==0?Array.Empty<FoundationMixedDirectedStep>():Array.AsReadOnly(steps.ToArray()), f, t)
+                steps.Count==0?Array.Empty<FoundationMixedDirectedStep>():
+                    ownedReadOnlySteps?steps:Array.AsReadOnly(steps.ToArray()), f, t)
                 { CoastalScales=scales.Count==0?Array.Empty<FoundationCoastalScaleReceipt>():Array.AsReadOnly(scales.ToArray()) });
         }
         var orderedLoads = loads.OrderBy(p => p.Key.From.Kind).ThenBy(p => p.Key.From.Ordinal)
