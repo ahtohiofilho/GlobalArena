@@ -723,11 +723,8 @@ public static class FoundationRiverShadowMarket
         var lockedCaps = new Dictionary<(PhysicalTacticalTileId, CommodityId), ulong>();
         if (localRemaining is not null && localRemaining.Keys.Any(k => !delivered.ContainsKey(k)))
             throw new InvalidOperationException("Bounded mixed market requires positive local demand at each supply site.");
-        foreach (var lot in market.SupplyLots)
+        List<Buyer> BuildBuyers(FoundationPhysicalSupplyLot lot)
         {
-            using var lotMeasurement = FoundationTurnProfiler.Measure("market_lot_total");
-            if (localRemaining is not null) localRemaining[(lot.Tile,lot.Commodity)] -= lot.CapacityMicroPerTurn;
-            pooled?.Release(lot);
             var buyers = new List<Buyer>();
             ulong cargoPerGood = cargo.CargoMicro(lot.Commodity, Micro);
             ulong quantum = Micro / FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
@@ -822,9 +819,42 @@ public static class FoundationRiverShadowMarket
                     route,new BigInteger(FoundationPhysicalUniversalMarketPricing.UnitQuoteMicroPerWholeCommodityUnit)*Micro*2,
                     cost,delivered[(d.Tile,d.Commodity)],quantum,additional));
             }
+            return buyers;
+        }
+        // Preserve the default lot order. Only the explicitly enabled
+        // detached joint experiment brings compatible source keys together.
+        var batches=provinceDiagnostic?.JointSources==true
+            ?market.SupplyLots.GroupBy(l=>(pooled!.Component(l.Tile),l.Owner,l.Occupation,l.Commodity))
+                .Select(g=>g.ToArray())
+            :market.SupplyLots.Select(l=>new[]{l});
+        foreach(var batch in batches)
+        {
+            List<Buyer>[]? prepared=null;
+            FoundationProvincePriceDiagnostic.Quota[][]? jointPlan=null;
+            if(batch.Length>1)
+            {
+                prepared=batch.Select(BuildBuyers).ToArray();
+                jointPlan=pooled!.TryJoint(batch,
+                    prepared.Select(b=>(IReadOnlyList<FoundationPhysicalMarginalMarketDistributor.IMarginalBuyer>)b).ToArray(),
+                    taxes[batch[0].Owner]);
+            }
+            for(int index=0;index<batch.Length;index++)
+            {
+            var lot=batch[index];
+            using var lotMeasurement = FoundationTurnProfiler.Measure("market_lot_total");
+            if (localRemaining is not null) localRemaining[(lot.Tile,lot.Commodity)] -= lot.CapacityMicroPerTurn;
+            if(jointPlan is null)pooled?.Release(lot);
+            // Earlier source members may have changed physical delivery
+            // counts. Refresh local marginal quantities before each split.
+            var buyers=prepared is null?BuildBuyers(lot):prepared[index].Select(b=>
+                b with {PreviousGoodsMicro=delivered[(b.Demand.Tile,b.Demand.Commodity)]}).ToList();
+            ulong cargoPerGood=cargo.CargoMicro(lot.Commodity,Micro);
+            ulong quantum=Micro/FoundationPhysicalMarginalMarketDistributor.Gcd(Micro,cargoPerGood);
             ulong[] quanta;
             using (FoundationTurnProfiler.Measure("market_lot_distribute"))
-                quanta = pooled is not null
+                quanta = jointPlan is not null
+                    ?pooled!.DistributeJoint(buyers,lot,jointPlan[index])
+                    :pooled is not null
                     ?pooled.Distribute(buyers,lot,taxes[lot.Owner])
                     :provinceDiagnostic is null
                     ?FoundationPhysicalMarginalMarketDistributor.DistributeOneLot(buyers,lot.CapacityMicroPerTurn)
@@ -871,6 +901,7 @@ public static class FoundationRiverShadowMarket
                 }
             }
             if (lotSold != lot.CapacityMicroPerTurn) throw new InvalidOperationException("Lot not conserved.");
+        }
         }
         IEnumerable<FoundationMixedDeliveryEvidence> Evidence(CivilizationId seller) =>
             allocations.Where(a => a.Lot.Owner == seller).Select(a =>
