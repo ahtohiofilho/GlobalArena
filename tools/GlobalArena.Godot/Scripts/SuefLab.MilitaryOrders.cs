@@ -101,6 +101,16 @@ public partial class SuefLab
         foreach(var u in _militaryOwnRows)_militaryOwn.AddItem($"{u.Kind} | {MilitaryPositionName(u)}"+
             (u.OwnCommanderName is { } commander?$" | Commander: {commander}":$" | #{u.Unit.Value}")+
             (u.OwnRemainingTravelMicro is { } remaining?$" | travelling ({remaining/1_000_000.0:F2} turns left)":""));
+        if(_militaryVisualSmoke&&_militaryOwnRows.Count>0)
+        {
+            for(int i=0;i<_militaryOwnRows.Count;i++)
+            {
+                string? commander=_militaryOwnRows[i].OwnCommanderName;
+                if(string.IsNullOrWhiteSpace(commander)||!_militaryOwn.GetItemText(i).Contains("Commander: "+commander))
+                    throw new InvalidOperationException("Actual own commander name was not presented.");
+            }
+            GD.Print("GA_SUEF_COMMANDER_PRESENTATION_PASS");
+        }
         int selected=Array.FindIndex(_militaryOwnRows.ToArray(),u=>u.Unit==_militarySelected);
         if(selected>=0)_militaryOwn.Select(selected);
         _militaryContactRows=_map.MilitaryUnits.Where(u=>u.Owner!=_state.Owner&&(u.TilePosition==_militarySite||u.River is { } edge&&_map.Rivers.Any(r=>r.Edge==edge&&tile.Boundary.Contains(r.From)&&tile.Boundary.Contains(r.To)))).ToArray();_militaryContact.Clear();
