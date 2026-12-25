@@ -312,6 +312,7 @@ public partial class SuefLab
         private Vector3 _meshCenter,_meshNorth,_baseCameraPosition;
         internal long MeshBuilds{get;private set;}
         internal long WindowReuses{get;private set;}
+        internal bool WindowReuseEnabled{get;set;}=true;
 
         private LocalView ProjectResident(Vector2 origin,float scale)
         {
@@ -326,7 +327,7 @@ public partial class SuefLab
         {
             // Restrict the optimization to the civilian calibrated mesh
             // with world-space rivers, not legacy screen-facing strokes.
-            if(!_strategicCamera||source.ScopedLakeReview is null||!ReferenceEquals(source,_source)||
+            if(!WindowReuseEnabled||!_strategicCamera||source.ScopedLakeReview is null||!ReferenceEquals(source,_source)||
                 size!=_size||zoom!=_zoom||_frame is null||_residentTiles is null||_residentVertices is null||
                 SubmittedCandidateRiverSegments!=0||FaultRiverLines.Length!=0)return false;
             float tilePixels=Math.Max(2f,_frame.Scale*1.1f/source.Physical.M);
