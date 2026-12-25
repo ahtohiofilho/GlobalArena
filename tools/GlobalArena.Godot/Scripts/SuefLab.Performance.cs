@@ -5,7 +5,7 @@ namespace GlobalArena.Godot;
 
 public partial class SuefLab
 {
-    private enum PerfPhase { FrameGap, Input, Hit, Projection, ProjectionBuild, MapDraw, MapSubmit, Relief, ReliefReuse, ReliefBuild, MeshUpload, ReliefAssets, BatchBuild, ReliefPrepare, ReliefSourceIndex, ReliefScope, ReliefTerrain, ReliefWalls, ReliefRivers, ReliefResident, Count }
+    private enum PerfPhase { FrameGap, Input, Hit, Projection, ProjectionBuild, MapDraw, MapSubmit, Relief, ReliefReuse, ReliefBuild, MeshUpload, ReliefAssets, BatchBuild, ReliefPrepare, ReliefSourceIndex, ReliefScope, ReliefTerrain, ReliefWalls, ReliefRivers, ReliefResident, StrategicSummary, StrategicProjection, Count }
     private readonly PerfProbe _perf=new();
 
     // Main-thread wall-clock spans. Nested spans overlap; do not sum them.
@@ -115,7 +115,7 @@ public partial class SuefLab
         }
     }
 
-    private string PerfMode()=> $"{(_geographyReview?"full":"normal")}/{(_atlas?"strategic":ReliefActive?(_playerRelief?.Perspective==true?"perspective":"orthographic"):"flat")}/z{(_atlas?_atlasZoom:_tacticalZoom):F2}/turn{_state.Turn}/tiles{DisplayMap.Tiles.Count}";
+    private string PerfMode()=> $"{(_geographyReview?"full":"normal")}/{(_atlas?"strategic":ReliefActive?(_playerRelief?.Perspective==true?"perspective":"orthographic"):"flat")}/z{(_atlas?_atlasZoom:_tacticalZoom):F2}/turn{_state.Turn}/{(IndependentStrategic?$"provinces{DisplayMap.Regions.Count}":$"tiles{DisplayMap.Tiles.Count}")}";
 
     private void TogglePerformanceProbe()
     {

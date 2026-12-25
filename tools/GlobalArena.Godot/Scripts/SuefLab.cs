@@ -1984,6 +1984,8 @@ public partial class SuefLab : Control
     private void ToggleMap()
     {
         _atlas=!_atlas; _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
+        _strategicHover=null;
+        RefreshStrategicControls();
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         // No reanchor or change of selected worker; both modes use the
         // exact same geographical center and meridian.
@@ -2017,6 +2019,8 @@ public partial class SuefLab : Control
     private LocalView Project()
     {
         using var perf=_perf.Measure(PerfPhase.Projection);
+        if(IndependentStrategic)
+            throw new InvalidOperationException("Independent strategic mode must not project fine tiles.");
         var source=DisplayMap;
         var key=(_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),ProjectionScale(),_atlas);
         if(ReferenceEquals(source,_projectedMap)&&key==_projectionKey&&_projectedView is not null)return _projectedView;
@@ -2059,6 +2063,7 @@ public partial class SuefLab : Control
 
     private bool RecenterAt(Vector2 position)
     {
+        if(IndependentStrategic)return RecenterStrategic(position);
         var view=Project();
         if(ReliefActive)
         {
@@ -2170,6 +2175,7 @@ public partial class SuefLab : Control
         using var perf=_perf.Measure(PerfPhase.MapDraw);
         _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         if(_map is null || _state is null || _state.Workers.Count==0) return;
+        if(IndependentStrategic){DrawStrategicMap();return;}
         var view=ReliefActive?ReliefPresentation():Project();
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
         if(ReliefActive && _playerRelief is { } relief)
@@ -2405,7 +2411,7 @@ public partial class SuefLab : Control
 
     private void ResetMapPointer()
     {
-        _dragging=false; _dragMoved=false; _hoverTile=null;
+        _dragging=false; _dragMoved=false; _hoverTile=null;_strategicHover=null;
         RequestMapRedraw();
     }
 
@@ -2438,6 +2444,11 @@ public partial class SuefLab : Control
                     _hoverTile=null; RequestDragRedraw();
                 }
             }
+            else if(IndependentStrategic)
+            {
+                var hit=HitProvince(motion.Position)?.Row.Region.Id;
+                if(hit!=_strategicHover){_strategicHover=hit;_canvas.QueueRedraw();}
+            }
             else
             {
                 var hit=Hit(motion.Position)?.Tile.State.Tile;
@@ -2456,6 +2467,11 @@ public partial class SuefLab : Control
                 // Clear capture before Refresh can re-layout or trigger focus
                 // changes. An unmatched release never selects or pans.
                 _dragging=false; _dragMoved=false;
+                if(IndependentStrategic)
+                {
+                    if(select)SelectStrategicProvince(click.Position);
+                    RequestMapRedraw();_canvas.AcceptEvent();return;
+                }
                 if(select)
                 {
                     var hit=Hit(click.Position);

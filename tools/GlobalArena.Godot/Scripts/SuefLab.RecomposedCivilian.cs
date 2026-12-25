@@ -169,6 +169,7 @@ public partial class SuefLab
         _civilianCancel=ActionButton(context,"Cancel draft (X)",ClearRecomposedDraft);
         _planetReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         panel.AddChild(_planetReadout);
+        ComposeStrategicControls(panel);
         _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
     }
 
@@ -273,6 +274,7 @@ public partial class SuefLab
         _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         _planetReadout.Text=$"Disclosed: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
+        RefreshStrategicControls();
         RefreshRecomposedSelection();RequestMapRedraw();
     }
     private void RefreshRecomposedSelection()
@@ -325,7 +327,8 @@ public partial class SuefLab
             _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
             RefreshRecomposedSelection();
         }
-        RefreshReviewReadout();RequestMapRedraw();
+        _strategicHover=null;_strategicSelected=null;
+        RefreshReviewReadout();RefreshStrategicControls();RequestMapRedraw();
         _status.Text=_geographyReview?
             $"DEVELOPMENT REVIEW — {_initialFounders.Length} original founders (numbered); no orders. F8 restores player view; M, zoom and pan available.":
             "Player view restored. Accepted knowledge and queued orders unchanged.";
@@ -344,7 +347,10 @@ public partial class SuefLab
             case Key.V:ToggleRelief();break;
             case Key.F7:ToggleReliefPerspective();break;
             case Key.B:ToggleReliefVegetation();break;
-            case Key.P:ToggleReliefPalette();break;
+            case Key.P:
+                if(IndependentStrategic)SetStrategicTheme((_strategicTheme+1)%3);
+                else ToggleReliefPalette();
+                break;
             case Key.Q:RotateView(15f);break;
             case Key.R:RotateView(-15f);break;
             case Key.N:SetViewBearing(0f);break;
@@ -399,10 +405,12 @@ public partial class SuefLab
                 {
                     var tile=DisplayMap.Tiles.Single(t=>t.State.Tile==founder.Tile);
                     _navigation.SetCenter(V(tile.Center),NorthAxis);
-                    if(!Project().Tiles.Any(t=>t.Tile.State.Tile==founder.Tile))
+                    if(!StrategicSource().Founders.TryGetValue(founder.Tile,out var position)||
+                        !TryStrategicPoint(position,out _))
                         throw new InvalidOperationException("Founder not projectable.");
                 }
                 _navigation.SetCenter(center,NorthAxis);
+                VerifyIndependentStrategic();
                 // Real G96 conserved-lakes tactical scene, not a synthetic
                 // geometry benchmark. Force two rebuilds of the same source.
                 ToggleMap();
@@ -411,6 +419,8 @@ public partial class SuefLab
                 _playerRelief!.VerifyIndexedRebuild(ReliefPresentation);
                 ToggleMap();
                 ToggleRecomposedReview();
+                VerifyIndependentStrategic();
+                GD.Print("GA_SUEF_STRATEGIC01_PASS g12=true fine_projection=false themes=true fog=true founders=true authority=true");
                 if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                     throw new InvalidOperationException("Founder review altered accepted opening.");
                 GD.Print($"GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count={requested} actual=true unchanged=true");
