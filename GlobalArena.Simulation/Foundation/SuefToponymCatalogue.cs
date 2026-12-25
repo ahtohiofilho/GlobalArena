@@ -75,7 +75,7 @@ internal sealed class SuefToponymLexicon
 
 internal static class SuefToponymCatalogue
 {
-    internal const uint Version=8U;
+    internal const uint Version=9U;
     private static string[] Split(string s)=>s.Split('|');
     private static SuefToponymPattern Compound(string leading,string trailing)
         =>new(SuefToponymJoin.Compound,Split(leading),Split(trailing));
@@ -183,15 +183,25 @@ internal static class SuefToponymCatalogue
         Phrase("Núi|Đồi|Đèo|Dốc|Thung|Rừng|Vườn|Ruộng|Đồng|Bãi|Cồn|Gò|Sông|Suối|Hồ|Ao|Đầm|Giếng|Thác|Biển|Vịnh|Đảo|Bến|Cầu|Đường|Cổng|Tháp|Thành|Làng|Xóm|Phố|Chợ|Đình|Chùa|Miếu|Đền|Điện|Cung|Lầu|Nhà|Tre|Trúc|Thông|Mai|Sen|Lan|Hạc|Én|Sáo|Trăng","An|Bạch|Bình|Cẩm|Cao|Cát|Châu|Chiêu|Dạ|Diệu|Đông|Đức|Hạ|Hải|Hạnh|Hiền|Hiển|Hoa|Hoàng|Hồng|Huy|Hưng|Khánh|Kim|Lam|Linh|Long|Lộc|Minh|Nam|Ngọc|Nhật|Ninh|Phúc|Phú|Quang|Quý|Sơn|Tân|Thanh|Thái|Thiên|Thịnh|Thu|Thụy|Tiên|Tĩnh|Trường|Vân|Vĩnh")
     },"Vietnamese noun heads with postposed evocative nominal or descriptive elements, including conventional Sino-Vietnamese morphemes; preserve Vietnamese diacritics. No terrain input.");
 
+    private static readonly SuefToponymLexicon Punjabi=new(SuefLinguisticMatrix.Punjabi,new[]
+    {
+        Phrase("Anmol|Azaad|Abaad|Adbhut|Amar|Asmani|Badami|Barfani|Bemisaal|Buland|Chamakdaar|Dilkash|Durlabh|Gambhir|Garam|Gulabi|Gulzar|Haseen|Jamuni|Kashni|Khaas|Khush|Khushhaal|Komal|Laal|Madhur|Mahan|Makhmali|Mashhoor|Naram|Nayab|Nirmal|Pahari|Paak|Pavittar|Puratan|Rangeen|Reshmi|Roshan|Sakht|Samundari|Shaant|Shandaar|Sundar|Udaas|Vishaal|Zordaar|Firozi|Kudrati|Itihaasik","Pind|Shehar|Qila|Kot|Dera|Haveli|Darwaza|Burj|Pul|Rasta|Vehra|Chubara|Khooh|Baoli|Talab|Sarovar|Dariya|Nadi|Nala|Chashma|Jharna|Pahaar|Tibba|Choti|Maidan|Jangal|Baagh|Khet|Rukh|Pippal|Bohar|Tahli|Nim|Kikar|Amb|Ber|Gulab|Kamal|Chambeli|Mor|Koyal|Baaz|Kabootar|Hiran|Chann|Tara|Suraj|Badal|Savera|Lehar")
+    },"Independent Punjabi invariant descriptive modifiers and noun heads, including ordinary shared regional vocabulary; editorial Latin readings without gender-changing adjectives, no terrain input.");
+
+    private static readonly SuefToponymLexicon Bengali=new(SuefLinguisticMatrix.Bengali,new[]
+    {
+        Phrase("Shonar|Rupali|Neel|Shobuj|Lal|Shada|Kalo|Golapi|Beguni|Holud|Komola|Dhushor|Ujjwal|Nirmol|Shanto|Nirob|Shundor|Modhur|Komol|Bishal|Khudro|Prachin|Notun|Chiroton|Ochin|Durer|Shishirbheja|Roudrojjwal|Meghla|Kuashachchhanno|Brishtibheja|Chhayamoy|Phulbhora|Shyamal|Shital|Ushno|Molin|Mrinmoy|Pathure|Balumoy|Sphatik|Muktomoy|Chondoner|Anondomoy|Mongolmoy|Shubho|Pobitro|Oporup|Mohoniyo|Surobhito","Gram|Nogor|Para|Palli|Bazar|Ghat|Setu|Duar|Minar|Mondir|Prasad|Kuthi|Dighi|Pukur|Jhil|Nodi|Khal|Bil|Char|Dip|Sagor|Pahar|Tila|Upotyoka|Math|Bon|Jongol|Bagan|Bithi|Udyan|Bansh|Bot|Ashwattha|Shimul|Palash|Kodom|Krishnochura|Bokul|Jui|Shapla|Padma|Doyel|Shalik|Kokil|Bok|Horin|Chand|Tara|Megh|Batash")
+    },"Independent Bengali preposed descriptive modifiers and noun heads, with readable editorial Latin spellings and no gender inflection or terrain input.");
+
     internal static IReadOnlyList<SuefLinguisticMatrix> CompletedMatrices {get;}=
         Array.AsReadOnly(new[]{SuefLinguisticMatrix.English,SuefLinguisticMatrix.Chinese,SuefLinguisticMatrix.Spanish,
             SuefLinguisticMatrix.German,SuefLinguisticMatrix.Arabic,SuefLinguisticMatrix.Japanese,SuefLinguisticMatrix.Russian,
             SuefLinguisticMatrix.MalayIndonesian,SuefLinguisticMatrix.Portuguese,SuefLinguisticMatrix.French,SuefLinguisticMatrix.Turkish,SuefLinguisticMatrix.Italian,
             SuefLinguisticMatrix.Korean,SuefLinguisticMatrix.Dutch,SuefLinguisticMatrix.Polish,SuefLinguisticMatrix.Thai,
-            SuefLinguisticMatrix.Persian,SuefLinguisticMatrix.Vietnamese});
+            SuefLinguisticMatrix.Persian,SuefLinguisticMatrix.Vietnamese,SuefLinguisticMatrix.Punjabi,SuefLinguisticMatrix.Bengali});
 
-    // Incomplete matrices are explicit. Never substitute English names
-    // or use a personal name as a fallback province toponym.
+    // All twenty canonical matrices are now represented. Unknown identities
+    // remain explicit; never substitute English or personal-name fallback.
     internal static bool TryGet(SuefLinguisticMatrix matrix,out SuefToponymLexicon? lexicon)
     {
         lexicon=matrix switch
@@ -214,6 +224,8 @@ internal static class SuefToponymCatalogue
             SuefLinguisticMatrix.MalayIndonesian=>MalayIndonesian,
             SuefLinguisticMatrix.Thai=>Thai,
             SuefLinguisticMatrix.Vietnamese=>Vietnamese,
+            SuefLinguisticMatrix.Punjabi=>Punjabi,
+            SuefLinguisticMatrix.Bengali=>Bengali,
             _=>null
         };
         return lexicon is not null;
