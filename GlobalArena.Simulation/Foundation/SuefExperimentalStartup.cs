@@ -45,9 +45,24 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     // visual activation or military authority follows from this profile.
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
-        SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false)
+        SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
+        SuefFounderOpeningStyle? founderStyle=null)
     {
         ArgumentNullException.ThrowIfNull(automation);
+        var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle);
+        var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
+            Rules.Time,provider,Rules.Settlement,cycle);
+        return new(opening,Human,automation);
+    }
+
+    // Shared trusted genesis preparation for the opening and command replay.
+    // A null style preserves the historic unweighted neutral opening exactly.
+    internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
+        PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
+        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null)
+    {
+        var profile=founderStyle is { } style?SuefFounderOpeningCatalogue.Profile(style,World.Seed):null;
         if(conservedLakes&&!calibratedShoreline)throw new ArgumentException("Conserved lakes require the existing calibrated shoreline profile.");
         if(!Rules.Time.PhysicalGroundEffort||!Rules.SettleExperimentalMaintenance||
             Rules.InventoryDemand is null||Rules.CapitalLossPolicy is null||resistanceReferenceRaw<=0L)
@@ -59,14 +74,23 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         if(conservedLakes)world=world.PrepareConservedLakes();
         var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
             allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes);
-        var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro);
-        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro,profile);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null);
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
         var cycle=calibratedShoreline?Rules.Cycle with
             {ExactCivilianMarket=true,ExperimentalShorelineMarket=true}:Rules.Cycle;
-        var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
-            Rules.Time,provider,Rules.Settlement,cycle);
-        return new(opening,Human,automation);
+        return (source,provider,cycle);
+    }
+
+    // Existing exact archive verifies the regenerated opening and each close.
+    // This is not a standalone save of the recipe or AI scheduling state.
+    internal SuefRecomposedFirstPublication RestoreRecomposedCivilian(Stream archive,
+        SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
+        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null)
+    {
+        var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle);
+        return SuefExactCivilianReplayArchive.Read(archive,source,Rules.Time,provider,Rules.Settlement,cycle);
     }
 
     internal SuefAcceptedGame RestoreAccepted(Stream source)=>SuefNewGame.RestoreAccepted(source,World,Rules,Roster,Human);
