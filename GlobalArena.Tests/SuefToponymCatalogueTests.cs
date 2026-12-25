@@ -18,8 +18,9 @@ public sealed class SuefToponymCatalogueTests
             Assert.Equal(matrix,lexicon!.Matrix);
             Assert.False(string.IsNullOrWhiteSpace(lexicon.EditorialNote));
             var names=Names(lexicon).ToArray();
-            Assert.Equal(matrix==SuefLinguisticMatrix.English?100:85,names.Length);
+            Assert.Equal(matrix==SuefLinguisticMatrix.English?2800:2500,names.Length);
             Assert.Equal(names.Length,names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.True(names.Length>=1442);
             Assert.All(names,n=>{
                 Assert.True(n.IsNormalized(NormalizationForm.FormC));
                 Assert.Equal(n.Trim(),n);
@@ -37,29 +38,35 @@ public sealed class SuefToponymCatalogueTests
         Assert.True(SuefToponymCatalogue.TryGet(SuefLinguisticMatrix.Portuguese,out var portuguese));
         var en=Names(english!).ToHashSet(StringComparer.Ordinal);
         var pt=Names(portuguese!).ToHashSet(StringComparer.Ordinal);
-        foreach(var name in new[]{"Oakwood","Millford","Stonebridge","Westhaven","Greenhill","Silverlake"})
+        foreach(var name in new[]{"Amber Anchor","Sleeping Chapel","Scarlet Heron","Fallen Crown",
+            "Moonwick","Aldercombe","Starreach"})
             Assert.Contains(name,en);
-        foreach(var name in new[]{"Vila Nova","Vila das Flores","Santa Vitória","São João",
-            "Monte Alto","Serra Alta","Vale do Cedro","Rio Claro","Porto Seguro","Lagoa Nova"})
+        foreach(var name in new[]{"Farol Antigo","Granito Celeste","Sino Régio","Cervo Encantado",
+            "Bruma Radiante","Memória Fecunda","Âncora Vasta","Cotovia Pacífica"})
             Assert.Contains(name,pt);
-        Assert.DoesNotContain("Monte Alta",pt);
-        Assert.DoesNotContain("Vila Novo",pt);
-        Assert.DoesNotContain("São Maria",pt);
-        Assert.DoesNotContain("Oak wood",en);
-        Assert.Contains(english!.Patterns,p=>p.Hint==SuefToponymHint.Waterfront);
-        Assert.Contains(portuguese!.Patterns,p=>p.Hint==SuefToponymHint.River);
+        Assert.DoesNotContain("Farol Antiga",pt);
+        Assert.DoesNotContain("Bruma Antigo",pt);
+        Assert.DoesNotContain("Cotovia Régio",pt);
+        Assert.DoesNotContain("Moon wick",en);
+        Assert.Equal(new[]{SuefToponymJoin.Space,SuefToponymJoin.Compound},
+            english!.Patterns.Select(p=>p.Join).ToArray());
+        Assert.All(portuguese!.Patterns,p=>Assert.Equal(SuefToponymJoin.Space,p.Join));
+        Assert.Equal(new[]{(50,50),(20,15)},
+            english.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
+        Assert.Equal(new[]{(25,50),(25,50)},
+            portuguese.Patterns.Select(p=>(p.Leading.Count,p.Trailing.Count)).ToArray());
     }
 
     [Fact]
     public void InvalidOrDuplicatedPatternsAreRejectedAndPoolsAreImmutable()
     {
-        var pattern=new SuefToponymPattern(SuefToponymHint.General,SuefToponymJoin.Compound,
+        var pattern=new SuefToponymPattern(SuefToponymJoin.Compound,
             new[]{"Oak"},new[]{"wood"});
         Assert.Throws<ArgumentOutOfRangeException>(()=>pattern.Compose(-1,0));
         Assert.Throws<ArgumentOutOfRangeException>(()=>pattern.Compose(0,1));
         Assert.Throws<NotSupportedException>(()=>((IList<string>)pattern.Leading)[0]="Ash");
         SuefToponymPattern Build(string[] leading,string[] trailing)=>new(
-            SuefToponymHint.General,SuefToponymJoin.Compound,leading,trailing);
+            SuefToponymJoin.Compound,leading,trailing);
         Assert.Throws<ArgumentException>(()=>Build(Array.Empty<string>(),new[]{"wood"}));
         Assert.Throws<ArgumentException>(()=>Build(new[]{"Oak","oak"},new[]{"wood"}));
         Assert.Throws<ArgumentException>(()=>Build(new[]{" Oak"},new[]{"wood"}));
