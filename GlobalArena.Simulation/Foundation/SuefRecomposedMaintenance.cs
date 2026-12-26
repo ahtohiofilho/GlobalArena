@@ -58,6 +58,6 @@ internal static class SuefRecomposedMaintenance
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?
                 ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,growth?.GetValueOrDefault(p.Key)??BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
         return new(maintenance.SourceCycle,Array.AsReadOnly(SuefSustainabilityPressure.ReadMaterials(
-            maintenance.Buckets.SelectMany(b=>b.Shares))),Array.AsReadOnly(finances));
+            maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares))),Array.AsReadOnly(finances));
     }
 }

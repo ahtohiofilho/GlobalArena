@@ -256,7 +256,7 @@ internal sealed class SuefPhysicalCalendar
             fundingProvider?.InventoryDemand is { } inventory
             ? SuefInstalledDemand.Project(beginning,fundingProvider,inventory):null;
         var installed=installedReading?.Demand??Array.Empty<FoundationPhysicalPresenceDemand>();
-        var industrialReading=fundingProvider?.IndustrialMaintenance?.Project(beginning.Treasury);
+        var industrialReading=(recomposed?.IndustrialMaintenance??fundingProvider?.IndustrialMaintenance)?.Project(beginning.Treasury);
         installed=SuefIndustrialMaintenancePolicy.MergeCargo(installed,industrialReading);
         var militaryDemand=fundingProvider?.MilitaryUnits?.Project(beginning)??Array.Empty<SuefMilitaryUnitDemand>();
         var steps=commands.ToArray();

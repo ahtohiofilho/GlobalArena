@@ -22,8 +22,11 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefElectricalPolicy? ElectricalConstruction {get;}
     internal bool ElectricalOperation {get;}
     internal ulong? IndustrialConstructionRate {get;}
+    internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance {get;}
+    internal SuefIndustrialEffectsPolicy? IndustrialEffects {get;}
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
-        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null)
+        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
+        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null)
     {
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
@@ -44,6 +47,12 @@ internal sealed class SuefRecomposedCalendarProvider
         if(industrialConstructionRate is { } rate&&(rate==0UL||!electricalOperation))
             throw new ArgumentException("Industrial construction requires positive work rate and enabled electrical operation.");
         IndustrialConstructionRate=industrialConstructionRate;
+        if((industrialMaintenance is null)!=(industrialEffects is null)||
+            (industrialMaintenance is not null&&(industrialConstructionRate is null||!SettleMaintenance||
+                industrialMaintenance.Coefficients.Any(c=>!SuefIndustrialFamilies.IsMilitary(c.Family))||
+                !SuefIndustrialFamilies.Military.All(industrialMaintenance.Supports)||industrialEffects!.Benefits.Count!=0)))
+            throw new ArgumentException("Require explicit military-only maintenance baskets and maintenance-only loss policy together.");
+        IndustrialMaintenance=industrialMaintenance;IndustrialEffects=industrialEffects;
         using(SuefPreparationProfiler.Measure("calendar.ground"))
         _ground=consumers.CreateGroundCoast();
         _constructionRate=consumers.LogisticsPolicy.ConstructionMoneyMicroPerWholeWork;
