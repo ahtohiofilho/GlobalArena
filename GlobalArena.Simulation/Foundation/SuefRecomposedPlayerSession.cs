@@ -49,6 +49,26 @@ internal sealed class SuefRecomposedPlayerSession
     internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerElectricalSite(Owner,worker);
 
+    internal IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
+        =>_host.Current.ReadPlayerElectricalChoices(Owner,worker);
+
+    internal void ValidateElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
+        SuefPlayerElectricalChoice choice,ulong money)
+    {
+        var current=_host.Current;
+        if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
+        _=current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
+    }
+
+    internal SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
+        SuefPlayerElectricalChoice choice,ulong money)
+    {
+        var current=_host.Current;
+        if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
+        var batch=current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
+        return Submit(expectedOpening,Array.Empty<SuefFounderStep>(),electricalFunding:batch.Funding,electricalWork:batch.Work);
+    }
+
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
 

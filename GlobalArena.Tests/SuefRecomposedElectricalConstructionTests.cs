@@ -14,7 +14,7 @@ public sealed class SuefRecomposedElectricalConstructionTests
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
-        var donor=SuefNewGame.PrepareMorphologyAudit(config.World,SuefPlanetMorphologyLab.Model.CurrentParent);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},SuefPlanetMorphologyLab.Model.CurrentParent);
         var world=SuefPreparedFaultWorld.Prepare(donor,true);
         var rules=config.Rules;
         var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
@@ -46,6 +46,28 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Assert.True(world.NaturalEnergy.At(node).SolarMicro>0);
         Assert.True(first.State.Treasury.Get(config.Human).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(2UL));
         Assert.Empty(first.State.Treasury.SuefElectricalProjects);
+        Assert.NotNull(first.ProvincePresence);
+        var initialView=player.Read();
+        Assert.Empty(player.ElectricalChoices(foreign.Id));
+        var choices=player.ElectricalChoices(worker.Id);
+        var solar=Assert.Single(choices,c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
+        Assert.Contains(choices,c=>c.NewFunding&&c.Node is null&&c.Edge==edge);
+        Assert.Throws<ArgumentException>(()=>player.ValidateElectricalConstruction(first.Hash,foreign.Id,solar,1UL));
+        Assert.Throws<ArgumentException>(()=>player.ValidateElectricalConstruction(first.Hash,worker.Id,solar,0UL));
+        Assert.Throws<ArgumentException>(()=>player.ValidateElectricalConstruction(first.Hash,worker.Id,solar with {Node=target},1UL));
+        player.ValidateElectricalConstruction(first.Hash,worker.Id,solar,1UL);
+        Assert.Same(initialView,player.Read());
+        Assert.Same(first,host.Current);
+        if(operation)
+        {
+            var report=Assert.IsType<SuefPlayerElectricalReport>(initialView.Snapshot.ElectricalReport);
+            Assert.Equal(first.State.Revision,report.SourceCycle);
+            Assert.Equal(BigInteger.Zero,report.Totals.Energy.Available);
+            Assert.Equal(new BigInteger(1000),report.Totals.Energy.Unmet);
+            Assert.Equal(node,Assert.Single(report.Nodes).Node);
+            Assert.Equal(first.ProvincePresence!.ProvinceOf(node),Assert.Single(report.Provinces).Province);
+        }
+        else Assert.Null(initialView.Snapshot.ElectricalReport);
         if(operation)
         {
             var initial=Assert.IsType<SuefElectricalTurn>(first.Close.Electrical);
@@ -93,7 +115,12 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Assert.Equal(500_000U,slices[1].DurationMicro);
         Assert.Equal(PhysicalWorkerActivity.Producing,slices[1].Activity);
         Assert.Throws<InvalidOperationException>(()=>player.Submit(first.Hash,none,electricalWork:work));
-        var finished=player.Submit(built.Hash,none,electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,null,edge)});
+        var pendingLine=Assert.Single(player.ElectricalChoices(worker.Id),c=>!c.NewFunding&&c.Node is null&&c.Edge==edge);
+        Assert.Throws<InvalidOperationException>(()=>player.ValidateElectricalConstruction(first.Hash,worker.Id,pendingLine,0UL));
+        Assert.Throws<ArgumentException>(()=>player.ValidateElectricalConstruction(built.Hash,worker.Id,pendingLine,1UL));
+        player.ValidateElectricalConstruction(built.Hash,worker.Id,pendingLine,0UL);
+        var finished=player.SubmitElectricalConstruction(built.Hash,worker.Id,pendingLine,0UL);
+        Assert.DoesNotContain(player.ElectricalChoices(worker.Id),c=>c.Node is null&&c.Edge==edge);
         Assert.All(host.Current.State.Treasury.SuefElectricalProjects,p=>Assert.True(p.Activated));
         Assert.Equal(built.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled,
             host.Current.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled);
@@ -105,6 +132,9 @@ public sealed class SuefRecomposedElectricalConstructionTests
             Assert.Empty(lineCommissioning.Close.Balance.Lines);
             ulong capacity=1000UL*(ulong)world.NaturalEnergy.At(node).SolarMicro/1_000_000UL;
             Assert.Equal(capacity,Assert.Single(lineCommissioning.Close.Balance.Supply).Supply.AvailableMicro);
+            var report=Assert.IsType<SuefPlayerElectricalReport>(finished.Snapshot.ElectricalReport);
+            Assert.Empty(report.Lines); // completed now, not operational until next turn
+            Assert.Equal(new BigInteger(capacity),report.Totals.Energy.Available);
             Assert.Equal(500UL,Assert.Single(lineCommissioning.Close.Receipts,
                 row=>row.Demand.Demand.Site.Owner==config.Human).Demand.Demand.RequestedMicro);
         }
@@ -140,6 +170,32 @@ public sealed class SuefRecomposedElectricalConstructionTests
                 Assert.Equal(next.State.Treasury.Get(f.Owner).CashScaled+moved.Close.Credits[f.Owner]-materialBurden-f.BurdenScaled,
                     moved.State.Treasury.Get(f.Owner).CashScaled);
             }
+            var report=Assert.IsType<SuefPlayerElectricalReport>(moved.ReadPlayer(config.Human).Snapshot.ElectricalReport);
+            Assert.Equal(moved.State.Revision,report.SourceCycle);
+            Assert.Equal(grid.Balance.InjectedMicro,report.Totals.Energy.Injected);
+            Assert.Equal(grid.Balance.DeliveredMicro,report.Totals.Energy.Received);
+            Assert.Equal(grid.Balance.LossMicro,report.Totals.Energy.OwnPlantLoss);
+            Assert.Equal(receipt.Maintenance.BurdenScaled,report.Totals.PurchaseBurdenScaled);
+            Assert.Equal(grid.Finances.Single(f=>f.Owner==config.Human).CreditScaled,report.Totals.RevenueScaled);
+            Assert.Equal(2,report.Nodes.Count);
+            Assert.Equal(new BigInteger(0),Assert.Single(report.Nodes,n=>n.Node==node).Totals.Energy.Demand);
+            Assert.Equal(new BigInteger(0),Assert.Single(report.Nodes,n=>n.Node==target).Totals.Energy.Available);
+            Assert.Equal(report.Totals.Energy.Received,report.Provinces.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Totals.Energy.Received));
+            Assert.Equal(report.Totals.Energy.Available,report.Provinces.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Totals.Energy.Available));
+            Assert.Equal(report.Totals.RevenueScaled,report.Provinces.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Totals.RevenueScaled));
+            Assert.Equal(edge,Assert.Single(report.Lines).Edge);
+            Assert.Equal(grid.Balance.Lines[0].UsedMicro,report.Lines[0].UsedMicro);
+            var foreignReport=Assert.IsType<SuefPlayerElectricalReport>(moved.ReadPlayer(foreign.Owner).Snapshot.ElectricalReport);
+            Assert.Empty(foreignReport.Lines);
+            Assert.Equal(BigInteger.Zero,foreignReport.Totals.Energy.Available);
+            Assert.Equal(BigInteger.Zero,foreignReport.Totals.RevenueScaled);
+            Assert.All(foreignReport.Nodes,n=>Assert.Equal(foreign.TacticalTileId!.Value,n.Node));
+            var redacted=SuefPlayerElectricalReport.Project(grid,config.Human,moved.State.Revision,
+                new HashSet<PhysicalTacticalTileId>{target},moved.ProvincePresence!.ProvinceOf);
+            Assert.Equal(report.Totals,redacted.Totals);
+            Assert.Equal(target,Assert.Single(redacted.Nodes).Node);
+            Assert.Equal(BigInteger.Zero,Assert.Single(redacted.Provinces).Totals.Energy.Available);
+            Console.WriteLine($"GA_ENERGY13 nodes={report.Nodes.Count} provinces={report.Provinces.Count} lines={report.Lines.Count} owner_scope=true");
             Console.WriteLine($"GA_ENERGY12 injected={grid.Balance.InjectedMicro} delivered={grid.Balance.DeliveredMicro} loss={grid.Balance.LossMicro} exact_finance=true");
             next=moved;
         }
@@ -148,6 +204,15 @@ public sealed class SuefRecomposedElectricalConstructionTests
         stream.Position=0;
         var restored=SuefExactCivilianReplayArchive.Read(stream,genesis,clock,provider,rules.Settlement,cycle);
         Assert.Equal(next.Hash,restored.Hash);
+        if(operation)
+        {
+            var expected=next.ReadPlayer(config.Human).Snapshot.ElectricalReport!;
+            var actual=restored.ReadPlayer(config.Human).Snapshot.ElectricalReport!;
+            Assert.Equal(expected.Totals,actual.Totals);
+            Assert.Equal(expected.Nodes.ToArray(),actual.Nodes.ToArray());
+            Assert.Equal(expected.Provinces.ToArray(),actual.Provinces.ToArray());
+            Assert.Equal(expected.Lines.ToArray(),actual.Lines.ToArray());
+        }
         Assert.Equal(next.State.Treasury.SuefElectricalProjects.ToArray(),restored.State.Treasury.SuefElectricalProjects.ToArray());
         Assert.Equal(0UL,genesis.Current.Revision);
         stream.Position=0;
