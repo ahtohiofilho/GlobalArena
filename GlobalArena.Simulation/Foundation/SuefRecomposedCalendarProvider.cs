@@ -19,9 +19,14 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefPurchasedGrowthPricePolicy? PurchasedGrowth {get;}
     internal uint MarketEventThresholdBasisPoints {get;}
     internal SuefPreparedFaultWorld World=>_world;
-    internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false)
+    internal SuefElectricalPolicy? ElectricalConstruction {get;}
+    internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
+        SuefElectricalPolicy? electricalConstruction=null)
     {
         _world=consumers.World;
+        if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
+            throw new ArgumentException("Recomposed electrical construction requires explicit natural manual references.");
+        ElectricalConstruction=electricalConstruction;
         PurchasedGrowth=enableGrowth?consumers.Growth:null;
         MarketEventThresholdBasisPoints=consumers.MarketEventThresholdBasisPoints;
         if(enableMaintenance)

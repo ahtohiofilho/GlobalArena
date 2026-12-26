@@ -86,14 +86,16 @@ internal sealed class SuefRecomposedPlayerSession
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        ulong purchases=0,SuefTileConversionNomination? conversion=null)
+        ulong purchases=0,SuefTileConversionNomination? conversion=null,
+        IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
     {
         var current=_host.Current;
         if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
         var orders=conversion is null?Array.Empty<SuefLocalOccupationOrder>():
             current.PrepareCollectiveConversion(Owner,conversion);
         _host.Advance(expectedOpening,moves,productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,
-            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},orders);
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},orders,electricalFunding,electricalWork);
         return Read();
     }
 }

@@ -172,7 +172,9 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
+        IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -183,7 +185,8 @@ internal sealed class SuefPhysicalCalendar
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
-            funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders);
+            funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders,
+            electricalPrior:previous?.Close.Physical.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -223,11 +226,14 @@ internal sealed class SuefPhysicalCalendar
                 (beginning.Revision==0UL&&(funding is {Count:>0}||construction is {Count:>0}||
                     productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}))||
                 activityOrders is {Count:>0}||(beginning.Revision==0UL&&occupationOrders is {Count:>0})||reassessActive||
-                electricalFunding is {Count:>0}||electricalWork is {Count:>0}||
+                ((beginning.Revision==0UL||recomposed.ElectricalConstruction is null)&&
+                    (electricalFunding is {Count:>0}||electricalWork is {Count:>0}))||
+                !ReferenceEquals(electricalPrior,recomposedPrevious?.Close.Physical.ElectricalInstallation)||
+                (recomposed.ElectricalConstruction is null&&electricalPrior is not null)||
                 industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
                 militaryPurchases is {Count:>0}||militaryMoves is {Count:>0}||declaredDiplomacy is not null||
                 affectedNodes is not null||marketSignals is not null||nutritionPrior is not null||
-                electricalPrior is not null||priorLogisticsHistory is not null||aquaticSupplyPrevious is not null||
+                priorLogisticsHistory is not null||aquaticSupplyPrevious is not null||
                 aquaticSupplyPolicy is not null)
                 throw new ArgumentException("Recomposed calendar requires a bound civilian opening and its accepted history.");
             recomposed.Primary.Require(beginning,demand);
@@ -368,7 +374,9 @@ internal sealed class SuefPhysicalCalendar
                 activityOrders?.Any(a=>a.Worker==o.Worker)==true || occupationOrders?.Any(a=>a.Worker==o.Worker)==true))
             throw new ArgumentException("Conflicting electrical construction assignments.");
         FoundationElectricalInstallation? electrical=null;
-        if(fundingProvider?.Electrical?.ManualOrders==true)
+        if(recomposed?.ElectricalConstruction is not null)
+            electrical=SuefElectricalConstructionCalendar.ReserveRecomposed(fork,recomposed,electricalPrior,energyFunding);
+        else if(fundingProvider?.Electrical?.ManualOrders==true)
         {
             // Native close always supplies the accepted installation after
             // genesis. Pure primary/growth previews without prior electrical

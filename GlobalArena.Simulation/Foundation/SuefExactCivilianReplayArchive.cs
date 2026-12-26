@@ -13,13 +13,18 @@ internal static class SuefExactCivilianReplayArchive
     private static readonly byte[] Magic=Encoding.ASCII.GetBytes("GASUEFX1");
     internal const uint LegacyFormatVersion=1U;
     internal const uint FormatVersion=2U;
+    internal const uint ElectricalFormatVersion=3U;
     // Same structural row budget as the native economic replay. It is
     // an archive resource guard, not a cap on any economic magnitude.
     private const int MaxRows=1_000_000;
     internal sealed record Batch(IReadOnlyList<SuefFounderStep> Moves,
         IReadOnlyList<SuefProductiveFundingOrder> Funding,IReadOnlyList<FoundationProductiveWorkerAssignment> Work,
         IReadOnlyList<SuefEdgeFundingOrder> Roads,IReadOnlyList<FoundationConstructionWorkerAssignment> RoadWork,
-        IReadOnlyList<SuefGrowthPurchaseOrder> Purchases,IReadOnlyList<SuefLocalOccupationOrder> Occupations);
+        IReadOnlyList<SuefGrowthPurchaseOrder> Purchases,IReadOnlyList<SuefLocalOccupationOrder> Occupations)
+    {
+        internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding {get;init;}=Array.Empty<SuefElectricalFundingOrder>();
+        internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork {get;init;}=Array.Empty<SuefElectricalWorkOrder>();
+    }
     internal sealed record Entry(Entry? Previous,WorldStateHash Before,WorldStateHash After,Batch Orders);
 
     private static void WriteHash(BinaryWriter w,WorldStateHash hash)
@@ -56,7 +61,8 @@ internal static class SuefExactCivilianReplayArchive
             throw new InvalidDataException("Incomplete accepted civilian journal.");
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         var physical=publication.State.WorldBinding!.SuefPhysicalParameters!.Value;
-        w.Write(Magic);w.Write(FormatVersion);w.Write(physical.M);w.Write(physical.N);
+        bool electrical=publication.ElectricalConstructionEnabled;
+        w.Write(Magic);w.Write(electrical?ElectricalFormatVersion:FormatVersion);w.Write(physical.M);w.Write(physical.N);
         WriteHash(w,entries.Peek().Before);
         SuefNamingReplayCommitment.WriteVersions(w);
         w.Write(entries.Count);
@@ -90,6 +96,13 @@ internal static class SuefExactCivilianReplayArchive
             Rows(b.RoadWork,o=>{w.Write(o.Worker.Value);w.Write(o.ProjectId);});
             Rows(b.Purchases,o=>{w.Write(o.Owner.Value);w.Write(o.Quantity);});
             Rows(b.Occupations,o=>{w.Write(o.Owner.Value);w.Write(o.Worker.Value);Tile(o.Node);w.Write((uint)o.Occupation);w.Write(o.Commodity.Value);});
+            if(electrical)
+            {
+                total=Count(checked(total+b.ElectricalFunding.Count+b.ElectricalWork.Count));
+                SuefElectricalOrderEncoding.Write(w,b.ElectricalFunding,b.ElectricalWork);
+            }
+            else if(b.ElectricalFunding.Count!=0||b.ElectricalWork.Count!=0)
+                throw new InvalidDataException("Electrical commands require the electrical replay format.");
             WriteHash(w,entry.After);expected=entry.After;
         }
         w.Write(SuefNamingReplayCommitment.Compute(publication));
@@ -118,13 +131,14 @@ internal static class SuefExactCivilianReplayArchive
             if(!Exact(r,Magic.Length).SequenceEqual(Magic))
                 throw new InvalidDataException("Foreign exact civilian replay magic.");
             uint version=r.ReadUInt32();
-            if((version!=LegacyFormatVersion&&version!=FormatVersion)||
+            if((version!=LegacyFormatVersion&&version!=FormatVersion&&version!=ElectricalFormatVersion)||
+                (version==ElectricalFormatVersion)!=(provider.ElectricalConstruction is not null)||
                 r.ReadInt32()!=physical.M||r.ReadInt32()!=physical.N||
                 ReadHash(r)!=new CanonicalWorldStateHasher().Compute(beginning))
                 throw new InvalidDataException("Foreign exact civilian replay genesis or format.");
             // V1 predates naming commitments: replay with current rules,
             // without claiming historic display-name compatibility.
-            if(version==FormatVersion)SuefNamingReplayCommitment.RequireVersions(r);
+            if(version>=FormatVersion)SuefNamingReplayCommitment.RequireVersions(r);
             int turns=Count(r.ReadInt32()),total=0;
             if(turns==0)throw new InvalidDataException("No accepted civilian publication.");
             T[] Rows<T>(Func<T> read)
@@ -178,18 +192,21 @@ internal static class SuefExactCivilianReplayArchive
                     if(!Enum.IsDefined(role)||item==0U)throw new InvalidDataException("Invalid replay occupation.");
                     return new SuefLocalOccupationOrder(owner,worker,node,role,new CommodityId(item));
                 });
+                var (energyFunding,energyWork)=version==ElectricalFormatVersion?
+                    SuefElectricalOrderEncoding.Read(r,physical,n=>{total=Count(checked(total+Count(n)));}):
+                    (Array.Empty<SuefElectricalFundingOrder>(),Array.Empty<SuefElectricalWorkOrder>());
                 var expected=ReadHash(r);
                 if(accepted is null)
                 {
-                    if(funding.Length+work.Length+roads.Length+roadWork.Length+purchases.Length+occupations.Length!=0)
+                    if(funding.Length+work.Length+roads.Length+roadWork.Length+purchases.Length+occupations.Length+energyFunding.Length+energyWork.Length!=0)
                         throw new InvalidDataException("First publication accepts only movement orders.");
                     accepted=SuefRecomposedFirstPublication.Publish(genesis.Fork(),moves,time,provider,settlement,policy);
                 }
-                else accepted=accepted.Advance(moves,funding,work,roads,roadWork,purchases,occupations);
+                else accepted=accepted.Advance(moves,funding,work,roads,roadWork,purchases,occupations,energyFunding,energyWork);
                 if(accepted.Hash!=expected||accepted.State.Revision!=(ulong)turn+1UL)
                     throw new InvalidDataException("Exact civilian replay diverged from accepted publication.");
             }
-            if(version==FormatVersion&&!Exact(r,SuefNamingReplayCommitment.DigestLength)
+            if(version>=FormatVersion&&!Exact(r,SuefNamingReplayCommitment.DigestLength)
                 .SequenceEqual(SuefNamingReplayCommitment.Compute(accepted!)))
                 throw new InvalidDataException("Exact civilian replay diverged from committed names or knowledge.");
             if(source.ReadByte()!=-1||!ReferenceEquals(genesis.Current,beginning))
