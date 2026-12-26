@@ -94,9 +94,38 @@ internal static class SuefRealizedMaintenance
             new Asset(w.Owner,w.Node,w.Commodity,w.Worker,null,null,null,w.DemandMicro))
             .Concat(installed.Contributions.Where(a=>a.DemandMicro>0UL).Select(a=>
                 new Asset(a.Owner,a.Node,a.Commodity,null,a.Target,a.Edge,a.RiverBank,a.DemandMicro)))
+            .Concat((physical.IndustrialDemand?.Contributions??Array.Empty<SuefIndustrialMaintenancePolicy.Contribution>())
+                .Where(a=>a.DemandMicro>0UL && a.Item!=FoundationElectricityCommodity.Item)
+                .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         return new(verified.Economic.Ordinal,ReadBuckets(contributions,verified.Economic.Result.Accounting.Lines,
-            physical.Market.DemandByCivilization).AsReadOnly());
+            physical.Market.DemandByCivilization).AsReadOnly())
+        {IndustrialElectricityShares=ReadIndustrialElectricity(physical.IndustrialDemand,verified.Electrical).AsReadOnly()};
+    }
+
+    private static List<Share> ReadIndustrialElectricity(SuefIndustrialMaintenancePolicy.Reading? demand,SuefElectricalTurn? grid)
+    {
+        var electricity=new List<Share>();
+        if(demand is {Electricity.Count:>0} industry)
+        {
+            var receiptsBySite=(grid??throw new InvalidOperationException("Missing industrial grid close."))
+                .Close.Receipts.ToDictionary(r=>r.Demand.Demand.Site);
+            foreach(var group in industry.Contributions.Where(a=>a.Item==FoundationElectricityCommodity.Item && a.DemandMicro>0UL)
+                .GroupBy(a=>new FoundationElectricalEndpoint(a.Owner,a.Node)))
+            {
+                if(!receiptsBySite.TryGetValue(group.Key,out var receipt))
+                    throw new InvalidOperationException("Industrial electricity demand missing from grid close.");
+                ulong total=receipt.Maintenance.DemandMicro;
+                if(total==0UL || group.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)>total)
+                    throw new InvalidOperationException("Industrial electricity exceeds verified grid demand.");
+                foreach(var a in group)
+                    electricity.Add(new(new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family),total,
+                        (BigInteger)a.DemandMicro*receipt.Maintenance.MaintainedMicro,
+                        (BigInteger)a.DemandMicro*receipt.Maintenance.UnmetMicro,
+                        a.DemandMicro*receipt.Maintenance.BurdenScaled));
+            }
+        }
+        return electricity;
     }
 
     internal static Reading Read(SuefTimedEconomicClose verified)
@@ -118,26 +147,7 @@ internal static class SuefRealizedMaintenance
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,MilitaryUnit:a.Unit)))
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         var buckets=ReadBuckets(contributions,witness.Lines,witness.Demand);
-        var electricity=new List<Share>();
-        if(physical.IndustrialDemand is { } industry)
-        {
-            var receiptsBySite=(witness.Electrical??throw new InvalidOperationException("Missing industrial grid close."))
-                .Close.Receipts.ToDictionary(r=>r.Demand.Demand.Site);
-            foreach(var group in industry.Contributions.Where(a=>a.Item==FoundationElectricityCommodity.Item && a.DemandMicro>0UL)
-                .GroupBy(a=>new FoundationElectricalEndpoint(a.Owner,a.Node)))
-            {
-                if(!receiptsBySite.TryGetValue(group.Key,out var receipt))
-                    throw new InvalidOperationException("Industrial electricity demand missing from grid close.");
-                ulong total=receipt.Maintenance.DemandMicro;
-                if(total==0UL || group.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)>total)
-                    throw new InvalidOperationException("Industrial electricity exceeds verified grid demand.");
-                foreach(var a in group)
-                    electricity.Add(new(new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family),total,
-                        (BigInteger)a.DemandMicro*receipt.Maintenance.MaintainedMicro,
-                        (BigInteger)a.DemandMicro*receipt.Maintenance.UnmetMicro,
-                        a.DemandMicro*receipt.Maintenance.BurdenScaled));
-            }
-        }
+        var electricity=ReadIndustrialElectricity(physical.IndustrialDemand,witness.Electrical);
         if(physical.MilitaryProcurement.Any(a=>a.Item==FoundationElectricityCommodity.Item))
         {
             var grid=(witness.Electrical??throw new InvalidOperationException("Missing military grid close."))

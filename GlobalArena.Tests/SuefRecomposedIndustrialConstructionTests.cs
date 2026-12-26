@@ -7,8 +7,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefRecomposedIndustrialConstructionTests
 {
-    [Fact]
-    public void FourMilitaryFamiliesUseAcceptedCapitalWorkerTimeAndReplayWithoutUnits()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FourMilitaryFamiliesUseAcceptedCapitalWorkerTimeAndReplayWithoutUnits(bool maintenance)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -19,8 +21,14 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var electrical=new SuefElectricalPolicy(world.Topology.Parameters,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
             new FoundationElectricalLineReference(1UL,1000UL,2UL,950_000U),1000UL,4,128L,true);
+        var basket=new SuefIndustrialMaintenancePolicy(SuefIndustrialFamilies.Military
+            .SelectMany(f=>new[]{new SuefIndustrialMaintenanceCoefficient(f,new CommodityId(1U),1_000_000UL),
+                new SuefIndustrialMaintenanceCoefficient(f,FoundationElectricityCommodity.Item,1_000_000_000UL)}));
+        var effects=new SuefIndustrialEffectsPolicy(Array.Empty<SuefIndustrialBenefit>(),
+            new SuefCapitalDegradationResponse.Inertia(1UL,4UL),maintenanceOnly:true);
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
-            electricalConstruction:electrical,electricalOperation:true,industrialConstructionRate:2UL);
+            electricalConstruction:electrical,electricalOperation:true,industrialConstructionRate:2UL,
+            industrialMaintenance:maintenance?basket:null,industrialEffects:maintenance?effects:null);
         var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
         var original=founders.Workers.Single(w=>w.Owner==config.Human);
         var occupied=founders.Workers.Where(w=>w.Owner!=config.Human).Select(w=>w.TacticalTileId!.Value.FineStrategicCellId).ToHashSet();
@@ -46,6 +54,15 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var none=Array.Empty<SuefFounderStep>();
         var cycle=rules.Cycle with {ExactCivilianMarket=true};
         var first=SuefRecomposedFirstPublication.Publish(genesis,none,rules.Time,provider,rules.Settlement,cycle);
+        if(maintenance)
+        {
+            // Actual solar construction before factories; no injected energy
+            // or fabricated cash. Output remains subject to local geography.
+            first=first.Advance(none,electricalFunding:new[]{new SuefElectricalFundingOrder(config.Human,coast.Tile,null,FoundationGeneratorFamily.Solar,1UL)},
+                electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,1UL,null)});
+            Assert.True(Assert.Single(first.State.Treasury.SuefElectricalProjects).Activated);
+            Assert.Empty(first.Maintenance!.IndustrialElectricityShares);
+        }
         var host=new SuefRecomposedCivilianHost(first,config.Human,new(Array.Empty<SuefRecomposedDiscoveryRequest>(),4));
         var player=new SuefRecomposedPlayerSession(host);
         var foreign=first.State.Workers.Workers.First(w=>w.Owner!=config.Human);
@@ -74,12 +91,31 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             pending.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled-
             first.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled);
         Assert.Throws<InvalidOperationException>(()=>player.Submit(first.Hash,none,industrialWork:new[]{work}));
+        Assert.Empty(pending.Maintenance!.IndustrialElectricityShares);
         for(ulong id=1;id<=4;id++)
-            player.Submit(host.Current.Hash,none,industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,id)});
+        {
+            var opening=host.Current;
+            player.Submit(opening.Hash,none,industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,id)});
+            if(maintenance)VerifyMaintenance(opening,host.Current,basket,effects);
+        }
+        if(maintenance)
+        {
+            var opening=host.Current;
+            player.Submit(opening.Hash,none);
+            VerifyMaintenance(opening,host.Current,basket,effects);
+            var operated=host.Current;
+            var shares=operated.Maintenance!.IndustrialElectricityShares;
+            Assert.Equal(4,shares.Count);
+            Assert.All(shares,q=>Assert.True(q.MaintainedNumerator>0&&q.UnmetNumerator>0));
+            Assert.All(operated.State.Treasury.SuefIndustrialProjects,p=>Assert.True(p.LossResidual>0||p.LostMoneyMicro>0UL));
+            Console.WriteLine($"GA_INDUSTRY07 grid_shares={shares.Count} surviving={player.MilitaryIndustryCapacity().Sum(p=>(long)p.SurvivingMoneyMicro)} exact_finance=true");
+        }
         var built=host.Current;
         Assert.All(built.State.Treasury.SuefIndustrialProjects,p=>Assert.True(p.Activated));
         Assert.Equal(families,player.MilitaryIndustryCapacity().Select(c=>c.Family).ToArray());
-        Assert.Equal(new BigInteger(6),player.MilitaryIndustryCapacity().Aggregate(BigInteger.Zero,(sum,c)=>sum+c.SurvivingMoneyMicro));
+        var surviving=player.MilitaryIndustryCapacity().Aggregate(BigInteger.Zero,(sum,c)=>sum+c.SurvivingMoneyMicro);
+        if(maintenance)Assert.InRange(surviving,BigInteger.One,new BigInteger(6));
+        else Assert.Equal(new BigInteger(6),surviving);
         Assert.Empty(built.ReadPlayer(foreign.Owner).Snapshot.OwnIndustrialProjects);
         Assert.Empty(built.State.Warfare.Units);
         Assert.Equal(pending.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled,
@@ -94,6 +130,48 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var disabled=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:true);
         Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,disabled,rules.Settlement,cycle));
+        if(maintenance)
+        {
+            stream.Position=0;
+            var constructionOnly=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+                electricalConstruction:electrical,electricalOperation:true,industrialConstructionRate:2UL);
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,constructionOnly,rules.Settlement,cycle));
+        }
         Console.WriteLine($"GA_INDUSTRY06 families={families.Length} projects={built.State.Treasury.SuefIndustrialProjects.Count} units={built.State.Warfare.Units.Count} replay=true");
+    }
+
+    private static void VerifyMaintenance(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication closed,
+        SuefIndustrialMaintenancePolicy basket,SuefIndustrialEffectsPolicy effects)
+    {
+        var expected=basket.Project(opening.State.Treasury);
+        var actual=closed.Close.Physical.IndustrialDemand!;
+        Assert.Equal(expected.Contributions.ToArray(),actual.Contributions.ToArray());
+        var reading=closed.Maintenance!;
+        var shares=reading.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.Industry.HasValue)
+            .Concat(reading.IndustrialElectricityShares).ToArray();
+        Assert.Equal(expected.Contributions.Count(c=>c.DemandMicro>0),shares.Length);
+        foreach(var c in expected.Contributions.Where(c=>c.DemandMicro>0))
+        {
+            var share=Assert.Single(shares,s=>s.Asset.Owner==c.Owner&&s.Asset.Node==c.Node&&s.Asset.Industry==c.Family&&s.Asset.Item==c.Item);
+            Assert.Equal(c.DemandMicro,share.Asset.DemandMicro);
+            Assert.Equal((BigInteger)c.DemandMicro*share.Denominator,share.MaintainedNumerator+share.UnmetNumerator);
+        }
+        var grid=closed.Close.Electrical!.Close;
+        foreach(var finance in closed.Sustainability!.Finances)
+        {
+            var cargo=reading.Buckets.Where(b=>b.Owner==finance.Owner).Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled);
+            var electricity=grid.Finances.Single(f=>f.Owner==finance.Owner).BurdenScaled;
+            Assert.Equal(cargo+electricity,finance.BurdenScaled);
+            Assert.Equal(finance.BurdenScaled,closed.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled-
+                opening.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled);
+        }
+        var losses=effects.Close(opening.State,closed.Close.Physical.Ending,closed.Sustainability.Materials);
+        Assert.Equal(losses,closed.State.Treasury.SuefIndustrialProjects.ToArray());
+        foreach(var p in closed.State.Treasury.SuefIndustrialProjects)
+        {
+            var prior=opening.State.Treasury.SuefIndustrialProjects.Single(a=>a.Id==p.Id);
+            if(!prior.Activated){Assert.Equal(0UL,p.LostMoneyMicro);Assert.Equal(BigInteger.Zero,p.LossResidual);}
+            Assert.Equal(prior.FundedMoneyMicro,p.FundedMoneyMicro);
+        }
     }
 }

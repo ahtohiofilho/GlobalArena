@@ -210,7 +210,12 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         if(!CapitalProjects(opening,physical.Beginning.Treasury).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects)||
             !CapitalProjects(ending,physical.Ending.Treasury).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
             throw new InvalidOperationException("Electrical installations must match the actual opening and ending ledgers.");
-        return new(ending,opening.Close(DemandFromCalendar(physical,policy),taxes,policy.MaxRounds,policy.MaxPairChecks,
+        var demand=DemandFromCalendar(physical,policy);
+        if(physical.IndustrialDemand is {Electricity.Count:>0} industry)
+            demand=demand.Concat(industry.Electricity).GroupBy(d=>d.Site)
+                .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
+                .Select(g=>new FoundationElectricalDemand(g.Key,g.Aggregate(0UL,(sum,d)=>checked(sum+d.RequestedMicro)))).ToArray();
+        return new(ending,opening.Close(demand,taxes,policy.MaxRounds,policy.MaxPairChecks,
             availableCapacity:p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy)),default,0UL,0UL);
     }
 
