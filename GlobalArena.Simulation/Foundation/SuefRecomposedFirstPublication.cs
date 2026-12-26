@@ -256,6 +256,7 @@ internal sealed partial class SuefRecomposedFirstPublication
             {
                 w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
                 w.Write(operation.Digest());
+                if(provider.ElectricalCooling is { } cooling)cooling.WriteIdentity(w);
                 if(provider.ElectricalFuel is { } fuel)
                 {
                     fuel.WriteIdentity(w);

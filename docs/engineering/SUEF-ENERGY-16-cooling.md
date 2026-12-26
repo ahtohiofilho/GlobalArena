@@ -1,0 +1,9 @@
+# ENERGY-16 — Optional geographical cooling response
+
+Base #1903 ENERGY-15 exact head 4e53a96770f3de152d04861fc05ef0e11372bac0: five successful checks, 14/14 focused. Actual fuel fixture had two claims, zero available generation and exact finance at cycles 8/9; positive partial fuel receipt arithmetic was separately tested. No claim of an integrated mature fuel supply.
+
+Reaffirmed owner principle: demand is exclusively derived from the concrete inventory of workers, military units and installed infrastructure. No fictional automobiles, households or other consumers. No new good, fuel stock, water demand, or economic actor here.
+
+Optional dry cooling factor d strictly between zero and one. For thermal/nuclear plants only, reduce geographical availability to d+(1-d)*F/(F+Fref), using actual own-bank incident residual flow and the existing resolution-normalized soil flow reference; adjacency to an unfrozen open-water tile gives factor one. Dry cooling is permitted, not a siting ban. This is a proximity and flow proxy, not proof of actual cooling withdrawals, reach access, temperature-dependent cooling efficiency, or unlimited water. It deliberately avoids adding a hydrological solver, new water consumption or water competition. Fuel readiness multiplies the resulting availability; nameplate and fuel claims stay unchanged. Other generation types unaffected. No normal startup activation or adopted coefficient. Bind explicit option in the existing evidence/replay. No change to worldgen, atlas, terrain or UI.
+
+Focused real G48 commissioning and grid tests with cooling only and cooling plus fuel and productivity; exact response, fuel and finance, replay wrong-profile rejection, preserve previous cases. Detached monotonic response checks dry, reference, high flow and water adjacency. d=0.5 is a QA input only. Next electrical capital maintenance and loss; finalize energy policy scope before worldgen, then redesign UI. No merge.

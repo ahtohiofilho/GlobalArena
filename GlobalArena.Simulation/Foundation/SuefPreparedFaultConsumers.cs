@@ -23,8 +23,8 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefRecomposedCalendarProvider CreateCalendarProvider(bool enableMaintenance=false,bool enableGrowth=false,
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
-        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null)
-        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation,industrialConstructionRate,industrialMaintenance,industrialEffects,electricalProductivityBonusMicro,electricalFuel);
+        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null)
+        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation,industrialConstructionRate,industrialMaintenance,industrialEffects,electricalProductivityBonusMicro,electricalFuel,dryCoolingFactorMicro);
     internal SuefPurchasedGrowthPricePolicy Growth {get;}
     internal uint MarketEventThresholdBasisPoints {get;}
     internal FoundationInventoryDemandPolicy? InventoryDemand {get;}

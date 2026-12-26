@@ -224,6 +224,8 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
             availableCapacity:p=>
             {
                 var natural=SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy);
+                var cooling=provider.ElectricalCooling;
+                if(cooling is not null)natural=cooling.Available(p.Family,p.Node,natural);
                 return fuel is null?natural:fuel.Available(p,natural,supplied?.GetValueOrDefault(p.Id));
             }),default,0UL,0UL);
     }
