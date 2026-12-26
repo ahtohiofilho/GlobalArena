@@ -8,10 +8,11 @@ namespace GlobalArena.Tests;
 public sealed class SuefRecomposedElectricalConstructionTests
 {
     [Theory]
-    [InlineData(false,false)]
-    [InlineData(true,false)]
-    [InlineData(true,true)]
-    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation,bool productivity)
+    [InlineData(false,false,false)]
+    [InlineData(true,false,false)]
+    [InlineData(true,true,false)]
+    [InlineData(true,true,true)]
+    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation,bool productivity,bool fuel)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -25,9 +26,10 @@ public sealed class SuefRecomposedElectricalConstructionTests
         var electrical=new SuefElectricalPolicy(world.Topology.Parameters,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
             new FoundationElectricalLineReference(1UL,1000UL,2UL,950_000U),1000UL,4,128L,true);
+        var fuelPolicy=FuelPolicy();
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:operation,
-            electricalProductivityBonusMicro:productivity?500_000U:null);
+            electricalProductivityBonusMicro:productivity?500_000U:null,electricalFuel:fuel?fuelPolicy:null);
         // Fast explicit test clock for the later real remote-worker arrival;
         // no change to the normal game travel policy.
         var clock=operation?rules.Time with {EffortUnitsPerTurn=uint.MaxValue}:rules.Time;
@@ -205,6 +207,24 @@ public sealed class SuefRecomposedElectricalConstructionTests
             if(productivity)VerifyProductivity(moved,provider,config.Human,true);
             next=moved;
         }
+        if(fuel)
+        {
+            var plants=new[]{new SuefElectricalFundingOrder(config.Human,target,null,FoundationGeneratorFamily.Thermal,1UL),
+                new SuefElectricalFundingOrder(config.Human,target,null,FoundationGeneratorFamily.Nuclear,1UL)};
+            var thermal=next.Advance(none,electricalFunding:plants,electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,2UL,null)});
+            Assert.Empty(thermal.Close.Physical.ElectricalFuelDemand);
+            Assert.Empty(FuelShares(thermal));
+            Assert.DoesNotContain(thermal.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target);
+            var both=thermal.Advance(none,electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,3UL,null)});
+            Assert.Equal(2UL,Assert.Single(FuelShares(both)).Asset.FuelGeneratorId);
+            Assert.Equal(0UL,Assert.Single(both.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target).Supply.AvailableMicro);
+            next=both.Advance(none);
+            VerifyFuel(both,next,target,config.Human);
+            Assert.Equal(2,FuelShares(next).Length);
+            var operated=next.Advance(none);
+            VerifyFuel(next,operated,target,config.Human);
+            next=operated;
+        }
         using var stream=new MemoryStream();
         SuefExactCivilianReplayArchive.Write(stream,next);
         stream.Position=0;
@@ -235,7 +255,75 @@ public sealed class SuefRecomposedElectricalConstructionTests
                 electricalConstruction:electrical,electricalOperation:true);
             Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,withoutBonus,rules.Settlement,cycle));
         }
+        if(fuel)
+        {
+            stream.Position=0;
+            var withoutFuel=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+                electricalConstruction:electrical,electricalOperation:true,electricalProductivityBonusMicro:500_000U);
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,withoutFuel,rules.Settlement,cycle));
+            Assert.Equal(FuelShares(next),FuelShares(restored));
+        }
         Console.WriteLine($"GA_ENERGY11 revision={next.State.Revision} projects={next.State.Treasury.SuefElectricalProjects.Count} work=500000 replay=true debit_once=true");
+    }
+
+    private static SuefElectricalFuelPolicy FuelPolicy()=>new(new[]{
+        new SuefElectricalFuelReference(FoundationGeneratorFamily.Thermal,
+            FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Coal),1_000_000UL),
+        new SuefElectricalFuelReference(FoundationGeneratorFamily.Nuclear,
+            FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Uranium),1_000_000UL)});
+
+    private static SuefRealizedMaintenance.Share[] FuelShares(SuefRecomposedFirstPublication accepted)
+        =>accepted.Maintenance!.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.FuelGeneratorId.HasValue)
+            .OrderBy(s=>s.Asset.FuelGeneratorId).ToArray();
+
+    private static void VerifyFuel(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication accepted,
+        PhysicalTacticalTileId node,CivilizationId owner)
+    {
+        var shares=FuelShares(opening);
+        var actual=Assert.Single(accepted.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==node&&s.Supply.Site.Owner==owner);
+        // Derive generation independently from preceding exact receipts,
+        // not the just-procured quantities or the nominal plant rating.
+        var expected=shares.Aggregate(BigInteger.Zero,(sum,s)=>sum+
+            1000UL*s.MaintainedNumerator/((BigInteger)s.Denominator*s.Asset.DemandMicro));
+        Assert.Equal(expected,new BigInteger(actual.Supply.AvailableMicro));
+        var current=FuelShares(accepted);
+        Assert.Equal(2,current.Length);
+        Assert.All(current,s=>Assert.Equal(1000UL,s.Asset.DemandMicro));
+        foreach(var row in current)
+            Assert.Equal((BigInteger)row.Asset.DemandMicro*row.Denominator,row.MaintainedNumerator+row.UnmetNumerator);
+        foreach(var finance in accepted.Sustainability!.Finances)
+        {
+            var cargo=accepted.Maintenance!.Buckets.Where(b=>b.Owner==finance.Owner).Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled);
+            var electricity=accepted.Close.Electrical.Close.Finances.Single(f=>f.Owner==finance.Owner).BurdenScaled;
+            Assert.Equal(cargo+electricity,finance.BurdenScaled);
+            Assert.Equal(finance.BurdenScaled,accepted.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled-
+                opening.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled);
+        }
+        Console.WriteLine($"GA_ENERGY15 cycle={accepted.State.Revision} fuel_claims={current.Length} available={expected} exact_finance=true");
+    }
+
+    [Fact]
+    public void FuelAvailabilityUsesExactProportionalReceiptAndExpiresWithoutNewReceipt()
+    {
+        var physical=new GoldbergParameters(3,0);
+        var node=new PhysicalTacticalTileId(physical,new StrategicCellId(1UL));
+        var owner=new CivilizationId(1UL);
+        var policy=FuelPolicy();
+        var fleet=new FoundationGeneratorFleet(physical,Enum.GetValues<FoundationGeneratorFamily>()
+            .Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,1UL)));
+        fleet=fleet.Reserve(owner,node,FoundationGeneratorFamily.Thermal,1UL);
+        Assert.Empty(policy.Project(fleet));
+        fleet=fleet.ApplyWork(owner,1UL,1_000_000UL).Fleet.Activate(owner,1UL);
+        var plant=Assert.Single(fleet.Projects);
+        var claim=Assert.Single(policy.Project(fleet));
+        Assert.Equal(1000UL,claim.DemandMicro);
+        var worker=claim with {FuelGeneratorId=null,Worker=new PhysicalWorkerId(1UL)};
+        var market=FoundationRealizedMaintenance.Evaluate(2000UL,1000UL,1_000_000UL);
+        var receipt=Assert.Single(SuefRealizedMaintenance.Attribute(market,new[]{claim,worker}),s=>s.Asset.FuelGeneratorId.HasValue);
+        Assert.Equal(500UL,policy.Available(plant,1000UL,receipt));
+        Assert.Equal(0UL,policy.Available(plant,1000UL,null));
+        Assert.Equal(1000UL,policy.Available(plant with {Family=FoundationGeneratorFamily.Solar},1000UL,null));
+        Assert.Throws<InvalidOperationException>(()=>policy.Available(plant with {Id=2UL},1000UL,receipt));
     }
 
     private static void VerifyProductivity(SuefRecomposedFirstPublication accepted,SuefRecomposedCalendarProvider provider,

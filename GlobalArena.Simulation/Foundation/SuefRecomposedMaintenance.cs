@@ -32,7 +32,7 @@ internal static class SuefRecomposedMaintenance
         if(loss.ApplyExperimentalLoss)
         {
             var evidence=SuefCapitalLossAudit.ReadEvidence(installed,cycle,
-                SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares)),loss.Weights,loss.Inertia);
+                SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue)),loss.Weights,loss.Inertia);
             return SuefVerifiedCapitalLossTransition.AdvanceEvidence(opening,ending,ledger,evidence,loss.Inertia,cycle);
         }
         if(ledger.Entries.Count!=0)throw new InvalidOperationException("Cannot disable tracked losses.");
@@ -58,6 +58,6 @@ internal static class SuefRecomposedMaintenance
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?
                 ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,growth?.GetValueOrDefault(p.Key)??BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
         return new(maintenance.SourceCycle,Array.AsReadOnly(SuefSustainabilityPressure.ReadMaterials(
-            maintenance.Buckets.SelectMany(b=>b.Shares).Concat(maintenance.IndustrialElectricityShares))),Array.AsReadOnly(finances));
+            maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue).Concat(maintenance.IndustrialElectricityShares))),Array.AsReadOnly(finances));
     }
 }

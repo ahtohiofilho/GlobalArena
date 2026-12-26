@@ -256,6 +256,13 @@ internal sealed partial class SuefRecomposedFirstPublication
             {
                 w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
                 w.Write(operation.Digest());
+                if(provider.ElectricalFuel is { } fuel)
+                {
+                    fuel.WriteIdentity(w);
+                    w.Write(close.Physical.ElectricalFuelDemand.Count);
+                    foreach(var claim in close.Physical.ElectricalFuelDemand)
+                    {w.Write(claim.FuelGeneratorId!.Value);w.Write(claim.DemandMicro);}
+                }
                 if(provider.ElectricalProductivityBonusMicro is { } bonus)
                 {w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-PRODUCTIVITY-V1");w.Write(bonus);}
             }
