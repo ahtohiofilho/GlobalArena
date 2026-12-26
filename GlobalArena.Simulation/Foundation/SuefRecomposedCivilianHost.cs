@@ -40,7 +40,9 @@ internal sealed class SuefRecomposedCivilianHost
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
         IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,
-        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
+        IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         var opening=Current;
@@ -52,16 +54,19 @@ internal sealed class SuefRecomposedCivilianHost
         var roadWork=edgeConstruction?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
         var growth=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        var energyFunding=electricalFunding?.ToArray()??Array.Empty<SuefElectricalFundingOrder>();
+        var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
         var own=opening.State.Workers.Workers.Where(w=>w.Owner==Human).Select(w=>w.Id).ToHashSet();
         if(steps.Any(s=>s.Owner!=Human||!own.Contains(s.Worker))||
             funding.Any(o=>o is null||o.Investor!=Human)||roads.Any(o=>o is null||o.Investor!=Human)||
             work.Any(o=>o is null||!own.Contains(o.Worker))||roadWork.Any(o=>o is null||!own.Contains(o.Worker))||
             growth.Any(o=>o is null||o.Owner!=Human)||
-            occupations.Any(o=>o is null||o.Owner!=Human||!own.Contains(o.Worker)))
+            occupations.Any(o=>o is null||o.Owner!=Human||!own.Contains(o.Worker))||
+            energyFunding.Any(o=>o is null||o.Owner!=Human)||energyWork.Any(o=>o is null||!own.Contains(o.Worker)))
             throw new ArgumentException("Only human-owned orders and workers may enter this boundary.");
         // Native calendar independently checks project ownership, origin,
         // geography, reserve, work and collective conversion completeness.
-        var result=opening.AdvanceWithCollectiveDiscovery(_automation,steps,funding,work,roads,roadWork,growth,occupations);
+        var result=opening.AdvanceWithCollectiveDiscovery(_automation,steps,funding,work,roads,roadWork,growth,occupations,energyFunding,energyWork);
         if(!ReferenceEquals(Current,opening)||result.Publication.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Civilian host must accept exactly one next close.");
         Current=result.Publication;

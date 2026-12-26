@@ -243,6 +243,7 @@ public sealed partial class WorldState
                 !published.ProductiveInfrastructure.Projects.SequenceEqual(expectedProductive.Projects) ||
                 !published.ProductiveInfrastructure.References.SequenceEqual(expectedProductive.References) ||
                 published.ProductiveInfrastructure.IsInitialized!=expectedProductive.IsInitialized ||
+                (_faultWorld is not null && !published.Treasury.SuefElectricalProjects.SequenceEqual(ending.Treasury.SuefElectricalProjects)) ||
                 (captureGenerators && !published.Treasury.SuefElectricalProjects.SequenceEqual(ending.Treasury.SuefElectricalProjects.Select(p=>
                     p.WithConquestOwner(p.GeneratorId==0UL && p.Edge is { } edge?lineTransfers.GetValueOrDefault(edge,p.Owner):
                         generatorTransfers.GetValueOrDefault(p.GeneratorId,p.Owner))))) ||

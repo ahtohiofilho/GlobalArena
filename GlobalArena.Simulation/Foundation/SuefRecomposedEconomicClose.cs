@@ -36,7 +36,9 @@ internal sealed class SuefRecomposedEconomicClose
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
+        IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(provider);
@@ -53,7 +55,7 @@ internal sealed class SuefRecomposedEconomicClose
         if(policy.ExperimentalShorelineMarket&&provider.World.CalibratedAquatic is null)
             throw new ArgumentException("Experimental shoreline publication requires calibrated geometry.");
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous,
-            productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders);
+            productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders,electricalFunding,electricalWork);
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
         // Derive the experimental graph from this calendar's verified
         // rights, never from a caller-supplied market or history.

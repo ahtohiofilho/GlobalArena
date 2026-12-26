@@ -14,9 +14,28 @@ internal static class SuefElectricalConstructionCalendar
     internal static FoundationElectricalInstallation Reserve(Session fork,SuefBoundNaturalLogistics provider,
         FoundationElectricalInstallation? prior,IReadOnlyList<SuefElectricalFundingOrder> orders)
     {
-        var policy=provider.Electrical;
-        if(policy?.ManualOrders!=true)throw new InvalidOperationException("Explicit electrical orders require the manual policy.");
-        var topology=provider.Geography.Surface.Source.World.PhysicalTopology;
+        var policy=provider.Electrical??throw new InvalidOperationException("Explicit electrical orders require the manual policy.");
+        var geography=provider.Geography;
+        return ReserveCore(fork,policy,geography.Surface.Source.World.PhysicalTopology,geography.Surface.SurfaceAt,
+            ()=>geography.NaturalEnergy,prior,orders);
+    }
+
+    internal static FoundationElectricalInstallation ReserveRecomposed(Session fork,SuefRecomposedCalendarProvider provider,
+        FoundationElectricalInstallation? prior,IReadOnlyList<SuefElectricalFundingOrder> orders)
+    {
+        var policy=provider.ElectricalConstruction??throw new InvalidOperationException("Recomposed electrical construction disabled.");
+        var world=provider.World;
+        if(fork.Current.WorldBinding!=provider.Binding)throw new InvalidOperationException("Foreign recomposed electrical geography.");
+        return ReserveCore(fork,policy,world.Topology,world.SurfaceAt,()=>world.NaturalEnergy,prior,orders);
+    }
+
+    private static FoundationElectricalInstallation ReserveCore(Session fork,SuefElectricalPolicy policy,
+        StrategicTopology topology,Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
+        Func<SuefNaturalEnergyGeography> atlas,FoundationElectricalInstallation? prior,
+        IReadOnlyList<SuefElectricalFundingOrder> orders)
+    {
+        if(!policy.ManualOrders||policy.Physical!=topology.Parameters)
+            throw new InvalidOperationException("Explicit electrical orders require the bound manual policy.");
         var installation=SuefElectricalTurn.RebindOpening(prior??new FoundationElectricalInstallation(topology,fork.Current.Civilizations.Civilizations,policy.References),fork.Current.Treasury);
         if(!SuefElectricalTurn.CapitalProjects(installation,fork.Current.Treasury).SequenceEqual(fork.Current.Treasury.SuefElectricalProjects))
             throw new InvalidOperationException("Electrical opening does not match canonical projects.");
@@ -34,7 +53,7 @@ internal static class SuefElectricalConstructionCalendar
                 {
                     if((o.Family==FoundationGeneratorFamily.Hydro)!=o.Edge.HasValue ||
                         (o.Edge is { } hydro && !fork.IsKnownConstructionSite(o.Owner,hydro,node)) ||
-                        SuefNaturalGeneration.Factor(o.Family!.Value,node,o.Edge,provider.Geography.NaturalEnergy)<=0)
+                        SuefNaturalGeneration.Factor(o.Family!.Value,node,o.Edge,atlas())<=0)
                         throw new InvalidOperationException("Require a viable natural site and a known river edge for hydro.");
                 }
                 installation=installation.FundGenerator(fork.Current.Treasury,o.Owner,node,o.Family!.Value,o.MoneyMicro,o.Edge).Installation;
@@ -44,7 +63,7 @@ internal static class SuefElectricalConstructionCalendar
                 var edge=o.Edge!.Value;
                 if(!fork.IsKnownConstructionSite(o.Owner,edge) ||
                     !topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds.All(
-                        n=>provider.Geography.Surface.SurfaceAt(n)==FoundationFineSurfaceKind.Land))
+                        n=>surfaceAt(n)==FoundationFineSurfaceKind.Land))
                     throw new InvalidOperationException("Line funding requires a known land crossing.");
                 installation=installation.FundLine(fork.Current.Treasury,o.Owner,edge,o.MoneyMicro,policy.ManualLineReference!).Installation;
             }
