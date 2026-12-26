@@ -22,6 +22,21 @@ internal static class SuefMilitaryIndustry
         internal BigInteger Remaining=>Available-Committed;
     }
 
+    // The accepted opening is the single source of available capacity.
+    // This is a read-only planning operation, not a purchase or a debit.
+    internal static IReadOnlyList<Throughput> PlanOpeningThroughput(WorldState opening,
+        IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> definitions,
+        IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
+    {
+        if(opening.WorldBinding?.IsSuefWorld!=true||
+            opening.Revision!=opening.Treasury.LastSettledEconomicCycleOrdinal||
+            !opening.Treasury.HasClosedEconomicCycle||
+            orders.Any(o=>o is null||!opening.Civilizations.Civilizations.Contains(o.Owner)))
+            throw new InvalidOperationException("Require accepted opening industrial capital and authorized owner identities.");
+        return PlanThroughput(orders.Select(o=>o.Owner).Distinct().ToDictionary(o=>o,o=>Read(opening.Treasury,o)),
+            definitions,orders);
+    }
+
     internal static IReadOnlyList<Throughput> PlanThroughput(
         IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefMilitaryIndustryCapacity>> capacities,
         IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> definitions,

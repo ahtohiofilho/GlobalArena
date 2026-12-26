@@ -257,7 +257,7 @@ internal sealed class SuefMilitaryUnitPolicy
     {
         var capacities=orders.Select(o=>o.Owner).Distinct().ToDictionary(o=>o,o=>SuefMilitaryIndustry.Read(opening.Treasury,o));
         // Preflight the complete batch before reserving any cash or spawn slot.
-        if(SharedIndustrialThroughput)SuefMilitaryIndustry.PlanThroughput(capacities,_types,orders);
+        if(SharedIndustrialThroughput)SuefMilitaryIndustry.PlanOpeningThroughput(opening,_types,orders);
         foreach(var o in orders)
         {
             if(!_types.TryGetValue(o.Type,out var type) || !capacities[o.Owner].Any(c=>c.Node==o.Node &&
