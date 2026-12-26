@@ -945,6 +945,23 @@ jobs:
           grep -Eq 'GA_SUEF_PERF02_PASS bank_hits=[1-9][0-9]* cold_alloc_bytes=[0-9]+ warm_alloc_bytes=[0-9]+' "$log"
           grep -q 'GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Play recomposed electrical construction and operation on real Godot scene
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-recomposed-energy'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_RECOMPOSED_ENERGY: '1'
+          GA_SUEF_NAMING_G12: '1'
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-recomposed-energy.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 360s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_SUEF_RECOMPOSED_ENERGY_PASS draft=true cancel=true plant=true line=true operation=true province=true review=true' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash

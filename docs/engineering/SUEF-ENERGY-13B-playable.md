@@ -1,0 +1,13 @@
+# ENERGY-13B — Recompose playable electricity in actual Godot scene
+
+Base #1896 exact head 8412eb42870d7671026b85dc10f082b5869a4540: five green checks, 14/14 focused; two actual electrical nodes, two provinces and one line, owner scope verified.
+
+Opt-in GA_SUEF_RECOMPOSED_ENERGY=1 on the existing civilian scene; manual launcher mode Energia G96/G12. Reuse historical explicit electrical reference sizes and existing demand, enable natural geography and actual monetary operation. The historical civilian/default modes remain unchanged. No new worldgen algorithm or coefficients; the energy scene uses the volcanic field already supplied by GeologicalHistory where available; other morphology profiles may have no geothermal field. This is provisional playable inspection, not final balance.
+
+Select own worker, right-click its tile or press I (also top HUD Energy) for a bounded modal with own accepted civilizational totals, selected worker tile resource potential, operational line load and project progress. Queue one local draft, cancel X or publish E via the actual existing calendar. No debit/turn on dialog opening or validation. Map and strategic reports use accepted quantities only. The G12 selected province shows its own energy balance without another market solver or fifth theme. Full geography review locks gameplay and does not expand electrical disclosure.
+
+Reuse the existing stylized generator and line mesh projection. A fault may separate two bank heights: line follows each physical bank and adds a visual connector between tower ends, never flattens canonical terrain. Pending assets remain accepted funded status; uncommitted electrical drafts are shown in the dialog/context rather than rendered as commissioned figures. No final art or per-family building catalogue. Explicitly not a save-system implementation.
+
+Focused Godot scope suef-recomposed-energy compiles actual client and runs the G48/G12 scene with GUI input and real accepted solar/line commissioning, no debit on draft/cancel, delayed operation, map geometry, G12 selection and review lock. Existing kernel tests cover exact finance, remote delivery, G96 atlas and replay. Manual G96/G12 local visual acceptance still required. No merge. Fuel/cooling, electrical maintenance/degradation and productivity effects remain unresolved policy decisions; military families not activated.
+
+Corrective CI: the initial Godot smoke failed at startup because the scene set the legacy standalone VolcanicGeography flag on continuous geography. Removed that incompatible override; GeologicalHistory already supplies its own volcanic field, as verified by ENERGY-10 atlas tests. Keep the native worldgen admission guard and do not change terrain or test scope.

@@ -215,6 +215,12 @@ public partial class SuefLab
             2=>"Own workers producing; not output, GDP or market flows.",
             _=>$"Turn {_state.Turn}: observed own sales. Fill = gross revenue; arrows = interprovincial cargo (not routes). Zoom for more flows."
         })+"\nUnobserved parts are not surveyed. P changes theme.";
+        if(_state.ElectricalReport is { } report&&_strategicSelected is { } selectedProvince)
+        {
+            var energy=report.Provinces.FirstOrDefault(p=>p.Province==selectedProvince);
+            if(energy is not null)
+                _strategicInfo.Text+="\nOwn provincial electricity (last close): "+RecomposedEnergyTotals(energy.Totals);
+        }
         if(_strategicTheme==3)
         {
             var source=StrategicSource();

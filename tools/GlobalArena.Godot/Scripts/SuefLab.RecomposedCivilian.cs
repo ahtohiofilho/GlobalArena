@@ -28,6 +28,7 @@ public partial class SuefLab
     private void BeginRecomposedPreview()
     {
         _recomposedSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_SMOKE")=="1";
+        _civilianEnergyEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_ENERGY")=="1";
         if(SceneFilePath!="res://Scenes/SuefRecomposedCivilian.tscn"||MilitaryPreview||ElectricalPreview||
             TerritorialPreview||ApplicationCandidate||_smoke||_nutritionSmoke||_morphologyVisualSmoke||
             _militaryVisualSmoke||_reliefPlayerSmoke||_territorialSmoke||_electricalSmoke)
@@ -74,8 +75,10 @@ public partial class SuefLab
                 throw new ArgumentException("Select Seeded, Continental, Dispersed, Mixed or Maritime founder style.");
             founderStyle=parsed;
         }
+        // GeologicalHistory already carries its own volcanic field.
+        // The legacy standalone volcanic option is incompatible with continuous geography.
         var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
-            regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle);
+            regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled);
         if(founderStyle is { } style)
         {
             var resolved=SuefFounderOpeningCatalogue.Resolve(style,seed);
@@ -145,6 +148,7 @@ public partial class SuefLab
         _civilianReview=new Button{Text="Reveal (F8)",FocusMode=FocusModeEnum.None};
         GaVisualFoundation.StyleHudAction(_civilianReview);top.AddChild(_civilianReview);
         _civilianReview.Pressed+=ToggleRecomposedReview;
+        if(_civilianEnergyEnabled)ActionButton(top,"Energy (I)",OpenRecomposedEnergy);
         _advance=ActionButton(top,"End Turn (E)",AdvanceRecomposed);
         var body=new HBoxContainer{SizeFlagsVertical=SizeFlags.ExpandFill};root.AddChild(body);
         _canvas=new Control{Name="SuefCanonicalMap",SizeFlagsHorizontal=SizeFlags.ExpandFill,
@@ -181,12 +185,13 @@ public partial class SuefLab
         panel.AddChild(_planetReadout);
         ComposeStrategicControls(panel);
         _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
+        if(_civilianEnergyEnabled)ComposeRecomposedEnergy();
     }
 
-    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null;
+    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null;
     private void ClearRecomposedDraft()
     {
-        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_moveArmed=false;
+        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_moveArmed=false;
     }
     private void RequireEmptyRecomposedDraft()
     {
@@ -248,7 +253,9 @@ public partial class SuefLab
     {
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
-        var next=_civilianConstruction is { } construction?
+        var next=_civilianEnergyDraft is { } energy?
+            _civilian.SubmitElectricalConstruction(_civilianView.OpeningHash,energy.Worker,energy.Choice,energy.Money):
+            _civilianConstruction is { } construction?
             _civilian.SubmitConstruction(_civilianView.OpeningHash,construction):
             _civilian.Submit(_civilianView.OpeningHash,moves,purchases:_civilianPurchase,conversion:_civilianConversion);
         ClearRecomposedDraft();
@@ -306,7 +313,8 @@ public partial class SuefLab
         foreach(var site in _civilianBuildChoices)_civilianBuildSites.AddItem(RecomputedBuildName(site));
         RefreshRecomposedBuildAmount();
         var tile=_selectedTile is { } selected?_map.Tiles.FirstOrDefault(t=>t.State.Tile==selected):null;
-        string draft=_civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
+        string draft=_civilianEnergyDraft is { } energy?ElectricalChoiceName(energy.Choice):
+            _civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
             _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
                 $"{RecomputedBuildName(b.Site)} | {(b.Site.ProjectId.HasValue?"Assign work":FormatMicro(b.MoneyMicro))}":"None";
@@ -347,12 +355,14 @@ public partial class SuefLab
 
     private void RecomposedKey(InputEvent @event)
     {
+        if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
         switch(key.Keycode)
         {
             case Key.E:Execute(AdvanceRecomposed);break;
             case Key.M:Execute(ToggleMap);break;
             case Key.G:Execute(ArmRecomposedMove);break;
+            case Key.I:if(_civilianEnergyEnabled)Execute(OpenRecomposedEnergy);break;
             case Key.X:case Key.Escape:Execute(ClearRecomposedDraft);break;
             case Key.V:ToggleRelief();break;
             case Key.F7:ToggleReliefPerspective();break;
@@ -397,6 +407,7 @@ public partial class SuefLab
         try
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_civilianEnergyEnabled){await RunRecomposedEnergySmoke();return;}
             var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
             if(_planetReadout.GetParent()!=_civilianPanel||
                 _civilianPanel.GetChildren().OfType<PanelContainer>().Count()!=2)

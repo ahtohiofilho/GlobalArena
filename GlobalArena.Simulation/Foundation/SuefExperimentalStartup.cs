@@ -46,11 +46,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
-        SuefFounderOpeningStyle? founderStyle=null)
+        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false)
     {
         ArgumentNullException.ThrowIfNull(automation);
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation);
         var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
             Rules.Time,provider,Rules.Settlement,cycle);
         return new(opening,Human,automation);
@@ -60,7 +60,8 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     // A null style preserves the historic unweighted neutral opening exactly.
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
-        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null)
+        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
+        bool electricalOperation=false)
     {
         var profile=founderStyle is { } style?SuefFounderOpeningCatalogue.Profile(style,World.Seed):null;
         if(conservedLakes&&!calibratedShoreline)throw new ArgumentException("Conserved lakes require the existing calibrated shoreline profile.");
@@ -76,7 +77,16 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes);
         var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro,profile);
         var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null);
-        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        SuefElectricalPolicy? electrical=null;
+        if(electricalOperation)
+        {
+            var reference=Rules.Electrical??throw new InvalidOperationException("Missing electrical reference policy.");
+            electrical=new SuefElectricalPolicy(World.Physical,reference.References,
+                reference.ManualLineReference??throw new InvalidOperationException("Missing line reference."),
+                reference.DemandPerProducingWorkerMicro,reference.MaxRounds,reference.MaxPairChecks,true);
+        }
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+            electricalConstruction:electrical,electricalOperation:electricalOperation);
         var cycle=calibratedShoreline?Rules.Cycle with
             {ExactCivilianMarket=true,ExperimentalShorelineMarket=true}:Rules.Cycle;
         return (source,provider,cycle);
@@ -86,10 +96,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     // This is not a standalone save of the recipe or AI scheduling state.
     internal SuefRecomposedFirstPublication RestoreRecomposedCivilian(Stream archive,
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
-        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null)
+        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
+        bool electricalOperation=false)
     {
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation);
         return SuefExactCivilianReplayArchive.Read(archive,source,Rules.Time,provider,Rules.Settlement,cycle);
     }
 
