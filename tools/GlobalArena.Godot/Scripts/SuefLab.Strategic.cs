@@ -1,4 +1,7 @@
 using Godot;
+using System.Numerics;
+using Vector2=Godot.Vector2;
+using Vector3=Godot.Vector3;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
@@ -22,6 +25,7 @@ public partial class SuefLab
         internal readonly SuefMapRegion Region;
         internal int Land,Water,OwnWorkers,Producing;
         internal Color LandSum,WaterSum;
+        internal BigInteger Gross,Net,Freight,Tolls,Tax,ExportCargo,ImportCargo;
         internal string? Name;
         internal ProvinceRow(SuefMapRegion region){Region=region;}
         internal int Disclosed=>Land+Water;
@@ -46,6 +50,8 @@ public partial class SuefLab
         internal readonly Dictionary<StrategicVertexId,Vector3> Vertices;
         internal readonly Dictionary<PhysicalTacticalTileId,StrategicCellId> Membership=new();
         internal readonly Dictionary<PhysicalTacticalTileId,SphericalPoint3> Founders=new();
+        internal readonly SuefProvincialSale[] Flows;
+        internal readonly BigInteger PeakGross,PeakCargo;
         internal StrategicRows(SuefLab lab,SuefPlayerMap source,SuefPlayerSnapshot snapshot)
         {
             Source=source;Snapshot=snapshot;
@@ -79,6 +85,22 @@ public partial class SuefLab
                     var row=rows[province];row.OwnWorkers++;
                     if(worker.Activity==PhysicalWorkerActivity.Producing&&!worker.TravelDestination.HasValue)row.Producing++;
                 }
+            // The accepted player report is identical in normal and
+            // diagnostic view; no market replay or geography-based inference.
+            foreach(var sale in snapshot.ProvincialSales)
+            {
+                var origin=rows[sale.Origin];var destination=rows[sale.Destination];
+                origin.Gross+=sale.GrossScaled;origin.Net+=sale.NetScaled;
+                origin.Freight+=sale.FreightScaled;origin.Tolls+=sale.TollScaled;origin.Tax+=sale.TaxScaled;
+                if(sale.Origin!=sale.Destination)
+                {
+                    origin.ExportCargo+=sale.CargoMicro;destination.ImportCargo+=sale.CargoMicro;
+                }
+            }
+            Flows=snapshot.ProvincialSales.Where(s=>s.Origin!=s.Destination&&s.CargoMicro>0)
+                .OrderByDescending(s=>s.CargoMicro).ThenBy(s=>s.Origin.Value).ThenBy(s=>s.Destination.Value).ToArray();
+            PeakCargo=Flows.Length==0?BigInteger.Zero:Flows[0].CargoMicro;
+            PeakGross=rows.Count==0?BigInteger.Zero:rows.Values.Max(r=>r.Gross);
             // A board can appear in the normal projection solely through an
             // overlapping member attributed to its lower canonical board.
             // Do not draw an extra province based on that overlap alone.
@@ -167,7 +189,7 @@ public partial class SuefLab
     private void ComposeStrategicControls(Container panel)
     {
         _strategicThemeButton=new OptionButton{FocusMode=FocusModeEnum.None,Visible=false};
-        foreach(string text in new[]{"Physical summary","Civilian presence","Economic workforce"})_strategicThemeButton.AddItem(text);
+        foreach(string text in new[]{"Physical summary","Civilian presence","Economic workforce","Settled commerce"})_strategicThemeButton.AddItem(text);
         panel.AddChild(_strategicThemeButton);
         _strategicThemeButton.ItemSelected+=i=>SetStrategicTheme((int)i);
         _strategicInfo=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,Visible=false};
@@ -176,7 +198,7 @@ public partial class SuefLab
 
     private void SetStrategicTheme(int theme)
     {
-        if(!IndependentStrategic||theme<0||theme>2)return;
+        if(!IndependentStrategic||theme<0||theme>3)return;
         _strategicTheme=theme;_strategicThemeButton?.Select(theme);
         RefreshStrategicControls();RequestMapRedraw();
     }
@@ -190,17 +212,35 @@ public partial class SuefLab
         _strategicInfo.Text=(_strategicTheme switch{
             0=>"G12 environmental summary of observed tiles; coarse coastlines.",
             1=>"Own civilian presence, not political sovereignty.",
-            _=>"Own workers producing; not output, GDP or market flows."
-        })+"\nUnobserved parts are not surveyed. Zoom for learned names. P changes theme.";
+            2=>"Own workers producing; not output, GDP or market flows.",
+            _=>$"Turn {_state.Turn}: observed own sales. Fill = gross revenue; arrows = interprovincial cargo (not routes). Zoom for more flows."
+        })+"\nUnobserved parts are not surveyed. P changes theme.";
+        if(_strategicTheme==3)
+        {
+            var source=StrategicSource();
+            var row=_strategicSelected is { } selected?source.Rows.FirstOrDefault(r=>r.Region.Id==selected):null;
+            if(row is not null)
+                _strategicInfo.Text+=$"\n{row.Name??$"Province {row.Region.Id.Value}"}\nGross: {CommerceMoney(row.Gross)} | seller net: {CommerceMoney(row.Net)}\nFreight: {CommerceMoney(row.Freight)} | tolls: {CommerceMoney(row.Tolls)} | tax: {CommerceMoney(row.Tax)}\nOutgoing / incoming own-sales cargo: {FormatMicro(row.ExportCargo)} / {FormatMicro(row.ImportCargo)}";
+            else if(source.PeakGross==0)_strategicInfo.Text+="\nNo observed sales in this close.";
+        }
     }
 
-    private Color ProvinceTint(ProvinceRow row)
+    private static string CommerceMoney(BigInteger value)
+        =>FormatMicro(value/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+
+    private Color ProvinceTint(ProvinceRow row,StrategicRows source)
     {
         var environment=row.Environment;
         if(_strategicTheme==0)return environment;
         var neutral=environment.Lerp(new Color("#39454c"),.62f);
         if(_strategicTheme==1)return row.OwnWorkers>0?
             neutral.Lerp(GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value),.78f):neutral;
+        if(_strategicTheme==3)
+        {
+            if(row.Gross<=0||source.PeakGross<=0)return neutral;
+            float relative=(float)((double)row.Gross/(double)source.PeakGross);
+            return neutral.Lerp(new Color("#e3bc65"),.25f+.65f*Mathf.Sqrt(relative));
+        }
         if(row.Producing==0)return neutral;
         float weight=Mathf.Clamp(.25f+.18f*Mathf.Log(1f+row.Producing),.25f,.9f);
         return neutral.Lerp(new Color("#e3bc65"),weight);
@@ -214,7 +254,7 @@ public partial class SuefLab
         var font=ThemeDB.FallbackFont;
         foreach(var r in view.Provinces)
         {
-            var row=r.Row;var color=ProvinceTint(row);
+            var row=r.Row;var color=ProvinceTint(row,view.Source);
             _canvas.DrawColoredPolygon(r.Polygon,color);
             var outline=r.Polygon.Append(r.Polygon[0]).ToArray();
             bool selected=row.Region.Id==_strategicSelected,hover=row.Region.Id==_strategicHover;
@@ -240,6 +280,7 @@ public partial class SuefLab
                 _canvas.DrawString(font,pos,name,HorizontalAlignment.Left,-1,12,Colors.White);
             }
         }
+        if(_strategicTheme==3)DrawProvincialFlows(view);
         // F8 alone permits exact initial founder diagnostics. Their point
         // positions are cached independently of all fine mesh geometry.
         if(_geographyReview)
@@ -254,6 +295,35 @@ public partial class SuefLab
                     _canvas.DrawString(font,pos+offset,label,HorizontalAlignment.Left,-1,16,Colors.White);
                 }
         DrawViewCompass();
+    }
+
+    private void DrawProvincialFlows(StrategicView view)
+    {
+        if(view.Source.Flows.Length==0)return;
+        var visible=view.Provinces.ToDictionary(r=>r.Row.Region.Id,r=>r.Center);
+        int limit=_atlasZoom<1.2f?12:_atlasZoom<1.8f?32:int.MaxValue,drawn=0;
+        foreach(var flow in view.Source.Flows)
+        {
+            bool selected=_strategicSelected==flow.Origin||_strategicSelected==flow.Destination;
+            if(!selected&&drawn>=limit)continue;
+            if(!visible.TryGetValue(flow.Origin,out var a)||!visible.TryGetValue(flow.Destination,out var b))continue;
+            var delta=b-a;float length=delta.Length();
+            if(length<2f)continue;
+            var axis=delta/length;var side=new Vector2(-axis.Y,axis.X);
+            // Offset each directed chord to the right of its travel;
+            // reverse sales stay separately visible. These are analytical
+            // OD connections, not geographic freight paths or claims.
+            float offset=Mathf.Min(3f,length*.12f);
+            a+=side*offset;b+=side*offset;
+            float width=1f+4f*Mathf.Sqrt((float)((double)flow.CargoMicro/(double)view.Source.PeakCargo));
+            var tint=selected?new Color("#f5d78c"):new Color("#75d89b");
+            _canvas.DrawLine(a,b,new Color("#26323a"),width+2f,true);
+            _canvas.DrawLine(a,b,tint,width,true);
+            var tip=a.Lerp(b,.72f);
+            float head=Mathf.Min(7f,length*.25f);
+            _canvas.DrawColoredPolygon(new[]{tip,tip-axis*head+side*head*.55f,tip-axis*head-side*head*.55f},tint);
+            if(!selected)drawn++;
+        }
     }
 
     private void VerifyIndependentStrategic()
@@ -272,7 +342,13 @@ public partial class SuefLab
             throw new InvalidOperationException("Strategic scope, counts, or founder contract failed.");
         if(!_geographyReview&&source.Rows.Any(r=>r.Disclosed==0||r.Name is { } name&&!_state.Tiles.Any(t=>t.ProvinceName==name)))
             throw new InvalidOperationException("Strategic summary exceeds disclosed data.");
-        for(int i=0;i<3;i++)
+        if(source.Rows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Gross)!=
+            _state.ProvincialSales.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.GrossScaled)||
+            source.Rows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Net)!=
+            _state.ProvincialSales.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled)||
+            source.Flows.Length!=_state.ProvincialSales.Count(r=>r.Origin!=r.Destination&&r.CargoMicro>0))
+            throw new InvalidOperationException("Strategic commerce differs from accepted player report.");
+        for(int i=0;i<4;i++)
         {
             SetStrategicTheme(i);
             if(!ReferenceEquals(view,ProjectStrategic()))throw new InvalidOperationException("Theme changed strategic geometry.");

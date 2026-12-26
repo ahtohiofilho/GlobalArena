@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
@@ -66,6 +67,48 @@ public sealed class SuefLearnedProvinceNamesTests
                 actual.Tiles.Select(t=>(t.Tile,t.ProvinceName)).ToArray());
             Assert.Equal(expected.Workers.Select(w=>(w.Worker,w.DisplayName)).ToArray(),
                 actual.Workers.Select(w=>(w.Worker,w.DisplayName)).ToArray());
+            Assert.Equal(expected.ProvincialSales.ToArray(),actual.ProvincialSales.ToArray());
+            var disclosed=expected.Tiles.Select(t=>t.Tile).ToHashSet();
+            var sales=second.Close.Economic.Result.Market.Sales.Where(s=>s.Seller==owner&&
+                s.GoodsMicro>0UL&&disclosed.Contains(s.Source)&&disclosed.Contains(s.Destination)).ToArray();
+            var byPair=sales.GroupBy(s=>(second.ProvincePresence!.ProvinceOf(s.Source),
+                second.ProvincePresence.ProvinceOf(s.Destination))).ToArray();
+            Assert.NotEmpty(sales);
+            Assert.Equal(byPair.Length,expected.ProvincialSales.Count);
+            foreach(var row in expected.ProvincialSales)
+            {
+                var group=Assert.Single(byPair,g=>g.Key==(row.Origin,row.Destination));
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+s.GrossScaled),row.GrossScaled);
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+s.NetScaled),row.NetScaled);
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+s.FreightScaled),row.FreightScaled);
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+s.TollScaled),row.TollScaled);
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+s.TaxScaled),row.TaxScaled);
+                Assert.Equal(group.Aggregate(BigInteger.Zero,(n,s)=>n+second.Close.Economic.Policy.Cargo.CargoMicro(s.Commodity,s.GoodsMicro)),row.CargoMicro);
+                Assert.Equal(row.GrossScaled,row.NetScaled+row.FreightScaled+row.TollScaled+row.TaxScaled);
+            }
+            // Detached disclosure and direction controls reuse real accepted
+            // receipt amounts, not new market outcomes. A foreign sale or
+            // hidden endpoint cannot enter the projection, even in review.
+            var sample=sales[0];
+            var foreignOwner=second.State.Civilizations.Civilizations.First(c=>c!=owner);
+            var destination=expected.Tiles.First(t=>t.Tile!=sample.Source).Tile;
+            var fakeProvinceA=new StrategicCellId(1);var fakeProvinceB=new StrategicCellId(2);
+            StrategicCellId Resolve(PhysicalTacticalTileId t)=>t==sample.Source?fakeProvinceA:fakeProvinceB;
+            var pair=sample with {Destination=destination};
+            var reverse=pair with {Source=destination,Destination=sample.Source};
+            var foreign=pair with {Seller=foreignOwner};
+            var payload=new[]{pair,pair,reverse,foreign};
+            var cargo=second.Close.Economic.Policy.Cargo;
+            var directional=SuefProvincialCommerce.Project(owner,payload,cargo,
+                new HashSet<PhysicalTacticalTileId>{sample.Source,destination},Resolve);
+            Assert.Equal(2,directional.Count);
+            Assert.Equal(pair.GrossScaled*2,directional[0].GrossScaled);
+            Assert.Equal(pair.GrossScaled,directional[1].GrossScaled);
+            Assert.Equal(fakeProvinceA,directional[0].Origin);
+            Assert.Equal(fakeProvinceB,directional[0].Destination);
+            Assert.Empty(SuefProvincialCommerce.Project(owner,payload,cargo,
+                new HashSet<PhysicalTacticalTileId>{sample.Source},_=>throw new InvalidOperationException("Hidden endpoint resolved.")));
+            Console.WriteLine($"GA_SUEF_PROVINCIAL_COMMERCE owner={owner.Value} pairs={byPair.Length} exact=true directional=true scope=true replay=true");
         }
         // The new archive pins eight naming versions and commits the
         // reconstructed identities, independently of the economic hash.
