@@ -62,6 +62,26 @@ internal static class SuefMilitaryIndustry
             fork.IsKnownConstructionSite(owner,new PhysicalTacticalEdgeId(topology.Parameters,id),node));
     }
 
+    internal static bool IsRecomposedSite(Session fork,SuefRecomposedCalendarProvider provider,CivilizationId owner,
+        PhysicalTacticalTileId node,SuefIndustrialFamily family)
+    {
+        var world=provider.World;
+        if(fork.Current.WorldBinding!=provider.Binding||!SuefIndustrialFamilies.IsMilitary(family)||
+            !node.IsValid||node.FineGoldbergParameters!=world.Topology.Parameters||
+            node.FineStrategicCellId.Value>world.Topology.Parameters.StrategicCellCount||
+            !fork.KnownLand(owner).Land.Contains(node))return false;
+        if(family!=SuefIndustrialFamily.Naval)return true;
+        var cell=world.Topology.Cells[checked((int)node.FineStrategicCellId.Value-1)];
+        return cell.IncidentEdgeIds.Any(id=>
+        {
+            var edge=new PhysicalTacticalEdgeId(world.Topology.Parameters,id);
+            return provider.Logistics.HasFinanceableEdge(edge)&&
+                fork.IsKnownConstructionSite(owner,edge,node)&&
+                world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Any(n=>
+                    world.Geography.Ocean.Contains(n)&&world.SurfaceAt(n)==FoundationFineSurfaceKind.OpenWater);
+        });
+    }
+
     internal static IReadOnlyList<SuefMilitaryIndustryCapacity> Read(CivilizationTreasuryRuntimeState treasury,CivilizationId owner)
         =>Array.AsReadOnly(treasury.SuefIndustrialProjects.Where(p=>p.Owner==owner && p.Activated &&
             SuefIndustrialFamilies.IsMilitary(p.Family)).GroupBy(p=>(p.Node,p.Family))

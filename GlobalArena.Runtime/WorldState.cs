@@ -1129,7 +1129,7 @@ public sealed partial class WorldState
              treasuryState.LastSettledEconomicCycleOrdinal!=revision||
              (revision!=0UL&&suefEconomicCloseDigest is null)||
              transportState.IsInitialized||warfare.Units.Count!=0||warfare.ConquestTitles.Count!=0||
-             treasuryState.SuefIndustrialProjects.Count!=0||
+             treasuryState.SuefIndustrialProjects.Any(p=>revision==0UL||p.OriginalInvestor.HasValue||!SuefIndustrialFamilies.IsMilitary(p.Family))||
              treasuryState.SuefElectricalProjects.Any(p=>revision==0UL||p.OriginalInvestor.HasValue)))
             throw new InvalidOperationException("Recomposed runtime currently admits only verified civilian closes, construction (including electrical) and purchased growth.");
         SuefExploration=suefExploration;

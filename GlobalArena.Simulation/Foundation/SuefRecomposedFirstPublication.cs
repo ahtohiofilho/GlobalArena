@@ -23,6 +23,7 @@ internal sealed partial class SuefRecomposedFirstPublication
     internal SuefExactCivilianReplayArchive.Entry? ReplayTail {get;private set;}
     internal SuefRecomposedEconomicClose Close {get;}
     internal bool ElectricalConstructionEnabled=>_provider.ElectricalConstruction is not null;
+    internal bool IndustrialConstructionEnabled=>_provider.IndustrialConstructionRate is not null;
     internal SuefNutritionReading? Nutrition {get;}
     internal FoundationTileSpecializationState Specialization {get;}
     internal SuefRealizedMaintenance.Reading? Maintenance {get;}
@@ -44,10 +45,13 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
         =>PublishCore(Fork(),commands,_time,_provider,_settlement,_policy,this,productiveFunding,productiveConstruction,
             edgeFunding,edgeConstruction,growthOrders,occupationOrders:occupationOrders,
-            electricalFunding:electricalFunding,electricalWork:electricalWork);
+            electricalFunding:electricalFunding,electricalWork:electricalWork,
+            industrialFunding:industrialFunding,industrialWork:industrialWork);
 
     private SuefRecomposedFirstPublication(Session accepted,SuefRecomposedEconomicClose close,SuefNutritionReading? nutrition,
         FoundationTileSpecializationState specialization,SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
@@ -77,7 +81,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,PhysicalWorkerId? hypotheticalParent=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
@@ -87,13 +93,15 @@ internal sealed partial class SuefRecomposedFirstPublication
         var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
         var energyFunding=electricalFunding?.ToArray()??Array.Empty<SuefElectricalFundingOrder>();
         var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
+        var factories=industrialFunding?.ToArray()??Array.Empty<SuefIndustrialFundingOrder>();
+        var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
         var steps=commands.ToArray();
         if(occupations.Length!=0)
         {
             // This increment admits one collective stationary conversion,
             // without mixing it with movement, purchases or construction.
             if(previous is null||steps.Length!=0||funding.Length!=0||work.Length!=0||
-                roads.Length!=0||roadWork.Length!=0||purchases.Length!=0||hypotheticalParent.HasValue||energyFunding.Length!=0||energyWork.Length!=0)
+                roads.Length!=0||roadWork.Length!=0||purchases.Length!=0||hypotheticalParent.HasValue||energyFunding.Length!=0||energyWork.Length!=0||factories.Length!=0||factoryWork.Length!=0)
                 throw new ArgumentException("Conversion requires a separate accepted stationary close.");
             previous.RequireCollectiveConversion(occupations);
             occupations=occupations.OrderBy(o=>o.Worker.Value).ToArray();
@@ -101,9 +109,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         if(provider.PurchasedGrowth is null&&(purchases.Length!=0||session.Current.PurchasedDemography.IsInitialized))
             throw new InvalidOperationException("Purchased growth is not enabled.");
         if(hypotheticalParent.HasValue&&(previous is null||purchases.Length!=1||purchases[0].Quantity!=1UL||
-            funding.Length!=0||work.Length!=0||roads.Length!=0||roadWork.Length!=0||energyFunding.Length!=0||energyWork.Length!=0))
+            funding.Length!=0||work.Length!=0||roads.Length!=0||roadWork.Length!=0||energyFunding.Length!=0||energyWork.Length!=0||factories.Length!=0||factoryWork.Length!=0))
             throw new InvalidOperationException("Hypothetical growth requires a stationary single-purchase branch.");
-        var close=SuefRecomposedEconomicClose.Evaluate(session,steps,time,provider,settlement,policy,previous,funding,work,roads,roadWork,occupations,energyFunding,energyWork);
+        var close=SuefRecomposedEconomicClose.Evaluate(session,steps,time,provider,settlement,policy,previous,funding,work,roads,roadWork,occupations,energyFunding,energyWork,factories,factoryWork);
         var ending=close.Physical.Ending;
         ulong ordinal=close.Economic.Ordinal;
         var reservations=Array.Empty<SuefGrowthPurchaseReservation>();
@@ -147,7 +155,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         var tracking=SuefRecomposedMaintenance.Advance(close,provider,maintenance);
         var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance,growthDebits);
         var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
-            provider,tracking,sustainability,roads,roadWork,reservations,occupations,energyFunding,energyWork);
+            provider,tracking,sustainability,roads,roadWork,reservations,occupations,energyFunding,energyWork,factories,factoryWork);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking,
                 close.Physical.ElectricalInstallation is null?null:ending.Treasury.SuefElectricalProjects);
@@ -169,6 +177,8 @@ internal sealed partial class SuefRecomposedFirstPublication
                 roads.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
                     (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro))+
                 energyFunding.Where(f=>f.Owner==row.Key).Aggregate(BigInteger.Zero,
+                    (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro))+
+                factories.Where(f=>f.Owner==row.Key).Aggregate(BigInteger.Zero,
                     (sum,f)=>sum+GlobalArenaMoneyScale.FromMoneyMicro(f.MoneyMicro));
             var prior=previous?.State.Treasury.Get(row.Key);
             var account=state.Treasury.Get(row.Key);
@@ -206,7 +216,8 @@ internal sealed partial class SuefRecomposedFirstPublication
             publication.ReplayTail=new(previous?.ReplayTail,close.Physical.Before,publication.Hash,
                 new(Array.AsReadOnly(steps),Array.AsReadOnly(funding),Array.AsReadOnly(work),
                     Array.AsReadOnly(roads),Array.AsReadOnly(roadWork),Array.AsReadOnly(purchases),Array.AsReadOnly(occupations))
-                    {ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork)});
+                    {ElectricalFunding=Array.AsReadOnly(energyFunding),ElectricalWork=Array.AsReadOnly(energyWork),
+                     IndustrialFunding=Array.AsReadOnly(factories),IndustrialWork=Array.AsReadOnly(factoryWork)});
         return publication;
     }
 
@@ -220,7 +231,8 @@ internal sealed partial class SuefRecomposedFirstPublication
         SuefSurvivingCapitalLedger? tracking,SuefSustainabilityPressure.Reading? sustainability,
         IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork,
         IReadOnlyList<SuefGrowthPurchaseReservation> growth,IReadOnlyList<SuefLocalOccupationOrder> occupations,
-        IReadOnlyList<SuefElectricalFundingOrder> electricalFunding,IReadOnlyList<SuefElectricalWorkOrder> electricalWork)
+        IReadOnlyList<SuefElectricalFundingOrder> electricalFunding,IReadOnlyList<SuefElectricalWorkOrder> electricalWork,
+        IReadOnlyList<SuefIndustrialFundingOrder> industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder> industrialWork)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -241,6 +253,11 @@ internal sealed partial class SuefRecomposedFirstPublication
                 w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
                 w.Write(operation.Digest());
             }
+        }
+        if(provider.IndustrialConstructionRate is { } industrialRate)
+        {
+            w.Write("GA-SUEF-RECOMPOSED-INDUSTRIAL-CONSTRUCTION-V1");w.Write(industrialRate);
+            SuefIndustrialOrderEncoding.Write(w,industrialFunding,industrialWork);
         }
         if(provider.PurchasedGrowth is { } price)
         {

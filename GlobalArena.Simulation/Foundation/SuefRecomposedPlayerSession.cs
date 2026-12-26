@@ -69,6 +69,9 @@ internal sealed class SuefRecomposedPlayerSession
         return Submit(expectedOpening,Array.Empty<SuefFounderStep>(),electricalFunding:batch.Funding,electricalWork:batch.Work);
     }
 
+    internal IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
+        =>SuefMilitaryIndustry.Read(_host.Current.State.Treasury,Owner);
+
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
 
@@ -108,14 +111,16 @@ internal sealed class SuefRecomposedPlayerSession
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
         ulong purchases=0,SuefTileConversionNomination? conversion=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         var current=_host.Current;
         if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
         var orders=conversion is null?Array.Empty<SuefLocalOccupationOrder>():
             current.PrepareCollectiveConversion(Owner,conversion);
         _host.Advance(expectedOpening,moves,productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,
-            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},orders,electricalFunding,electricalWork);
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},orders,electricalFunding,electricalWork,industrialFunding,industrialWork);
         return Read();
     }
 }
