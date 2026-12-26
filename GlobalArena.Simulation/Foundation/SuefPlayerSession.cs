@@ -373,6 +373,19 @@ internal sealed class SuefPlayerSession
             .ToArray());
     }
 
+    // Shared accepted-ledger read for both player hosts. No policy, funding
+    // or simulation work is authorized by projecting a project.
+    internal static IReadOnlyList<SuefPlayerIndustrialProject> ReadOwnIndustrialProjects(
+        CivilizationTreasuryRuntimeState treasury,CivilizationId owner)
+        =>Array.AsReadOnly(treasury.SuefIndustrialProjects.Where(p=>p.Owner==owner)
+            .Select(p=>new SuefPlayerIndustrialProject(p.Id,p.Node,p.Family,p.SurvivingMoneyMicro,p.Activated)).ToArray());
+
+    internal static IReadOnlyList<SuefPlayerElectricalProject> ReadOwnElectricalProjects(
+        CivilizationTreasuryRuntimeState treasury,CivilizationId owner)
+        =>Array.AsReadOnly(treasury.SuefElectricalProjects.Where(p=>p.Owner==owner)
+            .Select(p=>new SuefPlayerElectricalProject(p.GeneratorId,p.Node,p.Edge,p.Family,p.FundedMoneyMicro,
+                p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated)).ToArray());
+
     internal SuefPlayerSnapshot Snapshot()
     {
         RequireOpening();
@@ -435,10 +448,8 @@ internal sealed class SuefPlayerSession
                 OwnGroundProjects=Array.AsReadOnly(_opening.Constructions.Projects.Where(p=>p.Investor==Owner).ToArray()),
                 OwnProductiveProjects=Array.AsReadOnly(_opening.ProductiveInfrastructure.Projects
                     .Where(p=>p.Investor==Owner).ToArray()),
-                OwnIndustrialProjects=Array.AsReadOnly(_opening.Treasury.SuefIndustrialProjects.Where(p=>p.Owner==Owner)
-                    .Select(p=>new SuefPlayerIndustrialProject(p.Id,p.Node,p.Family,p.SurvivingMoneyMicro,p.Activated)).ToArray()),
-                OwnElectricalProjects=Array.AsReadOnly(_opening.Treasury.SuefElectricalProjects.Where(p=>p.Owner==Owner)
-                    .Select(p=>new SuefPlayerElectricalProject(p.GeneratorId,p.Node,p.Edge,p.Family,p.FundedMoneyMicro,p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated)).ToArray()),
+                OwnIndustrialProjects=ReadOwnIndustrialProjects(_opening.Treasury,Owner),
+                OwnElectricalProjects=ReadOwnElectricalProjects(_opening.Treasury,Owner),
                 PendingElectricalFunding=Array.AsReadOnly(_electricalFunding),PendingElectricalWork=Array.AsReadOnly(_electricalWork)
             };
     }

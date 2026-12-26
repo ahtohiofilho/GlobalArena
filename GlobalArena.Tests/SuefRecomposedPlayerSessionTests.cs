@@ -41,6 +41,8 @@ public sealed class SuefRecomposedPlayerSessionTests
             Assert.Single(read.Snapshot.Workers).DisplayName);
         Assert.All(read.Snapshot.Tiles,t=>Assert.Null(t.ProvinceName));
         Assert.Empty(read.Snapshot.OwnCapital);
+        Assert.Empty(read.Snapshot.OwnElectricalProjects);
+        Assert.Empty(read.Snapshot.OwnIndustrialProjects);
         var visibility=SuefVisibilitySnapshot.BuildRecomposed(opening,world).For(owner);
         var known=opening.Fork().Knowledge(owner).KnownTiles.ToHashSet();
         Assert.Equal(known.Concat(visibility.UnitVisible).Concat(visibility.CommercialVisible)
