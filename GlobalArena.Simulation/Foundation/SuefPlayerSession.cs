@@ -59,6 +59,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefMapMilitaryUnit> OwnMilitaryFigures {get;init;}=Array.Empty<SuefMapMilitaryUnit>();
     internal IReadOnlyList<SuefDetectedMilitaryUnit> DetectedMilitaryUnits {get;init;}=Array.Empty<SuefDetectedMilitaryUnit>();
     internal IReadOnlyList<SuefMilitaryTileControl> MilitaryTileControl {get;init;}=Array.Empty<SuefMilitaryTileControl>();
+    internal IReadOnlyList<SuefProvincialSale> ProvincialSales {get;init;}=Array.Empty<SuefProvincialSale>();
     internal IReadOnlyList<SuefPlayerCapital> OwnCapital { get; init; }=Array.Empty<SuefPlayerCapital>();
     internal IReadOnlyList<FoundationConstructionProject> OwnGroundProjects { get; init; }=Array.Empty<FoundationConstructionProject>();
     internal IReadOnlyList<FoundationProductiveConstructionProject> OwnProductiveProjects { get; init; }=Array.Empty<FoundationProductiveConstructionProject>();

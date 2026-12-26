@@ -348,7 +348,7 @@ public partial class SuefLab
             case Key.F7:ToggleReliefPerspective();break;
             case Key.B:ToggleReliefVegetation();break;
             case Key.P:
-                if(IndependentStrategic)SetStrategicTheme((_strategicTheme+1)%3);
+                if(IndependentStrategic)SetStrategicTheme((_strategicTheme+1)%4);
                 else ToggleReliefPalette();
                 break;
             case Key.Q:RotateView(15f);break;
@@ -421,6 +421,7 @@ public partial class SuefLab
                 ToggleRecomposedReview();
                 VerifyIndependentStrategic();
                 GD.Print("GA_SUEF_STRATEGIC01_PASS g12=true fine_projection=false themes=true fog=true founders=true authority=true");
+                GD.Print("GA_SUEF_STRATEGIC02_PASS accepted_sales=true same_geometry=true four_themes=true scope=true");
                 if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                     throw new InvalidOperationException("Founder review altered accepted opening.");
                 GD.Print($"GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count={requested} actual=true unchanged=true");

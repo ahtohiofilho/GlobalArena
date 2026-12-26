@@ -59,6 +59,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         var snapshot=new SuefPlayerSnapshot(owner,state.Revision,cash,Array.AsReadOnly(tiles),
             Array.AsReadOnly(workers),Array.Empty<SuefFounderStep>())
         {
+            ProvincialSales=presence is null?Array.Empty<SuefProvincialSale>():
+                SuefProvincialCommerce.Project(owner,Close.Economic.Result.Market.Sales,Close.Economic.Policy.Cargo,
+                    tiles.Select(t=>t.Tile).ToHashSet(),presence.ProvinceOf),
             OwnCapital=SuefPlayerSession.ReadOwnCapital(state,owner),
             OwnGroundProjects=Array.AsReadOnly(state.Constructions.Projects.Where(p=>p.Investor==owner).ToArray()),
             OwnProductiveProjects=Array.AsReadOnly(state.ProductiveInfrastructure.Projects.Where(p=>p.Investor==owner).ToArray())
