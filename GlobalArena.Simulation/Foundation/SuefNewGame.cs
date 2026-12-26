@@ -13,6 +13,9 @@ internal sealed record SuefNewWorldOptions(ulong Seed,GoldbergParameters Physica
     internal bool VolcanicGeography { get; init; }
     internal bool ContinuousGeography { get; init; }
     internal SuefHistoricalTerrainAudit.Mode? GeographyComparison { get; init; }
+    // Explicit manual civilian calibration. Retain the 8/16/32 M
+    // historical recipe for existing save/replay and comparison fixtures.
+    internal bool ModerateRiverDensity {get;init;}
 }
 internal sealed record SuefNewGameRules(SuefPhysicalCalendarPolicy Time,
     SuefNaturalOpeningPolicy Logistics,SuefPrimaryProductionReferences Production,
@@ -74,6 +77,9 @@ internal static class SuefNewGame
             options.Regional.StrategicCellCount>=options.Physical.StrategicCellCount ||
             options.LandTargetPercent is <=0 or >=100)
             throw new ArgumentException("Require valid independent physical and regional resolutions and land target.");
+        if(options.ModerateRiverDensity&&(!options.ContinuousGeography||
+            options.GeographyComparison!=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers))
+            throw new ArgumentException("Moderate river density requires the existing sparse-river physical pipeline.");
         StrategicTopology topology;
         using(SuefPreparationProfiler.Measure("donor.physical_topology"))
             topology=GoldbergStrategicTopologyGenerator.Generate(options.Physical);
@@ -84,6 +90,7 @@ internal static class SuefNewGame
             if(!options.ContinuousGeography)throw new ArgumentException("Geography comparison requires continuous preview.");
             bool sparse=mode==SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers;
             if(sparse)mode=SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean;
+            bool moderate=options.ModerateRiverDensity;
             var comparison=ReadComparison();
             SuefEdgeDrainageCandidate ReadComparison()
             {
@@ -96,9 +103,9 @@ internal static class SuefNewGame
             using(SuefPreparationProfiler.Measure("donor.retention_integrated"))
             retained=SuefRetentionIntegratedCandidate.Generate(comparison,
                 options.Retention,options.RetentionLossRaw,overflowAtSpill:true,
-                gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(sparse?8_000_000:high?4_000_000:tighter?3_000_000:2_000_000,23_042,topology.Cells.Count),
-                gameplayMouthCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(sparse?32_000_000:high?16_000_000:tighter?12_000_000:8_000_000,23_042,topology.Cells.Count),
-                gameplayTributaryCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(sparse?16_000_000:high?8_000_000:tighter?6_000_000:2_000_000,23_042,topology.Cells.Count),
+                gameplayRiverCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(moderate?6_000_000:sparse?8_000_000:high?4_000_000:tighter?3_000_000:2_000_000,23_042,topology.Cells.Count),
+                gameplayMouthCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(moderate?24_000_000:sparse?32_000_000:high?16_000_000:tighter?12_000_000:8_000_000,23_042,topology.Cells.Count),
+                gameplayTributaryCutoffRaw:SuefRetentionIntegratedCandidate.ScaleCutoff(moderate?12_000_000:sparse?16_000_000:high?8_000_000:tighter?6_000_000:2_000_000,23_042,topology.Cells.Count),
                 lakeReceivingMouths:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean,
                 lakeOceanConnectedCutoff:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefCalibrated or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean,
                 lakeEquilibrium:mode is SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEquilibrium or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefMatured or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefEffectiveMoisture or SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean,

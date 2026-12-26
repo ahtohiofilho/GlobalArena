@@ -46,6 +46,10 @@ public partial class SuefLab
         // Explicit G12 naming preview, without changing legacy world recipes.
         if(namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
             config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
+        // The manual G96/G12 civilian game uses the approved intermediate
+        // density. Historical scene/replay fixtures retain their recipes.
+        if(namingProduction&&countText is not null)
+            config=config with {World=config.World with {ModerateRiverDensity=true}};
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
         bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
         bool conservedLakes=System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1";
@@ -91,6 +95,12 @@ public partial class SuefLab
         GD.Print($"GA_SUEF_MANUAL_FOUNDERS count={_initialFounders.Length} style={founderStyle?.ToString()??"Legacy"}");
         _civilian=new(host);
         long kernelMs=clock.ElapsedMilliseconds;
+        if(config.World.ModerateRiverDensity)
+        {
+            long Scale(long value)=>SuefRetentionIntegratedCandidate.ScaleCutoff(value,23_042,
+                checked((int)config.World.Physical.StrategicCellCount));
+            GD.Print($"GA_SUEF_RIVER_DENSITY reference=6000000/12000000/24000000 local={Scale(6_000_000)} tributary={Scale(12_000_000)} principal={Scale(24_000_000)}");
+        }
         GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"")+(conservedLakes?" | CONSERVED LAKES":" | BASELINE LAKES");
         ComposeRecomposedShell();
         _reliefMode=true;
@@ -411,6 +421,12 @@ public partial class SuefLab
                 }
                 _navigation.SetCenter(center,NorthAxis);
                 VerifyIndependentStrategic();
+                if(DisplayMap.ScopedLakeReview is not { } hydrology||hydrology.Rivers.Count==0)
+                    throw new InvalidOperationException("Expected exposed canonical rivers in full conserved-lake review.");
+                var edges=DisplayMap.Rivers.Select(r=>r.Edge.FineStrategicEdgeId).ToHashSet();
+                if(hydrology.Rivers.Any(r=>!edges.Contains(r.Edge)))
+                    throw new InvalidOperationException("Rendered reach is outside the canonical river domain.");
+                GD.Print($"GA_SUEF_RIVER_DENSITY_VIEW canonical={edges.Count} exposed={hydrology.Rivers.Count} scope=true");
                 // Real G96 conserved-lakes tactical scene, not a synthetic
                 // geometry benchmark. Force two rebuilds of the same source.
                 ToggleMap();

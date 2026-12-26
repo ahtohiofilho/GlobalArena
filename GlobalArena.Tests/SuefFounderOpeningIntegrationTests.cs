@@ -149,6 +149,30 @@ public sealed class SuefFounderOpeningIntegrationTests
             Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY seed={seed} owner={k+1} old_tile={previous[k]+1} old_crop={crop[previous[k]]} old_percentile={Percentile(crop[previous[k]]):F2} new_tile={actualSites[k]+1} new_crop={crop[actualSites[k]]} new_percentile={Percentile(crop[actualSites[k]]):F2}"));
         Console.WriteLine(FormattableString.Invariant($"GA_FOUNDER_FERTILITY_PASS seed={seed} physical=96 model=GeologicalHistory count={count} marine={profile.MarineMilli} old_mean={previous.Average(j=>(double)crop[j]):F2} new_mean={actualSites.Average(j=>(double)crop[j]):F2} old_min={previous.Min(j=>crop[j])} new_min={actualSites.Min(j=>crop[j])} exact=true"));
         AuditAgriculture(world,primary,land,crop,actualSites,seed);
+        // Detached re-selection on the very same final conserved water
+        // field. Independent of founder placement and UI camera position.
+        long Scale(long value)=>SuefRetentionIntegratedCandidate.ScaleCutoff(value,23_042,cells.Count);
+        var moderate=SuefTierRiverMaterializationLab.Read(world.Topology,world.Relief,world.Geography,
+            world.Retention,Scale(6_000_000),Scale(12_000_000),Scale(24_000_000));
+        var oldLinks=world.Rivers.Rivers.Select(r=>r.Flow.Link).ToHashSet();
+        var newLinks=moderate.Rivers.Select(r=>r.Flow.Link).ToHashSet();
+        Assert.True(newLinks.IsProperSupersetOf(oldLinks));
+        HashSet<StrategicCellId> Banks(SuefTierRiverMaterializationLab.Result result)
+        {
+            var banks=new HashSet<StrategicCellId>();
+            foreach(var r in result.Rivers)
+            {
+                var bank=world.Geography.Graph.Links[r.Flow.Link].Bank;
+                foreach(var cell in world.Topology.Edges[checked((int)r.Edge!.Value.Value-1)].IncidentCellIds)
+                    if((!bank.HasValue||bank.Value==cell)&&land[Index(cell)])banks.Add(cell);
+            }
+            return banks;
+        }
+        var oldBanks=Banks(world.Rivers);var newBanks=Banks(moderate);
+        int WetWithoutRiver(HashSet<StrategicCellId> banks)=>world.Soil.Count(s=>land[Index(s.Cell)]&&
+            s.IncidentFlowRaw>0&&s.EffectiveMoistureRaw-world.Geography.Tiles[Index(s.Cell)].MoistureRaw>=100_000L&&
+            !banks.Contains(s.Cell));
+        Console.WriteLine($"GA_SUEF_RIVER_DENSITY_G96 seed={seed} old={oldLinks.Count} new={newLinks.Count} added={newLinks.Count-oldLinks.Count} land_banks={oldBanks.Count}/{newBanks.Count} wet_without_river={WetWithoutRiver(oldBanks)}/{WetWithoutRiver(newBanks)} parallel={moderate.ParallelPhysicalEdges} vertical={moderate.VerticalWitnesses.Count} same_final_water=true");
     }
 
     // Read-only audit of the SAME prepared world and bound economic quote.
