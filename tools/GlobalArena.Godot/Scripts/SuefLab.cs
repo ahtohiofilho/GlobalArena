@@ -2535,6 +2535,11 @@ public partial class SuefLab : Control
                     if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
                 }
             }
+            else if(RecomposedCivilianPreview&&_civilianEnergyEnabled&&!_atlas&&!_moveArmed&&
+                _actorSelected&&Hit(click.Position)?.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
+            {
+                Execute(OpenRecomposedEnergy);
+            }
             else if(!_atlas && _moveArmed)
             {
                 var hit=Hit(click.Position);

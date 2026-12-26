@@ -16,6 +16,7 @@ public partial class SuefLab
         private readonly HashSet<PhysicalTacticalTileId> _factorySites=new(),_generatorSites=new();
         private readonly HashSet<PhysicalTacticalEdgeId> _powerLines=new();
         internal bool HasGeneratorFigure(PhysicalTacticalTileId tile)=>_generatorSites.Contains(tile);
+        internal bool HasElectricalLineFigure(PhysicalTacticalEdgeId edge)=>_powerLines.Contains(edge);
         private void ClearAdvanced(){_factorySites.Clear();_generatorSites.Clear();_powerLines.Clear();}
 
         private MeshInstance3D CreateInfrastructureMesh()
@@ -180,12 +181,24 @@ public partial class SuefLab
             foreach(var line in source.ElectricalLines.Where(a=>a.Phase==SuefInfrastructurePhase.Active).DistinctBy(a=>a.Edge))
             {
                 if(!halves.TryGetValue((line.A,line.From,line.To),out var a)||!halves.TryGetValue((line.B,line.From,line.To),out var b))continue;
-                if(a[^1]!=b[^1])throw new InvalidOperationException("Electrical edge discontinuity.");
+                // Recomposition preserves separate physical bank heights.
+                // Towers follow their own bank, with an elevated connector
+                // across the actual fault rather than flattening the relief.
+                if(a[^1]!=b[^1]&&!source.Tiles.Any(t=>t.ReliefBanks.Count!=0))
+                    throw new InvalidOperationException("Electrical edge discontinuity.");
                 float k=Math.Min(sites[line.A].Footprint,sites[line.B].Footprint);
                 var tint=new Color("#90bbdc");
                 foreach(var half in new[]{a,b})
                     for(int i=1;i<half.Length;i++)Ribbon(tool,half[i-1]+Vector3.Up*(0.08f*k),half[i]+Vector3.Up*(0.08f*k),0.022f*k,tint);
                 Block(tool,a[^1],0.015f*k,0.015f*k,0.10f*k,tint);
+                if(a[^1]!=b[^1])
+                {
+                    Block(tool,b[^1],0.015f*k,0.015f*k,0.10f*k,tint);
+                    var lift=Vector3.Up*(0.08f*k);
+                    var d=a[^1]-a[^2];
+                    var side=new Vector3(d.Z,0,-d.X).Normalized()*(0.011f*k);
+                    Quad(tool,a[^1]+lift-side,a[^1]+lift+side,b[^1]+lift+side,b[^1]+lift-side,tint);
+                }
                 _powerLines.Add(line.Edge);
             }
         }

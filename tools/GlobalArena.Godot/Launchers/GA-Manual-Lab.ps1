@@ -81,7 +81,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $seed=Seed-Text ([string]$c.Seed)
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
     $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
-    $scene=switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}
+    $scene=switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}
     if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
@@ -108,7 +108,13 @@ function Open-World($c,[string]$checkout,[string]$sha){
             if($c.FounderReview){$env:GA_SUEF_MANUAL_FOUNDER_REVIEW='1'}
         }
         $env:GA_SUEF_NAMING_G12='1'
-        if($c.Mode -eq 'Civil G96/G12'){$env:GA_SUEF_NAMING_G96='1'}
+        if($c.Mode -in @('Civil G96/G12','Energia G96/G12')){$env:GA_SUEF_NAMING_G96='1'}
+        if($c.Mode -eq 'Energia G96/G12'){
+            if(-not (Test-Path -LiteralPath $sceneSource) -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_RECOMPOSED_ENERGY')){
+                throw 'Branch sem previa energetica recomposta.'
+            }
+            $env:GA_SUEF_RECOMPOSED_ENERGY='1'
+        }
         $env:GA_SUEF_CALIBRATED_SHORELINE='1';$env:GA_SUEF_CONSERVED_LAKES='1'
     }else{
         $env:GA_SUEF_CONTINUOUS_GEOGRAPHY='1';$env:GA_SUEF_DIFFERENTIATED_CARGO='1';$env:GA_SUEF_GEOGRAPHY_COMPARISON='DenseMicroReliefSparseRivers'
@@ -200,7 +206,7 @@ Label-At 'Seed' 96
 $seedBox=Text-At '104729' 96 300
 $random=Button-At 'Aleatoria' 465 93 120
 Label-At 'Ambiente' 136
-$modeBox=Choice-At @('Civil G96/G12','Civil G48/G12','Militar nativo G48') 136
+$modeBox=Choice-At @('Civil G96/G12','Civil G48/G12','Energia G96/G12','Militar nativo G48') 136
 Label-At 'Morfologia civil' 176
 $modelBox=Choice-At $models 176
 Label-At 'Civilizacoes' 216
