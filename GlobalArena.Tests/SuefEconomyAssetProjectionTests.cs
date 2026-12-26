@@ -35,16 +35,16 @@ public sealed class SuefEconomyAssetProjectionTests
         var energy=SuefPlayerSession.ReadOwnElectricalProjects(accepted,own);
         Assert.Equal(2,energy.Count);
         Assert.Equal(new SuefPlayerElectricalProject(1UL,node,edge,3U,5UL,10UL,10UL,true),
-            Assert.Single(energy.Where(p=>p.GeneratorId==1UL)));
+            Assert.Single(energy,p=>p.GeneratorId==1UL));
         Assert.Equal(new SuefPlayerElectricalProject(0UL,null,edge,0U,7UL,12UL,4UL,false),
-            Assert.Single(energy.Where(p=>p.GeneratorId==0UL)));
+            Assert.Single(energy,p=>p.GeneratorId==0UL));
         Assert.Equal(2UL,Assert.Single(SuefPlayerSession.ReadOwnElectricalProjects(accepted,other)).GeneratorId);
 
         var industry=SuefPlayerSession.ReadOwnIndustrialProjects(accepted,own);
         Assert.Equal(4,industry.Count);
         foreach(var factory in factories)
             Assert.Equal(new SuefPlayerIndustrialProject(factory.Id,node,factory.Family,
-                factory.SurvivingMoneyMicro,factory.Activated),Assert.Single(industry.Where(p=>p.Id==factory.Id)));
+                factory.SurvivingMoneyMicro,factory.Activated),Assert.Single(industry,p=>p.Id==factory.Id));
         Assert.Equal(5UL,Assert.Single(SuefPlayerSession.ReadOwnIndustrialProjects(accepted,other)).Id);
         Assert.Equal(accounts,accepted.Accounts.ToArray());
         Assert.Equal(3,accepted.SuefElectricalProjects.Count);
