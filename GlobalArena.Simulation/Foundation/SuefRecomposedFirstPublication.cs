@@ -236,6 +236,11 @@ internal sealed partial class SuefRecomposedFirstPublication
             w.Write(SuefNaturalEnergyGeography.RecomposedAlgorithmVersion);
             electrical.WriteIdentity(w);
             SuefElectricalOrderEncoding.Write(w,electricalFunding,electricalWork);
+            if(close.Electrical is { } operation)
+            {
+                w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
+                w.Write(operation.Digest());
+            }
         }
         if(provider.PurchasedGrowth is { } price)
         {

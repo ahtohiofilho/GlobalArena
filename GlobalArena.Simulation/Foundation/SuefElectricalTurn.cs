@@ -193,6 +193,27 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
             .Where(d=>d.RequestedMicro>0UL).ToArray();
     }
 
+    // The recomposed calendar has already booked actual construction.
+    // Dispatch only from the exact preceding commissioned installation;
+    // ending progress is retained but cannot produce or carry power yet.
+    internal static SuefElectricalTurn EvaluateRecomposed(SuefPhysicalCalendar physical,
+        SuefRecomposedCalendarProvider provider,SuefElectricalTurn? prior,
+        IReadOnlyDictionary<CivilizationId,uint> taxes)
+    {
+        var policy=provider.ElectricalConstruction??throw new InvalidOperationException("Missing electrical policy.");
+        if(!provider.ElectricalOperation||physical.Beginning.WorldBinding!=provider.Binding||
+            (physical.Beginning.Revision==0UL)!=(prior is null))
+            throw new InvalidOperationException("Require actual consecutive recomposed electrical operation.");
+        var opening=RebindOpening(prior?.Installation??new FoundationElectricalInstallation(
+            provider.World.Topology,taxes.Keys,policy.References),physical.Beginning.Treasury);
+        var ending=physical.ElectricalInstallation??throw new InvalidOperationException("Missing recomposed electrical calendar.");
+        if(!CapitalProjects(opening,physical.Beginning.Treasury).SequenceEqual(physical.Beginning.Treasury.SuefElectricalProjects)||
+            !CapitalProjects(ending,physical.Ending.Treasury).SequenceEqual(physical.Ending.Treasury.SuefElectricalProjects))
+            throw new InvalidOperationException("Electrical installations must match the actual opening and ending ledgers.");
+        return new(ending,opening.Close(DemandFromCalendar(physical,policy),taxes,policy.MaxRounds,policy.MaxPairChecks,
+            availableCapacity:p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy)),default,0UL,0UL);
+    }
+
     internal static SuefElectricalTurn Evaluate(Session session,SuefPhysicalCalendar physical,
         SuefBoundNaturalLogistics provider,SuefElectricalTurn? prior,
         IReadOnlyDictionary<CivilizationId,uint> taxes,BigInteger reservedGrowthScaled)

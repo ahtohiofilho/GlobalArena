@@ -12,12 +12,13 @@ internal sealed class SuefRecomposedEconomicClose
 {
     internal SuefPhysicalCalendar Physical {get;}
     internal SuefEconomicCycle Economic {get;}
+    internal SuefElectricalTurn? Electrical {get;}
     internal IReadOnlyList<FoundationPriorNodeWork> ClosedWork {get;}
     internal IReadOnlyDictionary<CivilizationId,BigInteger> Credits {get;}
 
-    private SuefRecomposedEconomicClose(SuefPhysicalCalendar physical,SuefEconomicCycle economic)
+    private SuefRecomposedEconomicClose(SuefPhysicalCalendar physical,SuefEconomicCycle economic,SuefElectricalTurn? electrical)
     {
-        Physical=physical;Economic=economic;
+        Physical=physical;Economic=economic;Electrical=electrical;
         var owners=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner);
         ClosedWork=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,owners));
         var credits=economic.Result.Accounting.Accounts.ToDictionary(a=>a.Civilization,
@@ -25,6 +26,9 @@ internal sealed class SuefRecomposedEconomicClose
         if(credits.Values.Any(c=>c.Sign<0)||
             credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c)!=economic.Result.Market.TreasuryCreditScaled)
             throw new InvalidOperationException("Proposed credits do not reconcile.");
+        if(electrical is not null)
+            foreach(var finance in electrical.Close.Finances)
+                credits[finance.Owner]+=finance.CreditScaled;
         Credits=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,BigInteger>(credits);
     }
 
@@ -68,6 +72,8 @@ internal sealed class SuefRecomposedEconomicClose
                 physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
         if(!ReferenceEquals(session.Current,beginning))
             throw new InvalidOperationException("Source changed during recomposed close proposal.");
-        return new(physical,economic);
+        var electrical=provider.ElectricalOperation?
+            SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes):null;
+        return new(physical,economic,electrical);
     }
 }
