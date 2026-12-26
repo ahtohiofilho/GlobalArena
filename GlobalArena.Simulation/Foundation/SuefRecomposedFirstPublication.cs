@@ -256,6 +256,8 @@ internal sealed partial class SuefRecomposedFirstPublication
             {
                 w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
                 w.Write(operation.Digest());
+                if(provider.ElectricalProductivityBonusMicro is { } bonus)
+                {w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-PRODUCTIVITY-V1");w.Write(bonus);}
             }
         }
         if(provider.IndustrialConstructionRate is { } industrialRate)

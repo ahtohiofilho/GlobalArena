@@ -22,8 +22,9 @@ internal sealed class SuefPreparedFaultConsumers
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
     internal SuefRecomposedCalendarProvider CreateCalendarProvider(bool enableMaintenance=false,bool enableGrowth=false,
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
-        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null)
-        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation,industrialConstructionRate,industrialMaintenance,industrialEffects);
+        SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
+        uint? electricalProductivityBonusMicro=null)
+        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation,industrialConstructionRate,industrialMaintenance,industrialEffects,electricalProductivityBonusMicro);
     internal SuefPurchasedGrowthPricePolicy Growth {get;}
     internal uint MarketEventThresholdBasisPoints {get;}
     internal FoundationInventoryDemandPolicy? InventoryDemand {get;}

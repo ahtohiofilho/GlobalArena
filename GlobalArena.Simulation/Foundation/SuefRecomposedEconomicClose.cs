@@ -62,6 +62,15 @@ internal sealed class SuefRecomposedEconomicClose
             throw new ArgumentException("Experimental shoreline publication requires calibrated geometry.");
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(session,commands,time,settlement.Demand,provider,previous,
             productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,occupationOrders,electricalFunding,electricalWork,industrialFunding,industrialWork);
+        // Power demand is determined by actual worker time and opening
+        // industrial capital, not cargo output. Dispatch once before cargo
+        // when an explicit productivity experiment is enabled.
+        SuefElectricalTurn? electrical=null;
+        if(provider.ElectricalProductivityBonusMicro is { } bonus)
+        {
+            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes);
+            physical.ApplyElectricalProductivity(electrical,bonus);
+        }
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
         // Derive the experimental graph from this calendar's verified
         // rights, never from a caller-supplied market or history.
@@ -74,8 +83,8 @@ internal sealed class SuefRecomposedEconomicClose
                 physical.Market,taxes,roster,physical.Calendar.TotalProductionMicro);
         if(!ReferenceEquals(session.Current,beginning))
             throw new InvalidOperationException("Source changed during recomposed close proposal.");
-        var electrical=provider.ElectricalOperation?
-            SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes):null;
+        if(provider.ElectricalOperation&&electrical is null)
+            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes);
         return new(physical,economic,electrical);
     }
 }

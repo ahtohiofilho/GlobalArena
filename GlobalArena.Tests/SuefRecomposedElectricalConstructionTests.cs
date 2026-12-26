@@ -8,9 +8,10 @@ namespace GlobalArena.Tests;
 public sealed class SuefRecomposedElectricalConstructionTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation,bool productivity)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -25,13 +26,15 @@ public sealed class SuefRecomposedElectricalConstructionTests
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
             new FoundationElectricalLineReference(1UL,1000UL,2UL,950_000U),1000UL,4,128L,true);
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
-            electricalConstruction:electrical,electricalOperation:operation);
+            electricalConstruction:electrical,electricalOperation:operation,
+            electricalProductivityBonusMicro:productivity?500_000U:null);
         // Fast explicit test clock for the later real remote-worker arrival;
         // no change to the normal game travel policy.
         var clock=operation?rules.Time with {EffortUnitsPerTurn=uint.MaxValue}:rules.Time;
         var cycle=rules.Cycle with {ExactCivilianMarket=true};
         var none=Array.Empty<SuefFounderStep>();
         var first=SuefRecomposedFirstPublication.Publish(genesis,none,clock,provider,rules.Settlement,cycle);
+        if(productivity)VerifyProductivity(first,provider,config.Human,false);
         var host=new SuefRecomposedCivilianHost(first,config.Human,new(Array.Empty<SuefRecomposedDiscoveryRequest>(),4));
         var player=new SuefRecomposedPlayerSession(host);
         var worker=first.State.Workers.Workers.Single(w=>w.Owner==config.Human);
@@ -89,6 +92,7 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Assert.Same(first,host.Current);
         var read=player.Submit(first.Hash,none,electricalFunding:funding,electricalWork:work);
         var built=host.Current;
+        if(productivity)VerifyProductivity(built,provider,config.Human,false);
         Assert.Equal(2UL,built.State.Revision);
         Assert.Equal(2,read.Snapshot.OwnElectricalProjects.Count);
         Assert.Equal(built.Close.Physical.Ending.Treasury.SuefElectricalProjects.ToArray(),
@@ -142,6 +146,7 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Assert.Equal(host.Current.State.Treasury.SuefElectricalProjects.ToArray(),next.State.Treasury.SuefElectricalProjects.ToArray());
         if(operation)
         {
+            if(productivity)VerifyProductivity(next,provider,config.Human,true);
             var stationary=Assert.IsType<SuefElectricalTurn>(next.Close.Electrical);
             Assert.Single(stationary.Close.Balance.Lines);
             Assert.Equal(0UL,stationary.Close.Balance.Lines[0].UsedMicro);
@@ -197,6 +202,7 @@ public sealed class SuefRecomposedElectricalConstructionTests
             Assert.Equal(BigInteger.Zero,Assert.Single(redacted.Provinces).Totals.Energy.Available);
             Console.WriteLine($"GA_ENERGY13 nodes={report.Nodes.Count} provinces={report.Provinces.Count} lines={report.Lines.Count} owner_scope=true");
             Console.WriteLine($"GA_ENERGY12 injected={grid.Balance.InjectedMicro} delivered={grid.Balance.DeliveredMicro} loss={grid.Balance.LossMicro} exact_finance=true");
+            if(productivity)VerifyProductivity(moved,provider,config.Human,true);
             next=moved;
         }
         using var stream=new MemoryStream();
@@ -222,6 +228,42 @@ public sealed class SuefRecomposedElectricalConstructionTests
         var otherMode=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:!operation);
         Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,otherMode,rules.Settlement,cycle));
+        if(productivity)
+        {
+            stream.Position=0;
+            var withoutBonus=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+                electricalConstruction:electrical,electricalOperation:true);
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,withoutBonus,rules.Settlement,cycle));
+        }
         Console.WriteLine($"GA_ENERGY11 revision={next.State.Revision} projects={next.State.Treasury.SuefElectricalProjects.Count} work=500000 replay=true debit_once=true");
+    }
+
+    private static void VerifyProductivity(SuefRecomposedFirstPublication accepted,SuefRecomposedCalendarProvider provider,
+        CivilizationId human,bool expectBonus)
+    {
+        var physical=accepted.Close.Physical;
+        var baseline=SuefTileProductivityProjection.Project(physical.Beginning,provider.Primary,
+            physical.ProductionWorkers.ToDictionary(w=>w.Id),physical.Timeline);
+        var grid=accepted.Close.Electrical!.Close.Balance;
+        var actual=physical.Calendar.Production;
+        Assert.Equal(baseline.Select(r=>(r.Worker,r.Owner,r.Node,r.Commodity,r.EffortMicro)).ToArray(),
+            actual.Select(r=>(r.Worker,r.Owner,r.Node,r.Commodity,r.EffortMicro)).ToArray());
+        var delivered=grid.Demand.ToDictionary(r=>r.Demand.Site);
+        BigInteger bonus=0;
+        foreach(var group in baseline.GroupBy(r=>(r.Owner,r.Node,r.Commodity)))
+        {
+            var before=group.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.ProducedMicro);
+            var receipt=delivered.GetValueOrDefault(new(group.Key.Owner,group.Key.Node));
+            var extra=receipt is null||receipt.DeliveredMicro==0UL?BigInteger.Zero:
+                before*receipt.DeliveredMicro*500_000UL/((BigInteger)receipt.Demand.RequestedMicro*1_000_000UL);
+            var after=actual.Where(r=>r.Owner==group.Key.Owner&&r.Node==group.Key.Node&&r.Commodity==group.Key.Commodity)
+                .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.ProducedMicro);
+            Assert.Equal(before+extra,after);
+            if(group.Key.Owner==human)bonus+=extra;
+            else Assert.Equal(BigInteger.Zero,extra);
+        }
+        Assert.Equal(expectBonus,bonus>0);
+        Assert.Equal(physical.Calendar.TotalProductionMicro,physical.Market.TotalActiveCapacityMicroPerTurn);
+        Console.WriteLine($"GA_ENERGY14 cycle={accepted.State.Revision} added_micro={bonus} same_turn=true exact_supply=true");
     }
 }
