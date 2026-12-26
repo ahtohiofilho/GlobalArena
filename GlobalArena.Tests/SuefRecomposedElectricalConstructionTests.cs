@@ -50,6 +50,8 @@ public sealed class SuefRecomposedElectricalConstructionTests
         var built=host.Current;
         Assert.Equal(2UL,built.State.Revision);
         Assert.Equal(2,read.Snapshot.OwnElectricalProjects.Count);
+        Assert.Equal(built.Close.Physical.Ending.Treasury.SuefElectricalProjects.ToArray(),
+            built.State.Treasury.SuefElectricalProjects.ToArray());
         var projects=built.State.Treasury.SuefElectricalProjects;
         var plant=Assert.Single(projects,p=>p.GeneratorId==1UL);
         var line=Assert.Single(projects,p=>p.GeneratorId==0UL);
