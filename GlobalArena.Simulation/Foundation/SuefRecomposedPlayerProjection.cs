@@ -63,6 +63,8 @@ internal sealed partial class SuefRecomposedFirstPublication
                 SuefProvincialCommerce.Project(owner,Close.Economic.Result.Market.Sales,Close.Economic.Policy.Cargo,
                     tiles.Select(t=>t.Tile).ToHashSet(),presence.ProvinceOf),
             OwnCapital=SuefPlayerSession.ReadOwnCapital(state,owner),
+            OwnIndustrialProjects=SuefPlayerSession.ReadOwnIndustrialProjects(state.Treasury,owner),
+            OwnElectricalProjects=SuefPlayerSession.ReadOwnElectricalProjects(state.Treasury,owner),
             OwnGroundProjects=Array.AsReadOnly(state.Constructions.Projects.Where(p=>p.Investor==owner).ToArray()),
             OwnProductiveProjects=Array.AsReadOnly(state.ProductiveInfrastructure.Projects.Where(p=>p.Investor==owner).ToArray())
         };
