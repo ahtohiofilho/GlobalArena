@@ -37,10 +37,13 @@ public sealed class SuefPreparedFaultWorld
     public string Sha256Hex {get;}
     public StrategicTopology Topology=>Donor.Surface.Source.World.PhysicalTopology;
     public StrategicSphericalGeometry Geometry=>Donor.PhysicalGeometry;
+    private readonly Lazy<SuefNaturalEnergyGeography> _naturalEnergy;
+    public SuefNaturalEnergyGeography NaturalEnergy=>_naturalEnergy.Value;
 
     private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration)
     {
         Donor=donor;FaultsEnabled=enabled;CalibratedAquatic=calibration;
+        _naturalEnergy=new(()=>SuefNaturalEnergyGeography.GenerateRecomposed(this));
         if(calibration is { } c&&(c.Dimensions.WidthMicro<=0||c.Dimensions.DepthMicro<=0||
             c.Dimensions.NavigationDepthMicro<=0||c.CargoPerGaWidth==0UL||c.CargoPerGaWidth==ulong.MaxValue))
             throw new ArgumentException("Require explicit finite positive aquatic calibration.",nameof(calibration));
@@ -113,6 +116,7 @@ public sealed class SuefPreparedFaultWorld
     private SuefPreparedFaultWorld(SuefPreparedFaultWorld prior)
     {
         Donor=prior.Donor;FaultsEnabled=prior.FaultsEnabled;CalibratedAquatic=prior.CalibratedAquatic;
+        _naturalEnergy=new(()=>SuefNaturalEnergyGeography.GenerateRecomposed(this));
         Relief=prior.Relief;Geography=prior.Geography;GeometricTerrain=prior.GeometricTerrain;
         GeologicalIncisions=prior.GeologicalIncisions;
         SlopeLossMicro=prior.SlopeLossMicro;

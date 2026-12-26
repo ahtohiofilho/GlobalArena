@@ -45,6 +45,19 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Empty(read.Snapshot.OwnIndustrialProjects);
         var visibility=SuefVisibilitySnapshot.BuildRecomposed(opening,world).For(owner);
         var known=opening.Fork().Knowledge(owner).KnownTiles.ToHashSet();
+        Assert.Null(player.ElectricalSite(foreign.Id));
+        var energy=Assert.IsType<SuefPlayerElectricalSite>(player.ElectricalSite(human.Id));
+        var energyNode=human.TacticalTileId!.Value;
+        Assert.Equal(world.NaturalEnergy.At(energyNode),energy.Natural);
+        var expectedRivers=world.Topology.Cells[checked((int)energyNode.FineStrategicCellId.Value-1)].IncidentEdgeIds
+            .Where(id=>world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds
+                .All(c=>known.Contains(new PhysicalTacticalTileId(world.Topology.Parameters,c))))
+            .Select(id=>world.NaturalEnergy.RiverAt(new PhysicalTacticalEdgeId(world.Topology.Parameters,id)))
+            .Where(r=>r.HasValue).Select(r=>r!.Value)
+            .OrderByDescending(r=>r.PotentialMicro).ThenBy(r=>r.Edge.Value).ToArray();
+        Assert.Equal(expectedRivers,energy.KnownRivers.ToArray());
+        Assert.Same(opening,host.Current);
+        Assert.Same(read,player.Read());
         Assert.Equal(known.Concat(visibility.UnitVisible).Concat(visibility.CommercialVisible)
             .Distinct().OrderBy(t=>t.FineStrategicCellId.Value).ToArray(),
             read.Snapshot.Tiles.Select(t=>t.Tile).ToArray());

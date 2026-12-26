@@ -46,6 +46,9 @@ internal sealed class SuefRecomposedPlayerSession
         return _cartography.ReviewRecomposedGeography(current,Owner,riverCutoffRaw);
     }
 
+    internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
+        =>_host.Current.ReadPlayerElectricalSite(Owner,worker);
+
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
 
