@@ -937,6 +937,8 @@ jobs:
           log="$RUNNER_TEMP/ga-godot/suef-manual-founders.log"
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=24 actual=true unchanged=true' "$log"
+          grep -q 'GA_SUEF_RIVER_DENSITY reference=6000000/12000000/24000000' "$log"
+          grep -Eq 'GA_SUEF_RIVER_DENSITY_VIEW canonical=[1-9][0-9]* exposed=[1-9][0-9]* scope=true' "$log"
           grep -q 'GA_SUEF_STRATEGIC01_PASS g12=true fine_projection=false themes=true fog=true founders=true authority=true' "$log"
           grep -q 'GA_SUEF_STRATEGIC02_PASS accepted_sales=true same_geometry=true four_themes=true scope=true' "$log"
           grep -q 'GA_SUEF_PERF01_PASS indexed=true order=true repeat_geometry=true trees=true' "$log"

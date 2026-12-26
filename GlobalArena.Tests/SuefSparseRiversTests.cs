@@ -5,6 +5,55 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefSparseRiversTests
 {
+    [Fact]
+    public void ModerateDensityKeepsGeologicalHistoryWaterAndNaturalProduction()
+    {
+        const ulong seed=104729UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var options=config.World with {Regional=new GoldbergParameters(12,0)};
+        var prior=SuefNewGame.PrepareMorphologyAudit(options,SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        var next=SuefNewGame.PrepareMorphologyAudit(options with {ModerateRiverDensity=true},
+            SuefPlanetMorphologyLab.Model.GeologicalHistory);
+        Assert.Equal(8_000_000L,prior.Surface.GameplayRiverCutoffRaw);
+        Assert.Equal(16_000_000L,prior.Surface.GameplayTributaryCutoffRaw);
+        Assert.Equal(32_000_000L,prior.Surface.GameplayMouthCutoffRaw);
+        Assert.Equal(6_000_000L,next.Surface.GameplayRiverCutoffRaw);
+        Assert.Equal(12_000_000L,next.Surface.GameplayTributaryCutoffRaw);
+        Assert.Equal(24_000_000L,next.Surface.GameplayMouthCutoffRaw);
+        Assert.NotEqual(prior.PhysicalIdentity,next.PhysicalIdentity);
+        Assert.Equal(prior.Surface.Edges.ToArray(),next.Surface.Edges.ToArray());
+        Assert.Equal(prior.Surface.EffectiveSoilMoisture!.ToArray(),next.Surface.EffectiveSoilMoisture!.ToArray());
+        var calibration=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var a=SuefPreparedFaultWorld.Prepare(prior,true,calibration).PrepareConservedLakes();
+        var b=SuefPreparedFaultWorld.Prepare(next,true,calibration).PrepareConservedLakes();
+        Assert.Equal(a.Geography.SeaLevelRaw,b.Geography.SeaLevelRaw);
+        Assert.Equal(a.GeologicalIncisions.ToArray(),b.GeologicalIncisions.ToArray());
+        Assert.Equal(a.Retention.Balance.Flows.ToArray(),b.Retention.Balance.Flows.ToArray());
+        Assert.Equal(a.Retention.Balance.Basins.ToArray(),b.Retention.Balance.Basins.ToArray());
+        Assert.Equal(a.Retention.Balance.InputRaw,b.Retention.Balance.InputRaw);
+        Assert.Equal(a.Retention.Balance.LossRaw,b.Retention.Balance.LossRaw);
+        Assert.Equal(a.Retention.Balance.CoastalRaw,b.Retention.Balance.CoastalRaw);
+        Assert.Equal(a.Soil.ToArray(),b.Soil.ToArray());
+        Assert.Equal(a.ConservedLakes!.ProductiveArea.ToArray(),b.ConservedLakes!.ProductiveArea.ToArray());
+        Assert.Equal(a.SlopeLossMicro.ToArray(),b.SlopeLossMicro.ToArray());
+        Assert.NotEqual(a.Sha256Hex,b.Sha256Hex);
+        var before=a.Rivers.Rivers.Select(r=>r.Flow.Link).ToHashSet();
+        var after=b.Rivers.Rivers.Select(r=>r.Flow.Link).ToHashSet();
+        Assert.True(after.IsProperSupersetOf(before));
+        var oldOutput=SuefTierPrimaryProductionLab.Read(a,config.Rules.Production);
+        var newOutput=SuefTierPrimaryProductionLab.Read(b,config.Rules.Production);
+        for(int i=0;i<oldOutput.Count;i++)
+        {
+            Assert.Equal(oldOutput[i].Crops.ToArray(),newOutput[i].Crops.ToArray());
+            Assert.Equal(oldOutput[i].Wood,newOutput[i].Wood);
+            Assert.Equal(oldOutput[i].Stone,newOutput[i].Stone);
+        }
+        var canon=b.Rivers.Rivers.Select(r=>r.Flow.Link).ToHashSet();
+        Assert.All(b.ConservedLakes.RiverReview.Reaches,r=>Assert.Contains(r.Link,canon));
+        Console.WriteLine($"GA_SUEF_RIVER_DENSITY_PARITY seed={seed} physical=48 old={before.Count} new={after.Count} added={after.Count-before.Count} soil=true water=true crops=true wood=true stone=true");
+    }
+
     [Theory]
     [InlineData(123456789UL)]
     [InlineData(20261013UL)]
