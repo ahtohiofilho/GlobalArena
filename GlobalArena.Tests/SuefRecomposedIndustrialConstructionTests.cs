@@ -120,6 +120,23 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         Assert.Empty(built.State.Warfare.Units);
         Assert.Equal(pending.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled,
             built.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled);
+        // Read-only batch planning from real surviving stock, never a
+        // unit purchase. Exact budget is shared by two catalogue types.
+        VerifyThroughput(built,config.Human,coast.Tile,province);
+        if(!maintenance)
+        {
+            var extra=new SuefIndustrialFundingOrder(config.Human,coast.Tile,SuefIndustrialFamily.Infantry,3UL);
+            var partly=built.Advance(none,industrialFunding:new[]{extra},
+                industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,5UL)});
+            Assert.False(partly.State.Treasury.SuefIndustrialProjects.Single(p=>p.Id==5UL).Activated);
+            Assert.Equal(new BigInteger(3),SuefMilitaryIndustry.Read(partly.State.Treasury,config.Human)
+                .Single(c=>c.Family==SuefIndustrialFamily.Infantry).SurvivingMoneyMicro);
+            var pooled=partly.Advance(none,industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,5UL)});
+            Assert.Equal(new BigInteger(6),SuefMilitaryIndustry.Read(pooled.State.Treasury,config.Human)
+                .Single(c=>c.Family==SuefIndustrialFamily.Infantry).SurvivingMoneyMicro);
+            VerifyThroughput(pooled,config.Human,coast.Tile,province);
+            Assert.Empty(pooled.State.Warfare.Units);
+        }
         using var stream=new MemoryStream();
         SuefExactCivilianReplayArchive.Write(stream,built);stream.Position=0;
         var replay=SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,provider,rules.Settlement,cycle);
@@ -138,6 +155,59 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,constructionOnly,rules.Settlement,cycle));
         }
         Console.WriteLine($"GA_INDUSTRY06 families={families.Length} projects={built.State.Treasury.SuefIndustrialProjects.Count} units={built.State.Warfare.Units.Count} replay=true");
+    }
+
+    private static void VerifyThroughput(SuefRecomposedFirstPublication accepted,CivilizationId owner,
+        PhysicalTacticalTileId node,StrategicCellId province)
+    {
+        var opening=accepted.State;
+        var capacity=SuefMilitaryIndustry.Read(opening.Treasury,owner)
+            .Single(c=>c.Node==node&&c.Family==SuefIndustrialFamily.Infantry).SurvivingMoneyMicro;
+        Assert.True(capacity>=2);
+        SuefMilitaryUnitDefinition Type(uint id,ulong required)=>new(id,SuefIndustrialFamily.Infantry,1UL,required,
+            new[]{new SuefMilitaryUnitNeed(new CommodityId(3U),1UL)});
+        var definitions=new[]{Type(1,1UL),Type(2,checked((ulong)capacity-1UL))}.ToDictionary(d=>d.Id);
+        var orders=new[]{new SuefMilitaryPurchaseOrder(owner,node,province,1U),
+            new SuefMilitaryPurchaseOrder(owner,node,province,2U)};
+        var plan=SuefMilitaryIndustry.PlanOpeningThroughput(opening,definitions,orders);
+        var pool=Assert.Single(plan);
+        Assert.Equal(capacity,pool.Available);Assert.Equal(capacity,pool.Committed);
+        Assert.Equal(BigInteger.Zero,pool.Remaining);
+        Assert.Equal(plan.ToArray(),SuefMilitaryIndustry.PlanOpeningThroughput(opening,definitions,orders.Reverse().ToArray()).ToArray());
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitaryIndustry.PlanOpeningThroughput(opening,definitions,orders.Append(orders[0]).ToArray()));
+        Assert.Same(opening,accepted.State);
+        Assert.Empty(opening.Warfare.Units);
+        Console.WriteLine($"GA_INDUSTRY08 available={capacity} pooled=true no_units=true");
+    }
+
+    [Fact]
+    public void ExplicitIndustrialStartupUsesExistingRulesAndRestoresWithoutMilitaryActivation()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,2,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)},
+            Rules=config.Rules with {Cycle=config.Rules.Cycle with {ExactCivilianMarket=true}}};
+        var automation=new SuefRecomposedCollectiveDiscoveryRequest(Array.Empty<SuefRecomposedDiscoveryRequest>(),4);
+        Assert.Throws<ArgumentException>(()=>config.StartRecomposedCivilian(SuefPlanetMorphologyLab.Model.CurrentParent,true,100_000L,
+            automation,industrialOperation:true));
+        var host=config.StartRecomposedCivilian(SuefPlanetMorphologyLab.Model.CurrentParent,true,100_000L,
+            automation,electricalOperation:true,industrialOperation:true);
+        var first=host.Current;
+        Assert.True(first.IndustrialConstructionEnabled);
+        Assert.NotNull(first.Close.Electrical);
+        Assert.NotNull(first.Close.Physical.IndustrialDemand);
+        Assert.Empty(first.State.Warfare.Units);
+        var worker=first.State.Workers.Workers.Single(w=>w.Owner==config.Human);
+        var none=Array.Empty<SuefFounderStep>();
+        var next=first.Advance(none,industrialFunding:new[]{new SuefIndustrialFundingOrder(config.Human,worker.TacticalTileId!.Value,SuefIndustrialFamily.Infantry,1UL)},
+            industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,1UL)});
+        Assert.True(Assert.Single(next.State.Treasury.SuefIndustrialProjects).Activated);
+        using var stream=new MemoryStream();
+        SuefExactCivilianReplayArchive.Write(stream,next);stream.Position=0;
+        var restored=config.RestoreRecomposedCivilian(stream,SuefPlanetMorphologyLab.Model.CurrentParent,true,100_000L,
+            electricalOperation:true,industrialOperation:true);
+        Assert.Equal(next.Hash,restored.Hash);
+        Assert.Empty(restored.State.Warfare.Units);
     }
 
     private static void VerifyMaintenance(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication closed,

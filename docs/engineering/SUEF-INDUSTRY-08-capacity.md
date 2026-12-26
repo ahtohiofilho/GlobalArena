@@ -1,0 +1,9 @@
+# INDUSTRY-08 — Accepted industrial capacity and headless startup
+
+Base #1899: exact head b7b529e65da9233792621e13045b17efbdcd632a, five green checks, 18/18 focused. Actual G48/G12 maintained profile: four grid shares, surviving capital 5 of 6 initial micro-money units, exact finance, no units, deterministic replay. These are deliberately tiny test values, not calibrated degradation rates.
+
+Add explicit industrialOperation to the shared trusted recomposed startup/restore path. Require electrical operation and existing industrial construction, maintenance and loss rules; use the existing reference policy unchanged. No new default or Godot flag. No military policy admission. Historical rules remain available, and civilian and energy-only paths unchanged.
+
+Expose read-only throughput preflight from a closed actual opening treasury. Reuse the existing owner/site/family pool and shared native planner; historical shared-throughput path also calls the same opening-bound adapter. No province-based duplicate capacity, no new ledger, no creation/purchase of units in recomposed mode. Test actual surviving stock, two type claims sharing one exact capacity, overcommit rejection, repeatability and a second physical project at the same site (pending excluded, commissioned aggregated). Test explicit configuration and restore via the shared startup recipe; this is a kernel profile, not a developed playable scenario or independent save format.
+
+Remaining audit before closing economy: electrical fuel/cooling, plant/line maintenance and any electricity-productivity effect are not finalized policy; distinguish core integrated industry from balance and deferred extensions. No UI, worldgen, agricultural, AI or military unit changes. Finish logic/CI, then worldgen, then UX and visual homologation. No merge.
