@@ -47,6 +47,12 @@ internal static class SuefRecomposedMaintenance
         if(maintenance.SourceCycle!=close.Economic.Ordinal)throw new ArgumentException("Foreign maintenance cycle.");
         var burdens=maintenance.Buckets.GroupBy(b=>b.Owner).ToDictionary(g=>g.Key,
             g=>g.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled));
+        // Add only actual delivered electrical purchases to the same
+        // monetary burden channel. They are not a second material basket
+        // or a claim against productive/logistic capital degradation.
+        if(close.Electrical is { } electrical)
+            foreach(var finance in electrical.Close.Finances)
+                burdens[finance.Owner]=burdens.GetValueOrDefault(finance.Owner)+finance.BurdenScaled;
         var ending=close.Physical.Ending;
         var finances=close.Credits.OrderBy(p=>p.Key.Value).Select(p=>
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?

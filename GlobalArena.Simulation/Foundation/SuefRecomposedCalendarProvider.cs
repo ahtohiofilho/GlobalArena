@@ -20,8 +20,9 @@ internal sealed class SuefRecomposedCalendarProvider
     internal uint MarketEventThresholdBasisPoints {get;}
     internal SuefPreparedFaultWorld World=>_world;
     internal SuefElectricalPolicy? ElectricalConstruction {get;}
+    internal bool ElectricalOperation {get;}
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
-        SuefElectricalPolicy? electricalConstruction=null)
+        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false)
     {
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
@@ -36,6 +37,9 @@ internal sealed class SuefRecomposedCalendarProvider
             LossPolicy.RequireBasket(InventoryDemand);
             SettleMaintenance=consumers.SettleMaintenance;
         }
+        if(electricalOperation&&(ElectricalConstruction is null||!SettleMaintenance))
+            throw new ArgumentException("Electrical operation requires manual natural construction and actual monetary settlement.");
+        ElectricalOperation=electricalOperation;
         using(SuefPreparationProfiler.Measure("calendar.ground"))
         _ground=consumers.CreateGroundCoast();
         _constructionRate=consumers.LogisticsPolicy.ConstructionMoneyMicroPerWholeWork;
