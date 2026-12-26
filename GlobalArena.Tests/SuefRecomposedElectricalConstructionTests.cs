@@ -8,11 +8,13 @@ namespace GlobalArena.Tests;
 public sealed class SuefRecomposedElectricalConstructionTests
 {
     [Theory]
-    [InlineData(false,false,false)]
-    [InlineData(true,false,false)]
-    [InlineData(true,true,false)]
-    [InlineData(true,true,true)]
-    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation,bool productivity,bool fuel)
+    [InlineData(false,false,false,false)]
+    [InlineData(true,false,false,false)]
+    [InlineData(true,true,false,false)]
+    [InlineData(true,true,true,false)]
+    [InlineData(true,true,false,true)]
+    [InlineData(true,true,true,true)]
+    public void ActualAcceptedConstructionUsesOwnCashAndWorkerTimeAndReplays(bool operation,bool productivity,bool fuel,bool cooling)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
@@ -29,7 +31,8 @@ public sealed class SuefRecomposedElectricalConstructionTests
         var fuelPolicy=FuelPolicy();
         var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:operation,
-            electricalProductivityBonusMicro:productivity?500_000U:null,electricalFuel:fuel?fuelPolicy:null);
+            electricalProductivityBonusMicro:productivity?500_000U:null,electricalFuel:fuel?fuelPolicy:null,
+            dryCoolingFactorMicro:cooling?500_000U:null);
         // Fast explicit test clock for the later real remote-worker arrival;
         // no change to the normal game travel policy.
         var clock=operation?rules.Time with {EffortUnitsPerTurn=uint.MaxValue}:rules.Time;
@@ -207,7 +210,7 @@ public sealed class SuefRecomposedElectricalConstructionTests
             if(productivity)VerifyProductivity(moved,provider,config.Human,true);
             next=moved;
         }
-        if(fuel)
+        if(fuel||cooling)
         {
             var plants=new[]{new SuefElectricalFundingOrder(config.Human,target,null,FoundationGeneratorFamily.Thermal,1UL),
                 new SuefElectricalFundingOrder(config.Human,target,null,FoundationGeneratorFamily.Nuclear,1UL)};
@@ -216,14 +219,35 @@ public sealed class SuefRecomposedElectricalConstructionTests
             Assert.Empty(FuelShares(thermal));
             Assert.DoesNotContain(thermal.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target);
             var both=thermal.Advance(none,electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,3UL,null)});
-            Assert.Equal(2UL,Assert.Single(FuelShares(both)).Asset.FuelGeneratorId);
-            Assert.Equal(0UL,Assert.Single(both.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target).Supply.AvailableMicro);
+            ulong cooled=1000UL;
+            if(cooling)
+            {
+                var cell=world.Topology.Cells[checked((int)target.FineStrategicCellId.Value-1)];
+                bool water=cell.AdjacentCellIds.Any(n=>world.SurfaceAt(n)==FoundationFineSurfaceKind.OpenWater);
+                long flow=world.Soil[checked((int)cell.Id.Value-1)].IncidentFlowRaw;
+                long reference=SuefRetentionIntegratedCandidate.ScaleCutoff(SuefEffectiveSoilMoisture.ReferenceFlowRaw,23_042,world.Topology.Cells.Count);
+                uint expected=water?1_000_000U:500_000U+(uint)((BigInteger)500_000U*flow/((BigInteger)flow+reference));
+                Assert.Equal(expected,provider.ElectricalCooling!.Factor(target));
+                cooled=1000UL*expected/1_000_000UL;
+                Console.WriteLine($"GA_ENERGY16 water={water} flow={flow} factor={expected} cooled={cooled}");
+            }
+            if(fuel)Assert.Equal(2UL,Assert.Single(FuelShares(both)).Asset.FuelGeneratorId);
+            else Assert.Empty(FuelShares(both));
+            Assert.Equal(fuel?0UL:cooled,Assert.Single(both.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target).Supply.AvailableMicro);
             next=both.Advance(none);
-            VerifyFuel(both,next,target,config.Human);
-            Assert.Equal(2,FuelShares(next).Length);
-            var operated=next.Advance(none);
-            VerifyFuel(next,operated,target,config.Human);
-            next=operated;
+            if(fuel)
+            {
+                VerifyFuel(both,next,target,config.Human,cooled);
+                Assert.Equal(2,FuelShares(next).Length);
+                var operated=next.Advance(none);
+                VerifyFuel(next,operated,target,config.Human,cooled);
+                next=operated;
+            }
+            else
+            {
+                Assert.Empty(FuelShares(next));
+                Assert.Equal(2UL*cooled,Assert.Single(next.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==target).Supply.AvailableMicro);
+            }
         }
         using var stream=new MemoryStream();
         SuefExactCivilianReplayArchive.Write(stream,next);
@@ -263,6 +287,14 @@ public sealed class SuefRecomposedElectricalConstructionTests
             Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,withoutFuel,rules.Settlement,cycle));
             Assert.Equal(FuelShares(next),FuelShares(restored));
         }
+        if(cooling)
+        {
+            stream.Position=0;
+            var withoutCooling=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+                electricalConstruction:electrical,electricalOperation:true,electricalProductivityBonusMicro:500_000U,
+                electricalFuel:fuel?fuelPolicy:null);
+            Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,clock,withoutCooling,rules.Settlement,cycle));
+        }
         Console.WriteLine($"GA_ENERGY11 revision={next.State.Revision} projects={next.State.Treasury.SuefElectricalProjects.Count} work=500000 replay=true debit_once=true");
     }
 
@@ -277,14 +309,14 @@ public sealed class SuefRecomposedElectricalConstructionTests
             .OrderBy(s=>s.Asset.FuelGeneratorId).ToArray();
 
     private static void VerifyFuel(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication accepted,
-        PhysicalTacticalTileId node,CivilizationId owner)
+        PhysicalTacticalTileId node,CivilizationId owner,ulong cooled)
     {
         var shares=FuelShares(opening);
         var actual=Assert.Single(accepted.Close.Electrical!.Close.Balance.Supply,s=>s.Supply.Site.Node==node&&s.Supply.Site.Owner==owner);
         // Derive generation independently from preceding exact receipts,
         // not the just-procured quantities or the nominal plant rating.
         var expected=shares.Aggregate(BigInteger.Zero,(sum,s)=>sum+
-            1000UL*s.MaintainedNumerator/((BigInteger)s.Denominator*s.Asset.DemandMicro));
+            cooled*s.MaintainedNumerator/((BigInteger)s.Denominator*s.Asset.DemandMicro));
         Assert.Equal(expected,new BigInteger(actual.Supply.AvailableMicro));
         var current=FuelShares(accepted);
         Assert.Equal(2,current.Length);
@@ -324,6 +356,18 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Assert.Equal(0UL,policy.Available(plant,1000UL,null));
         Assert.Equal(1000UL,policy.Available(plant with {Family=FoundationGeneratorFamily.Solar},1000UL,null));
         Assert.Throws<InvalidOperationException>(()=>policy.Available(plant with {Id=2UL},1000UL,receipt));
+    }
+
+    [Fact]
+    public void CoolingIsContinuousInRiverFlowAndAllowsDrySites()
+    {
+        uint F(long flow,bool water=false)=>SuefElectricalCooling.Response(500_000U,flow,8_000_000L,water);
+        Assert.Equal(500_000U,F(0));
+        Assert.Equal(750_000U,F(8_000_000L));
+        Assert.Equal(900_000U,F(32_000_000L));
+        Assert.Equal(999_999U,F(long.MaxValue));
+        Assert.Equal(1_000_000U,F(0,true));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>F(-1));
     }
 
     private static void VerifyProductivity(SuefRecomposedFirstPublication accepted,SuefRecomposedCalendarProvider provider,
