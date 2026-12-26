@@ -66,6 +66,7 @@ internal sealed record SuefPlayerSnapshot(CivilizationId Owner,ulong Turn,BigInt
     internal IReadOnlyList<SuefPlayerIndustrialProject> OwnIndustrialProjects {get;init;}=Array.Empty<SuefPlayerIndustrialProject>();
     internal IReadOnlyList<SuefPlayerElectricalProject> OwnElectricalProjects { get; init; }=Array.Empty<SuefPlayerElectricalProject>();
     internal SuefPlayerElectricalReport? ElectricalReport {get;init;}
+    internal SuefPlayerIndustrialCapacityReport? IndustrialCapacityReport {get;init;}
     internal IReadOnlyList<SuefElectricalFundingOrder> PendingElectricalFunding { get; init; }=Array.Empty<SuefElectricalFundingOrder>();
     internal IReadOnlyList<SuefElectricalWorkOrder> PendingElectricalWork { get; init; }=Array.Empty<SuefElectricalWorkOrder>();
 }

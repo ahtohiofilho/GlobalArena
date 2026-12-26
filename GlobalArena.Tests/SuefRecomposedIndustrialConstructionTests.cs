@@ -8,16 +8,22 @@ namespace GlobalArena.Tests;
 public sealed class SuefRecomposedIndustrialConstructionTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FourMilitaryFamiliesUseAcceptedCapitalWorkerTimeAndReplayWithoutUnits(bool maintenance)
+    [InlineData(false,104729UL,48)]
+    [InlineData(true,104729UL,48)]
+    [InlineData(true,1618033UL,96)]
+    public void FourMilitaryFamiliesUseAcceptedCapitalWorkerTimeAndReplayWithoutUnits(bool maintenance,ulong seed,int physical)
     {
-        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+        var modern=physical==96;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,physical,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
-        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},SuefPlanetMorphologyLab.Model.CurrentParent);
-        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0),ModerateRiverDensity=modern},
+            modern?SuefPlanetMorphologyLab.Model.GeologicalHistory:SuefPlanetMorphologyLab.Model.CurrentParent);
+        var calibration=modern?new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration);
+        if(modern)world=world.PrepareConservedLakes();
         var rules=config.Rules;
-        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,
+            allowVerifiedTierHydrology:modern,allowConservedLakes:modern);
         var electrical=new SuefElectricalPolicy(world.Topology.Parameters,
             Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,2UL)),
             new FoundationElectricalLineReference(1UL,1000UL,2UL,950_000U),1000UL,4,128L,true);
@@ -52,7 +58,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var genesis=WorldState.SuefGenesisExploration.CreateRecomposed(world,config.Roster,
             new PhysicalWorkerRuntimeState(founders.Workers.Select(w=>w.Owner==config.Human?worker:w),true,true),rules.Nutrition);
         var none=Array.Empty<SuefFounderStep>();
-        var cycle=rules.Cycle with {ExactCivilianMarket=true};
+        var cycle=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=modern};
         var first=SuefRecomposedFirstPublication.Publish(genesis,none,rules.Time,provider,rules.Settlement,cycle);
         if(maintenance)
         {
@@ -82,6 +88,8 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         Assert.Equal(4,view.Snapshot.OwnIndustrialProjects.Count);
         Assert.All(pending.State.Treasury.SuefIndustrialProjects,p=>Assert.False(p.Activated));
         Assert.Empty(player.MilitaryIndustryCapacity());
+        var pendingReport=Assert.IsType<SuefPlayerIndustrialCapacityReport>(view.Snapshot.IndustrialCapacityReport);
+        Assert.Empty(pendingReport.Nodes);Assert.Empty(pendingReport.Provinces);Assert.Empty(pendingReport.Families);
         var project=Assert.Single(pending.State.Treasury.SuefIndustrialProjects,p=>p.Id==1UL);
         Assert.Equal(1_500_000UL,project.RequiredWorkMicro);
         Assert.Equal(1_000_000UL,project.CompletedWorkMicro);
@@ -117,6 +125,21 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         if(maintenance)Assert.InRange(surviving,BigInteger.One,new BigInteger(6));
         else Assert.Equal(new BigInteger(6),surviving);
         Assert.Empty(built.ReadPlayer(foreign.Owner).Snapshot.OwnIndustrialProjects);
+        var report=Assert.IsType<SuefPlayerIndustrialCapacityReport>(player.Read().Snapshot.IndustrialCapacityReport);
+        Assert.Equal(built.State.Revision,report.SourceCycle);
+        Assert.Equal(player.MilitaryIndustryCapacity().ToArray(),report.Nodes.ToArray());
+        Assert.Equal(4,report.Families.Count);Assert.Equal(4,report.Provinces.Count);
+        foreach(var row in report.Families)
+        {
+            var site=Assert.Single(report.Nodes,n=>n.Family==row.Family);
+            var regional=Assert.Single(report.Provinces,p=>p.Capacity.Family==row.Family);
+            Assert.Equal(row,regional.Capacity);
+            Assert.Equal(built.ProvincePresence!.ProvinceOf(site.Node),regional.Province);
+            Assert.Equal(site.SurvivingMoneyMicro,row.SurvivingMoneyMicro);
+            Assert.Equal(site.FundedMoneyMicro,row.FundedMoneyMicro);
+        }
+        var foreignReport=Assert.IsType<SuefPlayerIndustrialCapacityReport>(built.ReadPlayer(foreign.Owner).Snapshot.IndustrialCapacityReport);
+        Assert.Empty(foreignReport.Nodes);Assert.Empty(foreignReport.Families);Assert.Empty(foreignReport.Provinces);
         Assert.Empty(built.State.Warfare.Units);
         Assert.Equal(pending.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled,
             built.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled);
@@ -155,6 +178,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,constructionOnly,rules.Settlement,cycle));
         }
         Console.WriteLine($"GA_INDUSTRY06 families={families.Length} projects={built.State.Treasury.SuefIndustrialProjects.Count} units={built.State.Warfare.Units.Count} replay=true");
+        Console.WriteLine($"GA_ECONOMY_INTEGRATION02 seed={seed} physical={physical} regional=12 maintenance={maintenance} cycle={built.State.Revision} families={report.Families.Count} provincial_rows={report.Provinces.Count} replay=true");
     }
 
     private static void VerifyThroughput(SuefRecomposedFirstPublication accepted,CivilizationId owner,

@@ -64,6 +64,8 @@ internal sealed partial class SuefRecomposedFirstPublication
                     tiles.Select(t=>t.Tile).ToHashSet(),presence.ProvinceOf),
             OwnCapital=SuefPlayerSession.ReadOwnCapital(state,owner),
             OwnIndustrialProjects=SuefPlayerSession.ReadOwnIndustrialProjects(state.Treasury,owner),
+            IndustrialCapacityReport=IndustrialConstructionEnabled?
+                SuefPlayerIndustrialCapacityReport.Project(state,owner,presence is null?null:presence.ProvinceOf):null,
             OwnElectricalProjects=SuefPlayerSession.ReadOwnElectricalProjects(state.Treasury,owner),
             ElectricalReport=Close.Electrical is { } electrical?
                 SuefPlayerElectricalReport.Project(electrical.Close,owner,state.Revision,
