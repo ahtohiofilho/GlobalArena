@@ -198,7 +198,7 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
     // ending progress is retained but cannot produce or carry power yet.
     internal static SuefElectricalTurn EvaluateRecomposed(SuefPhysicalCalendar physical,
         SuefRecomposedCalendarProvider provider,SuefElectricalTurn? prior,
-        IReadOnlyDictionary<CivilizationId,uint> taxes)
+        IReadOnlyDictionary<CivilizationId,uint> taxes,SuefRealizedMaintenance.Reading? priorMaintenance=null)
     {
         var policy=provider.ElectricalConstruction??throw new InvalidOperationException("Missing electrical policy.");
         if(!provider.ElectricalOperation||physical.Beginning.WorldBinding!=provider.Binding||
@@ -215,8 +215,17 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
             demand=demand.Concat(industry.Electricity).GroupBy(d=>d.Site)
                 .OrderBy(g=>g.Key.Owner.Value).ThenBy(g=>g.Key.Node.FineStrategicCellId.Value)
                 .Select(g=>new FoundationElectricalDemand(g.Key,g.Aggregate(0UL,(sum,d)=>checked(sum+d.RequestedMicro)))).ToArray();
+        var fuel=provider.ElectricalFuel;
+        if(fuel is not null&&physical.Beginning.Revision!=0UL&&priorMaintenance?.SourceCycle!=physical.Beginning.Revision)
+            throw new InvalidOperationException("Fuel needs the preceding accepted procurement receipts.");
+        var supplied=priorMaintenance?.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.FuelGeneratorId.HasValue)
+            .ToDictionary(s=>s.Asset.FuelGeneratorId!.Value);
         return new(ending,opening.Close(demand,taxes,policy.MaxRounds,policy.MaxPairChecks,
-            availableCapacity:p=>SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy)),default,0UL,0UL);
+            availableCapacity:p=>
+            {
+                var natural=SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy);
+                return fuel is null?natural:fuel.Available(p,natural,supplied?.GetValueOrDefault(p.Id));
+            }),default,0UL,0UL);
     }
 
     internal static SuefElectricalTurn Evaluate(Session session,SuefPhysicalCalendar physical,

@@ -68,7 +68,7 @@ internal sealed class SuefRecomposedEconomicClose
         SuefElectricalTurn? electrical=null;
         if(provider.ElectricalProductivityBonusMicro is { } bonus)
         {
-            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes);
+            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes,previous?.Maintenance);
             physical.ApplyElectricalProductivity(electrical,bonus);
         }
         var opening=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
@@ -84,7 +84,7 @@ internal sealed class SuefRecomposedEconomicClose
         if(!ReferenceEquals(session.Current,beginning))
             throw new InvalidOperationException("Source changed during recomposed close proposal.");
         if(provider.ElectricalOperation&&electrical is null)
-            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes);
+            electrical=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Close.Electrical,taxes,previous?.Maintenance);
         return new(physical,economic,electrical);
     }
 }

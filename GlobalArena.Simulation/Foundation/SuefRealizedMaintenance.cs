@@ -11,7 +11,7 @@ internal static class SuefRealizedMaintenance
 {
     internal sealed record Asset(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item,
         PhysicalWorkerId? Worker,FoundationProductiveTarget? Target,PhysicalTacticalEdgeId? Edge,
-        StrategicCellId? RiverBank,ulong DemandMicro,SuefIndustrialFamily? Industry=null,MilitaryUnitId? MilitaryUnit=null);
+        StrategicCellId? RiverBank,ulong DemandMicro,SuefIndustrialFamily? Industry=null,MilitaryUnitId? MilitaryUnit=null,ulong? FuelGeneratorId=null);
     internal sealed record Share(Asset Asset,ulong Denominator,BigInteger MaintainedNumerator,
         BigInteger UnmetNumerator,BigInteger BurdenNumerator);
     internal sealed record Bucket(CivilizationId Owner,PhysicalTacticalTileId Node,CommodityId Item,
@@ -33,10 +33,11 @@ internal static class SuefRealizedMaintenance
     {
         var rows=assets.ToArray();
         if(rows.Any(a=>a.DemandMicro==0UL ||
-            (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)+(a.MilitaryUnit.HasValue?1:0)!=1 ||
+            (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)+(a.MilitaryUnit.HasValue?1:0)+(a.FuelGeneratorId.HasValue?1:0)!=1 ||
+            a.FuelGeneratorId==0UL ||
             (a.Industry is { } family && !Enum.IsDefined(family)) ||
             (a.RiverBank.HasValue && (!a.Edge.HasValue || a.RiverBank.Value!=a.Node.FineStrategicCellId))) ||
-            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry,a.MilitaryUnit)).Distinct().Count()!=rows.Length ||
+            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry,a.MilitaryUnit,a.FuelGeneratorId)).Distinct().Count()!=rows.Length ||
             rows.Select(a=>(a.Owner,a.Node,a.Item)).Distinct().Count()>1 ||
             rows.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)!=market.DemandMicro)
             throw new InvalidOperationException("Invalid SUEF maintenance demand attribution.");
@@ -97,6 +98,7 @@ internal static class SuefRealizedMaintenance
             .Concat((physical.IndustrialDemand?.Contributions??Array.Empty<SuefIndustrialMaintenancePolicy.Contribution>())
                 .Where(a=>a.DemandMicro>0UL && a.Item!=FoundationElectricityCommodity.Item)
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
+            .Concat(physical.ElectricalFuelDemand)
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
         return new(verified.Economic.Ordinal,ReadBuckets(contributions,verified.Economic.Result.Accounting.Lines,
             physical.Market.DemandByCivilization).AsReadOnly())

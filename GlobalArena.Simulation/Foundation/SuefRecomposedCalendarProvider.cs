@@ -22,13 +22,14 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefElectricalPolicy? ElectricalConstruction {get;}
     internal bool ElectricalOperation {get;}
     internal uint? ElectricalProductivityBonusMicro {get;}
+    internal SuefElectricalFuelPolicy? ElectricalFuel {get;}
     internal ulong? IndustrialConstructionRate {get;}
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance {get;}
     internal SuefIndustrialEffectsPolicy? IndustrialEffects {get;}
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
-        uint? electricalProductivityBonusMicro=null)
+        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null)
     {
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
@@ -49,6 +50,9 @@ internal sealed class SuefRecomposedCalendarProvider
         if(electricalProductivityBonusMicro.HasValue&&(!electricalOperation||electricalProductivityBonusMicro.Value==0U))
             throw new ArgumentException("Electrical productivity needs actual operation and explicit positive maximum bonus.");
         ElectricalProductivityBonusMicro=electricalProductivityBonusMicro;
+        if(electricalFuel is not null&&!electricalOperation)
+            throw new ArgumentException("Fuel requires actual electrical operation and cargo settlement.");
+        ElectricalFuel=electricalFuel;
         if(industrialConstructionRate is { } rate&&(rate==0UL||!electricalOperation))
             throw new ArgumentException("Industrial construction requires positive work rate and enabled electrical operation.");
         IndustrialConstructionRate=industrialConstructionRate;
