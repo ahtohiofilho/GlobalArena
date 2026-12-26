@@ -30,7 +30,9 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Owners);
@@ -78,11 +80,11 @@ internal sealed partial class SuefRecomposedFirstPublication
         var steps=commands.ToArray();
         if(steps.Length!=0||productiveFunding is {Count:>0}||productiveConstruction is {Count:>0}||
             edgeFunding is {Count:>0}||edgeConstruction is {Count:>0}||growthOrders is {Count:>0}||
-            occupationOrders is {Count:>0}||electricalFunding is {Count:>0}||electricalWork is {Count:>0})
+            occupationOrders is {Count:>0}||electricalFunding is {Count:>0}||electricalWork is {Count:>0}||industrialFunding is {Count:>0}||industrialWork is {Count:>0})
         {
             foreach(var owner in eligible)statuses[owner]=SuefTerritorialAutomationStatus.ExplicitOrders;
             return Finish(Advance(steps,productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,
-                growthOrders,occupationOrders,electricalFunding,electricalWork),SuefTerritorialAutomationStatus.ExplicitOrders);
+                growthOrders,occupationOrders,electricalFunding,electricalWork,industrialFunding,industrialWork),SuefTerritorialAutomationStatus.ExplicitOrders);
         }
         if(eligible.Count==0)
             return Finish(Advance(steps),statuses.Values.All(s=>s==SuefTerritorialAutomationStatus.DisabledScope)?

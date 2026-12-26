@@ -21,8 +21,9 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefPreparedFaultWorld World=>_world;
     internal SuefElectricalPolicy? ElectricalConstruction {get;}
     internal bool ElectricalOperation {get;}
+    internal ulong? IndustrialConstructionRate {get;}
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
-        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false)
+        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null)
     {
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
@@ -40,6 +41,9 @@ internal sealed class SuefRecomposedCalendarProvider
         if(electricalOperation&&(ElectricalConstruction is null||!SettleMaintenance))
             throw new ArgumentException("Electrical operation requires manual natural construction and actual monetary settlement.");
         ElectricalOperation=electricalOperation;
+        if(industrialConstructionRate is { } rate&&(rate==0UL||!electricalOperation))
+            throw new ArgumentException("Industrial construction requires positive work rate and enabled electrical operation.");
+        IndustrialConstructionRate=industrialConstructionRate;
         using(SuefPreparationProfiler.Measure("calendar.ground"))
         _ground=consumers.CreateGroundCoast();
         _constructionRate=consumers.LogisticsPolicy.ConstructionMoneyMicroPerWholeWork;

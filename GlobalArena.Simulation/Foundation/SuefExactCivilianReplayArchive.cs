@@ -14,6 +14,7 @@ internal static class SuefExactCivilianReplayArchive
     internal const uint LegacyFormatVersion=1U;
     internal const uint FormatVersion=2U;
     internal const uint ElectricalFormatVersion=3U;
+    internal const uint IndustrialFormatVersion=4U;
     // Same structural row budget as the native economic replay. It is
     // an archive resource guard, not a cap on any economic magnitude.
     private const int MaxRows=1_000_000;
@@ -24,6 +25,8 @@ internal static class SuefExactCivilianReplayArchive
     {
         internal IReadOnlyList<SuefElectricalFundingOrder> ElectricalFunding {get;init;}=Array.Empty<SuefElectricalFundingOrder>();
         internal IReadOnlyList<SuefElectricalWorkOrder> ElectricalWork {get;init;}=Array.Empty<SuefElectricalWorkOrder>();
+        internal IReadOnlyList<SuefIndustrialFundingOrder> IndustrialFunding {get;init;}=Array.Empty<SuefIndustrialFundingOrder>();
+        internal IReadOnlyList<SuefIndustrialWorkOrder> IndustrialWork {get;init;}=Array.Empty<SuefIndustrialWorkOrder>();
     }
     internal sealed record Entry(Entry? Previous,WorldStateHash Before,WorldStateHash After,Batch Orders);
 
@@ -62,7 +65,8 @@ internal static class SuefExactCivilianReplayArchive
         using var w=new BinaryWriter(destination,Encoding.UTF8,leaveOpen:true);
         var physical=publication.State.WorldBinding!.SuefPhysicalParameters!.Value;
         bool electrical=publication.ElectricalConstructionEnabled;
-        w.Write(Magic);w.Write(electrical?ElectricalFormatVersion:FormatVersion);w.Write(physical.M);w.Write(physical.N);
+        bool industrial=publication.IndustrialConstructionEnabled;
+        w.Write(Magic);w.Write(industrial?IndustrialFormatVersion:electrical?ElectricalFormatVersion:FormatVersion);w.Write(physical.M);w.Write(physical.N);
         WriteHash(w,entries.Peek().Before);
         SuefNamingReplayCommitment.WriteVersions(w);
         w.Write(entries.Count);
@@ -103,6 +107,13 @@ internal static class SuefExactCivilianReplayArchive
             }
             else if(b.ElectricalFunding.Count!=0||b.ElectricalWork.Count!=0)
                 throw new InvalidDataException("Electrical commands require the electrical replay format.");
+            if(industrial)
+            {
+                total=Count(checked(total+b.IndustrialFunding.Count+b.IndustrialWork.Count));
+                SuefIndustrialOrderEncoding.Write(w,b.IndustrialFunding,b.IndustrialWork);
+            }
+            else if(b.IndustrialFunding.Count!=0||b.IndustrialWork.Count!=0)
+                throw new InvalidDataException("Industrial commands require industrial replay format.");
             WriteHash(w,entry.After);expected=entry.After;
         }
         w.Write(SuefNamingReplayCommitment.Compute(publication));
@@ -131,8 +142,9 @@ internal static class SuefExactCivilianReplayArchive
             if(!Exact(r,Magic.Length).SequenceEqual(Magic))
                 throw new InvalidDataException("Foreign exact civilian replay magic.");
             uint version=r.ReadUInt32();
-            if((version!=LegacyFormatVersion&&version!=FormatVersion&&version!=ElectricalFormatVersion)||
-                (version==ElectricalFormatVersion)!=(provider.ElectricalConstruction is not null)||
+            if((version!=LegacyFormatVersion&&version!=FormatVersion&&version!=ElectricalFormatVersion&&version!=IndustrialFormatVersion)||
+                (version>=ElectricalFormatVersion)!=(provider.ElectricalConstruction is not null)||
+                (version==IndustrialFormatVersion)!=(provider.IndustrialConstructionRate is not null)||
                 r.ReadInt32()!=physical.M||r.ReadInt32()!=physical.N||
                 ReadHash(r)!=new CanonicalWorldStateHasher().Compute(beginning))
                 throw new InvalidDataException("Foreign exact civilian replay genesis or format.");
@@ -192,17 +204,20 @@ internal static class SuefExactCivilianReplayArchive
                     if(!Enum.IsDefined(role)||item==0U)throw new InvalidDataException("Invalid replay occupation.");
                     return new SuefLocalOccupationOrder(owner,worker,node,role,new CommodityId(item));
                 });
-                var (energyFunding,energyWork)=version==ElectricalFormatVersion?
+                var (energyFunding,energyWork)=version>=ElectricalFormatVersion?
                     SuefElectricalOrderEncoding.Read(r,physical,n=>{total=Count(checked(total+Count(n)));}):
                     (Array.Empty<SuefElectricalFundingOrder>(),Array.Empty<SuefElectricalWorkOrder>());
+                var (factoryFunding,factoryWork)=version==IndustrialFormatVersion?
+                    SuefIndustrialOrderEncoding.Read(r,physical,n=>{total=Count(checked(total+Count(n)));}):
+                    (Array.Empty<SuefIndustrialFundingOrder>(),Array.Empty<SuefIndustrialWorkOrder>());
                 var expected=ReadHash(r);
                 if(accepted is null)
                 {
-                    if(funding.Length+work.Length+roads.Length+roadWork.Length+purchases.Length+occupations.Length+energyFunding.Length+energyWork.Length!=0)
+                    if(funding.Length+work.Length+roads.Length+roadWork.Length+purchases.Length+occupations.Length+energyFunding.Length+energyWork.Length+factoryFunding.Length+factoryWork.Length!=0)
                         throw new InvalidDataException("First publication accepts only movement orders.");
                     accepted=SuefRecomposedFirstPublication.Publish(genesis.Fork(),moves,time,provider,settlement,policy);
                 }
-                else accepted=accepted.Advance(moves,funding,work,roads,roadWork,purchases,occupations,energyFunding,energyWork);
+                else accepted=accepted.Advance(moves,funding,work,roads,roadWork,purchases,occupations,energyFunding,energyWork,factoryFunding,factoryWork);
                 if(accepted.Hash!=expected||accepted.State.Revision!=(ulong)turn+1UL)
                     throw new InvalidDataException("Exact civilian replay diverged from accepted publication.");
             }

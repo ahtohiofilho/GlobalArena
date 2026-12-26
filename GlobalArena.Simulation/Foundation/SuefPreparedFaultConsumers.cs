@@ -21,8 +21,8 @@ internal sealed class SuefPreparedFaultConsumers
     // constructor, so existing geography audits need not project minerals.
     internal SuefRecomposedGroundCoastProvider CreateGroundCoast()=>new(this);
     internal SuefRecomposedCalendarProvider CreateCalendarProvider(bool enableMaintenance=false,bool enableGrowth=false,
-        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false)
-        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation);
+        SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null)
+        =>new(this,enableMaintenance,enableGrowth,electricalConstruction,electricalOperation,industrialConstructionRate);
     internal SuefPurchasedGrowthPricePolicy Growth {get;}
     internal uint MarketEventThresholdBasisPoints {get;}
     internal FoundationInventoryDemandPolicy? InventoryDemand {get;}

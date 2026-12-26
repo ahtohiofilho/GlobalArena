@@ -174,7 +174,9 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
         IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
-        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null)
+        IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -186,7 +188,8 @@ internal sealed class SuefPhysicalCalendar
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
             funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders,
-            electricalPrior:previous?.Close.Physical.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork);
+            electricalPrior:previous?.Close.Physical.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork,
+            industrialFunding:industrialFunding,industrialWork:industrialWork);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -230,7 +233,9 @@ internal sealed class SuefPhysicalCalendar
                     (electricalFunding is {Count:>0}||electricalWork is {Count:>0}))||
                 !ReferenceEquals(electricalPrior,recomposedPrevious?.Close.Physical.ElectricalInstallation)||
                 (recomposed.ElectricalConstruction is null&&electricalPrior is not null)||
-                industrialFunding is {Count:>0}||industrialWork is {Count:>0}||
+                ((beginning.Revision==0UL||recomposed.IndustrialConstructionRate is null)&&
+                    (industrialFunding is {Count:>0}||industrialWork is {Count:>0}))||
+                (recomposed.IndustrialConstructionRate is null&&beginning.Treasury.SuefIndustrialProjects.Count!=0)||
                 militaryPurchases is {Count:>0}||militaryMoves is {Count:>0}||declaredDiplomacy is not null||
                 affectedNodes is not null||marketSignals is not null||nutritionPrior is not null||
                 priorLogisticsHistory is not null||aquaticSupplyPrevious is not null||
@@ -397,7 +402,9 @@ internal sealed class SuefPhysicalCalendar
                 activityOrders?.Any(a=>a.Worker==o.Worker)==true ||
                 occupationOrders?.Any(a=>a.Worker==o.Worker)==true))
             throw new ArgumentException("Conflicting industrial construction assignments.");
-        if(fundingProvider?.IndustrialWorkMoneyMicro is not null)
+        if(recomposed?.IndustrialConstructionRate is not null)
+            SuefIndustrialConstructionCalendar.ReserveRecomposed(fork,recomposed,factoryFunding);
+        else if(fundingProvider?.IndustrialWorkMoneyMicro is not null)
             SuefIndustrialConstructionCalendar.Reserve(fork,fundingProvider,factoryFunding);
         else if(factoryFunding.Count!=0 || factoryWork.Count!=0 || beginning.Treasury.SuefIndustrialProjects.Count!=0)
             throw new InvalidOperationException("Industrial construction is disabled.");

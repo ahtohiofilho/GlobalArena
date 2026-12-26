@@ -15,6 +15,34 @@ internal static class SuefIndustrialConstructionCalendar
     {
         if(orders.Count==0)return;
         ulong rate=provider.IndustrialWorkMoneyMicro??throw new InvalidOperationException("Industrial construction disabled.");
+        ReserveCore(fork,rate,orders,o=>
+        {
+            if(provider.IndustrialMaintenance is { } maintenance && !maintenance.Supports(o.Family))
+                throw new ArgumentException("Industrial family is not admitted by this maintenance policy.");
+            if(SuefIndustrialFamilies.IsMilitary(o.Family) &&
+                (provider.IndustrialMaintenance?.Supports(o.Family)!=true || provider.IndustrialEffects is null ||
+                    !SuefMilitaryIndustry.IsSite(fork,provider.Geography,o.Owner,o.Node,o.Family)))
+                throw new InvalidOperationException("Military industry requires a maintained policy and admitted site.");
+        });
+    }
+
+    internal static void ReserveRecomposed(Session fork,SuefRecomposedCalendarProvider provider,
+        IReadOnlyList<SuefIndustrialFundingOrder> orders)
+    {
+        if(orders.Count==0)return;
+        ulong rate=provider.IndustrialConstructionRate??throw new InvalidOperationException("Recomposed industrial construction disabled.");
+        if(fork.Current.WorldBinding!=provider.Binding||!fork.Current.Treasury.HasClosedEconomicCycle)
+            throw new InvalidOperationException("Require actual bound closed opening for industry.");
+        ReserveCore(fork,rate,orders,o=>
+        {
+            if(!SuefMilitaryIndustry.IsRecomposedSite(fork,provider,o.Owner,o.Node,o.Family))
+                throw new InvalidOperationException("Require admitted military industrial site; civilian processing stays implicit.");
+        });
+    }
+
+    private static void ReserveCore(Session fork,ulong rate,IReadOnlyList<SuefIndustrialFundingOrder> orders,
+        Action<SuefIndustrialFundingOrder> requireSite)
+    {
         var projects=fork.Current.Treasury.SuefIndustrialProjects.ToList();
         ulong last=projects.Select(p=>p.Id).DefaultIfEmpty(0UL).Max();
         foreach(var o in orders)
@@ -23,12 +51,7 @@ internal static class SuefIndustrialConstructionCalendar
                 !fork.Current.Civilizations.Civilizations.Contains(o.Owner) ||
                 !fork.KnownLand(o.Owner).Land.Contains(o.Node))
                 throw new ArgumentException("Industrial funding requires own known land and positive capital.");
-            if(provider.IndustrialMaintenance is { } maintenance && !maintenance.Supports(o.Family))
-                throw new ArgumentException("Industrial family is not admitted by this maintenance policy.");
-            if(SuefIndustrialFamilies.IsMilitary(o.Family) &&
-                (provider.IndustrialMaintenance?.Supports(o.Family)!=true || provider.IndustrialEffects is null ||
-                    !SuefMilitaryIndustry.IsSite(fork,provider.Geography,o.Owner,o.Node,o.Family)))
-                throw new InvalidOperationException("Military industry requires a maintained policy and admitted site.");
+            requireSite(o);
             var progress=FoundationConstructionWorkPolicy.Quote(o.MoneyMicro,rate);
             last=checked(last+1UL);
             projects.Add(new(o.Owner,last,o.Node,o.Family,o.MoneyMicro,progress.RequiredEffortMicro,0UL,false));
