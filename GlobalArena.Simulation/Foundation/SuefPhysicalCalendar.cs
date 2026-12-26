@@ -71,8 +71,8 @@ internal sealed class SuefPhysicalCalendar
     // occupation orders and before motion/construction. Not closing workers.
     internal IReadOnlyList<PhysicalWorkerRuntimeRecord> ProductionWorkers {get;private init;}=Array.Empty<PhysicalWorkerRuntimeRecord>();
     internal IReadOnlyList<SuefCalendarMotionEvent> MotionEvents { get; }
-    internal FoundationTemporalEconomicTurnInputs Calendar { get; }
-    internal FoundationPhysicalCommodityMarketInputs Market { get; }
+    internal FoundationTemporalEconomicTurnInputs Calendar { get; private set; }
+    internal FoundationPhysicalCommodityMarketInputs Market { get; private set; }
     internal SuefInstalledDemand.Reading? InstalledDemand { get; }
     internal SuefIndustrialMaintenancePolicy.Reading? IndustrialDemand { get; private init; }
     internal IReadOnlyList<SuefMilitaryUnitDemand> MilitaryDemand {get;private init;}=Array.Empty<SuefMilitaryUnitDemand>();
@@ -112,6 +112,18 @@ internal sealed class SuefPhysicalCalendar
         Timeline=Array.AsReadOnly(timeline);
         MotionEvents=Array.AsReadOnly(motionEvents);
         Calendar=calendar; Market=market; InstalledDemand=installedDemand;
+    }
+
+    private bool _electricalProductivityApplied;
+    // Private proposal only, after actual dispatch and before cargo allocation.
+    // Never change the verified worker calendar, presence or treasury.
+    internal void ApplyElectricalProductivity(SuefElectricalTurn electrical,uint maximumBonusMicro)
+    {
+        if(_electricalProductivityApplied||!ReferenceEquals(ElectricalInstallation,electrical.Installation)||
+            Beginning.WorldBinding?.IsRecomposedSuefWorld!=true)
+            throw new InvalidOperationException("Require one actual recomposed grid response.");
+        (Calendar,Market)=SuefElectricalProductivity.Project(Calendar,Market,electrical.Close.Balance,maximumBonusMicro);
+        _electricalProductivityApplied=true;
     }
 
     // Freeze settlement visibility only after verified completed movements.
