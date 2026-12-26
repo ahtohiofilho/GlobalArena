@@ -75,8 +75,8 @@ public partial class SuefLab
                 throw new ArgumentException("Select Seeded, Continental, Dispersed, Mixed or Maritime founder style.");
             founderStyle=parsed;
         }
-        if(_civilianEnergyEnabled)
-            config=config with {World=config.World with {VolcanicGeography=true}};
+        // GeologicalHistory already carries its own volcanic field.
+        // The legacy standalone volcanic option is incompatible with continuous geography.
         var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
             regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled);
         if(founderStyle is { } style)
