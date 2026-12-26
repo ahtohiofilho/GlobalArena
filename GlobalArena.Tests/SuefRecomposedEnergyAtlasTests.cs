@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 
@@ -5,6 +6,26 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefRecomposedEnergyAtlasTests
 {
+    [Fact]
+    public void HydroResponseHasNoFiniteCapAndSupportsMoreAggressiveHead()
+    {
+        const int cells=23_042;
+        const long flow=1_000_000;
+        int Potential(long head)=>SuefNaturalEnergyGeography.RecomposedHydroPotential(flow,head,cells);
+        Assert.Equal(0,Potential(0));
+        Assert.Equal(0,SuefNaturalEnergyGeography.RecomposedHydroPotential(0,100_000,cells));
+        Assert.Equal(333_333,Potential(50_000));
+        Assert.Equal(500_000,Potential(100_000));
+        Assert.Equal(600_000,Potential(150_000));
+        Assert.Equal(666_666,Potential(200_000));
+        Assert.Equal(750_000,Potential(300_000));
+        Assert.Equal(900_000,Potential(900_000));
+        Assert.Equal(Potential(150_000),
+            SuefNaturalEnergyGeography.RecomposedHydroPotential(4*flow,150_000,4*cells));
+        Assert.Equal(999_999,SuefNaturalEnergyGeography.RecomposedHydroPotential(long.MaxValue,long.MaxValue,2));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>Potential(-1));
+    }
+
     [Theory]
     [InlineData(104729UL,48)]
     [InlineData(1618033UL,96)]
@@ -60,13 +81,15 @@ public sealed class SuefRecomposedEnergyAtlasTests
             if(!reach.IsRiver||!full.Contains(flow.Link)||
                 edge.IncidentCellIds.Any(c=>world.SurfaceAt(c)!=FoundationFineSurfaceKind.Land))continue;
             long head=Math.Max(0L,(graph.Nodes[flow.From].FloorSumRaw-graph.Nodes[flow.To].FloorSumRaw)/2L);
-            Int128 value=(Int128)flow.Raw*head*23_042L*1_000_000L/
-                ((Int128)atlas.Tiles.Count*1_000_000L*100_000L);
-            int potential=value>=1_000_000?1_000_000:(int)value;
+            BigInteger product=(BigInteger)flow.Raw*head*23_042L;
+            BigInteger reference=(BigInteger)atlas.Tiles.Count*1_000_000L*100_000L;
+            int potential=(int)(product*1_000_000L/(reference+product));
             if(potential>0)expected.Add(new(group.Key,flow.Raw,head,potential));
         }
         Assert.NotEmpty(expected);
         Assert.Equal(expected.ToArray(),atlas.Rivers.ToArray());
+        Assert.All(atlas.Rivers,r=>Assert.InRange(r.PotentialMicro,1,999_999));
+        Assert.True(atlas.Rivers.Select(r=>r.PotentialMicro).Distinct().Count()>1);
         foreach(var river in atlas.Rivers)
             Assert.Equal(river,atlas.RiverAt(new PhysicalTacticalEdgeId(atlas.Physical,river.Edge))!.Value);
         Assert.Equal(hash,world.Sha256Hex);
@@ -76,6 +99,15 @@ public sealed class SuefRecomposedEnergyAtlasTests
         {
             var values=source.OrderBy(v=>v).ToArray();
             return $"{values[0]}/{values[(values.Length-1)/2]}/{values[(values.Length-1)*9/10]}/{values[^1]}";
+        }
+        // Counterfactual head multipliers on identical accepted reaches:
+        // isolate response, do not claim a rerouted aggressive world.
+        foreach(int percent in new[]{100,150,200,300})
+        {
+            int[] values=atlas.Rivers.Select(r=>SuefNaturalEnergyGeography.RecomposedHydroPotential(
+                r.FlowRaw,checked(r.HeadRaw*percent/100),atlas.Tiles.Count)).ToArray();
+            Assert.All(values,v=>Assert.InRange(v,1,999_999));
+            Console.WriteLine($"GA_ENERGY11B seed={seed} physical={physical} head_percent={percent} hydro_min_p50_p90_max={Stats(values)} distinct={values.Distinct().Count()}");
         }
         Console.WriteLine($"GA_ENERGY10 seed={seed} physical={physical} land={land} hydro={atlas.Rivers.Count} solar_min_p50_p90_max={Stats(terrestrial.Select(t=>t.SolarMicro))} wind_min_p50_p90_max={Stats(terrestrial.Select(t=>t.WindMicro))} geothermal_min_p50_p90_max={Stats(terrestrial.Select(t=>t.GeothermalMicro!.Value))} hydro_min_p50_p90_max={Stats(atlas.Rivers.Select(t=>t.PotentialMicro))}");
     }

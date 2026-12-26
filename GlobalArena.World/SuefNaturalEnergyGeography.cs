@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace GlobalArena.World;
 
 /// <summary>Dimensionless natural-resource indices, not power, capacity
@@ -12,7 +14,7 @@ public readonly record struct SuefHydroelectricSite(StrategicEdgeId Edge,long Fl
 public sealed class SuefNaturalEnergyGeography
 {
     public const int AlgorithmVersion=1;
-    public const int RecomposedAlgorithmVersion=2;
+    public const int RecomposedAlgorithmVersion=3;
     public const int Scale=1_000_000;
     public GoldbergParameters Physical {get;}
     public IReadOnlyList<SuefNaturalEnergySite> Tiles {get;}
@@ -105,12 +107,28 @@ public sealed class SuefNaturalEnergyGeography
             // routed bank tier, not the spill stage or opposite bank.
             long head=Math.Max(0L,checked(from.FloorSumRaw-to.FloorSumRaw)/2L);
             if(head==0L)continue;
-            int potential=HydroPotential(flow.Raw,head,topology.Cells.Count);
+            int potential=RecomposedHydroPotential(flow.Raw,head,topology.Cells.Count);
             if(potential>0)rivers.Add(new(edge.Id,flow.Raw,head,potential));
         }
         return new(topology.Parameters,tiles,rivers.ToArray());
     }
 
+    /// <summary>Continuous bounded response to raw flow times signed positive
+    /// head. Keep the historical reference product as the half-response,
+    /// not a planet maximum. Floor only at the final fixed-point boundary.
+    /// No clipping of high-potential sites at a finite physical threshold.</summary>
+    public static int RecomposedHydroPotential(long flow,long head,int count)
+    {
+        if(flow<0L||head<0L||count<=0)throw new ArgumentOutOfRangeException(nameof(flow),
+            "Require nonnegative flow and head and positive physical cell count.");
+        const long referenceTiles=23_042L;
+        const long referenceProduct=1_000_000L*100_000L;
+        BigInteger physical=(BigInteger)flow*head*referenceTiles;
+        BigInteger reference=(BigInteger)count*referenceProduct;
+        return checked((int)(physical*Scale/(reference+physical)));
+    }
+
+    // Historical replay recipes retain their original numerical response.
     private static int HydroPotential(long flow,long head,int count)
     {
         const long referenceTiles=23_042L;
