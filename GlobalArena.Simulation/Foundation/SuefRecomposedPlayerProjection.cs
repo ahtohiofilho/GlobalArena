@@ -77,6 +77,31 @@ internal sealed partial class SuefRecomposedFirstPublication
         return new(Hash,snapshot,price,canBuy);
     }
 
+    // Read-only prospecting, not permission to build. Only an own
+    // stationary resident and already scout-known adjacent banks.
+    internal SuefPlayerElectricalSite? ReadPlayerElectricalSite(CivilizationId owner,PhysicalWorkerId worker)
+    {
+        var row=State.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);
+        if(row?.TacticalTileId is not { } node||
+            row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)||
+            State.EdgeTravels.Pending.Any(p=>p.Worker==worker))return null;
+        var world=_provider.World;
+        if(world.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)return null;
+        var known=_accepted.Knowledge(owner).KnownTiles.ToHashSet();
+        if(!known.Contains(node))return null;
+        var atlas=world.NaturalEnergy;
+        var cell=world.Topology.Cells[checked((int)node.FineStrategicCellId.Value-1)];
+        var rivers=new List<SuefHydroelectricSite>();
+        foreach(var id in cell.IncidentEdgeIds)
+        {
+            var edge=world.Topology.Edges[checked((int)id.Value-1)];
+            if(edge.IncidentCellIds.All(c=>known.Contains(new PhysicalTacticalTileId(world.Topology.Parameters,c)))&&
+                atlas.RiverAt(new PhysicalTacticalEdgeId(world.Topology.Parameters,id)) is { } river)
+                rivers.Add(river);
+        }
+        return new(atlas.At(node),Array.AsReadOnly(rivers.OrderByDescending(r=>r.PotentialMicro).ThenBy(r=>r.Edge.Value).ToArray()));
+    }
+
     internal IReadOnlyList<PhysicalTacticalTileId> ReadPlayerMoveChoices(CivilizationId owner,PhysicalWorkerId worker)
     {
         var row=State.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);

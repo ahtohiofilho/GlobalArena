@@ -12,6 +12,7 @@ public readonly record struct SuefHydroelectricSite(StrategicEdgeId Edge,long Fl
 public sealed class SuefNaturalEnergyGeography
 {
     public const int AlgorithmVersion=1;
+    public const int RecomposedAlgorithmVersion=2;
     public const int Scale=1_000_000;
     public GoldbergParameters Physical {get;}
     public IReadOnlyList<SuefNaturalEnergySite> Tiles {get;}
@@ -43,13 +44,97 @@ public sealed class SuefNaturalEnergyGeography
         var topology=world.PhysicalTopology;
         if(geometry.Cells.Count!=world.Tiles.Count)throw new ArgumentException("Require matching fine geometry.");
         int index(StrategicCellId id)=>checked((int)id.Value-1);
+        var tiles=ReadTiles(topology,geometry,world.Seed,world.SeaLevelRaw,
+            i=>(world.Tiles[i].ElevationRaw,world.Tiles[i].MoistureRaw,world.Tiles[i].TemperatureRaw),
+            surface.SurfaceAt,surface.TerrainAt,
+            id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater&&!surface.IsProposedLake(id),
+            world.Volcanism?.GeothermalMicro);
+
+        // Head is the positive raw elevation difference between physical
+        // river vertices, not a difference between the two banks or an
+        // artificial spill-fill depth. Actual residual flow after retention
+        // is the runoff proxy. G48 normalization is by cell count, not m3/s.
+        var heights=world.CalibratedRelief?surface.Source.SharedRelief!.VertexElevationRaw:topology.Vertices.Select(v=>
+            v.IncidentCellIds.Sum(id=>world.Tiles[index(id)].ElevationRaw)/v.IncidentCellIds.Count).ToArray();
+        var rivers=new List<SuefHydroelectricSite>();
+        foreach(var row in surface.GameplayRivers.OrderBy(r=>r.Residual.Edge.Value))
+        {
+            var r=row.Residual;
+            var edge=topology.Edges[checked((int)r.Edge.Value-1)];
+            if(!edge.IncidentCellIds.All(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land))continue;
+            long head=Math.Max(0L,heights[checked((int)r.From.Value-1)]-heights[checked((int)r.To.Value-1)]);
+            if(head==0L)continue;
+            int potential=HydroPotential(r.FlowRaw,head,world.Tiles.Count);
+            if(potential>0)rivers.Add(new(r.Edge,r.FlowRaw,head,potential));
+        }
+        return new(topology.Parameters,tiles,rivers.ToArray());
+    }
+
+    // Separate geography binding. Preserve historical recipe/atlas behavior.
+    // Atmospheric moisture remains the cloud proxy, not irrigated soil.
+    internal static SuefNaturalEnergyGeography GenerateRecomposed(SuefPreparedFaultWorld world)
+    {
+        var topology=world.Topology;var geo=world.Geography;
+        var donor=world.Donor.Surface.Source.World;
+        var tiles=ReadTiles(topology,world.Geometry,donor.Seed,geo.SeaLevelRaw,
+            i=>(geo.Tiles[i].ElevationRaw,geo.Tiles[i].MoistureRaw,geo.Tiles[i].TemperatureRaw),
+            world.SurfaceAt,id=>world.Soil[checked((int)id.Value-1)].Terrain,
+            id=>geo.Ocean.Contains(id)&&world.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater,
+            donor.Volcanism?.GeothermalMicro);
+        var rivers=new List<SuefHydroelectricSite>();
+        // Only unique, terrestrial, longitudinal reaches. Do not merge
+        // independent fault banks into one hydro reservation identity.
+        var exposed=world.ConservedLakes?.RiverReview.Reaches
+            .Where(r=>r.Exposed.Count==1&&r.Exposed[0].Start==0m&&r.Exposed[0].End==1m)
+            .Select(r=>r.Link).ToHashSet();
+        foreach(var group in world.Rivers.Rivers.Where(r=>r.Edge.HasValue)
+            .GroupBy(r=>r.Edge!.Value).OrderBy(g=>g.Key.Value))
+        {
+            if(group.Count()!=1)continue;
+            var reach=group.Single();var flow=reach.Flow;
+            var edge=topology.Edges[checked((int)group.Key.Value-1)];
+            if(!reach.IsRiver||!edge.IncidentCellIds.All(id=>world.SurfaceAt(id)==FoundationFineSurfaceKind.Land)||
+                (exposed is not null&&!exposed.Contains(flow.Link)))continue;
+            var link=geo.Graph.Links[flow.Link];
+            if(link.Edge!=edge.Id||link.SeaContact||flow.Raw<=0||
+                !((link.A==flow.From&&link.B==flow.To)||(link.B==flow.From&&link.A==flow.To)))continue;
+            var from=geo.Graph.Nodes[flow.From];var to=geo.Graph.Nodes[flow.To];
+            if(from.Vertex==to.Vertex||!edge.IncidentVertexIds.Contains(from.Vertex)||
+                !edge.IncidentVertexIds.Contains(to.Vertex))continue;
+            // Same signed raw floor drop as ENERGY-09, on the actual
+            // routed bank tier, not the spill stage or opposite bank.
+            long head=Math.Max(0L,checked(from.FloorSumRaw-to.FloorSumRaw)/2L);
+            if(head==0L)continue;
+            int potential=HydroPotential(flow.Raw,head,topology.Cells.Count);
+            if(potential>0)rivers.Add(new(edge.Id,flow.Raw,head,potential));
+        }
+        return new(topology.Parameters,tiles,rivers.ToArray());
+    }
+
+    private static int HydroPotential(long flow,long head,int count)
+    {
+        const long referenceTiles=23_042L;
+        const long referenceProduct=1_000_000L*100_000L;
+        Int128 p=(Int128)flow*head*referenceTiles*Scale/((Int128)count*referenceProduct);
+        return p>=Scale?Scale:(int)p;
+    }
+
+    // One shared numerical law, two explicit physical input adapters.
+    private static SuefNaturalEnergySite[] ReadTiles(StrategicTopology topology,
+        StrategicSphericalGeometry geometry,ulong seed,long sea,
+        Func<int,(long ElevationRaw,long MoistureRaw,long TemperatureRaw)> read,
+        Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,
+        Func<StrategicCellId,SuefTerrainKind> terrainAt,Func<StrategicCellId,bool> openOcean,
+        IReadOnlyList<int>? geothermal)
+    {
+        int index(StrategicCellId id)=>checked((int)id.Value-1);
         long Clamp(long v)=>Math.Clamp(v,0L,Scale);
         long Mul(long a,long b)=>a*b/Scale;
         long Band(long latitude,long center,long width)=>Clamp(Scale-Math.Abs(latitude-center)*Scale/width);
         // Independent, seed-stable coefficients of a continuous spherical
         // polynomial field. No per-tile dice and no use of volcanic RNG.
         var weights=new long[9];
-        ulong stream=world.Seed^0x9FBC4921E7C8A651UL;
+        ulong stream=seed^0x9FBC4921E7C8A651UL;
         for(int j=0;j<weights.Length;j++)
         {
             unchecked
@@ -62,14 +147,14 @@ public sealed class SuefNaturalEnergyGeography
                 weights[j]=(long)(v%2_000_001UL)-Scale;
             }
         }
-        var tiles=new SuefNaturalEnergySite[world.Tiles.Count];
+        var tiles=new SuefNaturalEnergySite[topology.Cells.Count];
         for(int i=0;i<tiles.Length;i++)
         {
-            var row=world.Tiles[i];
+            var row=read(i);
             var cell=topology.Cells[i];
-            if(surface.SurfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)
+            if(surfaceAt(cell.Id)!=FoundationFineSurfaceKind.Land)
             {
-                tiles[i]=new(0,0,world.Volcanism is null?null:0);
+                tiles[i]=new(0,0,geothermal is null?null:0);
                 continue;
             }
             var c=geometry.Cells[i].Center;
@@ -93,38 +178,18 @@ public sealed class SuefNaturalEnergyGeography
             // Exposed elevation and positive local prominence help; forest
             // cover slows near-surface winds. Only ocean shores qualify for
             // the coastal proxy, not the newly retained inland lakes.
-            long localMean=cell.AdjacentCellIds.Select(id=>world.Tiles[index(id)].ElevationRaw).DefaultIfEmpty(row.ElevationRaw).Sum()/
+            long localMean=cell.AdjacentCellIds.Select(id=>read(index(id)).ElevationRaw).DefaultIfEmpty(row.ElevationRaw).Sum()/
                 Math.Max(1,cell.AdjacentCellIds.Count);
             long prominence=Clamp((row.ElevationRaw-localMean)*4L);
-            long altitude=Clamp(row.ElevationRaw-world.SeaLevelRaw);
-            bool coast=cell.AdjacentCellIds.Any(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.OpenWater&&!surface.IsProposedLake(id));
-            long drag=surface.TerrainAt(cell.Id) is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill?130_000L:0L;
+            long altitude=Clamp(row.ElevationRaw-sea);
+            bool coast=cell.AdjacentCellIds.Any(id=>openOcean(id));
+            long drag=terrainAt(cell.Id) is SuefTerrainKind.ForestPlain or SuefTerrainKind.ForestHill?130_000L:0L;
             long windIndex=200_000L+300_000L*circulation/Scale+regional*450_000L/Scale+
                 180_000L*altitude/Scale+170_000L*prominence/Scale+(coast?140_000L:0L)-drag;
             int wind=(int)Clamp(windIndex);
-            tiles[i]=new(solar,wind,world.Volcanism?.GeothermalMicro[i]);
+            tiles[i]=new(solar,wind,geothermal?[i]);
         }
 
-        // Head is the positive raw elevation difference between physical
-        // river vertices, not a difference between the two banks or an
-        // artificial spill-fill depth. Actual residual flow after retention
-        // is the runoff proxy. G48 normalization is by cell count, not m3/s.
-        var heights=world.CalibratedRelief?surface.Source.SharedRelief!.VertexElevationRaw:topology.Vertices.Select(v=>
-            v.IncidentCellIds.Sum(id=>world.Tiles[index(id)].ElevationRaw)/v.IncidentCellIds.Count).ToArray();
-        var rivers=new List<SuefHydroelectricSite>();
-        const long referenceTiles=23_042L;
-        const long referenceProduct=1_000_000L*100_000L;
-        foreach(var row in surface.GameplayRivers.OrderBy(r=>r.Residual.Edge.Value))
-        {
-            var r=row.Residual;
-            var edge=topology.Edges[checked((int)r.Edge.Value-1)];
-            if(!edge.IncidentCellIds.All(id=>surface.SurfaceAt(id)==FoundationFineSurfaceKind.Land))continue;
-            long head=Math.Max(0L,heights[checked((int)r.From.Value-1)]-heights[checked((int)r.To.Value-1)]);
-            if(head==0L)continue;
-            Int128 p=(Int128)r.FlowRaw*head*referenceTiles*Scale/((Int128)world.Tiles.Count*referenceProduct);
-            int potential=p>=Scale?Scale:(int)p;
-            if(potential>0)rivers.Add(new(r.Edge,r.FlowRaw,head,potential));
-        }
-        return new(topology.Parameters,tiles,rivers.ToArray());
+        return tiles;
     }
 }
