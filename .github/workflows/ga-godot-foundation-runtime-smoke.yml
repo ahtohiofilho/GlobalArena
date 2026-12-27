@@ -1131,6 +1131,7 @@ jobs:
           grep -q 'GA_SUEF_UX03_MOVE_PASS select=true direct=true invalid=true single=true cancel=true strategic=true publish=true' "$log"
           grep -q 'GA_SUEF_VISUAL_UNIT01_PASS atlas=true resident=true depth=true reuse=true accepted=true' "$log"
           grep -q 'GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true' "$log"
+          grep -q 'GA_SUEF_VISUAL_SELECT_PASS sprite=true selected=true authority=true' "$log"
           test -s "$GA_SUEF_UNIT_CAPTURE/civilian-opening.png"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
