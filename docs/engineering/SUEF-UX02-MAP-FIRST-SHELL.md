@@ -1,0 +1,25 @@
+# UX-02 — Map-first shell, incremental production UX
+
+## Direction established on 27 December 2026
+Start with the map, not a predefined screen subdivision. Add presentation only when a concrete gameplay task justifies its existence. The tactical G96 map and strategic G12 representation retain their existing authority, scope, camera and fog contracts. Neither permanent columns nor permanent bars are categorically forbidden, but each must earn its screen space. Use cheap native Godot controls; no additional rendering pass, polling loop or duplicated simulation authority.
+
+## First executable slice
+- Full-rect map control; national readouts and turn/navigation actions are independent floating HUD groups. No fixed command column reserves viewport pixels.
+- Existing tools and technical review controls remain accessible in an initially closed, vertically scrollable overlay via Tools/Tab. This transitional grouping is not the final design. Existing controls, drafts, orders and energy opt-in remain intact.
+- Draft/armed feedback is visible outside the optional inspector. Review mode hides gameplay prompts. E still publishes; X still cancels. Input rules and the one-draft boundary are not changed.
+- Toggling tools does not request a map redraw or resize its control. Existing rendering, scope and accepted state remain authoritative.
+- Existing scene smoke contains an additional witness for full-rect geometry, optional tools visibility, unchanged viewport size, opening hash and turn across open/close. This witness requires CI execution; it is not a claim of local execution or measured FPS.
+- Next slice: direct contextual input (owned worker selection and right-click on legal known adjacent destination), with no mandatory arming step, preserving explicit draft/commit and cancel. Then progressively replace the transitional tools with task-specific inspectors.
+
+## Global and national UX boundaries
+Distinguish actual scopes rather than fixed screen regions: local entity/tile action; province analysis; own civilization administration; world-level comparison/diplomacy; out-of-game match configuration. The national identity and minimal recurring state may be persistent; detailed accounts, global rankings, international relations and victory progress should be accessible on demand unless actual play demonstrates a need for a persistent signal. The game is map-first, not map-only. Do not expose undisclosed civilizations, locations or knowledge through HUD lists. Do not imply sovereignty from the current own civilian presence theme.
+
+## Match models — separate ruleset design from presentation
+- Existing diplomatic ring: canonical circular ordering from actual founder geography, mandatory bilateral enemies at consecutive positions; other relationships start neutral and can evolve outside mandatory hostility. After eliminations the surviving ring retains canonical order; mandatory hostility takes precedence. Two surviving ring members are enemies. Preserve existing kernel behavior.
+- Proposed directed rivalry mode: e.g. 24 civilizations, of which 3–5 are designated principal competitors at setup (illustrative counts, not limits). Principal competitors are permanent mutual enemies; all other pairs initially neutral. Non-mandatory relations can evolve, making agreements and isolation of opponents meaningful. The designation confers no productive, geographic, technological, economic or military advantage and is not a power ranking. Secondary civilizations remain full simulation participants, not a separate mechanically inferior civilization class. Multiplayer or single-player preference can motivate this mode.
+- Both are policies of the same diplomacy/competition domain, not separate UI engines. Future presentation should consume allowed, disclosed relationships, distinguish mandatory from negotiable hostility and show match roles when relevant without assuming exactly 24 participants or exactly 3–5 rivals. The role assignment mechanism, victory criteria, secondary-civilization eligibility for victory, elimination consequences in the proposed mode and multiplayer integration are unresolved design topics. No change to diplomacy logic or victory rules in UX-02; no new diplomacy widget yet.
+
+## Acceptance
+Inspect at the normal player resolution on Intel UHD/OpenGL: verify that map fills client area, HUD readability and mouse input, no unexpected camera change on toggle, inspector content reachable with scrolling, strategic/tactical switch, draft feedback while tools are closed, review lockout, no loss of existing functions. Inspect before choosing typography, positions, density or a permanent national/global navigation structure. Use existing focused/integrated/full CI policies; do not intentionally dispatch an extra exhaustive G96 visual benchmark merely to select a layout.
+
+The two floating HUD groups, right-side transitional tools placement, exact labels and feedback positions are reversible engineering choices pending operator visual review. The production experience is the target; this increment is a first shell, not completed production UI.

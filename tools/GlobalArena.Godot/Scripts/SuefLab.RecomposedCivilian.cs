@@ -22,7 +22,9 @@ public partial class SuefLab
     private IReadOnlyList<SuefRecomposedConstructionChoice> _civilianBuildChoices=Array.Empty<SuefRecomposedConstructionChoice>();
     private OptionButton _civilianProducts=null!;
     private Button _civilianConvert=null!,_civilianCancel=null!,_civilianReview=null!;
-    private Control _civilianPanel=null!;
+    private Control _civilianPanel=null!,_civilianInspector=null!;
+    private Label _civilianDraftReadout=null!;
+    private Button _civilianInspectorToggle=null!;
     private IReadOnlyList<SuefTileConversionNomination> _civilianChoices=Array.Empty<SuefTileConversionNomination>();
 
     private void BeginRecomposedPreview()
@@ -137,15 +139,35 @@ public partial class SuefLab
 
     private void ComposeRecomposedShell()
     {
-        var root=new VBoxContainer {Name="SuefGraphiteRoot"};
+        // The map owns the entire client area. HUD siblings overlay it;
+        // opening or closing an inspector never changes map projection size.
+        var root=new Control {Name="SuefGraphiteRoot",MouseFilter=MouseFilterEnum.Ignore};
         AddChild(root);root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var top=new HBoxContainer();root.AddChild(top);
+        _canvas=new Control{Name="SuefCanonicalMap",ClipContents=true,MouseFilter=MouseFilterEnum.Stop};
+        root.AddChild(_canvas);_canvas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _canvas.Draw+=DrawMap;_canvas.GuiInput+=OnMapGuiInput;
+        _canvas.Resized+=RequestMapRedraw;_canvas.MouseExited+=ResetMapPointer;GetWindow().FocusExited+=ResetMapPointer;
+
+        HBoxContainer HudGroup(bool right)
+        {
+            var hudSurface=new PanelContainer{MouseFilter=MouseFilterEnum.Stop};
+            hudSurface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+            root.AddChild(hudSurface);
+            hudSurface.SetAnchorsAndOffsetsPreset(right?LayoutPreset.TopRight:LayoutPreset.TopLeft);
+            hudSurface.GrowHorizontal=right?GrowDirection.Begin:GrowDirection.End;
+            hudSurface.OffsetLeft=hudSurface.OffsetRight=right?-8:8;
+            hudSurface.OffsetTop=hudSurface.OffsetBottom=8;
+            var group=new HBoxContainer();hudSurface.AddChild(group);return group;
+        }
+        var top=HudGroup(false);
+        var actions=HudGroup(true);
         var identity=new Label{Text=GaCivilizationVisualIdentity.EnglishNameFor(_civilian.Owner.Value)};
         GaVisualFoundation.StyleHudIdentity(identity);top.AddChild(identity);
-        Label Metric(string caption)
+        Label Metric(Container parent,string caption)
         {
-            var col=new VBoxContainer{CustomMinimumSize=new Vector2(95,0)};
-            top.AddChild(col);col.AddChild(new Label{Text=caption});var value=new Label();col.AddChild(value);return value;
+            var col=new VBoxContainer();
+            parent.AddChild(col);col.AddChild(new Label{Text=caption});
+            var value=new Label();GaVisualFoundation.StyleHudMetric(value);col.AddChild(value);return value;
         }
         Button ActionButton(Container parent,string title,Action action)
         {
@@ -153,23 +175,33 @@ public partial class SuefLab
             GaVisualFoundation.StyleHudAction(b);parent.AddChild(b);
             b.Pressed+=()=>Execute(action);return b;
         }
-        _treasury=Metric("Treasury");_population=Metric("Population");_turn=Metric("Turn");_purchasePrice=Metric("Next worker");
-        top.AddChild(new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill});
-        _buy=ActionButton(top,"+ Worker",QueueRecomposedPurchase);
-        _mapMode=ActionButton(top,"Map (M)",ToggleMap);
-        ActionButton(top,"Relief (V)",ToggleRelief);
+        _treasury=Metric(top,"Treasury");_population=Metric(top,"Population");_turn=Metric(actions,"Turn");
+        _mapMode=ActionButton(actions,"Map (M)",ToggleMap);
+        _civilianInspectorToggle=new Button{Text="Tools (Tab)",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(_civilianInspectorToggle);actions.AddChild(_civilianInspectorToggle);
+        _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
+        _advance=ActionButton(actions,"End Turn (E)",AdvanceRecomposed);
+
+        // Transitional access to all existing controls. This is not the
+        // final inspector design, nor a permanent reservation of map area.
+        var surface=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
+        surface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        root.AddChild(surface);surface.SetAnchorsAndOffsetsPreset(LayoutPreset.RightWide);
+        surface.OffsetLeft=-344;surface.OffsetRight=-8;
+        surface.OffsetTop=64;surface.OffsetBottom=-64;
+        _civilianInspector=surface;
+        var scroll=new ScrollContainer{HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
+        surface.AddChild(scroll);
+        var panel=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _civilianPanel=panel;scroll.AddChild(panel);
+        var tools=new VBoxContainer();panel.AddChild(tools);
+        _purchasePrice=Metric(tools,"Next worker");
+        _buy=ActionButton(tools,"+ Worker",QueueRecomposedPurchase);
+        ActionButton(tools,"Relief (V)",ToggleRelief);
         _civilianReview=new Button{Text="Reveal (F8)",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(_civilianReview);top.AddChild(_civilianReview);
+        GaVisualFoundation.StyleHudAction(_civilianReview);tools.AddChild(_civilianReview);
         _civilianReview.Pressed+=ToggleRecomposedReview;
-        if(_civilianEnergyEnabled)ActionButton(top,"Energy (I)",OpenRecomposedEnergy);
-        _advance=ActionButton(top,"End Turn (E)",AdvanceRecomposed);
-        var body=new HBoxContainer{SizeFlagsVertical=SizeFlags.ExpandFill};root.AddChild(body);
-        _canvas=new Control{Name="SuefCanonicalMap",SizeFlagsHorizontal=SizeFlags.ExpandFill,
-            SizeFlagsVertical=SizeFlags.ExpandFill,ClipContents=true,MouseFilter=MouseFilterEnum.Stop};
-        body.AddChild(_canvas);_canvas.Draw+=DrawMap;_canvas.GuiInput+=OnMapGuiInput;
-        _canvas.Resized+=RequestMapRedraw;_canvas.MouseExited+=ResetMapPointer;GetWindow().FocusExited+=ResetMapPointer;
-        var panel=new VBoxContainer{CustomMinimumSize=new Vector2(304,0)};
-        _civilianPanel=panel;body.AddChild(panel);
+        if(_civilianEnergyEnabled)ActionButton(tools,"Energy (I)",OpenRecomposedEnergy);
         VBoxContainer Card(string title)
         {
             var frame=new PanelContainer();frame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
@@ -197,8 +229,27 @@ public partial class SuefLab
         _planetReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         panel.AddChild(_planetReadout);
         ComposeStrategicControls(panel);
-        _status=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};root.AddChild(_status);
+        Label Feedback(float topOffset,float bottomOffset)
+        {
+            var label=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,MouseFilter=MouseFilterEnum.Ignore};
+            label.AddThemeColorOverride("font_color",Colors.White);
+            label.AddThemeColorOverride("font_outline_color",Colors.Black);
+            label.AddThemeConstantOverride("outline_size",4);
+            root.AddChild(label);label.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
+            label.OffsetLeft=8;label.OffsetRight=-8;
+            label.OffsetTop=topOffset;label.OffsetBottom=bottomOffset;
+            return label;
+        }
+        _civilianDraftReadout=Feedback(-66,-38);
+        _civilianDraftReadout.Visible=false;
+        _status=Feedback(-38,-8);
         if(_civilianEnergyEnabled)ComposeRecomposedEnergy();
+    }
+
+    private void ToggleRecomposedInspector()
+    {
+        _civilianInspector.Visible=!_civilianInspector.Visible;
+        _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
     }
 
     private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null;
@@ -331,6 +382,9 @@ public partial class SuefLab
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
             _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
                 $"{RecomputedBuildName(b.Site)} | {(b.Site.ProjectId.HasValue?"Assign work":FormatMicro(b.MoneyMicro))}":"None";
+        _civilianDraftReadout.Text=HasRecomposedDraft?$"Draft: {draft} | E publishes; X cancels.":
+            _moveArmed?"Move armed | X cancels.":"";
+        _civilianDraftReadout.Visible=HasRecomposedDraft||_moveArmed;
         _terrainReadout.Text=(tile is null?"":
             (tile.State.ProvinceName is { } name?$"{name}\n":"")+
             $"Tile {tile.State.Tile.FineStrategicCellId.Value} | {tile.State.Terrain}\n")+
@@ -352,6 +406,7 @@ public partial class SuefLab
         {
             _buy.Disabled=_move.Disabled=_civilianConvert.Disabled=_civilianBuild.Disabled=_civilianCancel.Disabled=true;
             _civilianBuildAmount.Editable=false;
+            _civilianDraftReadout.Visible=false;
         }
         else
         {
@@ -393,7 +448,7 @@ public partial class SuefLab
             case Key.F9:TogglePerformanceProbe();break;
             case Key.F10:_=ReplayTacticalNavigation();break;
             case Key.F11:if(_geographyReview&&ReliefActive)ToggleJumpNavigation();break;
-            case Key.Tab:_civilianPanel.Visible=!_civilianPanel.Visible;RequestMapRedraw();break;
+            case Key.Tab:ToggleRecomposedInspector();break;
             default:return;
         }
         GetViewport().SetInputAsHandled();
@@ -430,6 +485,20 @@ public partial class SuefLab
                 _civilianPanel.GetChildren().OfType<PanelContainer>().Count()!=2)
                 throw new InvalidOperationException("Civilian shell must contain only unit/context cards and textual world readout.");
             GD.Print("GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2");
+            var viewportSize=_canvas.Size;
+            if(_civilianInspector.Visible||_canvas.GetParent()!=_civilianInspector.GetParent()||
+                _canvas.AnchorLeft!=0f||_canvas.AnchorTop!=0f||_canvas.AnchorRight!=1f||_canvas.AnchorBottom!=1f||
+                viewportSize!=((Control)_canvas.GetParent()).Size)
+                throw new InvalidOperationException("Map-first shell did not start with an unobstructed full-size canvas.");
+            ToggleRecomposedInspector();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_civilianInspector.Visible||_canvas.Size!=viewportSize)
+                throw new InvalidOperationException("Opening tools resized the map.");
+            ToggleRecomposedInspector();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_civilianInspector.Visible||_canvas.Size!=viewportSize||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                throw new InvalidOperationException("Closing tools changed viewport or accepted state.");
+            GD.Print("GA_SUEF_UX02_SHELL_PASS full_rect=true optional_tools=true unchanged=true");
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_SMOKE")=="1")
             {
                 int requested=int.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")!);
