@@ -58,7 +58,7 @@ public partial class SuefLab
         EnsurePlayerRelief();
         Func<LocalView> projection=compact?ProjectRelief:Project;
         var frame=_playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
-            _tacticalZoom,projection,_perf);
+            _tacticalZoom,projection,_perf,RecomposedCivilianPreview?_civilianFocusRaw:0L);
         if(RecomposedCivilianPreview)
         {
             _playerRelief.SyncCivilianFigures(_state);
@@ -603,6 +603,8 @@ public partial class SuefLab
         private IReadOnlyList<ResidentTile>? _residentTiles;
         private Dictionary<StrategicVertexId,Vector3>? _residentVertices;
         private Vector3 _meshCenter,_meshNorth,_baseCameraPosition;
+        private long _focusRaw;
+        private float _focusY;
         private Vector2 _residentSpan;
         private float _meshScale,_meshZoom;
         internal long MeshBuilds{get;private set;}
@@ -679,8 +681,9 @@ public partial class SuefLab
         }
 
         private bool TryMoveWithinWindow(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,
-            PerfProbe perf)
+            PerfProbe perf,long focusRaw)
         {
+            if(focusRaw!=_focusRaw)return false;
             // World-space river ribbons are resident; legacy diagnostic
             // screen strokes still require rebuilding. First qualify zoom
             // reuse only in the calibrated full-geography review.
@@ -697,12 +700,12 @@ public partial class SuefLab
             if(zoom!=_zoom&&(tilePixels<=2f||meshTilePixels<=2f))return false;
             float units=_meshScale/meshTilePixels;
             var right=_meshNorth.Cross(_meshCenter).Normalized();
-            var target=new Vector3(center.Dot(right)*units,0f,-center.Dot(_meshNorth)*units);
+            var target=new Vector3(center.Dot(right)*units,_focusY,-center.Dot(_meshNorth)*units);
             // Bounded review-only hysteresis: double the previous drift
             // allowance, without expanding the mesh or relaxing the actual
             // signed-height frustum guard. At G96 this is ~2.63 degrees.
             float drift=adaptive?4f:2f;
-            if(center.Dot(_meshCenter)<=0f||target.LengthSquared()>drift*drift)return false;
+            if(center.Dot(_meshCenter)<=0f||new Vector2(target.X,target.Z).LengthSquared()>drift*drift)return false;
             var back=new Vector3(-north.Dot(right),0f,north.Dot(_meshNorth));
             if(back.LengthSquared()<.99f)return false;
             back=back.Normalized();
@@ -712,7 +715,7 @@ public partial class SuefLab
             if(!adaptive&&back.Z<.9961947f)return false;
             var previous=_camera.Transform;
             float previousFov=_camera.Fov,previousSize=_camera.Size,previousFar=_camera.Far;
-            float heightUnits=adaptive?ReliefHeightPixels(source,scale,true)/tilePixels:0f;
+            float heightUnits=adaptive?ReliefHeightPixels(source,scale,true,_focusRaw)/tilePixels:0f;
             var basePosition=_baseCameraPosition;
             if(zoom!=_zoom)
             {
@@ -742,8 +745,8 @@ public partial class SuefLab
                     var pixel=ToViewport(new Vector2(x,y));
                     var o=_camera.ProjectRayOrigin(pixel);var d=_camera.ProjectRayNormal(pixel);
                     if(d.Y>=-1e-6f)return Reject();
-                    var low=o+d*((-heightUnits-o.Y)/d.Y);
-                    var high=o+d*((heightUnits-o.Y)/d.Y);
+                    var low=o+d*((_focusY-heightUnits-o.Y)/d.Y);
+                    var high=o+d*((_focusY+heightUnits-o.Y)/d.Y);
                     if(Mathf.Abs(low.X)>span.X||Mathf.Abs(low.Z)>span.Y||
                         Mathf.Abs(high.X)>span.X||Mathf.Abs(high.Z)>span.Y)return Reject();
                 }
@@ -1024,7 +1027,7 @@ public partial class SuefLab
         {
             if(!_strategicCamera||_frame is null)throw new InvalidOperationException("Missing strategic camera frame.");
             float tilePixels=Mathf.Max(2f,_frame.Scale*1.1f/_source!.Physical.M);
-            float heightUnits=ReliefHeightPixels(_source,_frame.Scale,true)/tilePixels;
+            float heightUnits=ReliefHeightPixels(_source,_frame.Scale,true,_focusRaw)/tilePixels;
             var expected=ClearedStrategicCamera(_size.Y/tilePixels,heightUnits,Perspective);
             float tilt=Mathf.RadToDeg(Mathf.Atan2(_baseCameraPosition.Y,_baseCameraPosition.Z));
             if(Mathf.Abs(tilt-StrategicTiltDegrees)>.001f||Mathf.Abs(_camera.Fov-expected.Fov)>.001f||
@@ -1038,22 +1041,23 @@ public partial class SuefLab
                     var pixel=ToViewport(new Vector2(x,y));
                     var o=_camera.ProjectRayOrigin(pixel);var d=_camera.ProjectRayNormal(pixel);
                     if(d.Y>=0f)throw new InvalidOperationException("Strategic camera exposes the horizon.");
-                    var p=o-d*(o.Y/d.Y);
+                    var p=o+d*((_focusY-o.Y)/d.Y);
                     if(Mathf.Abs(p.X*tilePixels)>span.X-2f*tilePixels||
                         Mathf.Abs(p.Z*tilePixels)>span.Y-2f*tilePixels)
                         throw new InvalidOperationException("Strategic ground footprint exceeds prepared window margin.");
                 }
         }
 
-        internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project,PerfProbe perf)
+        internal LocalView Frame(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,Func<LocalView> project,PerfProbe perf,long focusRaw=0L)
         {
-            if(ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
+            if(!source.CalibratedRelief||!_strategicCamera)focusRaw=0L;
+            if(focusRaw==_focusRaw&&ReferenceEquals(source,_source)&&size==_size&&center==_center&&north==_north&&zoom==_zoom&&_frame is not null)
             {
                 if(_suspended)_viewport.RenderTargetUpdateMode=source.GeographyReview?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
                 _suspended=false;
                 return _frame;
             }
-            if(TryMoveWithinWindow(source,size,center,north,zoom,perf))return _frame!;
+            if(TryMoveWithinWindow(source,size,center,north,zoom,perf,focusRaw))return _frame!;
             using var rebuild=perf.Measure(PerfPhase.ReliefBuild);
             MeshBuilds++;
             var preparePerf=perf.Measure(PerfPhase.ReliefPrepare);
@@ -1084,7 +1088,7 @@ public partial class SuefLab
             float fieldOfView=_strategicCamera?StrategicVerticalFovDegrees:18f;
             float tilt=Mathf.DegToRad(_strategicCamera?StrategicTiltDegrees:45f);
             float distance=Perspective?verticalSpan/(2f*Mathf.Tan(Mathf.DegToRad(fieldOfView*0.5f))):100f;
-            float heightPixels=ReliefHeightPixels(source,flat.Scale,_strategicCamera);
+            float heightPixels=ReliefHeightPixels(source,flat.Scale,_strategicCamera,focusRaw);
             float heightUnits=heightPixels/tilePixels;
             if(_strategicCamera)
                 (distance,fieldOfView)=ClearedStrategicCamera(verticalSpan,heightUnits,Perspective);
@@ -1095,8 +1099,11 @@ public partial class SuefLab
             _camera.Fov=fieldOfView;
             _camera.Position=_strategicCamera?new Vector3(0,Mathf.Sin(tilt)*distance,Mathf.Cos(tilt)*distance):
                 new Vector3(0,0.70710678f*distance,0.70710678f*distance);
-            _camera.LookAt(Vector3.Zero,Vector3.Up);
             _meshCenter=center;_meshNorth=north;_baseCameraPosition=_camera.Position;
+            _focusRaw=focusRaw;
+            _focusY=(float)((double)focusRaw/SuefGeometricTerrain.HeightRawPerUnit/SuefGeometricTerrain.PlanetRadius*flat.Scale/tilePixels);
+            _camera.Position+=Vector3.Up*_focusY;
+            _camera.LookAt(Vector3.Up*_focusY,Vector3.Up);
             bool geometric=source.FaultReview is not null||sourceIndex.HasBanks;
             float heightScale=geometric?flat.Scale/tilePixels/(float)SuefGeometricTerrain.PlanetRadius:1f;
             float DrawHeight(float height)=>height*ReliefAmplitude*heightScale;

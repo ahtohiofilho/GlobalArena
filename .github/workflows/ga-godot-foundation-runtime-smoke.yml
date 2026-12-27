@@ -945,6 +945,32 @@ jobs:
           grep -Eq 'GA_SUEF_PERF02_PASS bank_hits=[1-9][0-9]* cold_alloc_bytes=[0-9]+ warm_alloc_bytes=[0-9]+' "$log"
           grep -q 'GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Verify centered first tactical founder in actual G96 profile E
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-visual-framing'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_NAMING_G96: '1'
+          GA_SUEF_MANUAL_CIVS: '24'
+          GA_SUEF_FOUNDER_STYLE: Seeded
+          GA_SUEF_MANUAL_FOUNDER_REVIEW: '1'
+          GA_SUEF_FRAMING_SMOKE: '1'
+          GA_SUEF_MILITARY_SEED: '920218352'
+          GA_SUEF_MORPHOLOGY_MODEL: GeologicalHistory
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+          GA_SUEF_RELIEF_PROFILE: E
+          GA_SUEF_FRAMING_CAPTURE: ${{ runner.temp }}/ga-godot/suef-visual-framing
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-visual-framing.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=920218352 physical=96 regional=12' "$log"
+          grep -q 'GA_SUEF_VISUAL_FRAMING_PASS g96=true first=true altitude=true scoped=true authority=true' "$log"
+          test -s "$GA_SUEF_FRAMING_CAPTURE/g96-founder-centered.png"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Verify actual G96 strategic view and scoped rivers (focused)
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-strategic-review'
         shell: bash
@@ -1113,7 +1139,7 @@ jobs:
           fi
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Qualify direct civilian movement in the actual tactical player scene (focused)
-        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-ux-civilian' || steps.impact.outputs.scope == 'suef-visual-infra')
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-ux-civilian' || steps.impact.outputs.scope == 'suef-visual-infra' || steps.impact.outputs.scope == 'suef-visual-framing')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -1249,6 +1275,8 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
+            ${{ runner.temp }}/ga-godot/suef-visual-framing.log
+            ${{ runner.temp }}/ga-godot/suef-visual-framing/*.png
             ${{ runner.temp }}/ga-godot/suef-visual-infra/*.png
             ${{ runner.temp }}/ga-godot/suef-recomposed-energy.log
             ${{ runner.temp }}/ga-godot/suef-conserved-lakes.log

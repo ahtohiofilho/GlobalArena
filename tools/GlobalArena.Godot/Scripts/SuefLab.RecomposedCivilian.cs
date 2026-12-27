@@ -9,6 +9,15 @@ public partial class SuefLab
 {
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
+    private bool _civilianEnteredTactical;
+    private long _civilianFocusRaw;
+
+    private void SetCivilianFocusDatum(SuefMapTile tile)
+    {
+        long raw=_map.CalibratedRelief?tile.RelativeElevationRaw.GetValueOrDefault():0L;
+        if(raw==_civilianFocusRaw)return;
+        _civilianFocusRaw=raw;_projectedView=null;
+    }
     private (CivilizationId Owner,PhysicalTacticalTileId Tile)[] _initialFounders=Array.Empty<(CivilizationId,PhysicalTacticalTileId)>();
     private SuefRecomposedPlayerSession _civilian=null!;
     private SuefRecomposedPlayerView _civilianView=null!;
@@ -130,6 +139,7 @@ public partial class SuefLab
             if(!_geographyReview)throw new InvalidOperationException("Initial founder review failed.");
             if(!_atlas)ToggleMap();
         }
+        _civilianEnteredTactical=!_atlas;
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
         if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
@@ -508,6 +518,8 @@ public partial class SuefLab
         if(relief.CropTileCount!=1||relief.CropPatchCount==0||relief.CropCardCount==0)
             throw new InvalidOperationException("Expected actual cultivated founder ground and crop cards.");
         int patches=relief.CropPatchCount;
+        int cards=relief.CropCardCount;
+        if(cards>24)throw new InvalidOperationException("Fixed field card budget exceeded.");
         // Exercise the inexpensive representation change in the same
         // resident window, without moving the camera or changing the state.
         relief.SyncCropFigures(_state,.5f);
@@ -516,7 +528,7 @@ public partial class SuefLab
             throw new InvalidOperationException("Wide agricultural presentation lost soil or retained cards.");
         ReliefPresentation();
         relief.VerifyCropFigures(_state);
-        if(relief.CropCardCount!=2*patches||_civilian.Read().OpeningHash!=opening)
+        if(relief.CropCardCount!=cards||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Near agricultural presentation or authority failed.");
         GD.Print("GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true");
         if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } capture)
@@ -626,6 +638,41 @@ public partial class SuefLab
             if(_civilianInspector.Visible||_canvas.Size!=viewportSize||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                 throw new InvalidOperationException("Closing tools changed viewport or accepted state.");
             GD.Print("GA_SUEF_UX02_SHELL_PASS full_rect=true optional_tools=true unchanged=true");
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_FRAMING_SMOKE")=="1")
+            {
+                if(!_atlas||!_geographyReview||!_map.CalibratedRelief||_map.Physical.M!=96)
+                    throw new InvalidOperationException("Expected actual calibrated strategic founder opening.");
+                var worker=_state.Workers.Single();
+                var founder=_map.Tiles.Single(t=>t.State.Tile==worker.Tile);
+                // The first tactical entrance must explicitly return to the
+                // local founder, even after browsing the strategic globe.
+                _navigation.SetCenter(-V(founder.Center),NorthAxis);
+                ToggleMap();
+                var frame=ReliefPresentation();
+                var foot=frame.Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
+                if(_navigation.Center(NorthAxis).DistanceSquaredTo(V(founder.Center))>1e-10f||
+                    foot.DistanceTo(_canvas.Size*.5f)>2f)
+                    throw new InvalidOperationException($"Initial tactical founder missed screen center: foot={foot} canvas={_canvas.Size}.");
+                ToggleRecomposedReview();
+                frame=ReliefPresentation();
+                foot=frame.Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
+                _playerRelief!.VerifyCivilianFigures(_state);
+                _playerRelief.VerifyCropFigures(_state);
+                if(foot.DistanceTo(_canvas.Size*.5f)>2f||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                    throw new InvalidOperationException("Player framing changed focus or accepted state.");
+                if(System.Environment.GetEnvironmentVariable("GA_SUEF_FRAMING_CAPTURE") is { } capture)
+                {
+                    System.IO.Directory.CreateDirectory(capture);
+                    RequestMapRedraw();
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                    var image=GetViewport().GetTexture().GetImage();
+                    if(image.IsEmpty()||image.SavePng(System.IO.Path.Combine(capture,"g96-founder-centered.png"))!=Error.Ok)
+                        throw new InvalidOperationException("Unable to capture centered founder scene.");
+                }
+                GD.Print($"GA_SUEF_VISUAL_FRAMING_PASS g96=true first=true altitude=true scoped=true authority=true error_px={foot.DistanceTo(_canvas.Size*.5f):F3}");
+                GetTree().Quit(0);return;
+            }
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_UX_MOVE_SMOKE")=="1")
             {
                 await RunRecomposedDirectMoveSmoke();
