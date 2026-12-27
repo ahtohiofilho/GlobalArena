@@ -8,6 +8,10 @@ namespace GlobalArena.Simulation.Foundation;
 internal sealed record SuefExperimentalStartProfile(bool TinyPriceFixture,bool Minerals,
     bool Sustainability,bool IncreasedCropReference);
 
+// Explicit caller-owned candidate, never a normal-game balance default.
+internal sealed record SuefRecomposedEnergyExtensions(uint ProductivityBonusMicro,
+    SuefElectricalFuelPolicy Fuel,uint DryCoolingFactorMicro,SuefElectricalMaintenancePolicy Maintenance);
+
 internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions World,
     SuefNewGameRules Rules,CivilizationRuntimeState Roster,CivilizationId Human,
     IReadOnlyList<SuefAiGrowthRequest> Ai)
@@ -46,11 +50,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
-        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false)
+        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
     {
         ArgumentNullException.ThrowIfNull(automation);
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions);
         var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
             Rules.Time,provider,Rules.Settlement,cycle);
         return new(opening,Human,automation);
@@ -61,8 +65,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
     {
+        if(energyExtensions is not null&&(!electricalOperation||energyExtensions.Fuel is null||energyExtensions.Maintenance is null||
+            energyExtensions.ProductivityBonusMicro==0U||energyExtensions.DryCoolingFactorMicro is 0U or >=1_000_000U))
+            throw new ArgumentException("Require enabled electrical operation and explicit complete energy extensions.");
         if(industrialOperation&&(!electricalOperation||Rules.IndustrialWorkMoneyMicro is null||
             Rules.IndustrialMaintenance is null||Rules.IndustrialEffects is null))
             throw new ArgumentException("Industrial operation requires explicit electrical and industrial maintenance references.");
@@ -92,7 +99,10 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             electricalConstruction:electrical,electricalOperation:electricalOperation,
             industrialConstructionRate:industrialOperation?Rules.IndustrialWorkMoneyMicro:null,
             industrialMaintenance:industrialOperation?Rules.IndustrialMaintenance:null,
-            industrialEffects:industrialOperation?Rules.IndustrialEffects:null);
+            industrialEffects:industrialOperation?Rules.IndustrialEffects:null,
+            electricalProductivityBonusMicro:energyExtensions?.ProductivityBonusMicro,
+            electricalFuel:energyExtensions?.Fuel,dryCoolingFactorMicro:energyExtensions?.DryCoolingFactorMicro,
+            electricalMaintenance:energyExtensions?.Maintenance);
         var cycle=calibratedShoreline?Rules.Cycle with
             {ExactCivilianMarket=true,ExperimentalShorelineMarket=true}:Rules.Cycle;
         return (source,provider,cycle);
@@ -103,10 +113,10 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefRecomposedFirstPublication RestoreRecomposedCivilian(Stream archive,
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
     {
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions);
         return SuefExactCivilianReplayArchive.Read(archive,source,Rules.Time,provider,Rules.Settlement,cycle);
     }
 
