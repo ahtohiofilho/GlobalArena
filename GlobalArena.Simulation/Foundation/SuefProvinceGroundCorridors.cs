@@ -57,7 +57,7 @@ internal sealed class SuefProvinceGroundCorridors
     {
         ArgumentNullException.ThrowIfNull(local);ArgumentNullException.ThrowIfNull(admissions);
         var scopes=admissions.OrderBy(a=>a.Owner.Value).ToArray();
-        if(scopes.Select(s=>s.Owner).Distinct().Count()!=scopes.Length||
+        if(scopes.Any(s=>!s.Owner.IsValid)||scopes.Select(s=>s.Owner).Distinct().Count()!=scopes.Length||
             !local.Domains.Select(d=>d.Key.Owner).ToHashSet().IsSubsetOf(scopes.Select(s=>s.Owner)))
             throw new ArgumentException("Require matching owner scopes.");
         var quotes=new List<SuefProvinceGroundCorridorQuote>();
@@ -66,6 +66,7 @@ internal sealed class SuefProvinceGroundCorridors
         foreach(var scope in scopes)
         {
             var domains=local.Domains.Where(d=>d.Key.Owner==scope.Owner).ToArray();
+            var domainSizes=domains.ToDictionary(d=>d.Key,d=>d.GroundNodes);
             var nodes=scope.Land.ToDictionary(t=>t,t=>local.DomainOf(scope.Owner,t));
             if(nodes.Count!=domains.Sum(d=>d.GroundNodes))
                 throw new ArgumentException("Incomplete local ground inventory.");
@@ -136,7 +137,7 @@ internal sealed class SuefProvinceGroundCorridors
             foreach(var (key,anchor) in anchors)
             {
                 var forward=Search(anchor,false);var reverse=Search(anchor,true);
-                var count=domains.Single(d=>d.Key==key).GroundNodes;
+                var count=domainSizes[key];
                 if(forward.Count!=count||reverse.Count!=count)
                     throw new InvalidOperationException("Local representative cannot reach its admitted domain.");
                 trees.Add(key,new(anchor,forward,reverse));searches+=2;
