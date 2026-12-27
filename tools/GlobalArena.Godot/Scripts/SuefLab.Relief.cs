@@ -397,6 +397,8 @@ public partial class SuefLab
         private IReadOnlyList<ResidentTile>? _residentTiles;
         private Dictionary<StrategicVertexId,Vector3>? _residentVertices;
         private Vector3 _meshCenter,_meshNorth,_baseCameraPosition;
+        private Vector2 _residentSpan;
+        private float _meshScale;
         internal long MeshBuilds{get;private set;}
         internal long WindowReuses{get;private set;}
         internal bool WindowReuseEnabled{get;set;}=true;
@@ -435,40 +437,70 @@ public partial class SuefLab
         private bool TryMoveWithinWindow(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,
             PerfProbe perf)
         {
-            // Restrict the optimization to the civilian calibrated mesh
-            // with world-space rivers, not legacy screen-facing strokes.
+            // World-space river ribbons are resident; legacy diagnostic
+            // screen strokes still require rebuilding. First qualify zoom
+            // reuse only in the calibrated full-geography review.
             if(!WindowReuseEnabled||!_strategicCamera||source.ScopedLakeReview is null||!ReferenceEquals(source,_source)||
-                size!=_size||zoom!=_zoom||_frame is null||_residentTiles is null||_residentVertices is null||
+                size!=_size||_frame is null||_residentTiles is null||_residentVertices is null||
                 SubmittedCandidateRiverSegments!=0||FaultRiverLines.Length!=0)return false;
-            float tilePixels=Math.Max(2f,_frame.Scale*1.1f/source.Physical.M);
-            float units=_frame.Scale/tilePixels;
+            bool adaptive=source.GeographyReview&&source.CalibratedRelief;
+            if(!adaptive&&zoom!=_zoom)return false;
+            float scale=zoom==_zoom?_frame.Scale:_frame.Scale*zoom/_zoom;
+            float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
+            float meshTilePixels=Math.Max(2f,_meshScale*1.1f/source.Physical.M);
+            // Above the two-pixel floor the physical mesh units are
+            // independent of zoom: scale/tilePixels == M/1.1.
+            if(zoom!=_zoom&&(tilePixels<=2f||meshTilePixels<=2f))return false;
+            float units=_meshScale/meshTilePixels;
             var right=_meshNorth.Cross(_meshCenter).Normalized();
             var target=new Vector3(center.Dot(right)*units,0f,-center.Dot(_meshNorth)*units);
-            // Limit tangent-plane drift to two tile-width units; the
-            // existing four-tile margin is not an unlimited world cache.
+            // Preserve the existing tangent-plane distortion limit.
             if(center.Dot(_meshCenter)<=0f||target.LengthSquared()>4f)return false;
             var back=new Vector3(-north.Dot(right),0f,north.Dot(_meshNorth));
             if(back.LengthSquared()<.99f)return false;
             back=back.Normalized();
-            // Deliberate bearing changes and polar rotations re-anchor.
             if(back.Z<.9961947f)return false; // cos(5 degrees)
+            using var measured=perf.Measure(PerfPhase.ReliefReuse);
             var previous=_camera.Transform;
-            _camera.Position=target+back*_baseCameraPosition.Z+Vector3.Up*_baseCameraPosition.Y;
+            float previousFov=_camera.Fov,previousSize=_camera.Size,previousFar=_camera.Far;
+            float heightUnits=adaptive?ReliefHeightPixels(source,scale,true)/tilePixels:0f;
+            var basePosition=_baseCameraPosition;
+            if(zoom!=_zoom)
+            {
+                float verticalSpan=size.Y/tilePixels;
+                var lens=ClearedStrategicCamera(verticalSpan,heightUnits,Perspective);
+                float tilt=Mathf.DegToRad(StrategicTiltDegrees);
+                basePosition=new Vector3(0,Mathf.Sin(tilt)*lens.Distance,Mathf.Cos(tilt)*lens.Distance);
+                _camera.Fov=lens.Fov;_camera.Size=verticalSpan;
+                _camera.Far=Mathf.Max(500f,lens.Distance+4f*(heightUnits+verticalSpan));
+            }
+            _camera.Position=target+back*basePosition.Z+Vector3.Up*basePosition.Y;
             _camera.LookAt(target,Vector3.Up);
-            var span=ReliefWindowSpan(_size,tilePixels,true)/tilePixels-new Vector2(2f,2f);
+            bool Reject()
+            {
+                _camera.Transform=previous;_camera.Fov=previousFov;
+                _camera.Size=previousSize;_camera.Far=previousFar;
+                return false;
+            }
+            // Test the new frustum against the ORIGINAL resident window,
+            // not a rectangle recomputed as if a new mesh were already
+            // available. Bound the entire signed height slab at all four
+            // corners; preserve two units of margin for boundary cells.
+            var span=(adaptive?_residentSpan:ReliefWindowSpan(_size,tilePixels,true)/tilePixels)-new Vector2(2f,2f);
             foreach(float x in new[]{0f,_size.X})
                 foreach(float y in new[]{0f,_size.Y})
                 {
                     var pixel=ToViewport(new Vector2(x,y));
                     var o=_camera.ProjectRayOrigin(pixel);var d=_camera.ProjectRayNormal(pixel);
-                    if(d.Y>=-1e-6f){_camera.Transform=previous;return false;}
-                    var p=o-d*(o.Y/d.Y);
-                    if(Mathf.Abs(p.X)>span.X||Mathf.Abs(p.Z)>span.Y)
-                    {_camera.Transform=previous;return false;}
+                    if(d.Y>=-1e-6f)return Reject();
+                    var low=o+d*((-heightUnits-o.Y)/d.Y);
+                    var high=o+d*((heightUnits-o.Y)/d.Y);
+                    if(Mathf.Abs(low.X)>span.X||Mathf.Abs(low.Z)>span.Y||
+                        Mathf.Abs(high.X)>span.X||Mathf.Abs(high.Z)>span.Y)return Reject();
                 }
-            using var measured=perf.Measure(PerfPhase.ReliefReuse);
-            _frame=ProjectResident(_frame.Origin,_frame.Scale);
-            _center=center;_north=north;WindowReuses++;
+            _frame=ProjectResident(_frame.Origin,scale);
+            _baseCameraPosition=basePosition;
+            _center=center;_north=north;_zoom=zoom;WindowReuses++;
             _viewport.RenderTargetUpdateMode=source.GeographyReview?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
             _suspended=false;
             return true;
@@ -765,6 +797,7 @@ public partial class SuefLab
             // heights/colors depend ONLY on the disclosed front-side rows,
             // not an undisclosed neighbor or a second geography lookup.
             var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera,heightPixels);
+            _residentSpan=span/tilePixels;_meshScale=flat.Scale;
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
