@@ -350,6 +350,8 @@ public partial class SuefLab
         private readonly record struct BankSamples(QuarterSamples Rock,QuarterSamples Loss);
         private Dictionary<(StrategicCellId,StrategicEdgeId),BankSamples> _previousBankSamples=new(),_nextBankSamples=new();
         private long _bankSampleHits;
+        private int _lastAuxSites,_lastAuxHalves;
+        internal string AuxGeometryTelemetry=>$"sites={_lastAuxSites} halves={_lastAuxHalves}";
         // First sector-cache layer: immutable canonical bank readings,
         // not camera-relative vertices or GPU meshes. A stable geographic
         // partition allows revisits beyond the immediately prior window.
@@ -977,6 +979,28 @@ public partial class SuefLab
             _nextBankSamples.Clear();
             bool sectorCaching=source.GeographyReview&&source.CalibratedRelief&&scoped;
             if(sectorCaching)_sectorWindow++;
+            // Infrastructure and military are the only consumers of
+            // these auxiliary anchors. In the full scoped review, avoid
+            // materializing them for every unoccupied tile and bank.
+            HashSet<PhysicalTacticalTileId>? requiredSites=null,requiredHalves=null;
+            if(sectorCaching)
+            {
+                requiredSites=new();
+                requiredHalves=new();
+                foreach(var a in source.ProductiveAssets)
+                    if(a.Phase==SuefInfrastructurePhase.Active)requiredSites.Add(a.Target.Node);
+                foreach(var a in source.IndustrialAssets)
+                    if(a.Phase==SuefInfrastructurePhase.Active)requiredSites.Add(a.Node);
+                foreach(var a in source.Generators)
+                    if(a.Phase==SuefInfrastructurePhase.Active)requiredSites.Add(a.Node);
+                foreach(var a in source.EdgeAssets)
+                    if(a.Phase==SuefInfrastructurePhase.Active){requiredHalves.Add(a.A);requiredHalves.Add(a.B);}
+                foreach(var a in source.ElectricalLines)
+                    if(a.Phase==SuefInfrastructurePhase.Active){requiredHalves.Add(a.A);requiredHalves.Add(a.B);}
+                requiredSites.UnionWith(requiredHalves);
+                foreach(var u in source.MilitaryUnits)
+                    if(u.TilePosition is { } tile)requiredSites.Add(tile);
+            }
             var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
@@ -992,7 +1016,11 @@ public partial class SuefLab
                 var ids=row.Tile.Boundary;
                 bool water=Water(t.Terrain),visible=Visible(t);
                 float footprint=ids.Average(id=>new Vector2(positions[id].X-top.X,positions[id].Z-top.Z).Length())*1.75f;
-                sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
+                bool needSite=requiredSites is null||requiredSites.Contains(t.Tile);
+                bool needHalf=requiredHalves is null||requiredHalves.Contains(t.Tile);
+                // Scoped bank sites use their own bank corners below.
+                if(needSite&&!(bankRelief&&scoped))
+                    sites.Add(t.Tile,new SiteGeometry(top,footprint,visible,ids.Select(id=>positions[id]).ToArray()));
                 void Triangle(Vector3 a,Vector3 b,Vector3 c,Color ca,Color cb,Color cc,Vector3 ta,Vector3 tb,Vector3 tc,bool? waterFace=null,bool shoreBed=false,bool landRock=false)
                 {
                     var n=(c-a).Cross(b-a);
@@ -1280,7 +1308,7 @@ public partial class SuefLab
                         }
                         // Each half follows its own bank. A port may use
                         // just one side; a road never invents a common height.
-                        if(scoped)
+                        if(scoped&&needHalf)
                         {
                             var mid=Point(.5,p.At(2));
                             var edgeKey=u.Value<v.Value?(u,v):(v,u);
@@ -1333,7 +1361,7 @@ public partial class SuefLab
                             }
                         }
                     }
-                    if(scoped)sites[t.Tile]=new SiteGeometry(top,footprint,visible,ids.Select(id=>ownCorners[id]).ToArray());
+                    if(scoped&&needSite)sites[t.Tile]=new SiteGeometry(top,footprint,visible,ids.Select(id=>ownCorners[id]).ToArray());
                     rendered.Add(new(row.Tile,surfaceTop,ids.Select(id=>outlineCorners[id]).ToArray()));
                     continue;
                 }
@@ -1766,6 +1794,7 @@ public partial class SuefLab
                 UpdateTrees();
                  BuildInfrastructure(source,sites,halves);
                 BuildMilitary(source,sites,positions);
+                _lastAuxSites=sites.Count;_lastAuxHalves=halves.Count;
             }
             using(perf.Measure(PerfPhase.ReliefResident))
             {
