@@ -454,6 +454,26 @@ public partial class SuefLab
                     fine.Length-_faces.Count!=_coarseOceanOmittedFaces||
                     !fine.Where(f=>!eligible.Contains(f.Tile)).SequenceEqual(_faces.Where(f=>!eligible.Contains(f.Tile))))
                     throw new InvalidOperationException("Ocean surface coarsening changed protected geometry or face accounting.");
+                // The horizontal domain must remain the same per tile,
+                // not merely have the same total area over the window.
+                Dictionary<PhysicalTacticalTileId,double> Areas(IEnumerable<Face> faces)
+                {
+                    var result=new Dictionary<PhysicalTacticalTileId,double>();
+                    foreach(var f in faces)
+                    {
+                        if(!eligible.Contains(f.Tile))continue;
+                        if(!f.Water||f.A.Y!=f.B.Y||f.A.Y!=f.C.Y)
+                            throw new InvalidOperationException("Coarse ocean is not a horizontal water surface.");
+                        double area=Math.Abs(((double)f.B.X-f.A.X)*((double)f.C.Z-f.A.Z)-
+                            ((double)f.B.Z-f.A.Z)*((double)f.C.X-f.A.X))*.5d;
+                        result[f.Tile]=result.GetValueOrDefault(f.Tile)+area;
+                    }
+                    return result;
+                }
+                var fineAreas=Areas(fine);var coarseAreas=Areas(_faces);
+                if(fineAreas.Count!=coarseAreas.Count||fineAreas.Any(p=>
+                    !coarseAreas.TryGetValue(p.Key,out var area)||Math.Abs(area-p.Value)>.0001d*Math.Max(1d,p.Value)))
+                    throw new InvalidOperationException("Coarse ocean changed a tile's horizontal area.");
                 VerifyFullReviewCoverage();
                 if(!picks.SequenceEqual(pixels.Select(Pick)))
                     throw new InvalidOperationException("Coarse ocean changed sampled visible ray identity.");
@@ -1213,7 +1233,9 @@ public partial class SuefLab
                             Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
                             var a=Point(0);var ta=Tex(0);
                             outline[u]=a;
-                            bool coarse=CoarseOceanEnabled&&Incident(eid).All(simpleOcean.Contains);
+                            var adjacent=Incident(eid);
+                            bool coarse=CoarseOceanEnabled&&adjacent.Length==2&&
+                                simpleOcean.Contains(adjacent[0])&&simpleOcean.Contains(adjacent[1]);
                             int stride=coarse?4:1;
                             for(int q=stride;q<=4;q+=stride)
                             {
