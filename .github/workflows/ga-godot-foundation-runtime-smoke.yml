@@ -987,6 +987,8 @@ jobs:
             grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=7 actual=true unchanged=true' "$log"
             grep -Eq 'GA_WORLDGEN21F_ATLAS review=True centers=[1-9][0-9]* minority_land=[1-9][0-9]* side=768 cached=true' "$log"
             grep -Eq 'GA_WORLDGEN21F_ATLAS review=False centers=[1-9][0-9]* minority_land=[0-9]+ side=768 cached=true' "$log"
+            grep -Eq 'GA_WORLDGEN22D_RIVERS review=True source_segments=[1-9][0-9]* visible_segments=[0-9]+ cached=true scope=true limb=true' "$log"
+            grep -Eq 'GA_WORLDGEN22D_RIVERS review=False source_segments=[0-9]+ visible_segments=[0-9]+ cached=true scope=true limb=true' "$log"
             for zoom in 0.40 1.00 1.80; do
               grep -Eq "GA_WORLDGEN21E_COVERAGE profile=$profile peak=[0-9]+ zoom=$zoom tiles=[1-9][0-9]* faces=[1-9][0-9]* trees=[0-9]+ rays=25" "$log"
             done
@@ -1026,6 +1028,8 @@ jobs:
             grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=24 actual=true unchanged=true' "$log"
             grep -Eq 'GA_WORLDGEN21F_ATLAS review=True centers=[1-9][0-9]* minority_land=[1-9][0-9]* side=768 cached=true' "$log"
             grep -Eq 'GA_WORLDGEN21F_ATLAS review=False centers=[1-9][0-9]* minority_land=[0-9]+ side=768 cached=true' "$log"
+            grep -Eq 'GA_WORLDGEN22D_RIVERS review=True source_segments=[1-9][0-9]* visible_segments=[0-9]+ cached=true scope=true limb=true' "$log"
+            grep -Eq 'GA_WORLDGEN22D_RIVERS review=False source_segments=[0-9]+ visible_segments=[0-9]+ cached=true scope=true limb=true' "$log"
             test "$(grep -c "GA_WORLDGEN21E_COVERAGE profile=$profile" "$log")" -eq 3
             grep -q "GA_PERF03A_ZOOM profile=$profile builds=0 reuses=4 rays=100" "$log"
             test "$(grep -c 'GA_PERF03B_PICK rays=25 parity=true' "$log")" -eq 7
