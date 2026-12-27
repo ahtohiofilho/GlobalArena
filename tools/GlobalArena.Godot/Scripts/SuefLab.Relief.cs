@@ -2167,13 +2167,14 @@ public partial class SuefLab
                 float d=e2.Dot(q)/det;
                 if(d>=0&&d<best){best=d;hit=f.Tile;}
             }
+            Action<Face> test=Test;
             if(indexed)
             {
                 foreach(var block in _pickBlocks)
                     if(RayMeetsBlock(origin,direction,block))
-                        for(int i=block.First;i<block.First+block.Count;i++)Visit(i,Test);
+                        for(int i=block.First;i<block.First+block.Count;i++)Visit(i,test);
             }
-            else for(int i=0;i<_faces.Count;i++)Visit(i,Test);
+            else for(int i=0;i<_faces.Count;i++)Visit(i,test);
             // A strict float ray/triangle intersection can reject both
             // triangles at a shared edge. The old hidden seabed could
             // conceal that miss. Only on a complete miss, retry the actual
@@ -2204,13 +2205,14 @@ public partial class SuefLab
                     if(Inside(f.A,f.B)&&Inside(f.B,f.C)&&Inside(f.C,f.A))
                     {nearest=d;hit=f.Tile;}
                 }
+                Action<Face> retry=Retry;
                 if(indexed)
                 {
                     foreach(var block in _pickBlocks)
                         if(RayMeetsBlock(origin,direction,block))
-                            for(int i=block.First;i<block.First+block.Count;i++)Visit(i,Retry);
+                            for(int i=block.First;i<block.First+block.Count;i++)Visit(i,retry);
                 }
-                else for(int i=0;i<_faces.Count;i++)Visit(i,Retry);
+                else for(int i=0;i<_faces.Count;i++)Visit(i,retry);
                 if(hit.HasValue&&indexed)_opaqueOceanPickRepairs++;
             }
             tested=count;return hit;
