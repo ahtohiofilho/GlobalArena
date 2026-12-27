@@ -101,7 +101,7 @@ public sealed class SuefProvinceLocalEconomyTests
             new SuefProvinceGroundCostAdmission(B,land,links)};
         var local=SuefProvinceLocalEconomy.Prepare(1UL,Market(),Partition,scopes.Select(s=>
             new SuefProvinceGroundAdmission(s.Owner,s.Land,s.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())));
-        var corridors=SuefProvinceGroundCorridors.Prepare(local,scopes);
+        var corridors=SuefProvinceGroundCorridors.Prepare(local,scopes,SuefProvinceGroundAnchorPolicy.LowestBorderId);
         var a=local.DomainOf(A,Tile(1));var b=local.DomainOf(A,Tile(4));var c=local.DomainOf(A,Tile(6));
         var ab=new SuefProvinceGroundCorridorKey(a,b);var ba=new SuefProvinceGroundCorridorKey(b,a);
         var ac=new SuefProvinceGroundCorridorKey(a,c);
@@ -123,10 +123,59 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Throws<ArgumentException>(()=>corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(ab,0)}));
         var reordered=scopes.Reverse().Select(s=>s with {Land=s.Land.Reverse().ToArray(),
             Links=s.Links.Reverse().ToArray()});
-        var repeat=SuefProvinceGroundCorridors.Prepare(local,reordered);
+        var repeat=SuefProvinceGroundCorridors.Prepare(local,reordered,SuefProvinceGroundAnchorPolicy.LowestBorderId);
         Assert.Equal(corridors.Quotes.ToArray(),repeat.Quotes.ToArray());
         Assert.Throws<ArgumentException>(()=>SuefProvinceGroundCorridors.Prepare(local,
-            new[]{scopes[0] with {Links=links.Skip(1).ToArray()},scopes[1]}));
+            new[]{scopes[0] with {Links=links.Skip(1).ToArray()},scopes[1]},SuefProvinceGroundAnchorPolicy.LowestBorderId));
+    }
+
+    [Fact]
+    public void HighestReferenceDemandMaySelectInteriorAndPreservesTransitFallback()
+    {
+        // A's tiles 2 and 3 are interior. The largest consumer is 2,
+        // with demand split across commodities, including maintenance.
+        // B has different demand and its own admitted domain.
+        var wood=new CommodityId(1);
+        var rows=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,Food,1,20UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,wood,0,20UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),A,Food,1,35UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),B,Food,1,100UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(rows,
+            rows.GroupBy(d=>(d.Tile,d.Commodity)).Select(g=>new FoundationPhysicalCommodityMarketDemand(
+                g.Key.Tile,g.Key.Commodity,g.Sum(d=>d.WorkerCount),g.Aggregate(0UL,(sum,d)=>sum+d.DemandMicro))).ToArray(),
+            Array.Empty<FoundationPhysicalSupplyLot>(),new[]{Food,wood},3,175UL,0UL);
+        StrategicCellId Partition(PhysicalTacticalTileId tile)=>new(tile.FineStrategicCellId.Value<=3UL?1UL:2UL);
+        var land=Enumerable.Range(1,5).Select(i=>Tile((ulong)i)).ToArray();
+        var links=new[]{
+            new SuefProvinceGroundCostLink(Tile(1),Tile(2),new(Physical,new StrategicEdgeId(1UL)),3,7,0,100),
+            new SuefProvinceGroundCostLink(Tile(2),Tile(3),new(Physical,new StrategicEdgeId(2UL)),4,5,0,100),
+            new SuefProvinceGroundCostLink(Tile(1),Tile(4),new(Physical,new StrategicEdgeId(3UL)),10,12,0,100),
+            new SuefProvinceGroundCostLink(Tile(4),Tile(5),new(Physical,new StrategicEdgeId(4UL)),2,2,0,100)};
+        var scopes=new[]{new SuefProvinceGroundCostAdmission(A,land,links),new SuefProvinceGroundCostAdmission(B,land,links)};
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,scopes.Select(scope=>
+            new SuefProvinceGroundAdmission(scope.Owner,scope.Land,scope.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())));
+        var a=local.DomainOf(A,Tile(1));var b=local.DomainOf(B,Tile(1));var transit=local.DomainOf(A,Tile(4));
+        Assert.Equal(40UL,local.ReferenceDemandAt(A,Tile(2)));
+        var result=SuefProvinceGroundCorridors.Prepare(local,scopes);
+        var baseline=SuefProvinceGroundCorridors.Prepare(local,scopes,SuefProvinceGroundAnchorPolicy.LowestBorderId);
+        Assert.Equal(Tile(2),result.AnchorOf(a));Assert.Equal(Tile(3),result.AnchorOf(b));
+        Assert.Equal(Tile(4),result.AnchorOf(transit));Assert.Equal(Tile(1),baseline.AnchorOf(a));
+        Assert.Equal(baseline.LocalSearches,result.LocalSearches);
+        Assert.Equal(baseline.Quotes.Count,result.Quotes.Count);
+        var ab=new SuefProvinceGroundCorridorKey(a,transit);
+        Assert.Equal(new SuefProvinceGroundCorridorQuote(ab,17,0,100),result.Quotes.Single(q=>q.Key==ab));
+        Assert.Equal(new SuefProvinceGroundCorridorQuote(ab,10,0,100),baseline.Quotes.Single(q=>q.Key==ab));
+        Assert.Equal(10UL,result.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(ab,10)})[links[0].Edge]);
+        // Equal positive demand breaks ties by lower tile ID, not border status.
+        var tied=rows.Select(row=>row.Owner==A&&row.Tile==Tile(3)?row with {DemandMicro=40UL}:row).ToArray();
+        var tiedMarket=new FoundationPhysicalCommodityMarketInputs(tied,
+            tied.GroupBy(d=>(d.Tile,d.Commodity)).Select(g=>new FoundationPhysicalCommodityMarketDemand(
+                g.Key.Tile,g.Key.Commodity,g.Sum(d=>d.WorkerCount),g.Aggregate(0UL,(sum,d)=>sum+d.DemandMicro))).ToArray(),
+            Array.Empty<FoundationPhysicalSupplyLot>(),new[]{Food,wood},3,180UL,0UL);
+        var tiedLocal=SuefProvinceLocalEconomy.Prepare(1UL,tiedMarket,Partition,scopes.Select(scope=>
+            new SuefProvinceGroundAdmission(scope.Owner,scope.Land,scope.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())));
+        Assert.Equal(Tile(2),SuefProvinceGroundCorridors.Prepare(tiedLocal,scopes.Reverse()).AnchorOf(a));
     }
 
     [Fact]
@@ -178,6 +227,27 @@ public sealed class SuefProvinceLocalEconomyTests
             Assert.NotEmpty(corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(q.Key,1UL)}));
         });
         Console.WriteLine($"GA_PROVINCE_ECON07B2_PASS border_links={corridors.PhysicalBorderLinks} coarse_arcs={corridors.Quotes.Count} local_searches={corridors.LocalSearches} shared_witness=true pre_settlement=true");
+        var previous= SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
+            SuefProvinceGroundAnchorPolicy.LowestBorderId);
+        int changed=0,positive=0;
+        foreach(var d in local.Domains.Where(d=>d.BorderContacts>0))
+        {
+            var anchor=corridors.AnchorOf(d.Key);
+            var members=logistics.Land[d.Key.Owner].KnownLand.Where(t=>local.DomainOf(d.Key.Owner,t)==d.Key).ToArray();
+            ulong max=members.Max(t=>local.ReferenceDemandAt(d.Key.Owner,t));
+            Assert.Equal(max,local.ReferenceDemandAt(d.Key.Owner,anchor));
+            if(max>0UL)
+            {
+                positive++;
+                Assert.Equal(members.Where(t=>local.ReferenceDemandAt(d.Key.Owner,t)==max)
+                    .OrderBy(t=>t.FineStrategicCellId.Value).First(),anchor);
+            }
+            else Assert.Equal(previous.AnchorOf(d.Key),anchor);
+            if(anchor!=previous.AnchorOf(d.Key))changed++;
+        }
+        Assert.Equal(previous.LocalSearches,corridors.LocalSearches);
+        Assert.Equal(previous.Quotes.Count,corridors.Quotes.Count);
+        Console.WriteLine($"GA_PROVINCE_ECON07B3_PASS domains={local.Domains.Count(d=>d.BorderContacts>0)} positive={positive} changed={changed} local_searches={corridors.LocalSearches} same_search_bound=true");
         Assert.Equal(0UL,source.Current.Revision);
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07B1_PASS provinces={local.Gross.Rows.Select(r=>r.Key.Province).Distinct().Count()} domains={local.Domains.Count} active={local.Domains.Count(d=>d.Quantities.Count>0)} contacts={local.Domains.Sum(d=>d.BorderContacts)} conserved=true pre_settlement=true unchanged=true");
