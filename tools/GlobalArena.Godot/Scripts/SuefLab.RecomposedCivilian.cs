@@ -600,7 +600,15 @@ public partial class SuefLab
                         return (timer.Elapsed.TotalMilliseconds,allocated,uploaded,faces,replayRelief.CoastalGeometryWitness(true));
                     }
                     var referenceReplay=Replay(false);
+                    long scratchHitsBefore=_playerRelief.FlatGpuScratchHits;
                     var hybridReplay=Replay(true);
+                    long scratchHits=_playerRelief.FlatGpuScratchHits-scratchHitsBefore;
+                    if(scratchHits<=0||!_playerRelief.FlatGpuScratchBounded)
+                        throw new InvalidOperationException("Sector grouping scratch failed bounded reuse.");
+                    var auxiliaryFrame=ReliefPresentation();
+                    _playerRelief.VerifyInfrastructureContract(DisplayMap,auxiliaryFrame);
+                    _playerRelief.VerifyMilitary(DisplayMap,auxiliaryFrame);
+                    GD.Print($"GA_PERF03E3C_SCRATCH profile={profile} reused={scratchHits} bounded=true assets=true {_playerRelief.AuxGeometryTelemetry} {_playerRelief.FlatGpuTelemetry}");
                     if(!referenceReplay.Faces.SequenceEqual(hybridReplay.Faces)||
                         referenceReplay.Hash!=hybridReplay.Hash||
                         hybridReplay.Uploaded>=referenceReplay.Uploaded)
