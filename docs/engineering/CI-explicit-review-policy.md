@@ -22,3 +22,20 @@ The previous build passed, but selection failed on a lexical chain from the shar
 ## Scoped Godot SUEF entry
 
 `GA-CI-Godot: suef` explicitly selects actual client compilation, official Mono runtime, resource import and isolated SUEF scene smoke. It does not execute legacy Main.tscn smoke suites. Existing `run` and `skip`, manual dispatch and other optional gate semantics remain unchanged. Use `run` when a legacy scene/shared viewer contract actually changes; use `suef` for changes confined to the separate experimental scene/adapter. The exact head plan remains mandatory.
+
+
+## Qualification tiers (post-worldgen acceptance)
+
+Review actual changed paths, direct/transitive contracts and expected cost before choosing exact-head CI trailers. Apply the narrowest existing scope that genuinely exercises the changed contract; if the appropriate smoke does not exist, isolate a meaningful witness rather than re-run the entire accumulated milestone suite by default. No automatic inference, unconditional green, or removal of existing regression tests.
+
+| Tier | Selection rule |
+| --- | --- |
+| Focused | Exact affected xUnit classes and a narrowly relevant actual-scene scope, or skip Godot when no scene/client contract is affected. `suef-strategic-review` for isolated strategic cartography, disclosure, projection, theme or presentation changes; `suef-recomposed-energy` for the corresponding electrical scene when relevant. |
+| Integrated | Relevant interactions and stress cases, e.g. `suef-perf-review` for tactical rendering/cache changes; choose other established feature scopes when their contracts are affected. Run at meaningful checkpoints or when change spans those boundaries. |
+| Complete for affected subsystem | `suef-worldgen-review` for physical generation, climate, hydrology, terrain geometry or broader cross-profile regressions, and worldgen integration milestones. Retains all six actual scenes and prior witnesses. Broad project-wide xUnit regression still requires explicit operator approval and the existing full-plan trailer. |
+
+Depth and cross-platform state hash remain individually reviewed gates, not mandatory expensive work on a presentation-only or test-harness-only edit. For the industrial/energy cycle, do not inherit the worldgen matrix merely because it is the latest branch: select industrial/energy and economic contracts as appropriate; add geographic regression only when the actual change crosses its boundary. Preserve fail-closed plan validation, build checks, scope reporting, explicit full regression approval and manual diagnostics.
+
+New focused strategic gate launches one actual G96/G12 GeologicalHistory E world (seed 555555555, 24 civilizations). It verifies real founder projection, full/player-scoped province counts, atlas, accepted sales, all four strategic themes, scoped canonical exposed rivers, positive visible river geometry, horizon clipping, camera reprojection/source reuse, and unchanged accepted hash/turn. It exits before tactical benchmarks; requires a positive dedicated smoke marker and rejects tactical replay/coverage markers. No production game behavior changed. Existing perf and full worldgen paths remain intact. This is one representative strategic witness, not a substitute for multi-profile regression when physical contracts change.
+
+Measured #1934 full worldgen scene step: approximately 637 seconds from first profile dispatch to last founder witness, with 538.015 seconds in six kernel initializations. E initialization was 74.170 seconds. One-world strategic step target approximately 1.5–2 minutes; measure actual new CI before claiming savings. Compilation, download/import and separate checks are outside that estimate.
