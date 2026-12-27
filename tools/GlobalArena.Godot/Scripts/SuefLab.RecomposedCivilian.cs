@@ -508,6 +508,8 @@ public partial class SuefLab
         if(relief.CropTileCount!=1||relief.CropPatchCount==0||relief.CropCardCount==0)
             throw new InvalidOperationException("Expected actual cultivated founder ground and crop cards.");
         int patches=relief.CropPatchCount;
+        int cards=relief.CropCardCount;
+        if(cards>24)throw new InvalidOperationException("Fixed field card budget exceeded.");
         // Exercise the inexpensive representation change in the same
         // resident window, without moving the camera or changing the state.
         relief.SyncCropFigures(_state,.5f);
@@ -516,7 +518,7 @@ public partial class SuefLab
             throw new InvalidOperationException("Wide agricultural presentation lost soil or retained cards.");
         ReliefPresentation();
         relief.VerifyCropFigures(_state);
-        if(relief.CropCardCount!=2*patches||_civilian.Read().OpeningHash!=opening)
+        if(relief.CropCardCount!=cards||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Near agricultural presentation or authority failed.");
         GD.Print("GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true");
         if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } capture)
