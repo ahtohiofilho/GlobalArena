@@ -945,6 +945,36 @@ jobs:
           grep -Eq 'GA_SUEF_PERF02_PASS bank_hits=[1-9][0-9]* cold_alloc_bytes=[0-9]+ warm_alloc_bytes=[0-9]+' "$log"
           grep -q 'GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Verify actual G96 strategic view and scoped rivers (focused)
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-strategic-review'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_NAMING_G96: '1'
+          GA_SUEF_MANUAL_CIVS: '24'
+          GA_SUEF_FOUNDER_STYLE: Seeded
+          GA_SUEF_MANUAL_FOUNDER_REVIEW: '1'
+          GA_SUEF_MANUAL_FOUNDER_SMOKE: '1'
+          GA_SUEF_STRATEGIC_SMOKE: '1'
+          GA_SUEF_MILITARY_SEED: '555555555'
+          GA_SUEF_MORPHOLOGY_MODEL: GeologicalHistory
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+          GA_SUEF_RELIEF_PROFILE: E
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-strategic-focused.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=555555555 physical=96 regional=12 global=100 compact=false fault=100 compressed=true' "$log"
+          grep -q 'GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count=24 actual=true unchanged=true' "$log"
+          grep -q 'GA_CI_STRATEGIC_PASS count=24 camera=true full=true scoped=true authority=true tactical_benchmark=false' "$log"
+          grep -Eq 'GA_WORLDGEN21F_ATLAS review=True centers=[1-9][0-9]* minority_land=[1-9][0-9]* side=768 cached=true' "$log"
+          grep -Eq 'GA_WORLDGEN21F_ATLAS review=False centers=[1-9][0-9]* minority_land=[0-9]+ side=768 cached=true' "$log"
+          grep -Eq 'GA_WORLDGEN22D_RIVERS review=True source_segments=[1-9][0-9]* visible_segments=[1-9][0-9]* cached=true scope=true limb=true' "$log"
+          grep -Eq 'GA_WORLDGEN22D_RIVERS review=False source_segments=[0-9]+ visible_segments=[0-9]+ cached=true scope=true limb=true' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception|GA_PERF_REPLAY_BEGIN|GA_WORLDGEN21E_COVERAGE' "$log"; then exit 1; fi
       - name: Open actual G96 relief comparison profiles in the real scene
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-worldgen-review' || steps.impact.outputs.scope == 'suef-perf-review')
         shell: bash
