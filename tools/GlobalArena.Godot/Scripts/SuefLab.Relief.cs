@@ -415,16 +415,18 @@ public partial class SuefLab
         private readonly (Vector3 P,Vector3 T)[] _clipInput=new (Vector3,Vector3)[3],_clipOutput=new (Vector3,Vector3)[6];
         private bool _verifyIndexedReaches;
         internal bool OpaqueOceanEnabled{get;set;}=true;
+        internal bool CoarseOceanEnabled{get;set;}=true;
+        private int _coarseOceanOmittedFaces;
         private readonly HashSet<PhysicalTacticalTileId> _opaqueOceanTiles=new();
         private int _opaqueOceanSkippedFaces;
         private long _opaqueOceanPickRepairs;
-        internal string OpaqueOceanTelemetry=>$"tiles={_opaqueOceanTiles.Count} omitted_bed_faces={_opaqueOceanSkippedFaces} edge_pick_repairs={_opaqueOceanPickRepairs}";
+        internal string OpaqueOceanTelemetry=>$"tiles={_opaqueOceanTiles.Count} omitted_bed_faces={_opaqueOceanSkippedFaces} edge_pick_repairs={_opaqueOceanPickRepairs} omitted_surface_faces={_coarseOceanOmittedFaces}";
         internal void VerifyOpaqueOcean(Func<LocalView> build)
         {
-            bool previous=OpaqueOceanEnabled;
+            bool previous=OpaqueOceanEnabled,previousCoarse=CoarseOceanEnabled;
             try
             {
-                OpaqueOceanEnabled=false;
+                OpaqueOceanEnabled=false;CoarseOceanEnabled=false;
                 ResetReplayWindow();
                 build();VerifyFullReviewCoverage();
                 var reference=_faces.ToArray();
@@ -445,11 +447,22 @@ public partial class SuefLab
                 if(!picks.SequenceEqual(pixels.Select(Pick)))
                     throw new InvalidOperationException("Opaque ocean changed sampled visible ray identity.");
                 GD.Print($"GA_PERF04C_OCEAN reference_faces={reference.Length} faces={_faces.Count} rays={pixels.Count} parity=true {OpaqueOceanTelemetry}");
+                var fine=_faces.ToArray();
+                var eligible=_opaqueOceanTiles.ToHashSet();
+                CoarseOceanEnabled=true;ResetReplayWindow();build();
+                if(!eligible.SetEquals(_opaqueOceanTiles)||_coarseOceanOmittedFaces<=0||
+                    fine.Length-_faces.Count!=_coarseOceanOmittedFaces||
+                    !fine.Where(f=>!eligible.Contains(f.Tile)).SequenceEqual(_faces.Where(f=>!eligible.Contains(f.Tile))))
+                    throw new InvalidOperationException("Ocean surface coarsening changed protected geometry or face accounting.");
+                VerifyFullReviewCoverage();
+                if(!picks.SequenceEqual(pixels.Select(Pick)))
+                    throw new InvalidOperationException("Coarse ocean changed sampled visible ray identity.");
+                GD.Print($"GA_PERF04D_SURFACE reference_faces={fine.Length} faces={_faces.Count} omitted={_coarseOceanOmittedFaces} rays={pixels.Count} parity=true");
             }
             finally
             {
-                OpaqueOceanEnabled=previous;
-                if(!previous)ResetReplayWindow();
+                OpaqueOceanEnabled=previous;CoarseOceanEnabled=previousCoarse;
+                if(!previous||!previousCoarse)ResetReplayWindow();
             }
         }
         internal void VerifyIndexedRebuild(Func<LocalView> build,Func<LocalView>? referenceBuild=null)
@@ -1072,7 +1085,7 @@ public partial class SuefLab
             _nextBankSamples.Clear();
             bool sectorCaching=source.GeographyReview&&source.CalibratedRelief&&scoped;
             if(sectorCaching)_sectorWindow++;
-            _opaqueOceanTiles.Clear();_opaqueOceanSkippedFaces=0;
+            _opaqueOceanTiles.Clear();_opaqueOceanSkippedFaces=0;_coarseOceanOmittedFaces=0;
             // Interior open water only. Both the tile and every edge
             // neighbor must have the same opaque water stage, no modeled
             // lake and no fault wall, with every bed sample strictly below.
@@ -1137,6 +1150,17 @@ public partial class SuefLab
                 foreach(var u in source.MilitaryUnits)
                     if(u.TilePosition is { } tile)requiredSites.Add(tile);
             }
+            // Decide eligibility once for every resident tile before
+            // emitting any faces. Only coarsen a shared edge when both
+            // resident banks take the same opaque-water shortcut.
+            var simpleOcean=new HashSet<StrategicCellId>();
+            if(cheapOcean)
+                foreach(var row in local)
+                {
+                    var tile=row.Tile.State.Tile;
+                    if(requiredSites!.Contains(tile)||requiredHalves!.Contains(tile))continue;
+                    if(InteriorOcean(tile.FineStrategicCellId,row.Tile))simpleOcean.Add(tile.FineStrategicCellId);
+                }
             var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
@@ -1174,12 +1198,12 @@ public partial class SuefLab
                 if(bankRelief)
                 {
                     var cid=t.Tile.FineStrategicCellId;
-                    if(!needSite&&!needHalf&&water&&InteriorOcean(cid,row.Tile))
+                    if(simpleOcean.Contains(cid))
                     {
-                        // The shader is opaque. Keep the four original
-                        // water quarters per bank (no T-junctions), but
-                        // skip buried bed triangles, slope/material work
-                        // and clipping. The physical bank is unchanged.
+                        // Keep fine quarters at every transition to
+                        // protected geometry. Two eligible resident
+                        // banks may share a single planar edge instead.
+                        // The physical bank is unchanged.
                         var outline=_outlineCornerScratch;outline.Clear();
                         foreach(var eid in Edges(cid))
                         {
@@ -1189,14 +1213,17 @@ public partial class SuefLab
                             Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
                             var a=Point(0);var ta=Tex(0);
                             outline[u]=a;
-                            for(int q=1;q<=4;q++)
+                            bool coarse=CoarseOceanEnabled&&Incident(eid).All(simpleOcean.Contains);
+                            int stride=coarse?4:1;
+                            for(int q=stride;q<=4;q+=stride)
                             {
                                 double fraction=q/4d;
                                 var b=Point(fraction);var tb=Tex(fraction);
                                 Triangle(top,a,b,tint,tint,tint,textureTop,ta,tb,true);
-                                _opaqueOceanSkippedFaces++;
                                 a=b;ta=tb;
                             }
+                            _opaqueOceanSkippedFaces+=4;
+                            if(coarse)_coarseOceanOmittedFaces+=3;
                             outline[v]=a;
                         }
                         _opaqueOceanTiles.Add(t.Tile);
