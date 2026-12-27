@@ -454,12 +454,18 @@ public partial class SuefLab
             float units=_meshScale/meshTilePixels;
             var right=_meshNorth.Cross(_meshCenter).Normalized();
             var target=new Vector3(center.Dot(right)*units,0f,-center.Dot(_meshNorth)*units);
-            // Preserve the existing tangent-plane distortion limit.
-            if(center.Dot(_meshCenter)<=0f||target.LengthSquared()>4f)return false;
+            // Bounded review-only hysteresis: double the previous drift
+            // allowance, without expanding the mesh or relaxing the actual
+            // signed-height frustum guard. At G96 this is ~2.63 degrees.
+            float drift=adaptive?4f:2f;
+            if(center.Dot(_meshCenter)<=0f||target.LengthSquared()>drift*drift)return false;
             var back=new Vector3(-north.Dot(right),0f,north.Dot(_meshNorth));
             if(back.LengthSquared()<.99f)return false;
             back=back.Normalized();
-            if(back.Z<.9961947f)return false; // cos(5 degrees)
+            // In-plane azimuth changes require no new geometry if the
+            // original resident rectangle contains the rotated frustum.
+            // Retain the prior 5-degree limit outside calibrated review.
+            if(!adaptive&&back.Z<.9961947f)return false;
             var previous=_camera.Transform;
             float previousFov=_camera.Fov,previousSize=_camera.Size,previousFar=_camera.Far;
             float heightUnits=adaptive?ReliefHeightPixels(source,scale,true)/tilePixels:0f;
