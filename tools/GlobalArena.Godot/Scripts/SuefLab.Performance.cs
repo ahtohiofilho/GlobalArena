@@ -126,6 +126,7 @@ public partial class SuefLab
             {
                 GD.Print("GA_PERF_SECTOR phase=end "+cache.SectorCacheTelemetry);
                 GD.Print("GA_PERF_GPU_SECTOR phase=end "+cache.FlatGpuTelemetry);
+                GD.Print("GA_PERF_OCEAN phase=end "+cache.OpaqueOceanTelemetry);
             }
             _perf.Stop(PerfMode());_status.Text="PERF: sample written to Godot log (GA_PERF).";
         }
@@ -136,6 +137,7 @@ public partial class SuefLab
             {
                 GD.Print("GA_PERF_SECTOR phase=start "+cache.SectorCacheTelemetry);
                 GD.Print("GA_PERF_GPU_SECTOR phase=start "+cache.FlatGpuTelemetry);
+                GD.Print("GA_PERF_OCEAN phase=start "+cache.OpaqueOceanTelemetry);
             }
             string Env(string key)=>System.Environment.GetEnvironmentVariable(key)??"unset";
             GD.Print($"GA_PERF_CONTEXT seed={Env("GA_SUEF_MILITARY_SEED")} profile={Env("GA_SUEF_RELIEF_PROFILE")} model={Env("GA_SUEF_MORPHOLOGY_MODEL")} civs={Env("GA_SUEF_MANUAL_CIVS")} founder_style={Env("GA_SUEF_FOUNDER_STYLE")} physical={DisplayMap.Physical.M} regional={DisplayMap.Regional.M} calibrated={DisplayMap.CalibratedRelief}");

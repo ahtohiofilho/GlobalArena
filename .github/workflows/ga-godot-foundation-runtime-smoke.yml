@@ -1002,6 +1002,7 @@ jobs:
             grep -Eq 'GA_PERF03E4_SCREEN tiles=[1-9][0-9]* vertices=[1-9][0-9]* parity=true' "$log"
             test "$(grep -c 'GA_PERF04A_PROJECT .*parity=true' "$log")" -eq 3
             grep -Eq 'GA_PERF04A_MESH faces=[1-9][0-9]* river_vertices=[0-9]+ trees=[0-9]+ parity=true' "$log"
+            grep -Eq 'GA_PERF04C_OCEAN reference_faces=[1-9][0-9]* faces=[1-9][0-9]* rays=81 parity=true tiles=[1-9][0-9]* omitted_bed_faces=[1-9][0-9]*' "$log"
             grep -Eq 'GA_PERF04B_JUMP motions=24 held_builds=0 held_reuses=0 release_builds=[01] release_reuses=[01] cancel=true continuous=true rays=25' "$log"
             grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
             grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
@@ -1027,6 +1028,7 @@ jobs:
           grep -Eq 'GA_PERF03E4_SCREEN tiles=[1-9][0-9]* vertices=[1-9][0-9]* parity=true' "$log"
           test "$(grep -c 'GA_PERF04A_PROJECT .*parity=true' "$log")" -eq 3
           grep -Eq 'GA_PERF04A_MESH faces=[1-9][0-9]* river_vertices=[0-9]+ trees=[0-9]+ parity=true' "$log"
+          grep -Eq 'GA_PERF04C_OCEAN reference_faces=[1-9][0-9]* faces=[1-9][0-9]* rays=81 parity=true tiles=[1-9][0-9]* omitted_bed_faces=[1-9][0-9]*' "$log"
           grep -Eq 'GA_PERF04B_JUMP motions=24 held_builds=0 held_reuses=0 release_builds=[01] release_reuses=[01] cancel=true continuous=true rays=25' "$log"
           grep -Eq 'GA_PERF_REPLAY_END mode=reference steps=16 builds=[1-9][0-9]* reuses=[0-9]+ uploaded_vertices=[1-9][0-9]*' "$log"
           grep -Eq 'GA_PERF_REPLAY_END mode=hybrid steps=16 builds=[1-9][0-9]* reuses=[0-9]+ uploaded_vertices=[1-9][0-9]*' "$log"

@@ -563,7 +563,7 @@ public partial class SuefLab
                     _playerRelief.WindowReuseEnabled=false;
                     _tacticalZoom=StrategicMinZoom;
                     _navigation.SetCenter(V(ocean.Center),NorthAxis);
-                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    _playerRelief.VerifyOpaqueOcean(ReliefPresentation);
                     _playerRelief.VerifyFlatGpuSubmission();
                     var oceanAnchor=_navigation.Center(NorthAxis);
                     var oceanAxis=ViewNorth(_navigation).Cross(oceanAnchor).Normalized();
