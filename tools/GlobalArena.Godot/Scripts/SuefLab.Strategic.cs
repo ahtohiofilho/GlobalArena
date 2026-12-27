@@ -51,10 +51,12 @@ public partial class SuefLab
         internal readonly Dictionary<PhysicalTacticalTileId,StrategicCellId> Membership=new();
         internal readonly Dictionary<PhysicalTacticalTileId,SphericalPoint3> Founders=new();
         internal readonly SuefProvincialSale[] Flows;
+        internal readonly Vector3[] RiverSegments;
         internal readonly BigInteger PeakGross,PeakCargo;
         internal StrategicRows(SuefLab lab,SuefPlayerMap source,SuefPlayerSnapshot snapshot)
         {
             Source=source;Snapshot=snapshot;
+            RiverSegments=StrategicRiverSegments(source);
             var rows=source.Regions.ToDictionary(r=>r.Id,r=>new ProvinceRow(r));
             Vertices=source.RegionalVertices.ToDictionary(v=>v.Id,v=>V(v.Position));
             var founders=source.GeographyReview?lab._initialFounders.Select(f=>f.Tile).ToHashSet():new HashSet<PhysicalTacticalTileId>();
@@ -109,7 +111,7 @@ public partial class SuefLab
         }
     }
     private sealed record ProvinceView(ProvinceRow Row,Vector2 Center,Vector2[] Polygon);
-    private sealed record StrategicView(StrategicRows Source,Vector2 Origin,float Scale,IReadOnlyList<ProvinceView> Provinces);
+    private sealed record StrategicView(StrategicRows Source,Vector2 Origin,float Scale,IReadOnlyList<ProvinceView> Provinces,Vector2[] Rivers);
     private StrategicRows? _strategicRows;
     private StrategicView? _strategicView;
     private (Vector2 Size,Vector3 Center,Vector3 North,float Scale) _strategicKey;
@@ -147,7 +149,8 @@ public partial class SuefLab
             if(center.Dot(normal)<=0f||!row.Region.Boundary.All(visible.ContainsKey))continue;
             regions.Add(new(row,Point(center),row.Region.Boundary.Select(id=>visible[id]).ToArray()));
         }
-        _strategicKey=key;return _strategicView=new(source,origin,scale,regions);
+        var rivers=ProjectStrategicRivers(source.RiverSegments,normal,up,right,origin,scale);
+        _strategicKey=key;return _strategicView=new(source,origin,scale,regions,rivers);
     }
 
     private bool TryStrategicPoint(SphericalPoint3 p,out Vector2 screen)
@@ -210,7 +213,7 @@ public partial class SuefLab
         _strategicThemeButton.Visible=_strategicInfo.Visible=show;
         if(!show)return;
         _strategicInfo.Text=(_strategicTheme switch{
-            0=>"Physical terrain from disclosed fine cells; G12 outlines identify provinces.",
+            0=>"Physical terrain and rivers from disclosed fine cells; G12 outlines identify provinces.",
             1=>"Own civilian presence, not political sovereignty.",
             2=>"Own workers producing; not output, GDP or market flows.",
             _=>$"Turn {_state.Turn}: observed own sales. Fill = gross revenue; arrows = interprovincial cargo (not routes). Zoom for more flows."
@@ -257,7 +260,11 @@ public partial class SuefLab
         var view=ProjectStrategic();
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
         bool physical=_strategicTheme==0;
-        if(physical)ShowStrategicPhysical(view);
+        if(physical)
+        {
+            ShowStrategicPhysical(view);
+            if(view.Rivers.Length>0)_canvas.DrawMultiline(view.Rivers,new Color("#21669a"),1.4f,true);
+        }
         else _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
         var font=ThemeDB.FallbackFont;
         foreach(var r in view.Provinces)
@@ -364,6 +371,7 @@ public partial class SuefLab
         SetStrategicTheme(originalTheme);
         if(!ReferenceEquals(source,StrategicSource()))throw new InvalidOperationException("Camera rebuilt strategic source.");
         VerifyStrategicPhysical(source);
+        VerifyStrategicRivers(source,view);
         // The normal opening and every accepted order remain outside this
         // viewer; the enclosing smoke checks the actual accepted hash.
         GD.Print($"GA_SUEF_STRATEGIC_SCOPE review={_geographyReview} provinces={source.Rows.Length} projected={view.Provinces.Count} physical_rows_once={source.Membership.Count}");
