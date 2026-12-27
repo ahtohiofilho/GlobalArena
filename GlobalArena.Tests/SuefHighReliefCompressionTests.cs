@@ -102,15 +102,15 @@ public sealed class SuefHighReliefCompressionTests
         Assert.Equal(2UL,second.State.Revision);
         Assert.Equal(second.Hash,first.Advance(none).Hash);
         Console.WriteLine(FormattableString.Invariant(
-            $"GA_WORLDGEN22B seed={seed} physical={physical} sea={before.Sea} h50={before.H50}/{after.H50} h90={before.H90}/{after.H90} h99={before.H99}/{after.H99} peak={before.Peak}/{after.Peak} mean_gradient={before.Gradient:F6}/{after.Gradient:F6} land_area={before.LandArea:F6}/{after.LandArea:F6} snow_eq={before.Snow:F6}/{after.Snow:F6} full_snow={before.FullSnow:F6}/{after.FullSnow:F6} thermal_crop_eq={before.Crop:F6}/{after.Crop:F6} rivers={before.Rivers}/{after.Rivers} hydro={before.Hydro}/{after.Hydro} replay=true"));
+            $"GA_WORLDGEN22B seed={seed} physical={physical} sea={before.Sea} h50={before.H50}/{after.H50} h90={before.H90}/{after.H90} h99={before.H99}/{after.H99} peak={before.Peak}/{after.Peak} mean_gradient={before.Gradient:F6}/{after.Gradient:F6} local_relief50={before.Local50}/{after.Local50} local_relief90={before.Local90}/{after.Local90} local_relief99={before.Local99}/{after.Local99} land_area={before.LandArea:F6}/{after.LandArea:F6} snow_eq={before.Snow:F6}/{after.Snow:F6} full_snow={before.FullSnow:F6}/{after.FullSnow:F6} thermal_crop_eq={before.Crop:F6}/{after.Crop:F6} rivers={before.Rivers}/{after.Rivers} hydro={before.Hydro}/{after.Hydro} replay=true"));
     }
 
     private sealed record Stats(string Hash,long Sea,long H50,long H90,long H99,long Peak,
-        double Gradient,double LandArea,double Snow,double FullSnow,double Crop,int Rivers,int Hydro);
+        double Gradient,long Local50,long Local90,long Local99,double LandArea,double Snow,double FullSnow,double Crop,int Rivers,int Hydro);
     private static Stats Measure(SuefPreparedFaultWorld world)
     {
         long sea=world.Geography.SeaLevelRaw;
-        var heights=new List<long>();
+        var heights=new List<long>();var localRelief=new List<long>();
         double land=0,snow=0,full=0,crop=0,gradient=0;
         foreach(var t in world.Geography.Tiles)
         {
@@ -119,6 +119,13 @@ public sealed class SuefHighReliefCompressionTests
             var terrain=world.GeometricTerrain[i];
             double area=terrain.HorizontalArea;
             heights.Add(t.ElevationRaw-sea);
+            long lo=t.ElevationRaw,hi=lo;
+            foreach(var edge in world.Topology.Cells[i].IncidentEdgeIds)
+            {
+                var bank=world.Relief.Bank(edge,t.Cell);
+                for(int k=0;k<5;k++){long h=bank.At(k);lo=Math.Min(lo,h);hi=Math.Max(hi,h);}
+            }
+            localRelief.Add(hi-lo);
             int cover=FoundationLandClimateResponse.SnowCoverageMicro(t.TemperatureRaw);
             land+=area;gradient+=area*terrain.MeanGradient;
             snow+=area*cover/1_000_000d;
@@ -126,9 +133,10 @@ public sealed class SuefHighReliefCompressionTests
             crop+=area*world.ConservedLakes!.ProductiveArea[i].CultivableMicro/1_000_000d*
                 FoundationLandClimateResponse.AgricultureFactorMicro(t.TemperatureRaw)/1_000_000d;
         }
-        Assert.NotEmpty(heights);heights.Sort();
+        Assert.NotEmpty(heights);heights.Sort();localRelief.Sort();
         long Q(int p)=>heights[(heights.Count-1)*p/100];
-        return new(world.Sha256Hex,sea,Q(50),Q(90),Q(99),Q(100),gradient/land,land,snow,full,crop,
+        long L(int p)=>localRelief[(localRelief.Count-1)*p/100];
+        return new(world.Sha256Hex,sea,Q(50),Q(90),Q(99),Q(100),gradient/land,L(50),L(90),L(99),land,snow,full,crop,
             world.Rivers.Rivers.Count,world.NaturalEnergy.Rivers.Count);
     }
 }
