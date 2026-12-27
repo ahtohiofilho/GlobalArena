@@ -50,8 +50,10 @@ public sealed class SuefRegionalFaultLab
     }
 
     public static SuefRegionalFaultLab Project(StrategicTopology topology,StrategicSphericalGeometry geometry,
-        SuefPhysicalReliefProjection field,ulong seed,bool enableFaults,bool geologicalHistory=false)
+        SuefPhysicalReliefProjection field,ulong seed,bool enableFaults,bool geologicalHistory=false,int faultAmplitudePercent=100)
     {
+        if(faultAmplitudePercent is not (100 or 200 or 300)||(!geologicalHistory&&faultAmplitudePercent!=100))
+            throw new ArgumentOutOfRangeException(nameof(faultAmplitudePercent));
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(geometry);
         ArgumentNullException.ThrowIfNull(field);
@@ -74,6 +76,9 @@ public sealed class SuefRegionalFaultLab
             long height=60_000L+(long)(140_000*SuefPlanetMorphologyLab.Next(ref state));
             eras[i]=geologicalHistory?SuefGeologicalHistory.EraAt(seed^0x2A47C13FB8D09465UL,i):
                 SuefGeologicalHistory.Era.Recent;
+            // Scale the complete signed geological displacement, including the
+            // aged continuous fold. Never create an isolated vertical seam.
+            height=checked(height*faultAmplitudePercent/100L);
             faults[i]=new(new(center,orientation,length,width),height,SuefGeologicalHistory.FaultResidual(eras[i]),1d/Math.Sin(width));
         }
         int I(ulong id)=>checked((int)id-1);
