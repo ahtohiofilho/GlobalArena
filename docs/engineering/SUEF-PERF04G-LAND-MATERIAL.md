@@ -1,0 +1,12 @@
+# PERF-04G — inexpensive terrestrial slope material
+
+Base #1930 b1041e3004b04896d56cba5b06d03a459d0699ab: all four workflows passed. Scoped index exact parity on 552960 banks and 276480 edges in each retained world. Reference/compact allocation D 571516008/98776544 bytes; reported A 571169688/98419872 bytes. Roughly 82.7% lower cumulative constructor allocations in this comparison, not a measured peak-memory or startup-wall-time reduction.
+
+## Decision
+Try a cheap material concession before changing dry terrain topology. Retain all micro-relief geometry, hills, cliffs, physical river bands and lake cutoffs. Changing physical or even render surface heights would require careful transition and picking work, and altitude recalibration is still pending. Test whether existing slope readings suffice without the separate interpolated vertex coverage blend.
+
+## Implementation
+Calibrated scoped full-geography review only. For each ordinary terrestrial bed triangle with partial or no snow, use the existing physical quarter rock coverage multiplied by the existing snow attenuation as one scalar alpha (coverage, not transparency) on all three vertices. Keep the same material selector, base RGB, canonical UV, normal, vertex positions, triangle order, wall material and tree slope suppression. No changes to water, exposed coastal bed blend, lake surfaces, full snow or player-disclosed normal gameplay view. The visual rock/soil transition can become more faceted. This experiment is enabled in review; the old mode remains available internally for comparison. Do not keep a visual concession if measured benefit is negligible.
+
+## Qualification
+Reuse the warm peak window already built at wide zoom; compare original and cheap paths with the same window and cache state as far as possible, clearing native flat sectors before each sample. Report wall time and cumulative managed allocations for each complete rebuild, not an isolated material benchmark. Fixed order, one sample per world; GC/JIT and host variability remain. Require exact face count and all face fields except terrestrial coverage alpha, exact protected faces, same base RGB, valid scalar coverage, unchanged tree sites, river/mouth IDs and ribbon counts, 25 identical sampled selections and full coverage. Existing parity and replay checks remain. Two additional rebuilds per world but no additional world startup. Focused D plus reported A. Actual visual acceptability and performance benefit pending. No merge.
