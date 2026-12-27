@@ -364,6 +364,7 @@ public partial class SuefLab
         private int _sectorBankCount;
         private long _sectorWindow,_sectorHits,_sectorReturnHits,_sectorMisses,_sectorEvictions;
         internal long SectorReturnHits=>_sectorReturnHits;
+        internal bool SectorCacheWithinBudget=>_sectorBankCount<=SectorBankBudget;
         internal string SectorCacheTelemetry=>$"hits={_sectorHits} return_hits={_sectorReturnHits} misses={_sectorMisses} evicted_sectors={_sectorEvictions} entries={_sectorBankCount} sectors={_bankSectors.Count} budget={SectorBankBudget}";
         private void ClearBankSectors()
         {
