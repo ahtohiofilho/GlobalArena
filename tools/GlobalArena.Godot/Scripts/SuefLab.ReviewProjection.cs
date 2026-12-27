@@ -117,13 +117,14 @@ public partial class SuefLab
         {
             if(!front[i])continue;
             var tile=candidates[i];
-            bool incident=false,valid=true;
+            bool incident=false;
             foreach(var id in tile.Boundary)
-            {
-                if(needed.Contains(id))incident=true;
+                if(needed.Contains(id)){incident=true;break;}
+            if(!incident)continue;
+            bool valid=true;
+            foreach(var id in tile.Boundary)
                 if(!Front(index.Vertices[id].Position)){valid=false;break;}
-            }
-            if(!incident||!valid)continue;
+            if(!valid)continue;
             var polygon=new Vector2[tile.Boundary.Count];
             for(int j=0;j<polygon.Length;j++)
             {
@@ -139,6 +140,20 @@ public partial class SuefLab
         return new LocalView(rows,vertices,Array.Empty<Vector2[]>(),origin,scale);
     }
 
+    private LocalView ProjectRelief()
+    {
+        var source=DisplayMap;
+        var size=_canvas.Size;
+        if(!RecomposedCivilianPreview||!source.GeographyReview||!source.CalibratedRelief||
+            source.ScopedLakeReview is null||_atlas||size.X<2f||size.Y<2f)return Project();
+        using var perf=_perf.Measure(PerfPhase.Projection);
+        using var build=_perf.Measure(PerfPhase.ProjectionBuild);
+        var center=_navigation.Center(NorthAxis);
+        var up=ViewNorth(_navigation);
+        return ProjectReviewRelief(ReviewIndex(source),size*.5f,ProjectionScale(),size,
+            center,up,up.Cross(center).Normalized());
+    }
+
     private void VerifyReviewReliefProjection()
     {
         var source=DisplayMap;
@@ -150,8 +165,12 @@ public partial class SuefLab
             var center=_navigation.Center(NorthAxis);
             var up=ViewNorth(_navigation);
             var right=up.Cross(center).Normalized();
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
             var reference=ProjectAt(size*.5f,scale,false,source:source,tacticalSize:size);
+            long referenceBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            bytes=GC.GetAllocatedBytesForCurrentThread();
             var compact=ProjectReviewRelief(index,size*.5f,scale,size,center,up,right);
+            long compactBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
             float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
             var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(source,scale,RecomposedCivilianPreview));
             var needed=reference.Tiles.Where(t=>Mathf.Abs(t.Center.X-reference.Origin.X)<=span.X&&
@@ -167,7 +186,7 @@ public partial class SuefLab
             foreach(var pair in compact.Vertices)
                 if(!reference.Vertices.TryGetValue(pair.Key,out var p)||p!=pair.Value)
                     throw new InvalidOperationException("Compact relief projection changed a vertex.");
-            GD.Print(FormattableString.Invariant($"GA_PERF04A_PROJECT zoom={zoom:F2} reference={reference.Tiles.Count} compact={compact.Tiles.Count} parity=true"));
+            GD.Print(FormattableString.Invariant($"GA_PERF04A_PROJECT zoom={zoom:F2} reference={reference.Tiles.Count} compact={compact.Tiles.Count} parity=true reference_bytes={referenceBytes} compact_bytes={compactBytes}"));
         }
     }
 
