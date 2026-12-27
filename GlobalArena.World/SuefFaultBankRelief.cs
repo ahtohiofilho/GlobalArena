@@ -34,8 +34,24 @@ public sealed class SuefFaultBankRelief
     private readonly Dictionary<StrategicEdgeId,Profile> _commonOverrides=new();
     private readonly Dictionary<StrategicEdgeId,Profile> _secondBanks=new();
 
-    private SuefFaultBankRelief(StrategicTopology topology,SuefPhysicalReliefProjection shared)
-    { _topology=topology;_shared=shared; }
+    private readonly int _amplitudePercent;
+    private readonly long _datum;
+    private SuefFaultBankRelief(StrategicTopology topology,SuefPhysicalReliefProjection shared,
+        int amplitudePercent=100,long datum=0L)
+    { _topology=topology;_shared=shared;_amplitudePercent=amplitudePercent;_datum=datum; }
+
+    // A common monotone transform of the signed elevation relative to sea.
+    // Integer rounding away from zero preserves the side of the datum.
+    // No clipping, no independent modification of coincident samples.
+    private long ScaleHeight(long h)
+    {
+        if(_amplitudePercent==100)return h;
+        Int128 delta=((Int128)h-_datum)*_amplitudePercent;
+        return checked((long)(_datum+(delta>=0?(delta+50)/100:(delta-50)/100)));
+    }
+    private Profile ScaleProfile(Profile p)=>new(ScaleHeight(p.StartRaw),ScaleHeight(p.QuarterRaw),
+        ScaleHeight(p.MidpointRaw),ScaleHeight(p.ThreeQuarterRaw),ScaleHeight(p.EndRaw));
+    private long OriginalCenter(StrategicCellId id)=>ScaleHeight(_shared.Tiles[I(id.Value)].CenterRaw);
 
     public int ChangedCenterCount=>_centers.Count;
     public int CommonOverrideCount=>_commonOverrides.Count;
@@ -47,17 +63,18 @@ public sealed class SuefFaultBankRelief
     {
         var edge=_topology.Edges[I(id.Value)];
         var row=_shared.Boundaries[I(id.Value)];
-        return new(_shared.VertexElevationRaw[I(edge.IncidentVertexIds[0].Value)],
+        return ScaleProfile(new(_shared.VertexElevationRaw[I(edge.IncidentVertexIds[0].Value)],
             row.Quarter.HeightRaw,row.Midpoint.HeightRaw,row.ThreeQuarter.HeightRaw,
-            _shared.VertexElevationRaw[I(edge.IncidentVertexIds[1].Value)]);
+            _shared.VertexElevationRaw[I(edge.IncidentVertexIds[1].Value)]));
     }
 
     // Compress the existing dense experimental projection losslessly.
     // The dense intermediate is temporary; a later generator can build
     // this representation directly without allocating duplicate banks.
     public static SuefFaultBankRelief FromProjection(StrategicTopology topology,
-        SuefPhysicalReliefProjection shared,SuefRegionalFaultLab projection)
+        SuefPhysicalReliefProjection shared,SuefRegionalFaultLab projection,int amplitudePercent=100,long datum=0L)
     {
+        if(amplitudePercent is not (100 or 150 or 200))throw new ArgumentOutOfRangeException(nameof(amplitudePercent));
         ArgumentNullException.ThrowIfNull(topology);
         ArgumentNullException.ThrowIfNull(shared);
         ArgumentNullException.ThrowIfNull(projection);
@@ -66,13 +83,13 @@ public sealed class SuefFaultBankRelief
             projection.CenterElevationRaw.Count!=topology.Cells.Count||
             projection.Boundaries.Count!=topology.Edges.Count)
             throw new ArgumentException("Require complete matching topology and relief.");
-        var result=new SuefFaultBankRelief(topology,shared);
+        var result=new SuefFaultBankRelief(topology,shared,amplitudePercent,datum);
         for(int i=0;i<topology.Cells.Count;i++)
         {
             var id=topology.Cells[i].Id;
             if(shared.Tiles[i].Id!=id)throw new ArgumentException("Mismatched center identity.");
             if(projection.CenterElevationRaw[i]!=shared.Tiles[i].CenterRaw)
-                result._centers.Add(id,projection.CenterElevationRaw[i]);
+                result._centers.Add(id,result.ScaleHeight(projection.CenterElevationRaw[i]));
         }
         static Profile Read(SuefRegionalFaultLab.Bank bank)=>new(bank.StartRaw,bank.QuarterRaw,
             bank.MidpointRaw,bank.ThreeQuarterRaw,bank.EndRaw);
@@ -81,9 +98,9 @@ public sealed class SuefFaultBankRelief
             var edge=topology.Edges[i];var row=projection.Boundaries[i];var original=shared.Boundaries[i];
             if(row.Edge!=edge.Id||original.Id!=edge.Id||row.First.Cell!=edge.IncidentCellIds[0]||
                 row.Second.Cell!=edge.IncidentCellIds[1]||original.First!=row.First.Cell||original.Second!=row.Second.Cell||
-                row.First.CenterRaw!=result.Center(row.First.Cell)||row.Second.CenterRaw!=result.Center(row.Second.Cell))
+                result.ScaleHeight(row.First.CenterRaw)!=result.Center(row.First.Cell)||result.ScaleHeight(row.Second.CenterRaw)!=result.Center(row.Second.Cell))
                 throw new ArgumentException("Mismatched bank identity.");
-            var first=Read(row.First);var second=Read(row.Second);
+            var first=result.ScaleProfile(Read(row.First));var second=result.ScaleProfile(Read(row.Second));
             if(first!=result.Original(edge.Id))result._commonOverrides.Add(edge.Id,first);
             if(second!=first)result._secondBanks.Add(edge.Id,second);
         }
@@ -97,11 +114,11 @@ public sealed class SuefFaultBankRelief
     {
         if(cuts.Count==0)return this;
         var transform=SuefHydrographicMaturation.CreateHeightTransform(_topology,geometry,cuts);
-        var result=new SuefFaultBankRelief(_topology,_shared);
+        var result=new SuefFaultBankRelief(_topology,_shared,_amplitudePercent,_datum);
         foreach(var cell in _topology.Cells)
         {
             long h=transform(geometry.GetCell(cell.Id).Center,Center(cell.Id));
-            if(h!=_shared.Tiles[I(cell.Id.Value)].CenterRaw)result._centers.Add(cell.Id,h);
+            if(h!=result.OriginalCenter(cell.Id))result._centers.Add(cell.Id,h);
         }
         foreach(var edge in _topology.Edges)
         {
@@ -125,7 +142,7 @@ public sealed class SuefFaultBankRelief
     }
 
     public long Center(StrategicCellId cell)=>_centers.TryGetValue(cell,out long value)?
-        value:_shared.Tiles[I(cell.Value)].CenterRaw;
+        value:OriginalCenter(cell);
 
     public bool IsSplit(StrategicEdgeId edge)=>_secondBanks.ContainsKey(edge);
 
