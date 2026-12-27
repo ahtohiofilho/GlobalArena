@@ -579,24 +579,25 @@ public partial class SuefLab
                     // Same three anchors and zoom for both submission
                     // paths. Warm each at the same start outside timing.
                     _playerRelief.WindowReuseEnabled=false;
+                    var replayRelief=_playerRelief!;
                     (double Ms,long Bytes,long Uploaded,int[] Faces,string Hash) Replay(bool enabled)
                     {
-                        _playerRelief.FlatGpuSectorsEnabled=enabled;
+                        replayRelief.FlatGpuSectorsEnabled=enabled;
                         _navigation.SetCenter(oceanAnchor,NorthAxis);ReliefPresentation();
                         var faces=new int[3];
-                        long before=_playerRelief.TerrainUploadedVertices;
+                        long before=replayRelief.TerrainUploadedVertices;
                         long bytes=GC.GetAllocatedBytesForCurrentThread();
                         var timer=System.Diagnostics.Stopwatch.StartNew();
                         for(int i=0;i<faces.Length;i++)
                         {
                             float angle=(i+1)*.009f;
                             _navigation.SetCenter((oceanAnchor*Mathf.Cos(angle)+oceanAxis*Mathf.Sin(angle)).Normalized(),NorthAxis);
-                            ReliefPresentation();faces[i]=_playerRelief.SubmittedFaces;
+                            ReliefPresentation();faces[i]=replayRelief.SubmittedFaces;
                         }
                         timer.Stop();
                         long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
-                        long uploaded=_playerRelief.TerrainUploadedVertices-before;
-                        return (timer.Elapsed.TotalMilliseconds,allocated,uploaded,faces,_playerRelief.CoastalGeometryWitness(true));
+                        long uploaded=replayRelief.TerrainUploadedVertices-before;
+                        return (timer.Elapsed.TotalMilliseconds,allocated,uploaded,faces,replayRelief.CoastalGeometryWitness(true));
                     }
                     var referenceReplay=Replay(false);
                     var hybridReplay=Replay(true);
