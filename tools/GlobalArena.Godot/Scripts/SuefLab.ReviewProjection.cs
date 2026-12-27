@@ -51,16 +51,16 @@ public partial class SuefLab
 
         // Same window as PlayerRelief, expanded by two maximum corner
         // chords so every incident front-side bank/neighbor is retained.
-        internal float WindowRadius(Vector2 size,float scale)
+        internal float WindowRadius(Vector2 size,float scale,long focusRaw=0L)
         {
             float tilePixels=Math.Max(2f,scale*1.1f/Source.Physical.M);
-            var span=ReliefWindowSpan(size,tilePixels,_strategicCamera,ReliefHeightPixels(Source,scale,_strategicCamera));
+            var span=ReliefWindowSpan(size,tilePixels,_strategicCamera,ReliefHeightPixels(Source,scale,_strategicCamera,focusRaw));
             return span.Length()/scale+2*MaxCornerChord+0.0001f;
         }
 
-        internal IReadOnlyList<SuefMapTile> Candidates(Vector3 normal,Vector2 size,float scale)
+        internal IReadOnlyList<SuefMapTile> Candidates(Vector3 normal,Vector2 size,float scale,long focusRaw=0L)
         {
-            float radius=WindowRadius(size,scale);
+            float radius=WindowRadius(size,scale,focusRaw);
             if(radius>=1f)return Source.Tiles;
             // Orthographic front hemisphere: projected radius r gives
             // chord sqrt(2*(1-sqrt(1-r*r))). Query its enclosing cube.
@@ -89,12 +89,12 @@ public partial class SuefLab
     // original candidate order and float projection of retained rows.
     private LocalView ProjectReviewRelief(ReviewProjectionIndex index,Vector2 origin,float scale,Vector2 size,Vector3 normal,Vector3 up,Vector3 right)
     {
-        var candidates=index.Candidates(normal,size,scale);
+        var candidates=index.Candidates(normal,size,scale,_civilianFocusRaw);
         Vector2 Point(SphericalPoint3 p)
         {var v=V(p);return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale;}
         bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
         float tilePixels=Math.Max(2f,scale*1.1f/index.Source.Physical.M);
-        var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(index.Source,scale,RecomposedCivilianPreview));
+        var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(index.Source,scale,RecomposedCivilianPreview,_civilianFocusRaw));
         var projectedCenters=new Vector2[candidates.Count];
         var front=new bool[candidates.Count];
         var needed=new HashSet<StrategicVertexId>();
@@ -172,7 +172,7 @@ public partial class SuefLab
             var compact=ProjectReviewRelief(index,size*.5f,scale,size,center,up,right);
             long compactBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
             float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
-            var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(source,scale,RecomposedCivilianPreview));
+            var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(source,scale,RecomposedCivilianPreview,_civilianFocusRaw));
             var needed=reference.Tiles.Where(t=>Mathf.Abs(t.Center.X-reference.Origin.X)<=span.X&&
                 Mathf.Abs(t.Center.Y-reference.Origin.Y)<=span.Y).SelectMany(t=>t.Tile.Boundary).ToHashSet();
             var expected=reference.Tiles.Where(t=>t.Tile.Boundary.Any(needed.Contains)).ToArray();
@@ -208,7 +208,7 @@ public partial class SuefLab
                 var bounded=ProjectAt(size*0.5f,scale,false,nav,source:source,tacticalSize:size);
                 float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
                 var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,
-                    ReliefHeightPixels(source,scale,RecomposedCivilianPreview));
+                    ReliefHeightPixels(source,scale,RecomposedCivilianPreview,_civilianFocusRaw));
                 var local=full.Tiles.Where(t=>Mathf.Abs(t.Center.X-full.Origin.X)<=span.X &&
                     Mathf.Abs(t.Center.Y-full.Origin.Y)<=span.Y).ToArray();
                 var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
@@ -220,7 +220,7 @@ public partial class SuefLab
                 var expectedRivers=source.Rivers.Where(r=>bounded.Vertices.ContainsKey(r.From)&&bounded.Vertices.ContainsKey(r.To)).Select(r=>r.Edge).ToHashSet();
                 if(!expectedRivers.SetEquals(index.RiversFor(bounded.Vertices).Select(r=>r.Edge)))
                     throw new InvalidOperationException("Local river index differs from full scan.");
-                if(index.WindowRadius(size,scale)<0.7f&&bounded.Tiles.Count>=full.Tiles.Count)
+                if(index.WindowRadius(size,scale,_civilianFocusRaw)<0.7f&&bounded.Tiles.Count>=full.Tiles.Count)
                     throw new InvalidOperationException("Bounded review did not reduce the hemisphere projection.");
             }
         }
