@@ -214,7 +214,8 @@ public partial class SuefLab
             if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();RequestMapRedraw();}
         };
         _unitReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};unit.AddChild(_unitReadout);
-        _move=ActionButton(unit,"Move (G)",ArmRecomposedMove);
+        _move=ActionButton(unit,"Move help (G)",ArmRecomposedMove);
+        _move.TooltipText="Right-click a known adjacent destination; G is optional.";
         _civilianProducts=new OptionButton();unit.AddChild(_civilianProducts);
         _civilianConvert=ActionButton(unit,"Queue conversion",()=>{
             int i=_civilianProducts.Selected;if(i>=0&&i<_civilianChoices.Count)QueueRecomposedConversion(_civilianChoices[i]);
@@ -271,6 +272,8 @@ public partial class SuefLab
     private void QueueRecomposedMove(PhysicalTacticalTileId target)
     {
         RequireEmptyRecomposedDraft();
+        if(_geographyReview||_atlas||!_actorSelected)
+            throw new InvalidOperationException("Select an owned worker in tactical view.");
         if(!_civilian.MoveChoices(_selected).Contains(target))throw new ArgumentException("Require a known adjacent crossing.");
         var w=_state.Workers.Single(w=>w.Worker==_selected);
         _civilianMove=new(_state.Owner,w.Worker,w.Tile,target);
@@ -347,8 +350,9 @@ public partial class SuefLab
         foreach(var w in _state.Workers)
         {
             _workers.AddItem(w.DisplayName??$"Worker {w.Worker.Value}");
-            if(w.Worker==_selected)_workers.Select(_workers.ItemCount-1);
+            if(_actorSelected&&w.Worker==_selected)_workers.Select(_workers.ItemCount-1);
         }
+        if(!_actorSelected)_workers.Select(-1);
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
         _purchasePrice.Text=_civilianView.NextWorkerPriceMoneyMicro is { } p?FormatMicro(p):"Unavailable";
@@ -433,7 +437,13 @@ public partial class SuefLab
             case Key.M:Execute(ToggleMap);break;
             case Key.G:Execute(ArmRecomposedMove);break;
             case Key.I:if(_civilianEnergyEnabled)Execute(OpenRecomposedEnergy);break;
-            case Key.X:case Key.Escape:Execute(ClearRecomposedDraft);break;
+            case Key.X:Execute(ClearRecomposedDraft);break;
+            case Key.Escape:
+                Execute(()=>{
+                    if(HasRecomposedDraft||_moveArmed)ClearRecomposedDraft();
+                    else {_actorSelected=false;_selectedTile=null;}
+                });
+                break;
             case Key.V:ToggleRelief();break;
             case Key.F7:ToggleReliefPerspective();break;
             case Key.B:ToggleReliefVegetation();break;
@@ -474,6 +484,78 @@ public partial class SuefLab
         }
     }
 
+    // Focused real-scene input witness. Use the actual picking callback,
+    // legal session choices and accepted publication, not a mock rule engine.
+    private async System.Threading.Tasks.Task RunRecomposedDirectMoveSmoke()
+    {
+        if(_atlas||_geographyReview||!ReliefActive||_civilianInspector.Visible)
+            throw new InvalidOperationException("Expected ordinary tactical player view with tools closed.");
+        var opening=_civilianView.OpeningHash;
+        ulong turn=_state.Turn;
+        var worker=_state.Workers.Single();
+        FocusSelected();
+        var view=ReliefPresentation();
+        var legal=_civilian.MoveChoices(worker.Worker);
+        var source=view.Tiles.Single(t=>t.Tile.State.Tile==worker.Tile);
+        var target=view.Tiles.FirstOrDefault(t=>legal.Contains(t.Tile.State.Tile)&&
+            Hit(t.Center)?.Tile.State.Tile==t.Tile.State.Tile);
+        if(target is null||Hit(source.Center)?.Tile.State.Tile!=worker.Tile)
+            throw new InvalidOperationException("Expected a pickable worker and legal disclosed adjacent destination.");
+        var destination=target.Tile.State.Tile;
+        void Click(Vector2 point,MouseButton button)
+        {
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=button,Position=point});
+            OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=button,Position=point});
+        }
+        void KeyPress(Key key)=>RecomposedKey(new InputEventKey{Pressed=true,Keycode=key});
+        void RequireUnchanged()
+        {
+            if(_civilian.Read().OpeningHash!=opening||_state.Turn!=turn)
+                throw new InvalidOperationException("Input modified accepted state before E.");
+        }
+        KeyPress(Key.Escape);
+        if(_actorSelected||HasRecomposedDraft)throw new InvalidOperationException("Escape did not deselect.");
+        Click(source.Center,MouseButton.Left);
+        if(!_actorSelected||_selected!=worker.Worker||_moveArmed||HasRecomposedDraft)
+            throw new InvalidOperationException("Map selection armed or drafted a command.");
+        var center=_navigation.Center(NorthAxis);
+        Click(source.Center,MouseButton.Right);
+        if(HasRecomposedDraft||_navigation.Center(NorthAxis)!=center)
+            throw new InvalidOperationException("Invalid destination drafted an order or moved camera.");
+        Click(target.Center,MouseButton.Right);
+        if(_civilianMove is not { } draft||draft.Worker!=worker.Worker||draft.Target!=destination||
+            _state.PendingMoves.Count!=1||!_civilianDraftReadout.Visible||_moveArmed||_civilianInspector.Visible)
+            throw new InvalidOperationException("Direct right-click did not expose the correct unarmed draft.");
+        RequireUnchanged();
+        Click(target.Center,MouseButton.Right);
+        if(_civilianMove!=draft||_state.PendingMoves.Count!=1)
+            throw new InvalidOperationException("Repeated right-click replaced the single pending draft.");
+        RequireUnchanged();
+        KeyPress(Key.X);
+        if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilianDraftReadout.Visible||!_actorSelected)
+            throw new InvalidOperationException("X did not cancel while preserving selection.");
+        RequireUnchanged();
+        KeyPress(Key.M);
+        Click(_canvas.Size*.5f,MouseButton.Right);
+        if(HasRecomposedDraft)throw new InvalidOperationException("Strategic right-click drafted movement.");
+        RequireUnchanged();
+        KeyPress(Key.M);
+        FocusSelected();
+        var restored=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==destination);
+        Click(restored.Center,MouseButton.Right);
+        if(_civilianMove is not { } next||next.Target!=destination)
+            throw new InvalidOperationException("Requeue after strategic navigation failed.");
+        RequireUnchanged();
+        KeyPress(Key.E);
+        var moved=_state.Workers.Single(w=>w.Worker==worker.Worker);
+        if(_state.Turn!=turn+1||_civilian.Read().OpeningHash==opening||HasRecomposedDraft||
+            (moved.Tile!=destination&&moved.TravelDestination!=destination))
+            throw new InvalidOperationException("E did not publish the actual movement or journey.");
+        GD.Print("GA_SUEF_UX03_MOVE_PASS select=true direct=true invalid=true single=true cancel=true strategic=true publish=true");
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        GetTree().Quit();
+    }
+
     private async void RunRecomposedSmoke()
     {
         try
@@ -499,6 +581,11 @@ public partial class SuefLab
             if(_civilianInspector.Visible||_canvas.Size!=viewportSize||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
                 throw new InvalidOperationException("Closing tools changed viewport or accepted state.");
             GD.Print("GA_SUEF_UX02_SHELL_PASS full_rect=true optional_tools=true unchanged=true");
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_UX_MOVE_SMOKE")=="1")
+            {
+                await RunRecomposedDirectMoveSmoke();
+                return;
+            }
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_SMOKE")=="1")
             {
                 int requested=int.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")!);
