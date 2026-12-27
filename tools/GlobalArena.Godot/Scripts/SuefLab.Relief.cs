@@ -373,6 +373,7 @@ public partial class SuefLab
                 var mouths=SubmittedMouthLinks.ToArray();
                 int ribbons=SubmittedRiverRibbonSegments,trees=TreeCount;
                 long indexes=_reliefIndexBuilds,hits=_bankSampleHits;
+                int faceCapacity=_faces.Capacity,faceCount=_faces.Count;
                 long warmStart=GC.GetAllocatedBytesForCurrentThread();
                 _frame=null;build();
                 long warmBytes=GC.GetAllocatedBytesForCurrentThread()-warmStart;
@@ -382,6 +383,9 @@ public partial class SuefLab
                     !links.SequenceEqual(SubmittedCandidateRiverLinks)||!mouths.SequenceEqual(SubmittedMouthLinks)||
                     ribbons!=SubmittedRiverRibbonSegments||trees!=TreeCount)
                     throw new InvalidOperationException("Same immutable relief source changed index or geometry on rebuild.");
+                if(!typeof(Face).IsValueType||_faces.Count!=faceCount||_faces.Capacity!=faceCapacity)
+                    throw new InvalidOperationException("Inline face storage did not retain its buffer on identical rebuild.");
+                GD.Print($"GA_PERF03D_BUFFER faces={faceCount} capacity={faceCapacity} warm_alloc_bytes={warmBytes} inline=true reused=true parity=true");
                 GD.Print("GA_SUEF_PERF01_PASS indexed=true order=true repeat_geometry=true trees=true");
             }
             finally{_verifyIndexedReaches=false;}
@@ -511,7 +515,9 @@ public partial class SuefLab
             _suspended=false;
             return true;
         }
-        private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
+        // Inline face data in the existing reusable list. Recoloring a
+        // face now replaces a value instead of allocating another object.
+        private readonly record struct Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
         private readonly List<Face> _faces=new();
         private readonly record struct PickBlock(int First,int Count,Vector3 Min,Vector3 Max);
         private readonly List<PickBlock> _pickBlocks=new();
@@ -1111,11 +1117,21 @@ public partial class SuefLab
                                         var pos=bedTop+(first-bedTop)*f+(second-bedTop)*g;pos.Y=y;
                                         return (pos,textureTop+(texFirst-textureTop)*f+(texSecond-textureTop)*g);
                                     }
-                                    var poly=candidateFace.Polygon.Select(WetPoint).ToArray();
+                                    // Stream the same ordered fan without a temporary
+                                    // managed array for each clipped wet polygon.
+                                    var poly=candidateFace.Polygon;
                                     int start=_faces.Count;
-                                    for(int k=1;k+1<poly.Length;k++)
-                                        Triangle(poly[0].P,poly[k].P,poly[k+1].P,waterTint,waterTint,waterTint,
-                                            poly[0].T,poly[k].T,poly[k+1].T,!candidateFace.Frozen);
+                                    if(poly.Count>=3)
+                                    {
+                                        var root=WetPoint(poly[0]);var previous=WetPoint(poly[1]);
+                                        for(int k=2;k<poly.Count;k++)
+                                        {
+                                            var next=WetPoint(poly[k]);
+                                            Triangle(root.P,previous.P,next.P,waterTint,waterTint,waterTint,
+                                                root.T,previous.T,next.T,!candidateFace.Frozen);
+                                            previous=next;
+                                        }
+                                    }
                                     if(_faces.Count>start)_candidateLakeTriangles.Add(new(cid,eid,quarter),(start,_faces.Count-start,y));
                                     if(bedTop.Y<y)surfaceTop.Y=Mathf.Max(surfaceTop.Y,y);
                                     if(quarter==0){var corner=first;corner.Y=Mathf.Max(corner.Y,y);Outline(u,corner);}
