@@ -3,11 +3,11 @@ param([string]$Repo=(Get-Location).Path,[string]$WorkerConfig,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
 $script:Launcher=$PSCommandPath
 $models=@('CurrentParent','BalancedMultiscale','RiftedMultiscale','ArcBelts','IslandChains','EllipticalMultiscale','GeologicalHistory')
-$reliefModes=@('Relevo A - Original','Relevo B - Microrrelevo','Relevo C - Escarpas 2x','Relevo D - Penhascos 3x')
+$reliefModes=@('Relevo A - Original','Relevo B - Microrrelevo','Relevo C - Escarpas 2x','Relevo D - Penhascos 3x','Relevo E - Altitudes comprimidas')
 function Relief-Profile([string]$Mode){
     $i=[Array]::IndexOf($reliefModes,$Mode)
     if($i -lt 0){return ''}
-    return @('A','B','C','D')[$i]
+    return @('A','B','C','D','E')[$i]
 }
 function Git-Checked([string]$Root,[string[]]$Arguments){
     $output=& git -C $Root @Arguments
@@ -116,6 +116,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
         }
         if($profile){
             if(-not $supports -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_RELIEF_PROFILE')){throw 'Branch sem comparacao WORLDGEN-21D.'}
+            if($profile -eq 'E' -and -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('compressHighRelief')){throw 'Branch sem WORLDGEN-22C.'}
             $env:GA_SUEF_RELIEF_PROFILE=$profile
             $env:GA_SUEF_MANUAL_FOUNDER_REVIEW='1'
             Write-Host "WORLDGEN-21D: perfil $profile | GeologicalHistory | G96/G12 | inspecao global"
@@ -152,7 +153,7 @@ if($WorkerConfig){
     }catch{Write-Error $_ -ErrorAction Continue;exit 1}
 }
 if($SelfTest){
-    foreach($i in 0..3){if((Relief-Profile $reliefModes[$i]) -cne @('A','B','C','D')[$i]){throw 'Relief profile mapping mismatch.'}}
+    foreach($i in 0..4){if((Relief-Profile $reliefModes[$i]) -cne @('A','B','C','D','E')[$i]){throw 'Relief profile mapping mismatch.'}}
     if(Relief-Profile 'Civil G96/G12'){throw 'Unexpected default relief profile.'}
     $tmp=Join-Path ([IO.Path]::GetTempPath()) ('ga-manual-'+[Guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $tmp
