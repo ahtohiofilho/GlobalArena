@@ -162,6 +162,19 @@ public partial class SuefLab
         var view=ReliefPresentation();
         _playerRelief!.VerifyInfrastructureContract(_map,view);
         if(!_playerRelief.HasGeneratorFigure(worker.Tile))throw new InvalidOperationException("Plant mesh absent.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_INFRA_CAPTURE") is { } capture)
+        {
+            System.IO.Directory.CreateDirectory(capture);
+            _playerRelief.VerifyCivilianFigures(_state);
+            _playerRelief.VerifyCropFigures(_state);
+            RequestMapRedraw();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            var image=GetViewport().GetTexture().GetImage();
+            if(image.IsEmpty()||image.SavePng(System.IO.Path.Combine(capture,"solar-commissioned.png"))!=Error.Ok)
+                throw new InvalidOperationException("Could not capture commissioned solar scene.");
+            GD.Print("GA_SUEF_VISUAL_INFRA01_PASS solar=true commissioned=true capture=true");
+        }
         Open();
         var edge=_civilianEnergyChoices.First(c=>c.NewFunding&&c.Node is null).Edge!.Value;
         Queue(c=>c.NewFunding&&c.Node is null&&c.Edge==edge);

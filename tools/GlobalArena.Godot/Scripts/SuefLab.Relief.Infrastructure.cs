@@ -54,6 +54,18 @@ public partial class SuefLab
             Quad(tool,d,a,a+up,d+up,color.Darkened(0.18f));
         }
 
+        // A roof shares the existing vertex-colored infrastructure batch.
+        // No new model instance or material per building.
+        private static void Gable(SurfaceTool tool,Vector3 eave,float x,float z,float rise,Color color)
+        {
+            var a=eave+new Vector3(-x,0,-z);var b=eave+new Vector3(x,0,-z);
+            var c=eave+new Vector3(x,0,z);var d=eave+new Vector3(-x,0,z);
+            var p=eave+new Vector3(0,rise,-z);var q=eave+new Vector3(0,rise,z);
+            Quad(tool,a,p,q,d,color.Darkened(.12f));
+            Quad(tool,p,b,c,q,color.Lightened(.12f));
+            foreach(var v in new[]{a,b,p,d,q,c}){tool.SetColor(color);tool.AddVertex(v);}
+        }
+
         private static void Ribbon(SurfaceTool tool,Vector3 a,Vector3 b,float width,Color color)
         {
             var side=new Vector3(b.Z-a.Z,0,a.X-b.X).Normalized()*width*0.5f;
@@ -88,7 +100,15 @@ public partial class SuefLab
                     switch(activity)
                     {
                         case FoundationProductiveActivity.Agriculture:
-                            for(int row=-1;row<=1;row++)
+                            // Commissioned capital is a farm shed, not evidence
+                            // of a presently cultivated crop. Actual crops use their own batch.
+                            if(_strategicCamera)
+                            {
+                                var p=ground+Vector3.Up*.012f;
+                                Block(tool,p,.065f*k,.055f*k,.065f*k,Tint("#c1a27d"));
+                                Gable(tool,p+Vector3.Up*(.065f*k),.073f*k,.064f*k,.035f*k,Tint("#785943"));
+                            }
+                            else for(int row=-1;row<=1;row++)
                                 Block(tool,ground+new Vector3(row*0.065f*k,0.012f,0),0.023f*k,0.10f*k,0.026f*k,Tint("#b7a05b"));
                             break;
                         case FoundationProductiveActivity.Forestry:
@@ -152,6 +172,7 @@ public partial class SuefLab
                 var color=new Color(group.Any(a=>a.IsMilitary)?"#78817a":"#a5a3a1");
                 if(!site.Visible)color=color.Darkened(0.4f);
                 Block(tool,p,0.105f*k,0.085f*k,0.10f*k,color);
+                if(_strategicCamera)Gable(tool,p+Vector3.Up*(.10f*k),.112f*k,.092f*k,.045f*k,new Color("#7f6150"));
                 Block(tool,p+new Vector3(-0.06f*k,0.10f*k,0),0.022f*k,0.022f*k,0.15f*k,color.Lightened(0.15f));
                 Block(tool,p+new Vector3(0.05f*k,0.10f*k,0),0.022f*k,0.022f*k,0.10f*k,color.Lightened(0.15f));
                 _factorySites.Add(group.Key);
@@ -164,7 +185,20 @@ public partial class SuefLab
                 Color Tint(string hex)=>site.Visible?new Color(hex):new Color(hex).Darkened(0.4f);
                 if(family==FoundationGeneratorFamily.Solar)
                 {
-                    for(int i=-1;i<=1;i++)Block(tool,p+new Vector3(i*0.07f*k,0,0),0.027f*k,0.085f*k,0.035f*k,Tint("#3c688a"));
+                    for(int i=-1;i<=1;i++)
+                    {
+                        var q=p+new Vector3(i*.07f*k,0,0);
+                        if(!_strategicCamera){Block(tool,q,.027f*k,.085f*k,.035f*k,Tint("#3c688a"));continue;}
+                        Block(tool,q,.012f*k,.020f*k,.055f*k,Tint("#687d87"));
+                        var a=q+new Vector3(-.03f*k,.09f*k,-.085f*k);
+                        var b=q+new Vector3(.03f*k,.09f*k,-.085f*k);
+                        var c=q+new Vector3(.03f*k,.025f*k,.085f*k);
+                        var d=q+new Vector3(-.03f*k,.025f*k,.085f*k);
+                        Quad(tool,a,b,c,d,Tint("#35485a"));
+                        var inset=.003f*k;
+                        Quad(tool,a.Lerp(b,.07f)+Vector3.Up*inset,b.Lerp(a,.07f)+Vector3.Up*inset,
+                            c.Lerp(d,.07f)+Vector3.Up*inset,d.Lerp(c,.07f)+Vector3.Up*inset,Tint("#467fa3"));
+                    }
                 }
                 else if(family==FoundationGeneratorFamily.Wind)
                 {

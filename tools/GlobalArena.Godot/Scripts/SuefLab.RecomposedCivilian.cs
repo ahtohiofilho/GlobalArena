@@ -500,9 +500,25 @@ public partial class SuefLab
         if(relief.CivilianFigureCount!=1||!relief.HasCivilianFigure(worker.Tile))
             throw new InvalidOperationException("Expected one original worker billboard.");
         long updates=relief.CivilianFigureUpdates;
+        long cropUpdates=relief.CropUpdates;
         ReliefPresentation();
-        if(relief.CivilianFigureUpdates!=updates)
-            throw new InvalidOperationException("Unchanged map rebuilt civilian sprites.");
+        if(relief.CivilianFigureUpdates!=updates||relief.CropUpdates!=cropUpdates)
+            throw new InvalidOperationException("Unchanged map rebuilt civilian or agricultural sprites.");
+        relief.VerifyCropFigures(_state);
+        if(relief.CropTileCount!=1||relief.CropPatchCount==0||relief.CropCardCount==0)
+            throw new InvalidOperationException("Expected actual cultivated founder ground and crop cards.");
+        int patches=relief.CropPatchCount;
+        // Exercise the inexpensive representation change in the same
+        // resident window, without moving the camera or changing the state.
+        relief.SyncCropFigures(_state,.5f);
+        relief.VerifyCropFigures(_state);
+        if(relief.CropPatchCount!=patches||relief.CropCardCount!=0)
+            throw new InvalidOperationException("Wide agricultural presentation lost soil or retained cards.");
+        ReliefPresentation();
+        relief.VerifyCropFigures(_state);
+        if(relief.CropCardCount!=2*patches||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Near agricultural presentation or authority failed.");
+        GD.Print("GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true");
         if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } capture)
         {
             System.IO.Directory.CreateDirectory(capture);
@@ -571,6 +587,7 @@ public partial class SuefLab
             throw new InvalidOperationException("E did not publish the actual movement or journey.");
         ReliefPresentation();
         relief.VerifyCivilianFigures(_state);
+        relief.VerifyCropFigures(_state);
         if(!relief.HasCivilianFigure(moved.Tile))
             throw new InvalidOperationException("Accepted worker position has no billboard.");
         GD.Print("GA_SUEF_VISUAL_UNIT01_PASS atlas=true resident=true depth=true reuse=true accepted=true");
