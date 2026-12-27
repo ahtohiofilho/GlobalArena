@@ -417,7 +417,8 @@ public partial class SuefLab
         internal bool OpaqueOceanEnabled{get;set;}=true;
         private readonly HashSet<PhysicalTacticalTileId> _opaqueOceanTiles=new();
         private int _opaqueOceanSkippedFaces;
-        internal string OpaqueOceanTelemetry=>$"tiles={_opaqueOceanTiles.Count} omitted_bed_faces={_opaqueOceanSkippedFaces}";
+        private long _opaqueOceanPickRepairs;
+        internal string OpaqueOceanTelemetry=>$"tiles={_opaqueOceanTiles.Count} omitted_bed_faces={_opaqueOceanSkippedFaces} edge_pick_repairs={_opaqueOceanPickRepairs}";
         internal void VerifyOpaqueOcean(Func<LocalView> build)
         {
             bool previous=OpaqueOceanEnabled;
@@ -433,12 +434,16 @@ public partial class SuefLab
                 var picks=pixels.Select(Pick).ToArray();
                 OpaqueOceanEnabled=true;
                 ResetReplayWindow();
-                build();VerifyFullReviewCoverage();
+                build();
+                // Establish exact retained surface geometry independently
+                // before testing numerical ray intersections.
                 if(_opaqueOceanTiles.Count==0||_opaqueOceanSkippedFaces<=0||
                     reference.Length-_faces.Count!=_opaqueOceanSkippedFaces||
-                    !reference.Where(f=>!_opaqueOceanTiles.Contains(f.Tile)||f.Water||f.Wall).SequenceEqual(_faces)||
-                    !picks.SequenceEqual(pixels.Select(Pick)))
-                    throw new InvalidOperationException("Opaque ocean changed retained geometry or visible ray identity.");
+                    !reference.Where(f=>!_opaqueOceanTiles.Contains(f.Tile)||f.Water||f.Wall).SequenceEqual(_faces))
+                    throw new InvalidOperationException("Opaque ocean changed retained geometry.");
+                VerifyFullReviewCoverage();
+                if(!picks.SequenceEqual(pixels.Select(Pick)))
+                    throw new InvalidOperationException("Opaque ocean changed sampled visible ray identity.");
                 GD.Print($"GA_PERF04C_OCEAN reference_faces={reference.Length} faces={_faces.Count} rays={pixels.Count} parity=true {OpaqueOceanTelemetry}");
             }
             finally
@@ -2079,6 +2084,45 @@ public partial class SuefLab
                         for(int i=block.First;i<block.First+block.Count;i++)Test(_faces[i]);
             }
             else foreach(var f in _faces)Test(f);
+            // A strict float ray/triangle intersection can reject both
+            // triangles at a shared edge. The old hidden seabed could
+            // conceal that miss. Only on a complete miss, retry the actual
+            // retained horizontal ocean triangles in double precision
+            // with a sub-pixel geometric tolerance. Never invent a tile
+            // from the nominal map or bypass the resident geometry.
+            if(!hit.HasValue&&_opaqueOceanTiles.Count!=0&&direction.Y<0f)
+            {
+                double nearest=double.PositiveInfinity;
+                void Retry(Face f)
+                {
+                    if(!f.Water||!_opaqueOceanTiles.Contains(f.Tile)||
+                        f.A.Y!=f.B.Y||f.A.Y!=f.C.Y)return;
+                    count++;
+                    double d=((double)f.A.Y-origin.Y)/direction.Y;
+                    if(d<0d||d>=nearest)return;
+                    double x=origin.X+d*direction.X,z=origin.Z+d*direction.Z;
+                    double Cross(Vector3 a,Vector3 b,double px,double pz)
+                        =>((double)b.X-a.X)*(pz-a.Z)-((double)b.Z-a.Z)*(px-a.X);
+                    double area=Cross(f.A,f.B,f.C.X,f.C.Z);
+                    if(area==0d)return;
+                    double sign=area>0d?1d:-1d;
+                    bool Inside(Vector3 a,Vector3 b)
+                    {
+                        double dx=(double)b.X-a.X,dz=(double)b.Z-a.Z;
+                        return sign*Cross(a,b,x,z)>=-0.00001d*Math.Sqrt(dx*dx+dz*dz);
+                    }
+                    if(Inside(f.A,f.B)&&Inside(f.B,f.C)&&Inside(f.C,f.A))
+                    {nearest=d;hit=f.Tile;}
+                }
+                if(indexed)
+                {
+                    foreach(var block in _pickBlocks)
+                        if(RayMeetsBlock(origin,direction,block))
+                            for(int i=block.First;i<block.First+block.Count;i++)Retry(_faces[i]);
+                }
+                else foreach(var f in _faces)Retry(f);
+                if(hit.HasValue&&indexed)_opaqueOceanPickRepairs++;
+            }
             tested=count;return hit;
         }
 
