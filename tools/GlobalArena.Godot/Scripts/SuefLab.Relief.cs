@@ -350,6 +350,50 @@ public partial class SuefLab
         private readonly record struct BankSamples(QuarterSamples Rock,QuarterSamples Loss);
         private Dictionary<(StrategicCellId,StrategicEdgeId),BankSamples> _previousBankSamples=new(),_nextBankSamples=new();
         private long _bankSampleHits;
+        // First sector-cache layer: immutable canonical bank readings,
+        // not camera-relative vertices or GPU meshes. A stable geographic
+        // partition allows revisits beyond the immediately prior window.
+        private const int SectorBankBudget=98304;
+        private readonly record struct SectorBankEntry(BankSamples Samples,long Window);
+        private sealed class BankSector
+        {
+            internal readonly Dictionary<(StrategicCellId,StrategicEdgeId),SectorBankEntry> Banks=new();
+            internal long LastUse;
+        }
+        private readonly Dictionary<(int,int,int),BankSector> _bankSectors=new();
+        private int _sectorBankCount;
+        private long _sectorWindow,_sectorHits,_sectorReturnHits,_sectorMisses,_sectorEvictions;
+        internal long SectorReturnHits=>_sectorReturnHits;
+        internal bool SectorCacheWithinBudget=>_sectorBankCount<=SectorBankBudget;
+        internal string SectorCacheTelemetry=>$"hits={_sectorHits} return_hits={_sectorReturnHits} misses={_sectorMisses} evicted_sectors={_sectorEvictions} entries={_sectorBankCount} sectors={_bankSectors.Count} budget={SectorBankBudget}";
+        private void ClearBankSectors()
+        {
+            _bankSectors.Clear();_sectorBankCount=0;
+        }
+        private static (int,int,int) BankSectorKey(Vector3 p)
+        {
+            static int Bin(float v)=>Math.Clamp((int)MathF.Floor((v+1f)*6f),0,11);
+            return (Bin(p.X),Bin(p.Y),Bin(p.Z));
+        }
+        private BankSector SectorFor(Vector3 center)
+        {
+            var key=BankSectorKey(center);
+            if(!_bankSectors.TryGetValue(key,out var sector))_bankSectors.Add(key,sector=new());
+            sector.LastUse=_sectorWindow;
+            return sector;
+        }
+        private void TrimBankSectors()
+        {
+            // Only trim after a complete window; never evict the sector
+            // currently being traversed. Keep the most recent sectors.
+            if(_sectorBankCount<=SectorBankBudget)return;
+            foreach(var entry in _bankSectors.OrderBy(p=>p.Value.LastUse).ThenBy(p=>p.Key).ToArray())
+            {
+                _sectorBankCount-=entry.Value.Banks.Count;
+                _bankSectors.Remove(entry.Key);_sectorEvictions++;
+                if(_sectorBankCount<=SectorBankBudget)break;
+            }
+        }
         private readonly Dictionary<Vector3,Vector3> _normalScratch=new();
         private readonly Dictionary<StrategicVertexId,Vector3> _ownCornerScratch=new(),_outlineCornerScratch=new();
         private readonly SuefExposedShoreMaterial.VertexBlend<(ulong Vertex,ulong Edge,double Fraction)> _blendScratch=new();
@@ -364,7 +408,7 @@ public partial class SuefLab
             _verifyIndexedReaches=true;
             try
             {
-                _previousBankSamples.Clear();_nextBankSamples.Clear();
+                _previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();
                 long coldStart=GC.GetAllocatedBytesForCurrentThread();
                 _frame=null;build();
                 long coldBytes=GC.GetAllocatedBytesForCurrentThread()-coldStart;
@@ -573,7 +617,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -765,7 +809,7 @@ public partial class SuefLab
             {
                 using var indexPerf=perf.Measure(PerfPhase.ReliefSourceIndex);
                 _reliefIndex=new(source);
-                _previousBankSamples.Clear();_nextBankSamples.Clear();
+                _previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();
                 _reliefIndexBuilds++;
             }
             var sourceIndex=_reliefIndex;
@@ -918,6 +962,8 @@ public partial class SuefLab
             var faultEdges=new HashSet<StrategicEdgeId>();
             var normals=_normalScratch;normals.Clear();
             _nextBankSamples.Clear();
+            bool sectorCaching=source.GeographyReview&&source.CalibratedRelief&&scoped;
+            if(sectorCaching)_sectorWindow++;
             var rendered=new List<ResidentTile>();
             var sites=new Dictionary<PhysicalTacticalTileId,SiteGeometry>();
             var halves=new Dictionary<(PhysicalTacticalTileId,StrategicVertexId,StrategicVertexId),Vector3[]>();
@@ -951,6 +997,7 @@ public partial class SuefLab
                 if(bankRelief)
                 {
                     var cid=t.Tile.FineStrategicCellId;
+                    var bankSector=sectorCaching?SectorFor(V(row.Tile.Center)):null;
                     bool sharedLake=candidateFaces is not null&&
                         (fault is null||!fault.Geography.Ocean.Contains(cid))&&
                         (!water||candidateLakeTiles!.Contains(cid));
@@ -1065,14 +1112,34 @@ public partial class SuefLab
                             return new(new(s0.Rock,s1.Rock,s2.Rock,s3.Rock),new(s0.Loss,s1.Loss,s2.Loss,s3.Loss));
                         }
                         var sampleKey=(cid,eid);
-                        if(_previousBankSamples.TryGetValue(sampleKey,out var samples))
+                        BankSamples samples;
+                        if(bankSector is not null)
                         {
-                            _bankSampleHits++;
-                            if(_verifyIndexedReaches&&samples!=ReadSamples())
-                                throw new InvalidOperationException("Canonical bank cache changed slope samples.");
+                            if(bankSector.Banks.TryGetValue(sampleKey,out var entry))
+                            {
+                                samples=entry.Samples;
+                                _bankSampleHits++;_sectorHits++;
+                                if(entry.Window<_sectorWindow-1)_sectorReturnHits++;
+                                if(_verifyIndexedReaches&&samples!=ReadSamples())
+                                    throw new InvalidOperationException("Sector cache changed canonical bank samples.");
+                            }
+                            else
+                            {
+                                samples=ReadSamples();_sectorBankCount++;_sectorMisses++;
+                            }
+                            bankSector.Banks[sampleKey]=new(samples,_sectorWindow);
                         }
-                        else samples=ReadSamples();
-                        _nextBankSamples.Add(sampleKey,samples);
+                        else
+                        {
+                            if(_previousBankSamples.TryGetValue(sampleKey,out samples))
+                            {
+                                _bankSampleHits++;
+                                if(_verifyIndexedReaches&&samples!=ReadSamples())
+                                    throw new InvalidOperationException("Canonical bank cache changed slope samples.");
+                            }
+                            else samples=ReadSamples();
+                            _nextBankSamples.Add(sampleKey,samples);
+                        }
                         for(int j=0;j+1<fs.Length;j++)
                         {
                             var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
@@ -1255,6 +1322,7 @@ public partial class SuefLab
             }
             (_previousBankSamples,_nextBankSamples)=(_nextBankSamples,_previousBankSamples);
             _nextBankSamples.Clear();
+            if(sectorCaching)TrimBankSectors();
             terrainPerf.Dispose();
             if(bankRelief)
             {
