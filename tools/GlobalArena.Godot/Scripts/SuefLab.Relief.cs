@@ -418,6 +418,56 @@ public partial class SuefLab
         private static readonly double[] QuarterFractions={0,.25,.5,.75,1};
         private readonly (Vector3 P,Vector3 T)[] _clipInput=new (Vector3,Vector3)[3],_clipOutput=new (Vector3,Vector3)[6];
         private bool _verifyIndexedReaches;
+        internal bool CheapLandMaterialEnabled{get;set;}=true;
+        private int _cheapLandFaces;
+        internal void VerifyCheapLandMaterial(Func<LocalView> build)
+        {
+            bool previous=CheapLandMaterialEnabled;
+            try
+            {
+                CheapLandMaterialEnabled=false;ResetReplayWindow();build();
+                var reference=_faces.ToArray();
+                var trees=_trees.ToArray();
+                var links=SubmittedCandidateRiverLinks.ToArray();
+                var mouths=SubmittedMouthEdges.ToArray();
+                int ribbons=SubmittedRiverRibbonSegments;
+                var pixels=new List<Vector2>();
+                for(int x=0;x<5;x++)for(int y=0;y<5;y++)
+                    pixels.Add(new Vector2(_size.X*(.025f+.95f*x/4f),_size.Y*(.025f+.95f*y/4f)));
+                var picks=pixels.Select(Pick).ToArray();
+                CheapLandMaterialEnabled=true;ResetReplayWindow();build();
+                if(_faces.Count!=reference.Length||_cheapLandFaces==0||
+                    !trees.SequenceEqual(_trees)||!links.SequenceEqual(SubmittedCandidateRiverLinks)||
+                    !mouths.SequenceEqual(SubmittedMouthEdges)||ribbons!=SubmittedRiverRibbonSegments)
+                    throw new InvalidOperationException("Cheap land material changed geometry counts or attached features.");
+                int changed=0,land=0;
+                static Color Opaque(Color c)=>new(c.R,c.G,c.B,1f);
+                for(int i=0;i<reference.Length;i++)
+                {
+                    var a=reference[i];var b=_faces[i];
+                    if(!a.LandRock)
+                    {
+                        if(a!=b)throw new InvalidOperationException("Cheap land material changed a protected face.");
+                        continue;
+                    }
+                    land++;
+                    if(a with {CA=Opaque(a.CA),CB=Opaque(a.CB),CC=Opaque(a.CC)}!=
+                        b with {CA=Opaque(b.CA),CB=Opaque(b.CB),CC=Opaque(b.CC)}||
+                        !float.IsFinite(b.CA.A)||b.CA.A<0f||b.CA.A>1f||b.CA.A!=b.CB.A||b.CA.A!=b.CC.A)
+                        throw new InvalidOperationException("Cheap land material changed geometry, base tint or coverage bounds.");
+                    if(a!=b)changed++;
+                }
+                if(land!=_cheapLandFaces||changed==0||!picks.SequenceEqual(pixels.Select(Pick)))
+                    throw new InvalidOperationException("Cheap land material did not preserve selection or exercise changed coverage.");
+                VerifyFullReviewCoverage();
+                GD.Print($"GA_PERF04G_LAND faces={_faces.Count} land_faces={land} changed={changed} rays={pixels.Count} parity=true");
+            }
+            finally
+            {
+                CheapLandMaterialEnabled=previous;
+                if(!previous)ResetReplayWindow();
+            }
+        }
         internal bool OpaqueOceanEnabled{get;set;}=true;
         internal bool CoarseOceanEnabled{get;set;}=true;
         private int _coarseOceanOmittedFaces;
@@ -1156,7 +1206,7 @@ public partial class SuefLab
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
             UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_physicalRiverRanges.Clear();_simpleMouthRanges.Clear();ReplaceOwnedMesh(_candidateRiverMesh,null);
             ExposedSandFaces=ExposedRockFaces=0;
-            SlopeSuppressedTrees=SlopeTreeCandidates=0;
+            SlopeSuppressedTrees=SlopeTreeCandidates=0;_cheapLandFaces=0;
             var fault=source.FaultReview;
             var lakeReview=source.LakeMeshReview;
             if(lakeReview is not null&&(!source.GeographyReview||fault is null||source.Tiles.Count!=fault.Topology.Cells.Count))
@@ -1412,7 +1462,12 @@ public partial class SuefLab
                     float snow=row.Tile.LandCover is { } cover?cover.SnowMicro/1_000_000f:
                         t.Terrain is SuefTerrainKind.FrozenPlain or SuefTerrainKind.FrozenHill or SuefTerrainKind.FrozenHighland or SuefTerrainKind.FrozenMountain?1f:0f;
                     bool landBlend=!water&&snow<1f;
-                    var blend=shoreBlend||landBlend?_blendScratch:null;
+                    // A dry quarter already has a physical slope reading.
+                    // Use its scalar rock coverage directly in review,
+                    // avoiding the per-tile vertex-key blend and second
+                    // material pass. Coastal blend remains unchanged.
+                    bool cheapLand=CheapLandMaterialEnabled&&sectorCaching&&source.ScopedLakeReview is not null&&landBlend;
+                    var blend=shoreBlend||(landBlend&&!cheapLand)?_blendScratch:null;
                     var shoreFaces=blend is null?null:_shoreFaceScratch;
                     blend?.Clear();shoreFaces?.Clear();
                     var centerKey=(0UL,0UL,0d);
@@ -1549,8 +1604,15 @@ public partial class SuefLab
                             var a=Point(left.Fraction,left.HeightRaw);var b=Point(right.Fraction,right.HeightRaw);
                             var ta=left.Anchor;var tb=right.Anchor;
                             var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
+                            if(cheapLand)
+                            {
+                                int segment=Math.Min(3,(int)((fs[j]+fs[j+1])*2d));
+                                float coverage=(float)samples.Rock.At(segment)*(1f-snow);
+                                bedTint=new Color(bedTint.R,bedTint.G,bedTint.B,coverage);
+                            }
                             int bedIndex=_faces.Count;
                             Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,shoreBlend,landBlend);
+                            if(cheapLand&&_faces.Count>bedIndex)_cheapLandFaces++;
                             if(blend is not null&&_faces.Count>bedIndex)
                             {
                                 // Actual terrain is the bedrock body; no
