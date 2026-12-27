@@ -507,6 +507,8 @@ public partial class SuefLab
         }
         private sealed record Face(PhysicalTacticalTileId Tile,Vector3 A,Vector3 B,Vector3 C,Vector3 Normal,bool Water,Color CA,Color CB,Color CC,Vector3 TA,Vector3 TB,Vector3 TC,bool Wall=false,bool ShoreBed=false,bool LandRock=false);
         private readonly List<Face> _faces=new();
+        private readonly record struct PickBlock(int First,int Count,Vector3 Min,Vector3 Max);
+        private readonly List<PickBlock> _pickBlocks=new();
         internal Texture2D Texture=>_viewport.GetTexture();
         internal PlayerRelief(Control owner,bool strategicCamera=false)
         {
@@ -559,7 +561,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();_normalScratch.Clear();_faces.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -843,7 +845,7 @@ public partial class SuefLab
                 }
             }
 
-            _faces.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
+            _faces.Clear();_pickBlocks.Clear();_trees.Clear();_candidateLakeTriangles.Clear();FaultWallFaces=0;FaultRiverLines=Array.Empty<Vector2>();
             SubmittedMouthLinks=Array.Empty<int>();SubmittedMouthEdges=Array.Empty<StrategicEdgeId>();
             SubmittedCandidateRiverLinks=Array.Empty<int>();SubmittedCandidateRiverSegments=0;
             UsesDepthTestedRivers=false;SubmittedRiverRibbonSegments=0;_physicalRiverRanges.Clear();_simpleMouthRanges.Clear();ReplaceOwnedMesh(_candidateRiverMesh,null);
@@ -1633,6 +1635,7 @@ public partial class SuefLab
             }
             using(perf.Measure(PerfPhase.ReliefResident))
             {
+                BuildPickBlocks();
                 _residentTiles=rendered;_residentVertices=positions;
                 _frame=ProjectResident(flat.Origin,flat.Scale);
             }
@@ -1675,24 +1678,109 @@ public partial class SuefLab
             return mesh;
         }
 
-        internal PhysicalTacticalTileId? Pick(Vector2 point)
+        // Retain contiguous face order (including separate walls).
+        // Bounds are built once per resident mesh, not once per pointer
+        // event. No alternate geometry, sorting, or changed tie-break.
+        private void BuildPickBlocks()
         {
+            _pickBlocks.Clear();
+            for(int first=0;first<_faces.Count;)
+            {
+                int end=first;
+                var tile=_faces[first].Tile;
+                var lo=new Vector3(float.PositiveInfinity,float.PositiveInfinity,float.PositiveInfinity);
+                var hi=new Vector3(float.NegativeInfinity,float.NegativeInfinity,float.NegativeInfinity);
+                void Include(Vector3 p)
+                {
+                    lo=new Vector3(Mathf.Min(lo.X,p.X),Mathf.Min(lo.Y,p.Y),Mathf.Min(lo.Z,p.Z));
+                    hi=new Vector3(Mathf.Max(hi.X,p.X),Mathf.Max(hi.Y,p.Y),Mathf.Max(hi.Z,p.Z));
+                }
+                while(end<_faces.Count&&end-first<64&&_faces[end].Tile==tile)
+                {
+                    var f=_faces[end++];Include(f.A);Include(f.B);Include(f.C);
+                }
+                // Expand for floating-point roundoff at shared edges.
+                var pad=new Vector3(.001f,.001f,.001f);
+                _pickBlocks.Add(new(first,end-first,lo-pad,hi+pad));
+                first=end;
+            }
+        }
+
+        private static bool RayMeetsBlock(Vector3 origin,Vector3 direction,PickBlock block)
+        {
+            // Double precision slab test; conservative for planar walls
+            // and zero direction components. No nearest-distance pruning
+            // so the original strict d < best triangle tie rule survives.
+            double near=0d,far=double.PositiveInfinity;
+            bool Axis(float o,float d,float lo,float hi)
+            {
+                if(d==0f)return o>=lo&&o<=hi;
+                double a=((double)lo-o)/d,b=((double)hi-o)/d;
+                near=Math.Max(near,Math.Min(a,b));
+                far=Math.Min(far,Math.Max(a,b));
+                return near<=far;
+            }
+            return Axis(origin.X,direction.X,block.Min.X,block.Max.X)&&
+                Axis(origin.Y,direction.Y,block.Min.Y,block.Max.Y)&&
+                Axis(origin.Z,direction.Z,block.Min.Z,block.Max.Z);
+        }
+
+        internal PhysicalTacticalTileId? Pick(Vector2 point)=>PickCore(point,true,out _);
+
+        private PhysicalTacticalTileId? PickCore(Vector2 point,bool indexed,out int tested)
+        {
+            tested=0;
             if(_frame is null||point.X<0||point.Y<0||point.X>=_size.X||point.Y>=_size.Y)return null;
             var pixel=ToViewport(point);
             var origin=_camera.ProjectRayOrigin(pixel);var direction=_camera.ProjectRayNormal(pixel);
             float best=float.PositiveInfinity;PhysicalTacticalTileId? hit=null;
-            foreach(var f in _faces)
+            int count=0;
+            void Test(Face f)
             {
+                count++;
                 var e1=f.B-f.A;var e2=f.C-f.A;var p=direction.Cross(e2);float det=e1.Dot(p);
-                if(Mathf.Abs(det)<1e-7f)continue;
+                if(Mathf.Abs(det)<1e-7f)return;
                 var t=origin-f.A;float u=t.Dot(p)/det;
-                if(u<0||u>1)continue;
+                if(u<0||u>1)return;
                 var q=t.Cross(e1);float v=direction.Dot(q)/det;
-                if(v<0||u+v>1)continue;
+                if(v<0||u+v>1)return;
                 float d=e2.Dot(q)/det;
                 if(d>=0&&d<best){best=d;hit=f.Tile;}
             }
-            return hit;
+            if(indexed)
+            {
+                foreach(var block in _pickBlocks)
+                    if(RayMeetsBlock(origin,direction,block))
+                        for(int i=block.First;i<block.First+block.Count;i++)Test(_faces[i]);
+            }
+            else foreach(var f in _faces)Test(f);
+            tested=count;return hit;
+        }
+
+        internal void VerifyIndexedPicking()
+        {
+            if(_frame is null||_faces.Count==0)throw new InvalidOperationException("Missing resident picking geometry.");
+            long indexedTests=0,referenceTests=0,indexedTicks=0,referenceTicks=0;
+            int rays=0;
+            // Inset corners, interior and exact center, in the actual
+            // Godot camera. Compare canonical identity, not just hits.
+            foreach(float x in new[]{.025f,.25f,.5f,.75f,.975f})
+                foreach(float y in new[]{.025f,.25f,.5f,.75f,.975f})
+                {
+                    var point=new Vector2(_size.X*x,_size.Y*y);
+                    long t=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var indexed=PickCore(point,true,out int n);
+                    indexedTicks+=System.Diagnostics.Stopwatch.GetTimestamp()-t;
+                    t=System.Diagnostics.Stopwatch.GetTimestamp();
+                    var reference=PickCore(point,false,out int m);
+                    referenceTicks+=System.Diagnostics.Stopwatch.GetTimestamp()-t;
+                    if(indexed!=reference)
+                        throw new InvalidOperationException($"Indexed picking differs from full triangle scan at {point}.");
+                    indexedTests+=n;referenceTests+=m;rays++;
+                }
+            if(indexedTests>=referenceTests)
+                throw new InvalidOperationException("Picking broad phase did not reject any triangles.");
+            GD.Print(FormattableString.Invariant($"GA_PERF03B_PICK rays={rays} parity=true faces={_faces.Count} blocks={_pickBlocks.Count} indexed_tests={indexedTests} reference_tests={referenceTests} indexed_ms={indexedTicks*1000d/System.Diagnostics.Stopwatch.Frequency:F3} reference_ms={referenceTicks*1000d/System.Diagnostics.Stopwatch.Frequency:F3}"));
         }
 
         // Full review has no fog holes. Sample actual submitted geometry

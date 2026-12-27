@@ -981,6 +981,7 @@ jobs:
               grep -Eq "GA_WORLDGEN21E_COVERAGE profile=$profile peak=[0-9]+ zoom=$zoom tiles=[1-9][0-9]* faces=[1-9][0-9]* trees=[0-9]+ rays=25" "$log"
             done
             grep -Eq "GA_PERF03A_ZOOM profile=$profile builds=0 reuses=4 rays=100" "$log"
+            test "$(grep -c 'GA_PERF03B_PICK rays=25 parity=true' "$log")" -eq 7
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
           export GA_SUEF_RELIEF_PROFILE=A GA_SUEF_MILITARY_SEED=555555555 GA_SUEF_MANUAL_CIVS=24
@@ -992,6 +993,7 @@ jobs:
           grep -Eq 'GA_WORLDGEN21F_ATLAS review=False centers=[1-9][0-9]* minority_land=[0-9]+ side=768 cached=true' "$log"
           test "$(grep -c 'GA_WORLDGEN21E_COVERAGE profile=A' "$log")" -eq 3
           grep -q 'GA_PERF03A_ZOOM profile=A builds=0 reuses=4 rays=100' "$log"
+          test "$(grep -c 'GA_PERF03B_PICK rays=25 parity=true' "$log")" -eq 7
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play recomposed electrical construction and operation on real Godot scene
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-recomposed-energy'

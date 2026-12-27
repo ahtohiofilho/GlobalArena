@@ -470,6 +470,7 @@ public partial class SuefLab
                         _tacticalZoom=zoom;
                         var frame=ReliefPresentation();
                         _playerRelief.VerifyFullReviewCoverage();
+                        _playerRelief.VerifyIndexedPicking();
                         GD.Print(FormattableString.Invariant($"GA_WORLDGEN21E_COVERAGE profile={profile} peak={peak.State.Tile.FineStrategicCellId.Value} zoom={zoom:F2} tiles={frame.Tiles.Count} faces={_playerRelief.SubmittedFaces} trees={_playerRelief.SubmittedTreeInstances} rays=25"));
                     }
                     // Build a wide window once, then vary only the lens.
@@ -487,6 +488,15 @@ public partial class SuefLab
                     if(_playerRelief.MeshBuilds!=builds||_playerRelief.WindowReuses!=reuses+4)
                         throw new InvalidOperationException("Bounded zoom round trip rebuilt resident geometry.");
                     GD.Print(FormattableString.Invariant($"GA_PERF03A_ZOOM profile={profile} builds=0 reuses=4 rays=100 elapsed_ms={timer.Elapsed.TotalMilliseconds:F2} allocated={GC.GetAllocatedBytesForCurrentThread()-bytes}"));
+                    // Keep exhaustive parity work outside the PERF03A
+                    // timing and allocation sample.
+                    foreach(float zoom in new[]{1f,StrategicMaxZoom,1f,StrategicMinZoom})
+                    {
+                        _tacticalZoom=zoom;ReliefPresentation();
+                        _playerRelief.VerifyIndexedPicking();
+                    }
+                    if(_playerRelief.MeshBuilds!=builds||_playerRelief.WindowReuses!=reuses+8)
+                        throw new InvalidOperationException("Picking parity round trip rebuilt resident geometry.");
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
