@@ -521,6 +521,25 @@ public partial class SuefLab
                     if(_playerRelief.MeshBuilds!=panBuilds+1)
                         throw new InvalidOperationException("Distant pan failed to re-anchor.");
                     GD.Print($"GA_PERF03C_PAN profile={profile} builds=0 reuses=7 rays=200 reanchor=true");
+                    // Force distinct mesh windows; verify the sector cache
+                    // survives an intervening distant view and preserves
+                    // the exact returning terrain geometry and materials.
+                    _playerRelief.WindowReuseEnabled=false;
+                    _navigation.SetCenter(panAnchor,NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    var sectorWitness=_playerRelief.CoastalGeometryWitness(true);
+                    _navigation.SetCenter((panAnchor*Mathf.Cos(.8f)+panAxis*Mathf.Sin(.8f)).Normalized(),NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    long priorReturns=_playerRelief.SectorReturnHits;
+                    _navigation.SetCenter(panAnchor,NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    long returnHits=_playerRelief.SectorReturnHits-priorReturns;
+                    if(returnHits<=0||!_playerRelief.SectorCacheWithinBudget||
+                        sectorWitness!=_playerRelief.CoastalGeometryWitness(true))
+                        throw new InvalidOperationException("Sector revisit lost cached bank readings or changed terrain.");
+                    _playerRelief.WindowReuseEnabled=true;
+                    GD.Print($"GA_PERF03E1_SECTOR profile={profile} return_hits={returnHits} rays=75 parity=true bounded=true {_playerRelief.SectorCacheTelemetry}");
+
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
