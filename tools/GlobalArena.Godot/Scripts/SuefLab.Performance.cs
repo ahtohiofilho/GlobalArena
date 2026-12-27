@@ -127,6 +127,8 @@ public partial class SuefLab
         else
         {
             _perf.Start(PerfMode());
+            string Env(string key)=>System.Environment.GetEnvironmentVariable(key)??"unset";
+            GD.Print($"GA_PERF_CONTEXT seed={Env("GA_SUEF_MILITARY_SEED")} profile={Env("GA_SUEF_RELIEF_PROFILE")} model={Env("GA_SUEF_MORPHOLOGY_MODEL")} civs={Env("GA_SUEF_MANUAL_CIVS")} founder_style={Env("GA_SUEF_FOUNDER_STYLE")} physical={DisplayMap.Physical.M} regional={DisplayMap.Regional.M} calibrated={DisplayMap.CalibratedRelief}");
             if(ReliefActive&&_playerRelief is { } relief)
             {
                 var frame=ReliefPresentation();
