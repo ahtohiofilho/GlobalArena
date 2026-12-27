@@ -425,7 +425,12 @@ public partial class SuefLab
             bool previous=CheapLandMaterialEnabled;
             try
             {
-                CheapLandMaterialEnabled=false;ResetReplayWindow();build();
+                CheapLandMaterialEnabled=false;ResetReplayWindow();
+                long bytes=GC.GetAllocatedBytesForCurrentThread();
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                build();timer.Stop();
+                double referenceMs=timer.Elapsed.TotalMilliseconds;
+                long referenceBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
                 var reference=_faces.ToArray();
                 var trees=_trees.ToArray();
                 var links=SubmittedCandidateRiverLinks.ToArray();
@@ -435,7 +440,11 @@ public partial class SuefLab
                 for(int x=0;x<5;x++)for(int y=0;y<5;y++)
                     pixels.Add(new Vector2(_size.X*(.025f+.95f*x/4f),_size.Y*(.025f+.95f*y/4f)));
                 var picks=pixels.Select(Pick).ToArray();
-                CheapLandMaterialEnabled=true;ResetReplayWindow();build();
+                CheapLandMaterialEnabled=true;ResetReplayWindow();
+                bytes=GC.GetAllocatedBytesForCurrentThread();timer.Restart();
+                build();timer.Stop();
+                double cheapMs=timer.Elapsed.TotalMilliseconds;
+                long cheapBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
                 if(_faces.Count!=reference.Length||_cheapLandFaces==0||
                     !trees.SequenceEqual(_trees)||!links.SequenceEqual(SubmittedCandidateRiverLinks)||
                     !mouths.SequenceEqual(SubmittedMouthEdges)||ribbons!=SubmittedRiverRibbonSegments)
@@ -451,8 +460,8 @@ public partial class SuefLab
                         continue;
                     }
                     land++;
-                    if(a with {CA=Opaque(a.CA),CB=Opaque(a.CB),CC=Opaque(a.CC)}!=
-                        b with {CA=Opaque(b.CA),CB=Opaque(b.CB),CC=Opaque(b.CC)}||
+                    if((a with {CA=Opaque(a.CA),CB=Opaque(a.CB),CC=Opaque(a.CC)})!=
+                        (b with {CA=Opaque(b.CA),CB=Opaque(b.CB),CC=Opaque(b.CC)})||
                         !float.IsFinite(b.CA.A)||b.CA.A<0f||b.CA.A>1f||b.CA.A!=b.CB.A||b.CA.A!=b.CC.A)
                         throw new InvalidOperationException("Cheap land material changed geometry, base tint or coverage bounds.");
                     if(a!=b)changed++;
@@ -460,7 +469,7 @@ public partial class SuefLab
                 if(land!=_cheapLandFaces||changed==0||!picks.SequenceEqual(pixels.Select(Pick)))
                     throw new InvalidOperationException("Cheap land material did not preserve selection or exercise changed coverage.");
                 VerifyFullReviewCoverage();
-                GD.Print($"GA_PERF04G_LAND faces={_faces.Count} land_faces={land} changed={changed} rays={pixels.Count} parity=true");
+                GD.Print(FormattableString.Invariant($"GA_PERF04G_LAND faces={_faces.Count} land_faces={land} changed={changed} rays={pixels.Count} parity=true reference_ms={referenceMs:F2} cheap_ms={cheapMs:F2} reference_bytes={referenceBytes} cheap_bytes={cheapBytes}"));
             }
             finally
             {
