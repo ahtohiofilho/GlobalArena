@@ -2231,8 +2231,11 @@ public partial class SuefLab
         internal PhysicalTacticalTileId? Pick(Vector2 point)=>PickCore(point,true,out _);
 
         private PhysicalTacticalTileId? PickCore(Vector2 point,bool indexed,out int tested)
+            =>PickCore(point,indexed,out tested,out _);
+
+        private PhysicalTacticalTileId? PickCore(Vector2 point,bool indexed,out int tested,out float distance)
         {
-            tested=0;
+            tested=0;distance=float.PositiveInfinity;
             if(_frame is null||point.X<0||point.Y<0||point.X>=_size.X||point.Y>=_size.Y)return null;
             var pixel=ToViewport(point);
             var origin=_camera.ProjectRayOrigin(pixel);var direction=_camera.ProjectRayNormal(pixel);
@@ -2320,9 +2323,13 @@ public partial class SuefLab
                             for(int i=block.First;i<block.First+block.Count;i++)Visit(i,retry);
                 }
                 else for(int i=0;i<_faces.Count;i++)Visit(i,retry);
-                if(hit.HasValue&&indexed)_opaqueOceanPickRepairs++;
+                if(hit.HasValue)
+                {
+                    best=(float)nearest;
+                    if(indexed)_opaqueOceanPickRepairs++;
+                }
             }
-            tested=count;return hit;
+            distance=best;tested=count;return hit;
         }
 
         // Qualify the common observer-independent horizontal representation
