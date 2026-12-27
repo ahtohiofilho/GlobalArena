@@ -18,6 +18,24 @@ public partial class SuefLab
             internal long LastUse;
         }
         private readonly Dictionary<(int,int,int),FlatGpuSector> _flatGpuSectors=new();
+        // Keep transient grouping buffers only for the previous active
+        // window. Reuse their backing arrays instead of repeatedly growing
+        // a list for every sector on every reanchor.
+        private readonly Dictionary<(int,int,int),List<FlatGpuVertex>> _flatGpuScratch=new();
+        private long _flatGpuScratchHits;
+        private int _flatGpuScratchCapacity;
+        internal long FlatGpuScratchHits=>_flatGpuScratchHits;
+        internal bool FlatGpuScratchBounded=>_flatGpuScratchCapacity<=2*FlatGpuVertexBudget;
+        private void TrimFlatGpuScratch()
+        {
+            foreach(var pair in _flatGpuScratch.Where(p=>p.Value.Count==0).ToArray())
+                _flatGpuScratch.Remove(pair.Key);
+            _flatGpuScratchCapacity=_flatGpuScratch.Values.Sum(v=>v.Capacity);
+            if(_flatGpuScratchCapacity>2*FlatGpuVertexBudget)
+            {
+                _flatGpuScratch.Clear();_flatGpuScratchCapacity=0;
+            }
+        }
         private readonly ShaderMaterial _flatGpuMaterial;
         private bool[] _flatGpuMask=Array.Empty<bool>();
         private long _flatGpuWindow,_flatGpuHits,_flatGpuUploads,_flatGpuEvictions;
@@ -28,7 +46,7 @@ public partial class SuefLab
         internal long TerrainUploadedVertices=>_terrainUploadedVertices;
         internal long FlatGpuHits=>_flatGpuHits;
         internal int FlatGpuActive=>_flatGpuActive;
-        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} reused_vertices={_flatGpuReusedVertices} uploaded_vertices={_flatGpuUploadedVertices} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget} total_terrain_uploaded_vertices={_terrainUploadedVertices}";
+        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} reused_vertices={_flatGpuReusedVertices} uploaded_vertices={_flatGpuUploadedVertices} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget} total_terrain_uploaded_vertices={_terrainUploadedVertices} scratch_hits={_flatGpuScratchHits} scratch_capacity={_flatGpuScratchCapacity}";
 
         private void RemoveFlatGpuSector((int,int,int) key)
         {
@@ -43,7 +61,7 @@ public partial class SuefLab
         private void ClearFlatGpuSectors()
         {
             foreach(var key in _flatGpuSectors.Keys.ToArray())RemoveFlatGpuSector(key);
-            _flatGpuActive=0;
+            _flatGpuActive=0;_flatGpuScratch.Clear();_flatGpuScratchCapacity=0;
         }
 
         private static ArrayMesh BuildFlatGpuSector(FlatGpuVertex[] rows)
@@ -82,7 +100,8 @@ public partial class SuefLab
             _flatGpuWindow++;
             if(_flatGpuMask.Length<_faces.Count)Array.Resize(ref _flatGpuMask,_faces.Count);
             Array.Clear(_flatGpuMask,0,_faces.Count);
-            var groups=new Dictionary<(int,int,int),List<FlatGpuVertex>>();
+            var groups=_flatGpuScratch;
+            foreach(var rows in groups.Values)rows.Clear();
             bool Up(Vector3 p)=>normals.TryGetValue(p,out var n)&&n.X==0f&&n.Z==0f&&n.Y>0f;
             int eligible=0;
             for(int i=0;i<_faces.Count;i++)
@@ -92,11 +111,20 @@ public partial class SuefLab
                 var tile=_scopedRelief.Tiles[f.Tile.FineStrategicCellId];
                 var key=BankSectorKey(V(tile.Center));
                 if(!groups.TryGetValue(key,out var rows))groups.Add(key,rows=new());
+                else if(rows.Count==0)_flatGpuScratchHits++;
                 float selector=f.ShoreBed?-1f:f.LandRock?-3f:f.Water?1f:0f;
                 rows.Add(new(f.TA,f.A.Y,f.CA,selector));rows.Add(new(f.TB,f.B.Y,f.CB,selector));
                 rows.Add(new(f.TC,f.C.Y,f.CC,selector));_flatGpuMask[i]=true;eligible+=3;
+                if(eligible>FlatGpuVertexBudget)break;
             }
             if(eligible==0||eligible>FlatGpuVertexBudget)
+            {
+                ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));_terrainUploadedVertices+=(long)_faces.Count*3;return;
+            }
+            TrimFlatGpuScratch();
+            // In the rare over-capacity case trimming may release all
+            // lists. Use the conventional complete submission instead.
+            if(groups.Count==0)
             {
                 ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));_terrainUploadedVertices+=(long)_faces.Count*3;return;
             }
@@ -112,7 +140,7 @@ public partial class SuefLab
             foreach(var entry in _flatGpuSectors.Values)entry.Node.Visible=false;
             foreach(var pair in groups)
             {
-                if(_flatGpuSectors.TryGetValue(pair.Key,out var cached)&&pair.Value.SequenceEqual(cached.Vertices))
+                if(_flatGpuSectors.TryGetValue(pair.Key,out var cached)&&System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pair.Value).SequenceEqual(cached.Vertices.AsSpan()))
                 {
                     _flatGpuHits++;_flatGpuReusedVertices+=cached.Vertices.Length;
                 }
