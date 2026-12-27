@@ -34,7 +34,7 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review") or any(
+    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review") or any(
             values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
         raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief or suef-relief-player")
     if values["Tests"] == "full":
@@ -149,6 +149,7 @@ def self_test():
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-naming"),base)["Godot"] == "suef-naming"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-recomposed-energy"),base)["Godot"] == "suef-recomposed-energy"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-worldgen-review"),base)["Godot"] == "suef-worldgen-review"
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-perf-review"),base)["Godot"] == "suef-perf-review"
     rejected(message.replace("GA-CI-Godot: skip","GA-CI-Godot: arbitrary"))
     rejected(message.replace("ExampleTests", "ExampleTests|Other"))
     rejected(message.replace("GlobalArena.Tests.ExampleTests", "full"))
