@@ -34,7 +34,7 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian") or any(
+    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian", "suef-visual-infra") or any(
             values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
         raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief or suef-relief-player")
     if values["Tests"] == "full":
@@ -152,6 +152,7 @@ def self_test():
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-perf-review"),base)["Godot"] == "suef-perf-review"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-strategic-review"),base)["Godot"] == "suef-strategic-review"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-ux-civilian"),base)["Godot"] == "suef-ux-civilian"
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-visual-infra"),base)["Godot"] == "suef-visual-infra"
     rejected(message.replace("GA-CI-Godot: skip","GA-CI-Godot: arbitrary"))
     rejected(message.replace("ExampleTests", "ExampleTests|Other"))
     rejected(message.replace("GlobalArena.Tests.ExampleTests", "full"))
