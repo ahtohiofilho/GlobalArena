@@ -417,6 +417,12 @@ public partial class SuefLab
         internal bool OpaqueOceanEnabled{get;set;}=true;
         internal bool CoarseOceanEnabled{get;set;}=true;
         private int _coarseOceanOmittedFaces;
+        // Rendering topology is cheaper; preserve the original logical
+        // quarter intersections without storing twelve extra mesh vertices.
+        private readonly record struct OceanPickBank(Vector2 U,Vector2 V);
+        private readonly Dictionary<int,OceanPickBank> _coarseOceanPickBanks=new();
+        private Vector2 _oceanPickOrigin;
+        private float _oceanPickTilePixels;
         private readonly HashSet<PhysicalTacticalTileId> _opaqueOceanTiles=new();
         private int _opaqueOceanSkippedFaces;
         private long _opaqueOceanPickRepairs;
@@ -475,8 +481,12 @@ public partial class SuefLab
                     !coarseAreas.TryGetValue(p.Key,out var area)||Math.Abs(area-p.Value)>.0001d*Math.Max(1d,p.Value)))
                     throw new InvalidOperationException("Coarse ocean changed a tile's horizontal area.");
                 VerifyFullReviewCoverage();
-                if(!picks.SequenceEqual(pixels.Select(Pick)))
-                    throw new InvalidOperationException("Coarse ocean changed sampled visible ray identity.");
+                for(int i=0;i<pixels.Count;i++)
+                {
+                    var actual=Pick(pixels[i]);
+                    if(picks[i]!=actual)
+                        throw new InvalidOperationException($"Coarse ocean changed sampled visible ray identity at {pixels[i]}: {picks[i]} -> {actual}.");
+                }
                 GD.Print($"GA_PERF04D_SURFACE reference_faces={fine.Length} faces={_faces.Count} omitted={_coarseOceanOmittedFaces} rays={pixels.Count} parity=true");
             }
             finally
@@ -1106,6 +1116,7 @@ public partial class SuefLab
             bool sectorCaching=source.GeographyReview&&source.CalibratedRelief&&scoped;
             if(sectorCaching)_sectorWindow++;
             _opaqueOceanTiles.Clear();_opaqueOceanSkippedFaces=0;_coarseOceanOmittedFaces=0;
+            _coarseOceanPickBanks.Clear();_oceanPickOrigin=flat.Origin;_oceanPickTilePixels=tilePixels;
             // Interior open water only. Both the tile and every edge
             // neighbor must have the same opaque water stage, no modeled
             // lake and no fault wall, with every bed sample strictly below.
@@ -1237,6 +1248,7 @@ public partial class SuefLab
                             bool coarse=CoarseOceanEnabled&&adjacent.Length==2&&
                                 simpleOcean.Contains(adjacent[0])&&simpleOcean.Contains(adjacent[1]);
                             int stride=coarse?4:1;
+                            int firstFace=_faces.Count;
                             for(int q=stride;q<=4;q+=stride)
                             {
                                 double fraction=q/4d;
@@ -1245,7 +1257,12 @@ public partial class SuefLab
                                 a=b;ta=tb;
                             }
                             _opaqueOceanSkippedFaces+=4;
-                            if(coarse)_coarseOceanOmittedFaces+=3;
+                            if(coarse)
+                            {
+                                _coarseOceanOmittedFaces+=3;
+                                if(_faces.Count==firstFace+1)
+                                    _coarseOceanPickBanks.Add(firstFace,new(flat.Vertices[u],flat.Vertices[v]));
+                            }
                             outline[v]=a;
                         }
                         _opaqueOceanTiles.Add(t.Tile);
@@ -2114,6 +2131,30 @@ public partial class SuefLab
             var origin=_camera.ProjectRayOrigin(pixel);var direction=_camera.ProjectRayNormal(pixel);
             float best=float.PositiveInfinity;PhysicalTacticalTileId? hit=null;
             int count=0;
+            // Reconstruct the original projected quarter endpoints only
+            // for ray candidates. Preserve arithmetic, winding and ordering,
+            // including the strict nearest-distance tie rule.
+            void Visit(int i,Action<Face> visit)
+            {
+                var f=_faces[i];
+                if(!_coarseOceanPickBanks.TryGetValue(i,out var bank))
+                {visit(f);return;}
+                Vector3 Point(int q)
+                {
+                    var p=q==0?bank.U:q==4?bank.V:bank.U.Lerp(bank.V,q/4f);
+                    return new((p.X-_oceanPickOrigin.X)/_oceanPickTilePixels,
+                        f.A.Y,(p.Y-_oceanPickOrigin.Y)/_oceanPickTilePixels);
+                }
+                var a=Point(0);
+                for(int q=1;q<=4;q++)
+                {
+                    var b=Point(q);
+                    var n=(b-f.A).Cross(a-f.A);
+                    if(n.LengthSquared()>=1e-12f)
+                        visit(n.Y<0?f with {B=b,C=a}:f with {B=a,C=b});
+                    a=b;
+                }
+            }
             void Test(Face f)
             {
                 count++;
@@ -2130,9 +2171,9 @@ public partial class SuefLab
             {
                 foreach(var block in _pickBlocks)
                     if(RayMeetsBlock(origin,direction,block))
-                        for(int i=block.First;i<block.First+block.Count;i++)Test(_faces[i]);
+                        for(int i=block.First;i<block.First+block.Count;i++)Visit(i,Test);
             }
-            else foreach(var f in _faces)Test(f);
+            else for(int i=0;i<_faces.Count;i++)Visit(i,Test);
             // A strict float ray/triangle intersection can reject both
             // triangles at a shared edge. The old hidden seabed could
             // conceal that miss. Only on a complete miss, retry the actual
@@ -2167,9 +2208,9 @@ public partial class SuefLab
                 {
                     foreach(var block in _pickBlocks)
                         if(RayMeetsBlock(origin,direction,block))
-                            for(int i=block.First;i<block.First+block.Count;i++)Retry(_faces[i]);
+                            for(int i=block.First;i<block.First+block.Count;i++)Visit(i,Retry);
                 }
-                else foreach(var f in _faces)Retry(f);
+                else for(int i=0;i<_faces.Count;i++)Visit(i,Retry);
                 if(hit.HasValue&&indexed)_opaqueOceanPickRepairs++;
             }
             tested=count;return hit;
