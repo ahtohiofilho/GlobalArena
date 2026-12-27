@@ -3,6 +3,12 @@ param([string]$Repo=(Get-Location).Path,[string]$WorkerConfig,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
 $script:Launcher=$PSCommandPath
 $models=@('CurrentParent','BalancedMultiscale','RiftedMultiscale','ArcBelts','IslandChains','EllipticalMultiscale','GeologicalHistory')
+$reliefModes=@('Relevo A - Original','Relevo B - Microrrelevo','Relevo C - Escarpas 2x','Relevo D - Penhascos 3x')
+function Relief-Profile([string]$Mode){
+    $i=[Array]::IndexOf($reliefModes,$Mode)
+    if($i -lt 0){return ''}
+    return @('A','B','C','D')[$i]
+}
 function Git-Checked([string]$Root,[string[]]$Arguments){
     $output=& git -C $Root @Arguments
     if($LASTEXITCODE -ne 0){throw "Git failed: $($Arguments -join ' ')"}
@@ -81,7 +87,8 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $seed=Seed-Text ([string]$c.Seed)
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
     $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
-    $scene=switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}
+    $profile=Relief-Profile $c.Mode
+    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
     if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
@@ -95,7 +102,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $env:GA_SUEF_MILITARY_SEED=$seed
     if($scene -eq 'SuefRecomposedCivilian'){
         if($models -notcontains [string]$c.Model){throw 'Modelo invalido.'}
-        $env:GA_SUEF_MORPHOLOGY_MODEL=[string]$c.Model
+        $env:GA_SUEF_MORPHOLOGY_MODEL=if($profile){'GeologicalHistory'}else{[string]$c.Model}
         $sceneSource=Join-Path $project 'Scripts/SuefLab.RecomposedCivilian.cs'
         $supports=Test-Path -LiteralPath $sceneSource
         if($supports){$supports=(Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_MANUAL_CIVS')}
@@ -107,8 +114,14 @@ function Open-World($c,[string]$checkout,[string]$sha){
             if($c.FounderStyle -ne 'Legacy'){$env:GA_SUEF_FOUNDER_STYLE=[string]$c.FounderStyle}
             if($c.FounderReview){$env:GA_SUEF_MANUAL_FOUNDER_REVIEW='1'}
         }
+        if($profile){
+            if(-not $supports -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_RELIEF_PROFILE')){throw 'Branch sem comparacao WORLDGEN-21D.'}
+            $env:GA_SUEF_RELIEF_PROFILE=$profile
+            $env:GA_SUEF_MANUAL_FOUNDER_REVIEW='1'
+            Write-Host "WORLDGEN-21D: perfil $profile | GeologicalHistory | G96/G12 | inspecao global"
+        }
         $env:GA_SUEF_NAMING_G12='1'
-        if($c.Mode -in @('Civil G96/G12','Energia G96/G12')){$env:GA_SUEF_NAMING_G96='1'}
+        if($profile -or $c.Mode -in @('Civil G96/G12','Energia G96/G12')){$env:GA_SUEF_NAMING_G96='1'}
         if($c.Mode -eq 'Energia G96/G12'){
             if(-not (Test-Path -LiteralPath $sceneSource) -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_RECOMPOSED_ENERGY')){
                 throw 'Branch sem previa energetica recomposta.'
@@ -139,6 +152,8 @@ if($WorkerConfig){
     }catch{Write-Error $_ -ErrorAction Continue;exit 1}
 }
 if($SelfTest){
+    foreach($i in 0..3){if((Relief-Profile $reliefModes[$i]) -cne @('A','B','C','D')[$i]){throw 'Relief profile mapping mismatch.'}}
+    if(Relief-Profile 'Civil G96/G12'){throw 'Unexpected default relief profile.'}
     $tmp=Join-Path ([IO.Path]::GetTempPath()) ('ga-manual-'+[Guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $tmp
     try{
@@ -200,13 +215,13 @@ Label-At 'Repositorio Git' 16
 $repoBox=Text-At $Repo 16
 $pickRepo=Button-At 'Pasta...' 742 13 100
 Label-At 'Branch (origin)' 56
-$branchBox=Choice-At @('rec/suef-manual-lab02-founders','rec/suef-names07-closeout','rec/suef-mil-ui01-context-map') 56 $true
+$branchBox=Choice-At @('rec/suef-worldgen21d-visual-review','rec/suef-manual-lab02-founders','rec/suef-names07-closeout','rec/suef-mil-ui01-context-map') 56 $true
 $refresh=Button-At 'Atualizar' 742 53 100
 Label-At 'Seed' 96
 $seedBox=Text-At '104729' 96 300
 $random=Button-At 'Aleatoria' 465 93 120
 Label-At 'Ambiente' 136
-$modeBox=Choice-At @('Civil G96/G12','Civil G48/G12','Energia G96/G12','Militar nativo G48') 136
+$modeBox=Choice-At (@('Civil G96/G12','Civil G48/G12','Energia G96/G12','Militar nativo G48')+$reliefModes) 136
 Label-At 'Morfologia civil' 176
 $modelBox=Choice-At $models 176
 Label-At 'Civilizacoes' 216
@@ -240,6 +255,7 @@ $inputs=@($repoBox,$pickRepo,$branchBox,$refresh,$seedBox,$random,$modeBox,$mode
 function Civil-Options {
     $enabled=$modeBox.Text -ne 'Militar nativo G48'
     foreach($x in @($modelBox,$civBox,$styleBox,$founderBox)){$x.Enabled=$enabled}
+    if(Relief-Profile $modeBox.Text){$modelBox.SelectedItem='GeologicalHistory';$modelBox.Enabled=$false;$founderBox.Checked=$true;$founderBox.Enabled=$false}
 }
 function Busy([bool]$v){foreach($x in $inputs){$x.Enabled=-not $v};if(-not $v){Civil-Options}}
 function Report-Error($e){$state.Text='Erro. Consulte o registro.';$log.AppendText([Environment]::NewLine+[string]$e)}
