@@ -1089,7 +1089,7 @@ jobs:
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
       - name: Play recomposed electrical construction and operation on real Godot scene
-        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-recomposed-energy'
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-recomposed-energy' || steps.impact.outputs.scope == 'suef-visual-infra')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -1102,11 +1102,18 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/ga-godot/suef-recomposed-energy.log"
+          if [ "${{ steps.impact.outputs.scope }}" = "suef-visual-infra" ]; then
+            export GA_SUEF_INFRA_CAPTURE="$RUNNER_TEMP/ga-godot/suef-visual-infra"
+          fi
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 360s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_RECOMPOSED_ENERGY_PASS draft=true cancel=true plant=true line=true operation=true province=true review=true' "$log"
+          if [ "${{ steps.impact.outputs.scope }}" = "suef-visual-infra" ]; then
+            grep -q 'GA_SUEF_VISUAL_INFRA01_PASS solar=true commissioned=true capture=true' "$log"
+            test -s "$GA_SUEF_INFRA_CAPTURE/solar-commissioned.png"
+          fi
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Qualify direct civilian movement in the actual tactical player scene (focused)
-        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-ux-civilian'
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-ux-civilian' || steps.impact.outputs.scope == 'suef-visual-infra')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -1123,6 +1130,7 @@ jobs:
           grep -q 'GA_SUEF_UX02_SHELL_PASS full_rect=true optional_tools=true unchanged=true' "$log"
           grep -q 'GA_SUEF_UX03_MOVE_PASS select=true direct=true invalid=true single=true cancel=true strategic=true publish=true' "$log"
           grep -q 'GA_SUEF_VISUAL_UNIT01_PASS atlas=true resident=true depth=true reuse=true accepted=true' "$log"
+          grep -q 'GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true' "$log"
           test -s "$GA_SUEF_UNIT_CAPTURE/civilian-opening.png"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
@@ -1240,6 +1248,8 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
+            ${{ runner.temp }}/ga-godot/suef-visual-infra/*.png
+            ${{ runner.temp }}/ga-godot/suef-recomposed-energy.log
             ${{ runner.temp }}/ga-godot/suef-conserved-lakes.log
             ${{ runner.temp }}/ga-godot/suef-conserved-lakes-geological.log
             ${{ runner.temp }}/ga-godot/morphology-*.log
