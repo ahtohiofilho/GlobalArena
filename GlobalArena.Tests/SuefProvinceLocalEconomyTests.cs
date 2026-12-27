@@ -1,0 +1,123 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefProvinceLocalEconomyTests
+{
+    private static readonly GoldbergParameters Physical=new(48,0);
+    private static readonly CivilizationId A=new(1UL),B=new(2UL);
+    private static readonly CommodityId Food=new(3);
+    private static PhysicalTacticalTileId Tile(ulong id)=>new(Physical,new StrategicCellId(id));
+    private static StrategicCellId Province(PhysicalTacticalTileId tile)
+        =>new(tile.FineStrategicCellId.Value<=3UL?1UL:2UL);
+    private static SuefProvinceGroundAdmission Scope(CivilizationId owner,ulong[] land,params (ulong,ulong)[] links)
+        =>new(owner,land.Select(Tile).ToArray(),links.Select(e=>new SuefProvinceGroundConnection(Tile(e.Item1),Tile(e.Item2))).ToArray());
+
+    private static FoundationPhysicalCommodityMarketInputs Market()
+    {
+        var demand=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,Food,1,30UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),A,Food,1,20UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(2),B,Food,1,10UL)};
+        var physical=new[]{new FoundationPhysicalCommodityMarketDemand(Tile(2),Food,2,40UL),
+            new FoundationPhysicalCommodityMarketDemand(Tile(3),Food,1,20UL)};
+        return new(demand,physical,new[]{
+            new FoundationPhysicalSupplyLot(Tile(1),A,PhysicalWorkerOccupation.Agriculture,Food,1,75UL)},
+            new[]{Food},3,60UL,75UL);
+    }
+
+    [Fact]
+    public void DisconnectedDomainsCannotMergeThroughAnotherProvinceOrAnotherOwner()
+    {
+        // A has 1--2 internally, and 2--4--3 through a neighboring region.
+        // B knows the direct 2--3 link. B's admission does not grant it to A.
+        var a=Scope(A,new ulong[]{1,2,3,4},(1,2),(2,4),(4,3));
+        var b=Scope(B,new ulong[]{2,3},(2,3));
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,new[]{a,b});
+        var first=local.DomainOf(A,Tile(1));
+        Assert.Equal(first,local.DomainOf(A,Tile(2)));
+        Assert.NotEqual(first,local.DomainOf(A,Tile(3)));
+        Assert.Equal(local.DomainOf(B,Tile(2)),local.DomainOf(B,Tile(3)));
+        var domain=local.Domains.Single(d=>d.Key==first);
+        Assert.Equal(2,domain.GroundNodes);Assert.Equal(1,domain.InternalLinks);Assert.Equal(1,domain.BorderContacts);
+        Assert.Equal(new SuefProvinceLocalQuantity(Food,75UL,30UL),Assert.Single(domain.Quantities));
+        var disconnected=local.Domains.Single(d=>d.Key==local.DomainOf(A,Tile(3)));
+        Assert.Equal(new SuefProvinceLocalQuantity(Food,0UL,20UL),Assert.Single(disconnected.Quantities));
+        var transit=local.Domains.Single(d=>d.Key==local.DomainOf(A,Tile(4)));
+        Assert.Empty(transit.Quantities);Assert.Equal(2,transit.BorderContacts);
+        Assert.Equal(2,local.Gross.Rows.Count);
+        Assert.Equal(75UL,local.Gross.Rows.Single(r=>r.Key.Owner==A).ProducedMicro);
+        Assert.Equal(50UL,local.Gross.Rows.Single(r=>r.Key.Owner==A).DemandMicro);
+    }
+
+    [Fact]
+    public void DomainIdentityAndTotalsAreIndependentOfAdmissionEnumeration()
+    {
+        var a=Scope(A,new ulong[]{1,2,3,4},(1,2),(2,4),(4,3));
+        var b=Scope(B,new ulong[]{2,3},(2,3));
+        var first=SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,new[]{a,b});
+        var reverse=a with {Land=a.Land.Reverse().ToArray(),
+            Links=a.Links.Reverse().Select(l=>new SuefProvinceGroundConnection(l.B,l.A)).ToArray()};
+        var second=SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,new[]{b,reverse});
+        Assert.Equal(first.Gross.Rows.ToArray(),second.Gross.Rows.ToArray());
+        Assert.Equal(first.Domains.Select(d=>(d.Key,d.GroundNodes,d.InternalLinks,d.BorderContacts)).ToArray(),
+            second.Domains.Select(d=>(d.Key,d.GroundNodes,d.InternalLinks,d.BorderContacts)).ToArray());
+        Assert.Equal(first.Domains.SelectMany(d=>d.Quantities).ToArray(),second.Domains.SelectMany(d=>d.Quantities).ToArray());
+        foreach(var tile in a.Land)Assert.Equal(first.DomainOf(A,tile),second.DomainOf(A,tile));
+    }
+
+    [Fact]
+    public void MissingEconomicAdmissionAndInvalidLinksAreRejected()
+    {
+        var b=Scope(B,new ulong[]{2,3},(2,3));
+        Assert.Throws<InvalidOperationException>(()=>SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,
+            new[]{Scope(A,new ulong[]{1,2},(1,2)),b}));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,
+            new[]{Scope(A,new ulong[]{1,2,3},(1,4)),b}));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceLocalEconomy.Prepare(1UL,Market(),Province,
+            new[]{Scope(A,new ulong[]{1,2,3},(1,2),(2,1)),b}));
+    }
+
+    [Fact]
+    public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,config.Rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,config.Rules.Nutrition);
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true);
+        var before=new CanonicalWorldStateHasher().Compute(source.Current);
+        var partition=SuefProvincePresenceHistory.Begin(world,source.Current)!;
+        Assert.NotNull(partition);
+        // No SuefRecomposedFirstPublication.Publish, economic cycle,
+        // market allocation or accepted sale is needed to prepare this.
+        var calendar=SuefPhysicalCalendar.EvaluateRecomposed(source,Array.Empty<SuefFounderStep>(),
+            config.Rules.Time,config.Rules.Settlement.Demand,provider);
+        var logistics=calendar.CaptureRecomposedSettlementLogistics(provider.Logistics);
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,calendar.Market,partition.ProvinceOf,
+            logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
+        Assert.NotEmpty(local.Gross.Rows);Assert.NotEmpty(local.Domains);
+        Assert.Equal(calendar.Market.TotalActiveCapacityMicroPerTurn,local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)));
+        Assert.Equal(calendar.Market.TotalCommodityDemandMicro,local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)));
+        foreach(var (owner,land) in logistics.Land)
+        {
+            Assert.Equal(land.KnownLand.Count,local.Domains.Where(d=>d.Key.Owner==owner).Sum(d=>d.GroundNodes));
+            foreach(var tile in land.KnownLand)Assert.Equal(partition.ProvinceOf(tile),local.DomainOf(owner,tile).Province);
+            foreach(var edge in SuefProvinceGroundAdmission.From(land).Links)
+            {
+                var a=local.DomainOf(owner,edge.A);var b=local.DomainOf(owner,edge.B);
+                if(a.Province==b.Province)Assert.Equal(a,b);
+            }
+        }
+        Assert.Equal(0UL,source.Current.Revision);
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
+        Console.WriteLine($"GA_PROVINCE_ECON07B1_PASS provinces={local.Gross.Rows.Select(r=>r.Key.Province).Distinct().Count()} domains={local.Domains.Count} active={local.Domains.Count(d=>d.Quantities.Count>0)} contacts={local.Domains.Sum(d=>d.BorderContacts)} conserved=true pre_settlement=true unchanged=true");
+    }
+}
