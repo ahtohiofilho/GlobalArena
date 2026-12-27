@@ -20,7 +20,7 @@ public partial class SuefLab
     // and actual water stages matter, not just average tile elevations.
     private sealed record ReliefHeightEnvelope(double MaximumAbsoluteRaw);
     private static readonly ConditionalWeakTable<SuefPlayerMap,ReliefHeightEnvelope> ReliefHeightEnvelopes=new();
-    private static float ReliefHeightPixels(SuefPlayerMap source,float scale,bool strategic)
+    private static float ReliefHeightPixels(SuefPlayerMap source,float scale,bool strategic,long focusRaw=0L)
     {
         if(!strategic||!source.CalibratedRelief)return 0f;
         var envelope=ReliefHeightEnvelopes.GetValue(source,static map=>
@@ -39,7 +39,7 @@ public partial class SuefLab
                 foreach(var face in lakes.Faces.Values)Include(face.RelativeLevelSumRaw/2d);
             return new ReliefHeightEnvelope(maximum);
         });
-        return (float)(envelope.MaximumAbsoluteRaw/SuefGeometricTerrain.HeightRawPerUnit/SuefGeometricTerrain.PlanetRadius*scale);
+        return (float)((envelope.MaximumAbsoluteRaw+Math.Abs((double)focusRaw))/SuefGeometricTerrain.HeightRawPerUnit/SuefGeometricTerrain.PlanetRadius*scale);
     }
 
     private static Vector2 ReliefWindowSpan(Vector2 size,float tilePixels,bool strategic,float heightPixels=0f)
