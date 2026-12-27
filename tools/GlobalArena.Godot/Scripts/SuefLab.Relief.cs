@@ -499,13 +499,15 @@ public partial class SuefLab
                 if(!previous||!previousCoarse)ResetReplayWindow();
             }
         }
+        private long _scopedIndexBytes;
         internal void VerifyScopedBankIndex()
         {
             var index=_scopedRelief??throw new InvalidOperationException("Missing scoped bank index.");
             var source=_source??throw new InvalidOperationException("Missing disclosed source.");
             // Compare with the former grouping algorithm outside timing.
             long bytes=GC.GetAllocatedBytesForCurrentThread();
-            var banks=source.Tiles.SelectMany(t=>t.ReliefBanks.Select(b=>(Cell:t.State.Tile.FineStrategicCellId,Bank:b)))
+            var tiles=source.Tiles.ToDictionary(t=>t.State.Tile.FineStrategicCellId);
+            var banks=tiles.SelectMany(t=>t.Value.ReliefBanks.Select(b=>(Cell:t.Key,Bank:b)))
                 .ToDictionary(x=>(x.Cell,x.Bank.Edge.FineStrategicEdgeId),x=>x.Bank);
             var groups=banks.GroupBy(p=>p.Key.Item2).ToArray();
             var edges=groups.ToDictionary(g=>g.Key,g=>g.Select(x=>x.Value).ToArray());
@@ -536,7 +538,7 @@ public partial class SuefLab
             foreach(var wall in walls)
                 if(!wall.Value.Triangles.SequenceEqual(index.Walls[wall.Key].Triangles))
                     throw new InvalidOperationException("Scoped bank index changed wall triangles.");
-            GD.Print($"GA_PERF04F_SCOPE banks={banks.Count} edges={edges.Count} walls={walls.Count} reference_bytes={referenceBytes} parity=true");
+            GD.Print($"GA_PERF04F_SCOPE banks={banks.Count} edges={edges.Count} walls={walls.Count} reference_bytes={referenceBytes} compact_bytes={_scopedIndexBytes} parity=true");
         }
 
         internal void VerifyIndexedRebuild(Func<LocalView> build,Func<LocalView>? referenceBuild=null)
@@ -1180,7 +1182,9 @@ public partial class SuefLab
             if(scoped&&!ReferenceEquals(_scopedReliefSource,source))
             {
                 using var scopePerf=perf.Measure(PerfPhase.ReliefScope);
+                long scopeBytes=GC.GetAllocatedBytesForCurrentThread();
                 _scopedRelief=new(source);
+                _scopedIndexBytes=GC.GetAllocatedBytesForCurrentThread()-scopeBytes;
                 _scopedReliefSource=source;
             }
             var scopedRelief=scoped?_scopedRelief:null;
