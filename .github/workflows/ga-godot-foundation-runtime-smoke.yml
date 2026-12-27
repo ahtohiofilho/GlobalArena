@@ -1005,6 +1005,7 @@ jobs:
             grep -Eq 'GA_PERF04C_OCEAN reference_faces=[1-9][0-9]* faces=[1-9][0-9]* rays=81 parity=true tiles=[1-9][0-9]* omitted_bed_faces=[1-9][0-9]*' "$log"
             grep -Eq 'GA_PERF04D_SURFACE reference_faces=[1-9][0-9]* faces=[1-9][0-9]* omitted=[1-9][0-9]* rays=81 parity=true' "$log"
             grep -Eq 'GA_PERF04F_SCOPE banks=[1-9][0-9]* edges=[1-9][0-9]* walls=[0-9]+ reference_bytes=[1-9][0-9]* compact_bytes=[1-9][0-9]* parity=true' "$log"
+            grep -Eq 'GA_PERF04G_LAND faces=[1-9][0-9]* land_faces=[1-9][0-9]* changed=[1-9][0-9]* rays=25 parity=true' "$log"
             test "$(grep -c 'GA_PERF04E_TREES .*parity=true' "$log")" -eq 5
             grep -Eq 'GA_PERF04E_TREES zoom=0\.40 full_instances=[1-9][0-9]* submitted=[1-9][0-9]* represented=[1-9][0-9]* wide=true parity=true' "$log"
             grep -Eq 'GA_PERF04E_TREES zoom=1\.80 .*wide=false parity=true' "$log"
@@ -1036,6 +1037,7 @@ jobs:
           grep -Eq 'GA_PERF04C_OCEAN reference_faces=[1-9][0-9]* faces=[1-9][0-9]* rays=81 parity=true tiles=[1-9][0-9]* omitted_bed_faces=[1-9][0-9]*' "$log"
           grep -Eq 'GA_PERF04D_SURFACE reference_faces=[1-9][0-9]* faces=[1-9][0-9]* omitted=[1-9][0-9]* rays=81 parity=true' "$log"
           grep -Eq 'GA_PERF04F_SCOPE banks=[1-9][0-9]* edges=[1-9][0-9]* walls=[0-9]+ reference_bytes=[1-9][0-9]* compact_bytes=[1-9][0-9]* parity=true' "$log"
+          grep -Eq 'GA_PERF04G_LAND faces=[1-9][0-9]* land_faces=[1-9][0-9]* changed=[1-9][0-9]* rays=25 parity=true' "$log"
           test "$(grep -c 'GA_PERF04E_TREES .*parity=true' "$log")" -eq 5
           grep -Eq 'GA_PERF04E_TREES zoom=0\.40 full_instances=[1-9][0-9]* submitted=[1-9][0-9]* represented=[1-9][0-9]* wide=true parity=true' "$log"
           grep -Eq 'GA_PERF04E_TREES zoom=1\.80 .*wide=false parity=true' "$log"
