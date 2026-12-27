@@ -901,6 +901,10 @@ public partial class SuefLab
                     if(Water(row.State.Terrain))wetLevel=Math.Min(wetLevel??double.PositiveInfinity,row.RelativeWaterLevelRaw??0.0);
                 float height=wetLevel is double level?(float)(level/1_000_000.0):physicalHeights is not null&&physicalHeights.TryGetValue(id,out float rawHeight)?rawHeight:rows.Average(t=>Height(t.State.Terrain));
                 positions[id]=Position(flat.Vertices[id],height);
+                // Only legacy non-bank fans consume averaged corner colors.
+                // The canonical bank path uses tile and sector material weights.
+                // Preserve its positions, but do not allocate unused tint groups.
+                if(geometric)continue;
                 // Preserve shoreline, ice boundary and remembered/visible distinction.
                 // Open and frozen water never share a tint average.
                 foreach(var group in rows.GroupBy(t=>(Water(t.State.Terrain),Visible(t.State),t.State.Terrain==SuefTerrainKind.FrozenWater)))
