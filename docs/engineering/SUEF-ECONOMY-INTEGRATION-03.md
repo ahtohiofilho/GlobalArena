@@ -13,3 +13,7 @@ Base ENERGY-17 #1905 exact head f926dcc5fa88d3b0f5b8f40d1f4b105ac3515967: five s
 ## Exit gate
 
 If focused CI passes, the logical economic mechanisms have a common tested kernel profile. Calibration and practical visual/playable homologation are deferred as directed. Pending CI failures must be corrected before declaring the gate green. Then finish worldgen (higher physical relief and stronger slopes/faults without new phenomena), before UI benchmarking, redesign and procedural infrastructure. No worldgen, UI or military activation in this increment. No merge.
+
+## CI correction — concrete food supply
+
+Initial focused run: 39/40. Combined G96 worker entered mining with full effort and zero realized coal output despite a positive natural quote. The fixture assigned the only local worker to repeated construction and then mining; it did not ensure actual nutrition during those turns. Retain canonical lagged nutrition, market, and production laws. Add two real agricultural workers on adjacent productive land in the trusted combined QA genesis only; they continue producing throughout construction and mining. Require positive observed opening efficiency, positive native coal and agricultural output, actual fuel receipts and next-cycle generation. No food, cash, coal, or efficiency injection; no relaxation of acceptance. Other fixtures unchanged. CI rerun required; exact cause of zero output to be confirmed by new diagnostics.

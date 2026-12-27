@@ -46,6 +46,23 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         // Deliberate trusted test opening on actual ocean-facing land;
         // not a new founder policy or a grant of money, knowledge or capital.
         var coal=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Coal);
+        // A full-profile fixture needs a food-producing hinterland. The
+        // sole builder cannot feed himself while spending whole turns on work.
+        // Select only actual adjacent land and natural productive quotes.
+        (PhysicalTacticalTileId Tile,CommodityId Item,ulong Output)[] FoodNeighbors(PhysicalTacticalTileId site)
+            =>world.Topology.Cells[checked((int)site.FineStrategicCellId.Value-1)].IncidentEdgeIds
+                .Where(id=>provider.Logistics.HasFinanceableEdge(new(world.Topology.Parameters,id)))
+                .Select(id=>world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Single(n=>n!=site.FineStrategicCellId))
+                .Where(n=>world.SurfaceAt(n)==FoundationFineSurfaceKind.Land&&!occupied.Contains(n))
+                .Select(n=>{
+                    var tile=new PhysicalTacticalTileId(world.Topology.Parameters,n);
+                    var best=provider.Primary.Crops.Values.Select(item=>(Item:item,
+                        Output:provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput))
+                        .OrderByDescending(q=>q.Output).ThenBy(q=>q.Item.Value).First();
+                    return (Tile:tile,best.Item,best.Output);
+                }).Where(q=>q.Output>0UL).OrderByDescending(q=>q.Output)
+                .ThenBy(q=>q.Tile.FineStrategicCellId.Value).ToArray();
+
         var coast=world.Topology.Cells.Where(c=>world.SurfaceAt(c.Id)==FoundationFineSurfaceKind.Land&&!occupied.Contains(c.Id))
             .Where(c=>c.IncidentEdgeIds.Any(id=>provider.Logistics.HasFinanceableEdge(new(world.Topology.Parameters,id))&&
                 world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds.Any(n=>
@@ -60,13 +77,31 @@ public sealed class SuefRecomposedIndustrialConstructionTests
                     Output:provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput))
                     .OrderByDescending(q=>q.Output).ThenBy(q=>q.Item.Value).First();
                 return (Tile:tile,best.Item,best.Output);
-            }).OrderByDescending(c=>c.Output).ThenBy(c=>c.Tile.FineStrategicCellId.Value).First();
+            }).Where(c=>!combined||FoodNeighbors(c.Tile).Length>0)
+            .OrderByDescending(c=>c.Output).ThenBy(c=>c.Tile.FineStrategicCellId.Value).First();
         Assert.True(coast.Output>0UL);
         var province=donor.Boards.First(b=>b.Value.Contains(coast.Tile.FineStrategicCellId)).Key;
         var worker=new PhysicalWorkerRuntimeRecord(original.Id,original.Owner,province,coast.Item,coast.Output,
             PhysicalWorkerActivity.Producing,1_000_000U,coast.Tile,PhysicalWorkerOccupation.Agriculture,coast.Tile);
+        var census=founders.Workers.Select(w=>w.Owner==config.Human?worker:w).ToList();
+        if(combined)
+        {
+            var food=FoodNeighbors(coast.Tile);
+            Assert.NotEmpty(food);
+            ulong lastId=census.Max(w=>w.Id.Value);
+            // Two physical producers, on separate adjacent plots when
+            // available. No food grants, invented receipts or neutral H.
+            for(int i=0;i<2;i++)
+            {
+                var plot=food[Math.Min(i,food.Length-1)];
+                var region=donor.Boards.First(b=>b.Value.Contains(plot.Tile.FineStrategicCellId)).Key;
+                census.Add(new PhysicalWorkerRuntimeRecord(new PhysicalWorkerId(checked(++lastId)),config.Human,
+                    region,plot.Item,plot.Output,PhysicalWorkerActivity.Producing,1_000_000U,plot.Tile,
+                    PhysicalWorkerOccupation.Agriculture,plot.Tile));
+            }
+        }
         var genesis=WorldState.SuefGenesisExploration.CreateRecomposed(world,config.Roster,
-            new PhysicalWorkerRuntimeState(founders.Workers.Select(w=>w.Owner==config.Human?worker:w),true,true),rules.Nutrition);
+            new PhysicalWorkerRuntimeState(census,true,true),rules.Nutrition);
         var none=Array.Empty<SuefFounderStep>();
         var cycle=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=modern};
         var first=SuefRecomposedFirstPublication.Publish(genesis,none,rules.Time,provider,rules.Settlement,cycle);
@@ -235,9 +270,15 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         Assert.Equal(2,current.Close.Physical.ElectricalFuelDemand.Count);
         Assert.Empty(current.Close.Electrical!.Close.Balance.Lines);
         before=current;
+        var h=before.State.HumanEfficiency!.ReadProductionEfficiency(
+            before.State.Workers.Workers.Single(w=>w.Id==worker.Id),before.State.Revision);
+        var naturalCoal=provider.Primary.Quote(node,PhysicalWorkerOccupation.Mining,coal).WholeTurnOutput;
+        Console.WriteLine($"GA_ECONOMY03_MINER_OPENING cycle={before.State.Revision} efficiency={h} natural_coal={naturalCoal} workers={before.State.Workers.Workers.Count}");
+        Assert.True(h>0,"The actual preceding food market must sustain the future miner.");
         current=before.Advance(none,occupationOrders:new[]{new SuefLocalOccupationOrder(owner,worker.Id,node,PhysicalWorkerOccupation.Mining,coal)});
         CheckClose(before,current);
         Assert.Contains(current.Close.Physical.Calendar.Production,p=>p.Owner==owner&&p.Commodity==coal&&p.ProducedMicro>0UL);
+        Assert.Contains(current.Close.Physical.Calendar.Production,p=>p.Owner==owner&&p.SliceOccupation==PhysicalWorkerOccupation.Agriculture&&p.ProducedMicro>0UL);
         var receipt=Assert.Single(current.Maintenance!.Buckets.SelectMany(b=>b.Shares),s=>s.Asset.FuelGeneratorId==2UL);
         Assert.True(receipt.MaintainedNumerator>0);
         before=current;
