@@ -458,7 +458,7 @@ public partial class SuefLab
                 _playerRelief!.VerifyIndexedRebuild(ReliefPresentation);
                 if(System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is { } profile)
                 {
-                    var focus=_navigation.Center(NorthAxis);float originalZoom=_tacticalZoom;
+                    var coverageFocus=_navigation.Center(NorthAxis);float originalZoom=_tacticalZoom;
                     // Deliberately inspect the highest actual disclosed tile,
                     // rather than assuming a founder sits in extreme relief.
                     var peak=DisplayMap.Tiles.Where(t=>t.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)).MaxBy(t=>t.RelativeElevationRaw.GetValueOrDefault())!;
@@ -470,7 +470,7 @@ public partial class SuefLab
                         _playerRelief.VerifyFullReviewCoverage();
                         GD.Print(FormattableString.Invariant($"GA_WORLDGEN21E_COVERAGE profile={profile} peak={peak.State.Tile.FineStrategicCellId.Value} zoom={zoom:F2} tiles={frame.Tiles.Count} faces={_playerRelief.SubmittedFaces} trees={_playerRelief.SubmittedTreeInstances} rays=25"));
                     }
-                    _navigation.SetCenter(focus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
+                    _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
                 ToggleRecomposedReview();
