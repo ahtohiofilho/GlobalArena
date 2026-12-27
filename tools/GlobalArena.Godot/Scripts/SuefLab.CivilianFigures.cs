@@ -15,6 +15,7 @@ public partial class SuefLab
         private const int CivilianCellWidth=48,CivilianCellHeight=64;
         private Texture2D? _civilianAtlas;
         private readonly List<Sprite3D> _civilianFigures=new();
+        private readonly List<PhysicalWorkerId> _civilianFigureWorkers=new();
         private readonly HashSet<PhysicalTacticalTileId> _civilianFigureTiles=new();
         private IReadOnlyList<ResidentTile>? _civilianFigureResidents;
         private SuefPlayerMap? _civilianFigureSource;
@@ -37,7 +38,7 @@ public partial class SuefLab
                 ReferenceEquals(_civilianFigureResidents,_residentTiles)&&_civilianFigureTurn==snapshot.Turn)return;
             _civilianFigureSource=_source;_civilianFigureResidents=_residentTiles;_civilianFigureTurn=snapshot.Turn;
             CivilianFigureUpdates++;
-            _civilianFigureTiles.Clear();
+            _civilianFigureTiles.Clear();_civilianFigureWorkers.Clear();
             int used=0;
             if(_source is not null&&!_source.GeographyReview&&_source.FaultReview is null&&_residentTiles is not null)
             {
@@ -67,7 +68,7 @@ public partial class SuefLab
                     // the foot stays at the tile as the camera rotates.
                     sprite.Position=resident.Center+Vector3.Up*(CivilianFigureHeight*.5f+.012f);
                     sprite.Visible=true;
-                    _civilianFigureTiles.Add(tile);
+                    _civilianFigureTiles.Add(tile);_civilianFigureWorkers.Add(worker.Worker);
                 }
             }
             for(int i=used;i<_civilianFigures.Count;i++)_civilianFigures[i].Visible=false;
@@ -76,7 +77,45 @@ public partial class SuefLab
         private void ClearCivilianFigures()
         {
             foreach(var sprite in _civilianFigures)sprite.Visible=false;
-            _civilianFigureTiles.Clear();_civilianFigureSource=null;_civilianFigureResidents=null;
+            _civilianFigureTiles.Clear();_civilianFigureWorkers.Clear();_civilianFigureSource=null;_civilianFigureResidents=null;
+        }
+
+        // Click the actual camera-facing rectangle, not the terrain
+        // behind its head. Only invoked on a completed left click.
+        // Transparent margins are intentionally a small forgiving hit area.
+        internal PhysicalWorkerId? PickCivilianFigure(Vector2 point)
+        {
+            if(_civilianFigureWorkers.Count==0||_frame is null||point.X<0||point.Y<0||
+                point.X>=_size.X||point.Y>=_size.Y)return null;
+            var pixel=ToViewport(point);
+            var origin=_camera.ProjectRayOrigin(pixel);
+            var direction=_camera.ProjectRayNormal(pixel);
+            var right=_camera.GlobalTransform.Basis.X;
+            right.Y=0f;right=right.Normalized();
+            var normal=right.Cross(Vector3.Up);
+            float denominator=direction.Dot(normal);
+            if(Mathf.Abs(denominator)<1e-6f)return null;
+            float best=float.PositiveInfinity;PhysicalWorkerId? worker=null;
+            for(int i=0;i<_civilianFigureWorkers.Count;i++)
+            {
+                var figure=_civilianFigures[i];
+                float distance=(figure.Position-origin).Dot(normal)/denominator;
+                if(distance<=0f||distance>=best)continue;
+                var offset=origin+direction*distance-figure.Position;
+                if(Mathf.Abs(offset.Dot(right))>CivilianFigureHeight*CivilianCellWidth/(2f*CivilianCellHeight)||
+                    Mathf.Abs(offset.Y)>CivilianFigureHeight*.5f)continue;
+                best=distance;worker=_civilianFigureWorkers[i];
+            }
+            if(worker is null)return null;
+            PickCore(point,true,out _,out float terrainDistance);
+            return best<=terrainDistance+.002f?worker:null;
+        }
+
+        internal Vector2 CivilianFigurePoint(PhysicalWorkerId worker)
+        {
+            int index=_civilianFigureWorkers.IndexOf(worker);
+            if(index<0)throw new InvalidOperationException("Worker has no resident billboard.");
+            return ToCanvas(_camera.UnprojectPosition(_civilianFigures[index].Position));
         }
 
         internal void VerifyCivilianFigures(SuefPlayerSnapshot snapshot)
@@ -86,7 +125,7 @@ public partial class SuefLab
                 Array.Empty<PhysicalTacticalTileId>():_residentTiles.Select(t=>t.Tile.State.Tile)
                     .Intersect(snapshot.Workers.Select(w=>w.Tile)).ToArray();
             if(!_civilianFigureTiles.SetEquals(expected)||
-                _civilianFigures.Count(s=>s.Visible)!=expected.Length)
+                _civilianFigures.Count(s=>s.Visible)!=expected.Length||_civilianFigureWorkers.Count!=expected.Length)
                 throw new InvalidOperationException("Civilian figures lost resident ownership/scope.");
             if(expected.Length>0&&(_civilianAtlas is null||_civilianAtlas.GetWidth()!=192||_civilianAtlas.GetHeight()!=64))
                 throw new InvalidOperationException("Civilian atlas import failed.");
