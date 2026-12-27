@@ -983,6 +983,7 @@ jobs:
             grep -Eq "GA_PERF03A_ZOOM profile=$profile builds=0 reuses=4 rays=100" "$log"
             test "$(grep -c 'GA_PERF03B_PICK rays=25 parity=true' "$log")" -eq 7
             grep -q "GA_PERF03C_PAN profile=$profile builds=0 reuses=7 rays=200 reanchor=true" "$log"
+            grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
           export GA_SUEF_RELIEF_PROFILE=A GA_SUEF_MILITARY_SEED=555555555 GA_SUEF_MANUAL_CIVS=24
@@ -996,6 +997,7 @@ jobs:
           grep -q 'GA_PERF03A_ZOOM profile=A builds=0 reuses=4 rays=100' "$log"
           test "$(grep -c 'GA_PERF03B_PICK rays=25 parity=true' "$log")" -eq 7
           grep -q 'GA_PERF03C_PAN profile=A builds=0 reuses=7 rays=200 reanchor=true' "$log"
+          grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play recomposed electrical construction and operation on real Godot scene
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-recomposed-energy'
