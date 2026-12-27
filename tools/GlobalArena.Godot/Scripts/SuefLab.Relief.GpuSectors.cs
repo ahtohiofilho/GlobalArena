@@ -21,10 +21,11 @@ public partial class SuefLab
         private readonly ShaderMaterial _flatGpuMaterial;
         private bool[] _flatGpuMask=Array.Empty<bool>();
         private long _flatGpuWindow,_flatGpuHits,_flatGpuUploads,_flatGpuEvictions;
+        private long _flatGpuReusedVertices,_flatGpuUploadedVertices;
         private int _flatGpuRetained,_flatGpuActive;
         internal long FlatGpuHits=>_flatGpuHits;
         internal int FlatGpuActive=>_flatGpuActive;
-        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget}";
+        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} reused_vertices={_flatGpuReusedVertices} uploaded_vertices={_flatGpuUploadedVertices} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget}";
 
         private void RemoveFlatGpuSector((int,int,int) key)
         {
@@ -69,7 +70,8 @@ public partial class SuefLab
             // Qualify the actual manual G96 relief profiles first, not
             // gameplay or the legacy material/mesh diagnostic profiles.
             if(!source.GeographyReview||!source.CalibratedRelief||_scopedRelief is null||
-                System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is null)
+                System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is null||
+                System.Environment.GetEnvironmentVariable("GA_SUEF_FLAT_GPU_SECTORS")=="0")
             {
                 ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));return;
             }
@@ -109,7 +111,7 @@ public partial class SuefLab
             {
                 if(_flatGpuSectors.TryGetValue(pair.Key,out var cached)&&pair.Value.SequenceEqual(cached.Vertices))
                 {
-                    _flatGpuHits++;
+                    _flatGpuHits++;_flatGpuReusedVertices+=cached.Vertices.Length;
                 }
                 else
                 {
@@ -119,7 +121,7 @@ public partial class SuefLab
                     node.Mesh=BuildFlatGpuSector(payload);
                     _viewport.AddChild(node);
                     cached=new(node,payload);
-                    _flatGpuSectors.Add(pair.Key,cached);_flatGpuRetained+=payload.Length;_flatGpuUploads++;
+                    _flatGpuSectors.Add(pair.Key,cached);_flatGpuRetained+=payload.Length;_flatGpuUploads++;_flatGpuUploadedVertices+=payload.Length;
                 }
                 cached.LastUse=_flatGpuWindow;cached.Node.CustomAabb=aabb;cached.Node.Visible=true;
             }
@@ -156,7 +158,7 @@ public partial class SuefLab
                 }
                 active+=positions.Length;
             }
-            if(active!=_flatGpuActive||active+(_mesh.Mesh?.SurfaceGetArrayLen(0)??0)!=_faces.Count*3||
+            if(active!=_flatGpuActive||active+(_mesh.Mesh is ArrayMesh fallback?fallback.SurfaceGetArrayLen(0):0)!=_faces.Count*3||
                 _flatGpuRetained>FlatGpuVertexBudget)
                 throw new InvalidOperationException("Flat GPU sectors lost or duplicated terrain.");
         }
