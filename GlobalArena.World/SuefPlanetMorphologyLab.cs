@@ -42,8 +42,9 @@ public static class SuefPlanetMorphologyLab
         =>CreateSampler(seed,model,null);
 
     // Fine-band attenuation is opt-in and preserves the original accumulation order.
-    internal static Func<SphericalPoint3,double> CreateSampler(ulong seed,Model model,Func<SphericalPoint3,double>? fineRetention,Func<SphericalPoint3,double>? detailGain=null)
+    internal static Func<SphericalPoint3,double> CreateSampler(ulong seed,Model model,Func<SphericalPoint3,double>? fineRetention,Func<SphericalPoint3,double>? detailGain=null,bool compactMicroRelief=false)
     {
+        if(compactMicroRelief&&model!=Model.GeologicalHistory)throw new ArgumentException("Compact micro relief requires GeologicalHistory.");
         if(!Enum.IsDefined(model))throw new ArgumentOutOfRangeException(nameof(model));
         if(model is Model.CurrentParent or Model.DiverseSummits or Model.GeologicalHistory)
         {
@@ -51,7 +52,7 @@ public static class SuefPlanetMorphologyLab
                 geologicalHistory:model==Model.GeologicalHistory);
             var detail=TacticalIndependentScaleGenerator.CreateRawSampler(1.5,2,3,seed,true,
                 includeMacro:false,diffuseDepressions:true,microCountMultiplier:2,fineRetention:fineRetention,detailGain:detailGain,diverseSummits:model==Model.DiverseSummits,
-                geologicalHistory:model==Model.GeologicalHistory);
+                geologicalHistory:model==Model.GeologicalHistory,compactMicroRelief:compactMicroRelief);
             return p=>radial(p)+detail(p)+0.08;
         }
         var foci=new List<Focus>();
