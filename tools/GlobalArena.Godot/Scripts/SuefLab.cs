@@ -2530,6 +2530,16 @@ public partial class SuefLab : Control
                 }
                 if(select)
                 {
+                    if(RecomposedCivilianPreview&&!_geographyReview&&ReliefActive)
+                    {
+                        ReliefPresentation();
+                        if(_playerRelief!.PickCivilianFigure(click.Position) is { } workerId&&
+                            _state.Workers.FirstOrDefault(w=>w.Worker==workerId) is { } ownFigure)
+                        {
+                            _selected=ownFigure.Worker;_selectedTile=ownFigure.Tile;_actorSelected=true;
+                            Refresh();RequestMapRedraw();_canvas.AcceptEvent();return;
+                        }
+                    }
                     var hit=Hit(click.Position);
                     if(!_atlas&&!_geographyReview&&MilitaryPreview&&click.ShiftPressed)
                     {
