@@ -220,6 +220,50 @@ public sealed class SuefProvinceLocalEconomyTests
     }
 
     [Fact]
+    public void LocalAccessUsesDirectionalWeightedCostsAndCoversIsolatedEconomicDomains()
+    {
+        var wood=new CommodityId(1);
+        var demand=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,Food,1,30UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),A,Food,1,20UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,wood,0,10UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(5),A,Food,1,5UL)};
+        var lots=new[]{
+            new FoundationPhysicalSupplyLot(Tile(1),A,PhysicalWorkerOccupation.Agriculture,Food,1,75UL),
+            new FoundationPhysicalSupplyLot(Tile(3),A,PhysicalWorkerOccupation.Agriculture,Food,1,25UL),
+            new FoundationPhysicalSupplyLot(Tile(3),A,PhysicalWorkerOccupation.Forestry,wood,1,10UL),
+            new FoundationPhysicalSupplyLot(Tile(6),A,PhysicalWorkerOccupation.Agriculture,Food,1,8UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demand,
+            demand.Select(d=>new FoundationPhysicalCommodityMarketDemand(d.Tile,d.Commodity,d.WorkerCount,d.DemandMicro)).ToArray(),
+            lots,new[]{Food,wood},3,65UL,118UL);
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t.FineStrategicCellId.Value<=3UL?1UL:
+            t.FineStrategicCellId.Value==4UL?2UL:3UL);
+        SuefProvinceGroundCostLink Link(ulong a,ulong b,ulong edge,ulong ab,ulong ba,ulong toll)
+            =>new(Tile(a),Tile(b),new(Physical,new StrategicEdgeId(edge)),ab,ba,toll,100UL);
+        var links=new[]{Link(1,2,1,3,7,1),Link(2,3,2,4,8,2),Link(1,4,3,10,12,0),Link(5,6,4,5,9,1)};
+        var land=Enumerable.Range(1,7).Select(i=>Tile((ulong)i)).ToArray();
+        var cost=new SuefProvinceGroundCostAdmission(A,land,links);
+        var scope=new SuefProvinceGroundAdmission(A,land,links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray());
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,new[]{scope});
+        var corridors=SuefProvinceGroundCorridors.Prepare(local,new[]{cost});
+        var active=local.DomainOf(A,Tile(2));var isolated=local.DomainOf(A,Tile(5));var empty=local.DomainOf(A,Tile(7));
+        Assert.Equal(Tile(2),corridors.AnchorOf(active));Assert.Equal(Tile(5),corridors.AnchorOf(isolated));
+        Assert.Equal(6,corridors.LocalSearches);
+        Assert.Equal(2,corridors.Quotes.Count);
+        Assert.DoesNotContain(corridors.Quotes,q=>q.Key.From==isolated||q.Key.To==isolated);
+        Assert.DoesNotContain(corridors.AccessQuotes,q=>q.Domain==empty);
+        Assert.Equal(new SuefProvinceGroundAccessQuote(active,Food,100,50,425,125,80,40),
+            corridors.AccessQuotes.Single(q=>q.Domain==active&&q.Commodity==Food));
+        Assert.Equal(new SuefProvinceGroundAccessQuote(active,wood,10,10,80,20,0,0),
+            corridors.AccessQuotes.Single(q=>q.Domain==active&&q.Commodity==wood));
+        Assert.Equal(new SuefProvinceGroundAccessQuote(isolated,Food,8,5,72,8,0,0),
+            corridors.AccessQuotes.Single(q=>q.Domain==isolated&&q.Commodity==Food));
+        Assert.Equal(3,corridors.AccessQuotes.Count);
+        var reversed=SuefProvinceGroundCorridors.Prepare(local,new[]{cost with {Land=land.Reverse().ToArray(),Links=links.Reverse().ToArray()}});
+        Assert.Equal(corridors.AccessQuotes.ToArray(),reversed.AccessQuotes.ToArray());
+    }
+
+    [Fact]
     public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -257,7 +301,7 @@ public sealed class SuefProvinceLocalEconomyTests
         var corridors=SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From));
         Assert.Equal(local.Gross.SourceCycle,corridors.SourceCycle);
         Assert.Equal(local.Domains.Sum(d=>d.BorderContacts)/2,corridors.PhysicalBorderLinks);
-        Assert.Equal(2*local.Domains.Count(d=>d.BorderContacts>0),corridors.LocalSearches);
+        Assert.Equal(2*local.Domains.Count(d=>d.BorderContacts>0||d.Quantities.Count>0),corridors.LocalSearches);
         Assert.True(corridors.Quotes.Count<=2*corridors.PhysicalBorderLinks);
         Assert.NotEmpty(corridors.Quotes);
         Assert.All(corridors.Quotes,q=>
@@ -267,6 +311,18 @@ public sealed class SuefProvinceLocalEconomyTests
             Assert.True(q.PhysicalHalfMicro>0&&q.BottleneckReferenceCargoMicro>0);
             Assert.NotEmpty(corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(q.Key,1UL)}));
         });
+        Assert.Equal(local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)),
+            corridors.AccessQuotes.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)));
+        Assert.Equal(local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)),
+            corridors.AccessQuotes.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)));
+        Assert.Equal(local.Domains.Sum(d=>d.Quantities.Count),corridors.AccessQuotes.Count);
+        Assert.All(corridors.AccessQuotes,q=>
+        {
+            Assert.True(q.SourcePhysicalWeighted>=0&&q.SourceTariffWeighted>=0&&q.SinkPhysicalWeighted>=0&&q.SinkTariffWeighted>=0);
+            if(q.ProducedMicro==0UL)Assert.True(q.SourcePhysicalWeighted.IsZero&&q.SourceTariffWeighted.IsZero);
+            if(q.DemandMicro==0UL)Assert.True(q.SinkPhysicalWeighted.IsZero&&q.SinkTariffWeighted.IsZero);
+        });
+        Console.WriteLine($"GA_PROVINCE_ECON07B5_PASS access_rows={corridors.AccessQuotes.Count} active_isolated={local.Domains.Count(d=>d.BorderContacts==0&&d.Quantities.Count>0)} local_searches={corridors.LocalSearches} conserved=true no_pairwise_search=true");
         Console.WriteLine($"GA_PROVINCE_ECON07B2_PASS border_links={corridors.PhysicalBorderLinks} coarse_arcs={corridors.Quotes.Count} local_searches={corridors.LocalSearches} shared_witness=true pre_settlement=true");
         var previous= SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
             SuefProvinceGroundAnchorPolicy.LowestBorderId);
@@ -321,7 +377,7 @@ public sealed class SuefProvinceLocalEconomyTests
                 .ThenBy(t=>t.FineStrategicCellId.Value).First(),nextCorridors.AnchorOf(d.Key));
         }
         Assert.True(historical>0);
-        Assert.Equal(2*nextLocal.Domains.Count(d=>d.BorderContacts>0),nextCorridors.LocalSearches);
+        Assert.Equal(2*nextLocal.Domains.Count(d=>d.BorderContacts>0||d.Quantities.Count>0),nextCorridors.LocalSearches);
         Assert.Equal(1UL,second.Current.Revision);
         Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(second.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07B4_PASS prior={history.SettledCycle} next={nextCorridors.SourceCycle} historical_domains={historical} local_searches={nextCorridors.LocalSearches} gross_reconciled=true pre_settlement=true unchanged=true");

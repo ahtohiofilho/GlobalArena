@@ -12,6 +12,14 @@ internal sealed record SuefProvinceGroundCorridorQuote(SuefProvinceGroundCorrido
     BigInteger PhysicalHalfMicro,BigInteger TariffHalfMicro,ulong BottleneckReferenceCargoMicro);
 internal sealed record SuefProvinceGroundCorridorUse(SuefProvinceGroundCorridorKey Key,ulong CargoMicro);
 
+// Gross-quantity weighted directional access quotes, per commodity.
+// Divide each numerator by its corresponding positive quantity to obtain
+// half-money-micro per whole cargo. Do not round, sum different goods,
+// or interpret gross demand weights as settled shipments.
+internal sealed record SuefProvinceGroundAccessQuote(SuefProvinceLocalDomainKey Domain,CommodityId Commodity,
+    ulong ProducedMicro,ulong DemandMicro,BigInteger SourcePhysicalWeighted,BigInteger SourceTariffWeighted,
+    BigInteger SinkPhysicalWeighted,BigInteger SinkTariffWeighted);
+
 // Physical-side inputs. The reference load is a congestion scale, NOT a
 // hard capacity. No new transport law or tariff is introduced.
 internal sealed record SuefProvinceGroundCostLink(PhysicalTacticalTileId A,PhysicalTacticalTileId B,
@@ -34,12 +42,16 @@ internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBor
 // One representative anchor per admitted local domain with border contact and one
 // witnessed corridor per directed neighboring domain pair. This is a
 // deliberately sparse candidate, not an exact all-interface overlay.
-// Producer/consumer-to-anchor costs are NOT yet represented.
+// Local access is represented by per-item gross-weighted directional
+// costs. They are planning signals, not guaranteed marginal tariffs.
 internal sealed class SuefProvinceGroundCorridors
 {
     private sealed record Arc(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
         PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference);
-    private sealed record Label(BigInteger Cost,Arc? Step);
+    private sealed record Label(BigInteger Physical,BigInteger Tariff,Arc? Step)
+    {
+        internal BigInteger Cost=>Physical+Tariff;
+    }
     private sealed record Trees(PhysicalTacticalTileId Anchor,
         Dictionary<PhysicalTacticalTileId,Label> Forward,Dictionary<PhysicalTacticalTileId,Label> Reverse);
     private readonly Dictionary<SuefProvinceGroundCorridorKey,Arc[]> _witnesses;
@@ -48,13 +60,15 @@ internal sealed class SuefProvinceGroundCorridors
     internal PhysicalTacticalTileId AnchorOf(SuefProvinceLocalDomainKey key)=>_anchors[key];
     internal ulong SourceCycle {get;}
     internal IReadOnlyList<SuefProvinceGroundCorridorQuote> Quotes {get;}
+    internal IReadOnlyList<SuefProvinceGroundAccessQuote> AccessQuotes {get;}
     internal int LocalSearches {get;}
     internal int PhysicalBorderLinks {get;}
     private SuefProvinceGroundCorridors(ulong cycle,SuefProvinceGroundCorridorQuote[] quotes,
         Dictionary<SuefProvinceGroundCorridorKey,Arc[]> witnesses,int searches,int borders,
-        Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors)
+        Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors,
+        SuefProvinceGroundAccessQuote[] access)
     {
-        SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);_witnesses=witnesses;
+        SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);AccessQuotes=Array.AsReadOnly(access);_witnesses=witnesses;
         LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
     }
 
@@ -74,6 +88,7 @@ internal sealed class SuefProvinceGroundCorridors
             !local.Domains.Select(d=>d.Key.Owner).ToHashSet().IsSubsetOf(scopes.Select(s=>s.Owner)))
             throw new ArgumentException("Require matching owner scopes.");
         var quotes=new List<SuefProvinceGroundCorridorQuote>();
+        var access=new List<SuefProvinceGroundAccessQuote>();
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
         var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         int searches=0,borders=0;
@@ -128,8 +143,13 @@ internal sealed class SuefProvinceGroundCorridors
             if(domains.Any(d=>internalCounts.GetValueOrDefault(d.Key)!=d.InternalLinks||
                 borderCounts.GetValueOrDefault(d.Key)!=d.BorderContacts))
                 throw new ArgumentException("Ground quotes do not match local topology counts.");
-            // Only domains with an admitted border participate here. The
-            // economic representative may lie anywhere inside its domain.
+            // Isolated active domains also need a local economic reference;
+            // start with the lowest actual economic site. Empty isolated
+            // domains require no trees. Never create an external corridor.
+            foreach(var domain in domains)
+                if(!anchors.ContainsKey(domain.Key)&&domain.Quantities.Count>0)
+                    anchors.Add(domain.Key,local.SitesOf(domain.Key)[0].Tile);
+            // The economic representative may lie anywhere inside its domain.
             // Historical gross receipts take precedence among currently
             // demanded locations; abandoned sites cannot become ghost hubs.
             // If no candidate has positive history use current reference
@@ -154,18 +174,19 @@ internal sealed class SuefProvinceGroundCorridors
             foreach(var (key,anchor) in anchors)selectedAnchors.Add(key,anchor);
             Dictionary<PhysicalTacticalTileId,Label> Search(PhysicalTacticalTileId anchor,bool reverse)
             {
-                var labels=new Dictionary<PhysicalTacticalTileId,Label>{{anchor,new(BigInteger.Zero,null)}};
+                var labels=new Dictionary<PhysicalTacticalTileId,Label>{{anchor,new(BigInteger.Zero,BigInteger.Zero,null)}};
                 var queue=new PriorityQueue<PhysicalTacticalTileId,(BigInteger Cost,ulong Tile)>();
                 queue.Enqueue(anchor,(BigInteger.Zero,anchor.FineStrategicCellId.Value));
                 while(queue.TryDequeue(out var tile,out var priority))
                 {
-                    if(labels[tile].Cost!=priority.Cost)continue;
+                    var label=labels[tile];
+                    if(label.Cost!=priority.Cost)continue;
                     foreach(var arc in reverse?incoming[tile]:outgoing[tile])
                     {
                         var next=reverse?arc.From:arc.To;
                         var cost=priority.Cost+arc.Rate+arc.Tariff;
                         if(labels.TryGetValue(next,out var old)&&old.Cost<=cost)continue;
-                        labels[next]=new(cost,arc);
+                        labels[next]=new(label.Physical+arc.Rate,label.Tariff+arc.Tariff,arc);
                         queue.Enqueue(next,(cost,next.FineStrategicCellId.Value));
                     }
                 }
@@ -179,6 +200,19 @@ internal sealed class SuefProvinceGroundCorridors
                 if(forward.Count!=count||reverse.Count!=count)
                     throw new InvalidOperationException("Local representative cannot reach its admitted domain.");
                 trees.Add(key,new(anchor,forward,reverse));searches+=2;
+                foreach(var group in local.SitesOf(key).GroupBy(site=>site.Commodity).OrderBy(g=>g.Key.Value))
+                {
+                    ulong produced=0UL,demand=0UL;
+                    BigInteger sourcePhysical=0,sourceTariff=0,sinkPhysical=0,sinkTariff=0;
+                    foreach(var site in group)
+                    {
+                        var source=reverse[site.Tile];var sink=forward[site.Tile];
+                        produced=checked(produced+site.ProducedMicro);demand=checked(demand+site.DemandMicro);
+                        sourcePhysical+=source.Physical*site.ProducedMicro;sourceTariff+=source.Tariff*site.ProducedMicro;
+                        sinkPhysical+=sink.Physical*site.DemandMicro;sinkTariff+=sink.Tariff*site.DemandMicro;
+                    }
+                    access.Add(new(key,group.Key,produced,demand,sourcePhysical,sourceTariff,sinkPhysical,sinkTariff));
+                }
             }
             // Candidate cost includes both local legs, not just the border.
             // Keep a real route, never average the cost of fictitious routes.
@@ -212,7 +246,13 @@ internal sealed class SuefProvinceGroundCorridors
         }
         var ordered=quotes.OrderBy(q=>q.Key.From.Owner.Value).ThenBy(q=>q.Key.From.Province.Value)
             .ThenBy(q=>q.Key.From.Ordinal).ThenBy(q=>q.Key.To.Province.Value).ThenBy(q=>q.Key.To.Ordinal).ToArray();
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors);
+        var accessOrdered=access.OrderBy(q=>q.Domain.Owner.Value).ThenBy(q=>q.Domain.Province.Value)
+            .ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
+        var expected=local.Domains.SelectMany(d=>d.Quantities.Select(q=>(d.Key,q.Commodity,q.ProducedMicro,q.DemandMicro)))
+            .OrderBy(q=>q.Key.Owner.Value).ThenBy(q=>q.Key.Province.Value).ThenBy(q=>q.Key.Ordinal).ThenBy(q=>q.Commodity.Value);
+        if(!expected.SequenceEqual(accessOrdered.Select(q=>(q.Domain,q.Commodity,q.ProducedMicro,q.DemandMicro))))
+            throw new InvalidOperationException("Local access quantities do not reconcile.");
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
