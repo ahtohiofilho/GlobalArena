@@ -281,19 +281,35 @@ public sealed class CivilizationTreasuryRuntimeState
             if(!next.TryGetValue(p.Key,out var updated) || updated.Owner!=p.Owner || updated.OriginalInvestor!=p.OriginalInvestor ||
                 updated.Node!=p.Node || updated.Edge!=p.Edge || updated.Family!=p.Family ||
                 updated.FundedMoneyMicro!=p.FundedMoneyMicro || updated.RequiredWorkMicro!=p.RequiredWorkMicro ||
-                updated.CompletedWorkMicro<p.CompletedWorkMicro)
+                updated.CompletedWorkMicro<p.CompletedWorkMicro||updated.LostMoneyMicro!=p.LostMoneyMicro||updated.LossResidual!=p.LossResidual)
                 throw new InvalidOperationException("Electrical project identity or progress changed illegally.");
         }
         var treasury=this;
         foreach(var p in rows.Where(p=>!prior.ContainsKey(p.Key)))
         {
-            if(p.OriginalInvestor.HasValue)throw new InvalidOperationException("New electrical capital cannot carry historical investor.");
+            if(p.OriginalInvestor.HasValue||p.LostMoneyMicro!=0UL||!p.LossResidual.IsZero)
+                throw new InvalidOperationException("New electrical capital cannot carry historical investor or loss.");
             treasury=treasury.DebitConstruction(p.Owner,p.FundedMoneyMicro);
         }
         if(rows.SequenceEqual(SuefElectricalProjects))return this;
         return new(treasury,treasury.Accounts.ToArray(),LastSettledEconomicCycleOrdinal,
             LastSettledCargoUnitCode!,LastSettledFreightQuotes.ToArray(),
             suefElectricalProjects:Array.AsReadOnly(rows));
+    }
+
+    internal static bool MatchesElectricalLoss(SuefElectricalCapitalProject prior,SuefElectricalCapitalProject next)
+        =>next.IsValid&&next.LostMoneyMicro>=prior.LostMoneyMicro&&(prior.Activated||prior==next)&&
+            prior==(next with {LostMoneyMicro=prior.LostMoneyMicro,LossResidual=prior.LossResidual});
+
+    internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefElectricalLoss(ulong ordinal,
+        IReadOnlyList<SuefElectricalCapitalProject> projects)
+    {
+        if(!HasClosedEconomicCycle||ordinal!=LastSettledEconomicCycleOrdinal||
+            projects.Count!=SuefElectricalProjects.Count||!SuefElectricalProjects.Zip(projects,MatchesElectricalLoss).All(ok=>ok))
+            throw new InvalidOperationException("Electrical loss must preserve commissioned identities and work.");
+        if(projects.SequenceEqual(SuefElectricalProjects))return this;
+        return new(this,Accounts.ToArray(),LastSettledEconomicCycleOrdinal,LastSettledCargoUnitCode!,
+            LastSettledFreightQuotes.ToArray(),suefElectricalProjects:Array.AsReadOnly(projects.ToArray()));
     }
 
     internal CivilizationTreasuryRuntimeState ApplyVerifiedSuefGeneratorTransfers(IReadOnlyDictionary<ulong,CivilizationId> transfers)

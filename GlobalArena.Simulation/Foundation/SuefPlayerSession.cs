@@ -29,7 +29,11 @@ internal sealed record SuefPlayerElectricalSite(SuefNaturalEnergySite Natural,IR
 internal sealed record SuefPlayerElectricalChoice(PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
     FoundationGeneratorFamily? Family,ulong? GeneratorId,bool NewFunding);
 internal sealed record SuefPlayerElectricalProject(ulong GeneratorId,PhysicalTacticalTileId? Node,PhysicalTacticalEdgeId? Edge,
-    uint Family,ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated);
+    uint Family,ulong FundedMoneyMicro,ulong RequiredWorkMicro,ulong CompletedWorkMicro,bool Activated)
+{
+    internal ulong LostMoneyMicro {get;init;}
+    internal ulong SurvivingMoneyMicro=>FundedMoneyMicro-LostMoneyMicro;
+}
 internal sealed record SuefPlayerIndustrialProject(ulong Id,PhysicalTacticalTileId Node,SuefIndustrialFamily Family,ulong SurvivingMoneyMicro,bool Activated)
 {
     internal bool Matches(SuefIndustrialFundingOrder order)=>Node==order.Node&&Family==order.Family;
@@ -386,7 +390,7 @@ internal sealed class SuefPlayerSession
         CivilizationTreasuryRuntimeState treasury,CivilizationId owner)
         =>Array.AsReadOnly(treasury.SuefElectricalProjects.Where(p=>p.Owner==owner)
             .Select(p=>new SuefPlayerElectricalProject(p.GeneratorId,p.Node,p.Edge,p.Family,p.FundedMoneyMicro,
-                p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated)).ToArray());
+                p.RequiredWorkMicro,p.CompletedWorkMicro,p.Activated){LostMoneyMicro=p.LostMoneyMicro}).ToArray());
 
     internal SuefPlayerSnapshot Snapshot()
     {

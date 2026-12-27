@@ -27,16 +27,19 @@ internal sealed class SuefElectricalFuelPolicy
         _references=rows.ToDictionary(r=>r.Family);
     }
 
-    internal SuefRealizedMaintenance.Asset[] Project(FoundationGeneratorFleet? opening)
+    internal SuefRealizedMaintenance.Asset[] Project(FoundationGeneratorFleet? opening,CivilizationTreasuryRuntimeState? treasury=null)
     {
         if(opening is null)return Array.Empty<SuefRealizedMaintenance.Asset>();
+        var capital=treasury?.SuefElectricalProjects.ToDictionary(p=>p.Key);
         return opening.Projects.Where(p=>p.IsActivated&&_references.ContainsKey(p.Family))
             .Select(p=>
             {
                 var r=_references[p.Family];
                 // Round required indivisible microgoods upward, never
                 // allow tiny positive-capacity plants to run fuel-free.
-                ulong need=checked((ulong)(((BigInteger)opening.RatedCapacity(p)*r.MicroGoodsPerWholeCapacity+999_999UL)/1_000_000UL));
+                ulong rated=opening.RatedCapacity(p);
+                if(capital is not null)rated=SuefElectricalMaintenancePolicy.ScaleCapacity(rated,capital[(p.Id,p.HydroEdge)]);
+                ulong need=checked((ulong)(((BigInteger)rated*r.MicroGoodsPerWholeCapacity+999_999UL)/1_000_000UL));
                 return new SuefRealizedMaintenance.Asset(p.Owner,p.Node,r.Item,null,null,null,null,need,FuelGeneratorId:p.Id);
             }).Where(a=>a.DemandMicro>0UL).OrderBy(a=>a.FuelGeneratorId).ToArray();
     }

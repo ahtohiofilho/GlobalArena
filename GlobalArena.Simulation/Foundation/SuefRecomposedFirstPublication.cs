@@ -156,8 +156,10 @@ internal sealed partial class SuefRecomposedFirstPublication
         var sustainability=maintenance is null?null:SuefRecomposedMaintenance.ReadFinance(close,maintenance,growthDebits);
         var industrialLoss=provider.IndustrialEffects?.Close(close.Physical.Beginning,ending,
             sustainability?.Materials??throw new InvalidOperationException("Missing industrial material receipts."));
+        var electricalLoss=provider.ElectricalMaintenance?.Close(close.Physical.Beginning.Treasury,ending.Treasury,
+            maintenance??throw new InvalidOperationException("Missing electrical maintenance receipts."));
         var digest=EvidenceDigest(close,time,settlement,policy,nutrition,specialization,funding,work,
-            provider,tracking,sustainability,roads,roadWork,reservations,occupations,energyFunding,energyWork,factories,factoryWork,industrialLoss);
+            provider,tracking,sustainability,roads,roadWork,reservations,occupations,energyFunding,energyWork,factories,factoryWork,industrialLoss,electricalLoss);
         var state=previous is null?ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,close.Credits,digest,tracking):
             ending.PublishVerifiedSuefNextClose(ordinal,policy.Cargo.CargoUnitCode,close.Credits,digest,tracking,
                 close.Physical.ElectricalInstallation is null?null:ending.Treasury.SuefElectricalProjects);
@@ -173,6 +175,7 @@ internal sealed partial class SuefRecomposedFirstPublication
             state=state.PublishVerifiedSuefMaintenance(sustainability.Finances.ToDictionary(r=>r.Owner,r=>r.BurdenScaled));
         }
         if(industrialLoss is not null)state=state.PublishVerifiedSuefIndustrialLoss(industrialLoss);
+        if(electricalLoss is not null)state=state.PublishVerifiedSuefElectricalLoss(electricalLoss);
         foreach(var row in close.Credits)
         {
             var debit=funding.Where(f=>f.Investor==row.Key).Aggregate(BigInteger.Zero,
@@ -236,7 +239,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         IReadOnlyList<SuefGrowthPurchaseReservation> growth,IReadOnlyList<SuefLocalOccupationOrder> occupations,
         IReadOnlyList<SuefElectricalFundingOrder> electricalFunding,IReadOnlyList<SuefElectricalWorkOrder> electricalWork,
         IReadOnlyList<SuefIndustrialFundingOrder> industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder> industrialWork,
-        IReadOnlyList<SuefIndustrialCapitalProject>? industrialLoss)
+        IReadOnlyList<SuefIndustrialCapitalProject>? industrialLoss,IReadOnlyList<SuefElectricalCapitalProject>? electricalLoss)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -256,6 +259,13 @@ internal sealed partial class SuefRecomposedFirstPublication
             {
                 w.Write("GA-SUEF-RECOMPOSED-ELECTRICAL-OPERATION-V1");
                 w.Write(operation.Digest());
+                if(provider.ElectricalMaintenance is { } upkeep)
+                {
+                    upkeep.WriteIdentity(w);
+                    var rows=electricalLoss??throw new InvalidOperationException("Missing electrical loss evidence.");
+                    w.Write(rows.Count);
+                    foreach(var p in rows){w.Write(p.GeneratorId);w.Write(p.Edge?.FineStrategicEdgeId.Value??0UL);w.Write(p.LostMoneyMicro);Money(p.LossResidual);}
+                }
                 if(provider.ElectricalCooling is { } cooling)cooling.WriteIdentity(w);
                 if(provider.ElectricalFuel is { } fuel)
                 {

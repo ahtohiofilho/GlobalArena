@@ -336,6 +336,18 @@ public sealed partial class WorldState
             PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
     }
 
+    internal WorldState PublishVerifiedSuefElectricalLoss(IReadOnlyList<SuefElectricalCapitalProject> projects)
+    {
+        if(WorldBinding?.IsRecomposedSuefWorld!=true || SuefEconomicCloseDigest is null ||
+            Revision!=Treasury.LastSettledEconomicCycleOrdinal)
+            throw new InvalidOperationException("Require verified electrical loss close.");
+        var treasury=Treasury.ApplyVerifiedSuefElectricalLoss(Revision,projects);
+        if(ReferenceEquals(treasury,Treasury))return this;
+        return new WorldState(Revision,WorldBinding,Civilizations,Territory,Diplomacy,Economy,Population,Warfare,
+            Workers,Transport,treasury,CityResidences,EdgeTravels,Constructions,WorkerOrders,ProductiveInfrastructure,
+            PurchasedDemography,HumanEfficiency,SuefExploration,SuefEconomicCloseDigest,SuefCapitalTracking);
+    }
+
     internal WorldState PublishVerifiedSuefNextClose(ulong ordinal,string cargoUnitCode,
         IReadOnlyDictionary<CivilizationId,BigInteger> creditsScaled,string evidenceDigest,
         SuefSurvivingCapitalLedger? capitalTracking=null,
