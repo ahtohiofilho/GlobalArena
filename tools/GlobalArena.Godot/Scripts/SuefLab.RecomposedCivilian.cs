@@ -369,6 +369,7 @@ public partial class SuefLab
     {
         if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
+        if(_perfReplayActive){GetViewport().SetInputAsHandled();return;}
         switch(key.Keycode)
         {
             case Key.E:Execute(AdvanceRecomposed);break;
@@ -388,6 +389,7 @@ public partial class SuefLab
             case Key.N:SetViewBearing(0f);break;
             case Key.F8:ToggleRecomposedReview();break;
             case Key.F9:TogglePerformanceProbe();break;
+            case Key.F10:_=ReplayTacticalNavigation();break;
             case Key.Tab:_civilianPanel.Visible=!_civilianPanel.Visible;RequestMapRedraw();break;
             default:return;
         }
@@ -617,6 +619,9 @@ public partial class SuefLab
                     GD.Print(FormattableString.Invariant($"GA_PERF03E3B_REPLAY profile={profile} builds=3 parity=true reference_ms={referenceReplay.Ms:F2} hybrid_ms={hybridReplay.Ms:F2} reference_bytes={referenceReplay.Bytes} hybrid_bytes={hybridReplay.Bytes} reference_vertices={referenceReplay.Uploaded} hybrid_vertices={hybridReplay.Uploaded}"));
                     _playerRelief.WindowReuseEnabled=true;
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
+                    _playerRelief.VerifyResidentScreenProjection();
+                    if(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")=="555555555")
+                        await ReplayTacticalNavigation();
                 }
                 ToggleMap();
                 ToggleRecomposedReview();

@@ -2431,6 +2431,7 @@ public partial class SuefLab : Control
     private void OnMapGuiInput(InputEvent @event)
     {
         using var perf=_perf.Measure(PerfPhase.Input);
+        if(_perfReplayActive){_canvas.AcceptEvent();return;}
         if(_map is null || !_navigationReady) return;
         if(@event is InputEventMouseMotion motion)
         {
