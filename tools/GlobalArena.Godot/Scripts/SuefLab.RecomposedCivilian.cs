@@ -370,6 +370,7 @@ public partial class SuefLab
         if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
         if(_perfReplayActive){GetViewport().SetInputAsHandled();return;}
+        if(_dragging&&JumpNavigationActive)ResetMapPointer();
         switch(key.Keycode)
         {
             case Key.E:Execute(AdvanceRecomposed);break;
@@ -390,6 +391,7 @@ public partial class SuefLab
             case Key.F8:ToggleRecomposedReview();break;
             case Key.F9:TogglePerformanceProbe();break;
             case Key.F10:_=ReplayTacticalNavigation();break;
+            case Key.F11:if(_geographyReview&&ReliefActive)ToggleJumpNavigation();break;
             case Key.Tab:_civilianPanel.Visible=!_civilianPanel.Visible;RequestMapRedraw();break;
             default:return;
         }
@@ -621,6 +623,7 @@ public partial class SuefLab
                     _playerRelief.WindowReuseEnabled=true;
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                     _playerRelief.VerifyResidentScreenProjection();
+                    VerifyJumpNavigation();
                     if(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")=="555555555")
                         await ReplayTacticalNavigation();
                 }
