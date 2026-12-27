@@ -29,7 +29,9 @@ internal sealed record SuefProvinceGroundCostAdmission(CivilizationId Owner,
     }
 }
 
-// One representative border anchor per admitted local domain and one
+internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBorderId }
+
+// One representative anchor per admitted local domain with border contact and one
 // witnessed corridor per directed neighboring domain pair. This is a
 // deliberately sparse candidate, not an exact all-interface overlay.
 // Producer/consumer-to-anchor costs are NOT yet represented.
@@ -41,27 +43,34 @@ internal sealed class SuefProvinceGroundCorridors
     private sealed record Trees(PhysicalTacticalTileId Anchor,
         Dictionary<PhysicalTacticalTileId,Label> Forward,Dictionary<PhysicalTacticalTileId,Label> Reverse);
     private readonly Dictionary<SuefProvinceGroundCorridorKey,Arc[]> _witnesses;
+    private readonly Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> _anchors;
+    // Physical-side diagnostic only. Not part of an external corridor quote.
+    internal PhysicalTacticalTileId AnchorOf(SuefProvinceLocalDomainKey key)=>_anchors[key];
     internal ulong SourceCycle {get;}
     internal IReadOnlyList<SuefProvinceGroundCorridorQuote> Quotes {get;}
     internal int LocalSearches {get;}
     internal int PhysicalBorderLinks {get;}
     private SuefProvinceGroundCorridors(ulong cycle,SuefProvinceGroundCorridorQuote[] quotes,
-        Dictionary<SuefProvinceGroundCorridorKey,Arc[]> witnesses,int searches,int borders)
+        Dictionary<SuefProvinceGroundCorridorKey,Arc[]> witnesses,int searches,int borders,
+        Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors)
     {
         SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);_witnesses=witnesses;
-        LocalSearches=searches;PhysicalBorderLinks=borders;
+        LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
     }
 
     internal static SuefProvinceGroundCorridors Prepare(SuefProvinceLocalEconomy local,
-        IEnumerable<SuefProvinceGroundCostAdmission> admissions)
+        IEnumerable<SuefProvinceGroundCostAdmission> admissions,
+        SuefProvinceGroundAnchorPolicy anchorPolicy=SuefProvinceGroundAnchorPolicy.HighestReferenceDemand)
     {
         ArgumentNullException.ThrowIfNull(local);ArgumentNullException.ThrowIfNull(admissions);
+        if(!Enum.IsDefined(anchorPolicy))throw new ArgumentOutOfRangeException(nameof(anchorPolicy));
         var scopes=admissions.OrderBy(a=>a.Owner.Value).ToArray();
         if(scopes.Any(s=>!s.Owner.IsValid)||scopes.Select(s=>s.Owner).Distinct().Count()!=scopes.Length||
             !local.Domains.Select(d=>d.Key.Owner).ToHashSet().IsSubsetOf(scopes.Select(s=>s.Owner)))
             throw new ArgumentException("Require matching owner scopes.");
         var quotes=new List<SuefProvinceGroundCorridorQuote>();
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
+        var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         int searches=0,borders=0;
         foreach(var scope in scopes)
         {
@@ -114,6 +123,21 @@ internal sealed class SuefProvinceGroundCorridors
             if(domains.Any(d=>internalCounts.GetValueOrDefault(d.Key)!=d.InternalLinks||
                 borderCounts.GetValueOrDefault(d.Key)!=d.BorderContacts))
                 throw new ArgumentException("Ground quotes do not match local topology counts.");
+            // Only domains with an admitted border participate here. The
+            // economic representative may lie anywhere inside its domain.
+            // Zero-demand transit keeps the previous deterministic border
+            // fallback. Scan once, without a centrality or price solve.
+            if(anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestReferenceDemand)
+                foreach(var (tile,key) in nodes)
+                {
+                    if(!anchors.TryGetValue(key,out var old))continue;
+                    ulong demand=local.ReferenceDemandAt(scope.Owner,tile);
+                    if(demand==0UL)continue;
+                    ulong previous=local.ReferenceDemandAt(scope.Owner,old);
+                    if(demand>previous||(demand==previous&&tile.FineStrategicCellId.Value<old.FineStrategicCellId.Value))
+                        anchors[key]=tile;
+                }
+            foreach(var (key,anchor) in anchors)selectedAnchors.Add(key,anchor);
             Dictionary<PhysicalTacticalTileId,Label> Search(PhysicalTacticalTileId anchor,bool reverse)
             {
                 var labels=new Dictionary<PhysicalTacticalTileId,Label>{{anchor,new(BigInteger.Zero,null)}};
@@ -174,7 +198,7 @@ internal sealed class SuefProvinceGroundCorridors
         }
         var ordered=quotes.OrderBy(q=>q.Key.From.Owner.Value).ThenBy(q=>q.Key.From.Province.Value)
             .ThenBy(q=>q.Key.From.Ordinal).ThenBy(q=>q.Key.To.Province.Value).ThenBy(q=>q.Key.To.Ordinal).ToArray();
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders);
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
