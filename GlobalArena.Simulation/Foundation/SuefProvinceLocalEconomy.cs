@@ -31,14 +31,19 @@ internal sealed record SuefProvinceLocalDomain(SuefProvinceLocalDomainKey Key,in
 internal sealed class SuefProvinceLocalEconomy
 {
     private readonly IReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey> _membership;
+    // Gross requested consumption at the universal unit reference price;
+    // not actual expenditure, deliveries, or a sum of cargo capacities.
+    private readonly IReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong> _demandAt;
     internal SuefProvinceEconomicOpening Gross {get;}
     internal IReadOnlyList<SuefProvinceLocalDomain> Domains {get;}
 
     private SuefProvinceLocalEconomy(SuefProvinceEconomicOpening gross,
         SuefProvinceLocalDomain[] domains,
-        Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey> membership)
+        Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey> membership,
+        Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong> demandAt)
     {
         Gross=gross;Domains=Array.AsReadOnly(domains);
+        _demandAt=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong>(demandAt);
         _membership=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey>(membership);
     }
 
@@ -46,6 +51,13 @@ internal sealed class SuefProvinceLocalEconomy
     internal SuefProvinceLocalDomainKey DomainOf(CivilizationId owner,PhysicalTacticalTileId tile)
         =>_membership.TryGetValue((owner,tile),out var key)?key:
             throw new InvalidOperationException("Economic tile is outside the owner's admitted ground.");
+
+    // Internal anchor selection, not part of the external market payload.
+    internal ulong ReferenceDemandAt(CivilizationId owner,PhysicalTacticalTileId tile)
+    {
+        _=DomainOf(owner,tile);
+        return _demandAt.GetValueOrDefault((owner,tile));
+    }
 
     private sealed class Bucket
     {
@@ -77,6 +89,7 @@ internal sealed class SuefProvinceLocalEconomy
         var gross=SuefProvinceEconomicOpeningProjector.Project(cycle,market,Province);
         var membership=new Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey>();
         var buckets=new Dictionary<SuefProvinceLocalDomainKey,Bucket>();
+        var demandAt=new Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong>();
         foreach(var scope in scopes)
         {
             var nodes=scope.Land.OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
@@ -139,7 +152,13 @@ internal sealed class SuefProvinceLocalEconomy
             goods[item]=(checked(old.Produced+produced),checked(old.Demand+demand));
         }
         foreach(var lot in market.SupplyLots)Accumulate(lot.Owner,lot.Tile,lot.Commodity,lot.CapacityMicroPerTurn,0UL);
-        foreach(var row in market.DemandByCivilization)Accumulate(row.Owner,row.Tile,row.Commodity,0UL,row.DemandMicro);
+        foreach(var row in market.DemandByCivilization)
+        {
+            Accumulate(row.Owner,row.Tile,row.Commodity,0UL,row.DemandMicro);
+            if(row.DemandMicro==0UL)continue;
+            var key=(row.Owner,row.Tile);
+            demandAt[key]=checked(demandAt.GetValueOrDefault(key)+row.DemandMicro);
+        }
         var domains=buckets.OrderBy(p=>p.Key.Province.Value).ThenBy(p=>p.Key.Owner.Value).ThenBy(p=>p.Key.Ordinal)
             .Select(p=>new SuefProvinceLocalDomain(p.Key,p.Value.Nodes,p.Value.Links,p.Value.Border,
                 Array.AsReadOnly(p.Value.Goods.OrderBy(g=>g.Key.Value)
@@ -152,6 +171,6 @@ internal sealed class SuefProvinceLocalEconomy
         if(reconciled.Count!=gross.Rows.Count||gross.Rows.Any(r=>!reconciled.TryGetValue(r.Key,out var q)||
             q.Produced!=r.ProducedMicro||q.Demand!=r.DemandMicro))
             throw new InvalidOperationException("Local domain quantities do not reconcile.");
-        return new(gross,domains,membership);
+        return new(gross,domains,membership,demandAt);
     }
 }
