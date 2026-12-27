@@ -463,6 +463,8 @@ public partial class SuefLab
                     // rather than assuming a founder sits in extreme relief.
                     var peak=DisplayMap.Tiles.Where(t=>t.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)).MaxBy(t=>t.RelativeElevationRaw.GetValueOrDefault())!;
                     _navigation.SetCenter(V(peak.Center),NorthAxis);
+                    // Keep the prior independent fresh-build coverage gate.
+                    _playerRelief.WindowReuseEnabled=false;
                     foreach(float zoom in new[]{StrategicMinZoom,1f,StrategicMaxZoom})
                     {
                         _tacticalZoom=zoom;
@@ -470,6 +472,21 @@ public partial class SuefLab
                         _playerRelief.VerifyFullReviewCoverage();
                         GD.Print(FormattableString.Invariant($"GA_WORLDGEN21E_COVERAGE profile={profile} peak={peak.State.Tile.FineStrategicCellId.Value} zoom={zoom:F2} tiles={frame.Tiles.Count} faces={_playerRelief.SubmittedFaces} trees={_playerRelief.SubmittedTreeInstances} rays=25"));
                     }
+                    // Build a wide window once, then vary only the lens.
+                    // Every reuse must retain actual physical ray coverage.
+                    _tacticalZoom=StrategicMinZoom;ReliefPresentation();
+                    _playerRelief.WindowReuseEnabled=true;
+                    long builds=_playerRelief.MeshBuilds,reuses=_playerRelief.WindowReuses;
+                    var timer=System.Diagnostics.Stopwatch.StartNew();
+                    long bytes=GC.GetAllocatedBytesForCurrentThread();
+                    foreach(float zoom in new[]{1f,StrategicMaxZoom,1f,StrategicMinZoom})
+                    {
+                        _tacticalZoom=zoom;ReliefPresentation();
+                        _playerRelief.VerifyFullReviewCoverage();
+                    }
+                    if(_playerRelief.MeshBuilds!=builds||_playerRelief.WindowReuses!=reuses+4)
+                        throw new InvalidOperationException("Bounded zoom round trip rebuilt resident geometry.");
+                    GD.Print(FormattableString.Invariant($"GA_PERF03A_ZOOM profile={profile} builds=0 reuses=4 rays=100 elapsed_ms={timer.Elapsed.TotalMilliseconds:F2} allocated={GC.GetAllocatedBytesForCurrentThread()-bytes}"));
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
