@@ -2578,20 +2578,26 @@ public partial class SuefLab : Control
                     if(hit is not null)TryMilitaryUi(()=>QueueMilitaryMove(hit.Tile.State.Tile));
                 }
             }
-            else if(RecomposedCivilianPreview&&_civilianEnergyEnabled&&!_atlas&&!_moveArmed&&
-                _actorSelected&&Hit(click.Position)?.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
+            else if(RecomposedCivilianPreview&&!_atlas&&_actorSelected)
             {
-                Execute(OpenRecomposedEnergy);
+                // The selected actor defines the context. Right-click is
+                // an order intent, never an implicit camera jump on failure.
+                var hit=Hit(click.Position);
+                if(hit is null)_status.Text="Choose a known adjacent destination.";
+                else if(_civilianEnergyEnabled&&!_moveArmed&&
+                    hit.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
+                    Execute(OpenRecomposedEnergy);
+                else Execute(()=>{QueueRecomposedMove(hit.Tile.State.Tile);_moveArmed=false;});
             }
-            else if(!_atlas && _moveArmed)
+            else if(!RecomposedCivilianPreview&&!_atlas && _moveArmed)
             {
                 var hit=Hit(click.Position);
-                if(hit is not null) Execute(()=>{ if(RecomposedCivilianPreview)QueueRecomposedMove(hit.Tile.State.Tile);else _player.QueueMove(_selected,hit.Tile.State.Tile); _moveArmed=false; });
+                if(hit is not null) Execute(()=>{_player.QueueMove(_selected,hit.Tile.State.Tile);_moveArmed=false;});
             }
             else { RecenterAt(click.Position); RequestMapRedraw(); }
         }
         else return;
-        // Drag, hover, zoom and unarmed clicks never submit commands.
+        // Pointer gestures only draft; explicit turn publication remains separate.
         _canvas.AcceptEvent();
     }
 
