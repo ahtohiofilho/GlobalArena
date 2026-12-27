@@ -946,7 +946,7 @@ jobs:
           grep -q 'GA_SUEF_NO_PLANET_INSET_PASS civilian=true cards=2' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Open actual G96 relief comparison profiles in the real scene
-        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-worldgen-review'
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-worldgen-review' || steps.impact.outputs.scope == 'suef-perf-review')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -963,7 +963,17 @@ jobs:
           GA_SUEF_CONSERVED_LAKES: '1'
         run: |
           set -euo pipefail
-          for profile in A B C D; do
+          # Full worldgen qualification is unchanged. For renderer-only
+          # iterations retain the high-fault stress profile D and the
+          # reported seed A below, with all existing witnesses in both.
+          profiles=(A B C D)
+          case "${{ steps.impact.outputs.scope }}" in
+            suef-perf-review) profiles=(D) ;;
+            suef-worldgen-review) ;;
+            *) echo "Unexpected relief test scope" >&2; exit 1 ;;
+          esac
+          printf 'GA_CI_RELIEF_PROFILES %s; reported seed A always included\n' "${profiles[*]}"
+          for profile in "${profiles[@]}"; do
             export GA_SUEF_RELIEF_PROFILE="$profile"
             case "$profile" in
               A) compact=false; fault=100 ;;
