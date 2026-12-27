@@ -470,6 +470,7 @@ public partial class SuefLab
                         _tacticalZoom=zoom;
                         var frame=ReliefPresentation();
                         _playerRelief.VerifyFullReviewCoverage();
+                        _playerRelief.VerifyIndexedPicking();
                         GD.Print(FormattableString.Invariant($"GA_WORLDGEN21E_COVERAGE profile={profile} peak={peak.State.Tile.FineStrategicCellId.Value} zoom={zoom:F2} tiles={frame.Tiles.Count} faces={_playerRelief.SubmittedFaces} trees={_playerRelief.SubmittedTreeInstances} rays=25"));
                     }
                     // Build a wide window once, then vary only the lens.
@@ -483,6 +484,7 @@ public partial class SuefLab
                     {
                         _tacticalZoom=zoom;ReliefPresentation();
                         _playerRelief.VerifyFullReviewCoverage();
+                        _playerRelief.VerifyIndexedPicking();
                     }
                     if(_playerRelief.MeshBuilds!=builds||_playerRelief.WindowReuses!=reuses+4)
                         throw new InvalidOperationException("Bounded zoom round trip rebuilt resident geometry.");
