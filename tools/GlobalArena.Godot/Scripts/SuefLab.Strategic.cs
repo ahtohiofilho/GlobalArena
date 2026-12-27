@@ -135,8 +135,8 @@ public partial class SuefLab
         var origin=key.Item1*.5f;float scale=key.Item4;
         var normal=key.Item2;var up=key.Item3;var right=up.Cross(normal).Normalized();
         Vector2 Point(Vector3 p)=>origin+new Vector2(p.Dot(right),-p.Dot(up))*scale;
-        // Only G12 vertices are projected. No physical polygon or vertex
-        // query, terrain mesh, tactical batch, or fine river scan on pan.
+        // Only G12 vertices are projected here. The independent cached
+        // physical raster needs no fine polygon traversal on pan.
         var visible=new Dictionary<StrategicVertexId,Vector2>(source.Vertices.Count);
         foreach(var (id,point) in source.Vertices)
             if(point.Dot(normal)>0f)visible.Add(id,Point(point));
@@ -210,7 +210,7 @@ public partial class SuefLab
         _strategicThemeButton.Visible=_strategicInfo.Visible=show;
         if(!show)return;
         _strategicInfo.Text=(_strategicTheme switch{
-            0=>"G12 environmental summary of observed tiles; coarse coastlines.",
+            0=>"Physical terrain from disclosed fine cells; G12 outlines identify provinces.",
             1=>"Own civilian presence, not political sovereignty.",
             2=>"Own workers producing; not output, GDP or market flows.",
             _=>$"Turn {_state.Turn}: observed own sales. Fill = gross revenue; arrows = interprovincial cargo (not routes). Zoom for more flows."
@@ -256,17 +256,19 @@ public partial class SuefLab
     {
         var view=ProjectStrategic();
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
-        _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
+        bool physical=_strategicTheme==0;
+        if(physical)ShowStrategicPhysical(view);
+        else _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
         var font=ThemeDB.FallbackFont;
         foreach(var r in view.Provinces)
         {
             var row=r.Row;var color=ProvinceTint(row,view.Source);
-            _canvas.DrawColoredPolygon(r.Polygon,color);
+            if(!physical)_canvas.DrawColoredPolygon(r.Polygon,color);
             var outline=r.Polygon.Append(r.Polygon[0]).ToArray();
             bool selected=row.Region.Id==_strategicSelected,hover=row.Region.Id==_strategicHover;
             _canvas.DrawPolyline(outline,selected?GaGraphiteTokens.Attention:hover?Colors.White:new Color("#34454e"),
                 selected||hover?2f:.8f,true);
-            // Informational LOD only. No finer geometry at higher zoom.
+            // Administrative markers remain independent of physical raster resolution.
             if(row.OwnWorkers>0)
             {
                 float radius=3f+Mathf.Min(5f,Mathf.Sqrt(row.OwnWorkers));
@@ -361,6 +363,7 @@ public partial class SuefLab
         }
         SetStrategicTheme(originalTheme);
         if(!ReferenceEquals(source,StrategicSource()))throw new InvalidOperationException("Camera rebuilt strategic source.");
+        VerifyStrategicPhysical(source);
         // The normal opening and every accepted order remain outside this
         // viewer; the enclosing smoke checks the actual accepted hash.
         GD.Print($"GA_SUEF_STRATEGIC_SCOPE review={_geographyReview} provinces={source.Rows.Length} projected={view.Provinces.Count} physical_rows_once={source.Membership.Count}");
