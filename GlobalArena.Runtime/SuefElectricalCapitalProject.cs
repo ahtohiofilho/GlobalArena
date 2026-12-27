@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.World;
 
 namespace GlobalArena.Runtime;
@@ -12,7 +13,12 @@ internal sealed record SuefElectricalCapitalProject(CivilizationId Owner,ulong G
     internal CivilizationId Investor=>OriginalInvestor??Owner;
     internal SuefElectricalCapitalProject WithConquestOwner(CivilizationId owner)
         =>owner==Owner?this:this with {Owner=owner,OriginalInvestor=owner==Investor?null:Investor};
-    internal bool IsValid => Owner.IsValid && Investor.IsValid && (!OriginalInvestor.HasValue || OriginalInvestor.Value!=Owner) && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
+    internal ulong LostMoneyMicro {get;init;}
+    internal BigInteger LossResidual {get;init;}
+    internal ulong SurvivingMoneyMicro=>FundedMoneyMicro-LostMoneyMicro;
+    internal bool IsValid => LostMoneyMicro<=FundedMoneyMicro && LossResidual.Sign>=0 &&
+        (Activated||(LostMoneyMicro==0UL&&LossResidual.IsZero)) &&
+        (LostMoneyMicro<FundedMoneyMicro||LossResidual.IsZero) && Owner.IsValid && Investor.IsValid && (!OriginalInvestor.HasValue || OriginalInvestor.Value!=Owner) && FundedMoneyMicro>0UL && RequiredWorkMicro>0UL &&
         CompletedWorkMicro<=RequiredWorkMicro && Activated==(CompletedWorkMicro==RequiredWorkMicro) &&
         (GeneratorId>0UL
             ? Node is {IsValid:true} && Family is >=1U and <=6U &&

@@ -103,12 +103,13 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
     internal static SuefElectricalCapitalProject[] CapitalProjects(FoundationElectricalInstallation installation,
         CivilizationTreasuryRuntimeState? treasury=null)
     {
-        var history=treasury?.SuefElectricalProjects.Where(p=>p.OriginalInvestor.HasValue).ToDictionary(p=>p.Key,p=>p.OriginalInvestor);
+        var history=treasury?.SuefElectricalProjects.ToDictionary(p=>p.Key);
         return installation.Fleet.Projects.Select(p=>new SuefElectricalCapitalProject(p.Owner,p.Id,p.Node,p.HydroEdge,
             (uint)p.Family,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.IsActivated))
             .Concat(installation.LineProjects.Select(p=>new SuefElectricalCapitalProject(p.Line.Owner,0UL,null,p.Line.Edge,
                 0U,p.Progress.FundedMoneyMicro,p.Progress.RequiredEffortMicro,p.Progress.CompletedEffortMicro,p.Activated)))
-            .Select(p=>p with {OriginalInvestor=history?.GetValueOrDefault(p.Key)}).ToArray();
+            .Select(p=>history?.GetValueOrDefault(p.Key) is { } old?p with {OriginalInvestor=old.OriginalInvestor,
+                LostMoneyMicro=old.LostMoneyMicro,LossResidual=old.LossResidual}:p).ToArray();
     }
 
     internal static FoundationElectricalInstallation RebindOpening(FoundationElectricalInstallation installation,CivilizationTreasuryRuntimeState treasury)
@@ -218,16 +219,18 @@ internal sealed record SuefElectricalTurn(FoundationElectricalInstallation Insta
         var fuel=provider.ElectricalFuel;
         if(fuel is not null&&physical.Beginning.Revision!=0UL&&priorMaintenance?.SourceCycle!=physical.Beginning.Revision)
             throw new InvalidOperationException("Fuel needs the preceding accepted procurement receipts.");
+        var capital=physical.Beginning.Treasury.SuefElectricalProjects.ToDictionary(p=>p.Key);
         var supplied=priorMaintenance?.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.FuelGeneratorId.HasValue)
             .ToDictionary(s=>s.Asset.FuelGeneratorId!.Value);
         return new(ending,opening.Close(demand,taxes,policy.MaxRounds,policy.MaxPairChecks,
             availableCapacity:p=>
             {
                 var natural=SuefNaturalGeneration.Available(opening.Fleet,p,provider.World.NaturalEnergy);
+                natural=SuefElectricalMaintenancePolicy.ScaleCapacity(natural,capital[(p.Id,p.HydroEdge)]);
                 var cooling=provider.ElectricalCooling;
                 if(cooling is not null)natural=cooling.Available(p.Family,p.Node,natural);
                 return fuel is null?natural:fuel.Available(p,natural,supplied?.GetValueOrDefault(p.Id));
-            }),default,0UL,0UL);
+            },lineCapacity:l=>SuefElectricalMaintenancePolicy.ScaleCapacity(l.CapacityMicroPerTurn,capital[(0UL,l.Edge)])),default,0UL,0UL);
     }
 
     internal static SuefElectricalTurn Evaluate(Session session,SuefPhysicalCalendar physical,

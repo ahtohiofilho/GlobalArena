@@ -298,6 +298,100 @@ public sealed class SuefRecomposedElectricalConstructionTests
         Console.WriteLine($"GA_ENERGY11 revision={next.State.Revision} projects={next.State.Treasury.SuefElectricalProjects.Count} work=500000 replay=true debit_once=true");
     }
 
+    [Fact]
+    public void OpeningElectricalCapitalUsesActualMaintenanceAndDeratesNextGridWithoutAnotherDebit()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var rules=config.Rules;
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var genesis=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var electrical=new SuefElectricalPolicy(world.Topology.Parameters,
+            Enum.GetValues<FoundationGeneratorFamily>().Select(f=>new FoundationGeneratorReference(f,1UL,1000UL,8UL)),
+            new FoundationElectricalLineReference(1UL,1000UL,8UL,950_000U),1000UL,4,128L,true);
+        var item=FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Uranium);
+        // Deliberate scarce maintenance input and tiny capital for testing
+        // loss carry; not a gameplay material or inertia recommendation.
+        var upkeep=new SuefElectricalMaintenancePolicy(item,1_000_000UL,new(1UL,2UL));
+        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+            electricalConstruction:electrical,electricalOperation:true,electricalMaintenance:upkeep);
+        var none=Array.Empty<SuefFounderStep>();
+        var cycle=rules.Cycle with {ExactCivilianMarket=true};
+        var first=SuefRecomposedFirstPublication.Publish(genesis,none,rules.Time,provider,rules.Settlement,cycle);
+        var worker=first.State.Workers.Workers.Single(w=>w.Owner==config.Human);
+        var node=worker.TacticalTileId!.Value;
+        var edge=first.Fork().KnownLand(config.Human).Crossings.Where(c=>c.A==node||c.B==node)
+            .OrderBy(c=>c.Edge.FineStrategicEdgeId.Value).First().Edge;
+        var built=first.Advance(none,electricalFunding:new SuefElectricalFundingOrder[]{
+            new(config.Human,node,null,FoundationGeneratorFamily.Solar,4UL),new(config.Human,null,edge,null,4UL)},
+            electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,1UL,null)});
+        Assert.Empty(built.Close.Physical.ElectricalMaintenanceDemand);
+        Assert.Empty(built.Close.Electrical!.Close.Balance.Supply);
+        Assert.All(built.State.Treasury.SuefElectricalProjects,p=>Assert.Equal(0UL,p.LostMoneyMicro));
+        var current=built.Advance(none,electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,null,edge)});
+        Assert.Single(current.Close.Physical.ElectricalMaintenanceDemand);
+        Assert.Equal(0UL,current.State.Treasury.SuefElectricalProjects.Single(p=>p.GeneratorId==0UL).LostMoneyMicro);
+        VerifyElectricalMaintenance(built,current,world,upkeep);
+        var nominal=4000UL*(ulong)world.NaturalEnergy.At(node).SolarMicro/1_000_000UL;
+        bool observedLoss=false,observedCarry=false;
+        for(int i=0;i<5;i++)
+        {
+            var before=current;
+            current=before.Advance(none);
+            VerifyElectricalMaintenance(before,current,world,upkeep);
+            var plant=before.State.Treasury.SuefElectricalProjects.Single(p=>p.GeneratorId==1UL);
+            var line=before.State.Treasury.SuefElectricalProjects.Single(p=>p.GeneratorId==0UL);
+            var grid=current.Close.Electrical!.Close.Balance;
+            Assert.Equal(nominal*plant.SurvivingMoneyMicro/4UL,Assert.Single(grid.Supply).Supply.AvailableMicro);
+            if(line.SurvivingMoneyMicro==0UL)Assert.Empty(grid.Lines);
+            else Assert.Equal(1000UL*line.SurvivingMoneyMicro,Assert.Single(grid.Lines).Line.CapacityMicroPerTurn);
+            observedLoss|=current.State.Treasury.SuefElectricalProjects.Any(p=>p.LostMoneyMicro>0UL);
+            observedCarry|=current.State.Treasury.SuefElectricalProjects.Any(p=>!p.LossResidual.IsZero);
+        }
+        Assert.True(observedLoss);Assert.True(observedCarry);
+        Assert.All(current.ReadPlayer(config.Human).Snapshot.OwnElectricalProjects,p=>
+            Assert.Equal(current.State.Treasury.SuefElectricalProjects.Single(q=>q.Key==(p.GeneratorId,p.Edge)).SurvivingMoneyMicro,p.SurvivingMoneyMicro));
+        Assert.Equal(built.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled,
+            current.State.Treasury.Get(config.Human).TotalInfrastructureInvestmentScaled);
+        using var stream=new MemoryStream();
+        SuefExactCivilianReplayArchive.Write(stream,current);stream.Position=0;
+        var restored=SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,provider,rules.Settlement,cycle);
+        Assert.Equal(current.Hash,restored.Hash);
+        Assert.Equal(current.State.Treasury.SuefElectricalProjects.ToArray(),restored.State.Treasury.SuefElectricalProjects.ToArray());
+        stream.Position=0;
+        var disabled=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+            electricalConstruction:electrical,electricalOperation:true);
+        Assert.Throws<InvalidDataException>(()=>SuefExactCivilianReplayArchive.Read(stream,genesis,rules.Time,disabled,rules.Settlement,cycle));
+        Console.WriteLine($"GA_ENERGY17 cycle={current.State.Revision} surviving={current.State.Treasury.SuefElectricalProjects.Sum(p=>(long)p.SurvivingMoneyMicro)} loss=true carry=true replay=true");
+    }
+
+    private static void VerifyElectricalMaintenance(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication accepted,
+        SuefPreparedFaultWorld world,SuefElectricalMaintenancePolicy policy)
+    {
+        var claims=policy.Project(opening.State.Treasury,world.Topology);
+        Assert.Equal(claims,accepted.Close.Physical.ElectricalMaintenanceDemand.ToArray());
+        var shares=accepted.Maintenance!.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.ElectricalCapital.HasValue).ToArray();
+        Assert.Equal(claims.Length,shares.Length);
+        foreach(var a in claims)
+        {
+            var s=Assert.Single(shares,s=>s.Asset==a);
+            Assert.Equal((BigInteger)a.DemandMicro*s.Denominator,s.MaintainedNumerator+s.UnmetNumerator);
+        }
+        Assert.Equal(policy.Close(opening.State.Treasury,accepted.Close.Physical.Ending.Treasury,accepted.Maintenance),
+            accepted.State.Treasury.SuefElectricalProjects.ToArray());
+        foreach(var f in accepted.Sustainability!.Finances)
+        {
+            var cargo=accepted.Maintenance.Buckets.Where(b=>b.Owner==f.Owner).Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled);
+            var grid=accepted.Close.Electrical!.Close.Finances.Single(q=>q.Owner==f.Owner).BurdenScaled;
+            Assert.Equal(cargo+grid,f.BurdenScaled);
+            Assert.Equal(f.BurdenScaled,accepted.State.Treasury.Get(f.Owner).TotalSuefMaintenanceDebitsScaled-
+                opening.State.Treasury.Get(f.Owner).TotalSuefMaintenanceDebitsScaled);
+        }
+    }
+
     private static SuefElectricalFuelPolicy FuelPolicy()=>new(new[]{
         new SuefElectricalFuelReference(FoundationGeneratorFamily.Thermal,
             FoundationMineralCommodityCatalog.CommodityFor(FoundationMineralId.Coal),1_000_000UL),

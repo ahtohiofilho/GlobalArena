@@ -24,13 +24,14 @@ internal sealed class SuefRecomposedCalendarProvider
     internal uint? ElectricalProductivityBonusMicro {get;}
     internal SuefElectricalFuelPolicy? ElectricalFuel {get;}
     internal SuefElectricalCooling? ElectricalCooling {get;}
+    internal SuefElectricalMaintenancePolicy? ElectricalMaintenance {get;}
     internal ulong? IndustrialConstructionRate {get;}
     internal SuefIndustrialMaintenancePolicy? IndustrialMaintenance {get;}
     internal SuefIndustrialEffectsPolicy? IndustrialEffects {get;}
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
-        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null)
+        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null)
     {
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
@@ -57,6 +58,9 @@ internal sealed class SuefRecomposedCalendarProvider
         if(dryCoolingFactorMicro.HasValue&&(!electricalOperation||dryCoolingFactorMicro.Value is 0U or >=1_000_000U))
             throw new ArgumentException("Cooling requires actual operation and explicit positive dry cooling factor below one.");
         ElectricalCooling=dryCoolingFactorMicro is { } dry?new SuefElectricalCooling(_world,dry):null;
+        if(electricalMaintenance is not null&&!electricalOperation)
+            throw new ArgumentException("Electrical maintenance requires actual operation and cargo settlement.");
+        ElectricalMaintenance=electricalMaintenance;
         if(industrialConstructionRate is { } rate&&(rate==0UL||!electricalOperation))
             throw new ArgumentException("Industrial construction requires positive work rate and enabled electrical operation.");
         IndustrialConstructionRate=industrialConstructionRate;

@@ -123,22 +123,25 @@ internal sealed class FoundationElectricalInstallation
     }
 
     internal FoundationElectricalNetwork Network(IEnumerable<FoundationElectricalAccessGrant>? grants=null,
-        Func<FoundationElectricalLine,bool>? lineAccess=null)
-        =>new(_topology,_owners,LineProjects.Where(p=>p.Activated && (lineAccess?.Invoke(p.Line)??true)).Select(p=>p.Line),grants);
+        Func<FoundationElectricalLine,bool>? lineAccess=null,Func<FoundationElectricalLine,ulong>? lineCapacity=null)
+        =>new(_topology,_owners,LineProjects.Where(p=>p.Activated && (lineAccess?.Invoke(p.Line)??true))
+            .Select(p=>lineCapacity is null?p.Line:p.Line with {CapacityMicroPerTurn=lineCapacity(p.Line)})
+            .Where(l=>l.CapacityMicroPerTurn>0UL),grants);
 
     // No externally fabricated supply: derive it exclusively from commissioned
     // installations. Explicit demand and full nameplate availability are
     // provisional inputs until bound to native activity and availability.
     internal FoundationElectricalClose Close(IEnumerable<FoundationElectricalDemand> demand,
         IReadOnlyDictionary<CivilizationId,uint> taxes,int maxRounds,long maxPairChecks,
-        IEnumerable<FoundationElectricalAccessGrant>? grants=null,Func<FoundationGeneratorProject,ulong>? availableCapacity=null,Func<FoundationElectricalLine,bool>? lineAccess=null)
+        IEnumerable<FoundationElectricalAccessGrant>? grants=null,Func<FoundationGeneratorProject,ulong>? availableCapacity=null,Func<FoundationElectricalLine,bool>? lineAccess=null,
+        Func<FoundationElectricalLine,ulong>? lineCapacity=null)
     {
         ArgumentNullException.ThrowIfNull(taxes);
         if(!_owners.ToHashSet().SetEquals(taxes.Keys) || taxes.Values.Any(t=>t>10_000U))
             throw new ArgumentException("Require complete native revenue-tax roster.");
         var supply=Fleet.Projects.Where(p=>p.IsActivated).GroupBy(p=>new FoundationElectricalEndpoint(p.Owner,p.Node))
             .Select(g=>new FoundationElectricalSupply(g.Key,g.Aggregate(0UL,(sum,p)=>checked(sum+(availableCapacity?.Invoke(p)??Fleet.RatedCapacity(p))))));
-        var balance=FoundationElectricalBalancing.Dispatch(Network(grants,lineAccess),supply,demand,maxRounds,maxPairChecks);
+        var balance=FoundationElectricalBalancing.Dispatch(Network(grants,lineAccess,lineCapacity),supply,demand,maxRounds,maxPairChecks);
         return FoundationElectricalClose.FromDispatch(balance,taxes);
     }
 }

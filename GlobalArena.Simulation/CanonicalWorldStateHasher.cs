@@ -1323,6 +1323,16 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash,row.LinguisticOriginOwner.Value);
             }
         }
+        var electricalLoss=worldState.Treasury.SuefElectricalProjects.Where(p=>p.LostMoneyMicro!=0UL||!p.LossResidual.IsZero).ToArray();
+        if(electricalLoss.Length!=0)
+        {
+            AppendUInt32(hash,97U);AppendUInt32(hash,checked((uint)electricalLoss.Length));
+            foreach(var p in electricalLoss)
+            {
+                AppendUInt64(hash,p.GeneratorId);AppendUInt64(hash,p.Edge?.FineStrategicEdgeId.Value??0UL);
+                AppendUInt64(hash,p.LostMoneyMicro);AppendNonnegativeBigInteger(hash,p.LossResidual);
+            }
+        }
         var digest =
             hash.GetHashAndReset();
 
