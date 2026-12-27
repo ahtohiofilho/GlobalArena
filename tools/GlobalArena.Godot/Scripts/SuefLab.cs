@@ -93,6 +93,18 @@ public partial class SuefLab : Control
     private static readonly Vector3 NorthAxis=Vector3.Back;
     private bool _navigationReady,_atlas,_dragging,_dragMoved,_moveArmed;
     private Vector2 _pressPosition;
+    // Cheap navigation experiment: the displayed tactical map stays at
+    // its committed center until the operator releases a drag.
+    private bool _jumpNavigation=true;
+    private bool JumpNavigationActive=>_jumpNavigation&&RecomposedCivilianPreview&&
+        _geographyReview&&ReliefActive&&DisplayMap.CalibratedRelief&&DisplayMap.ScopedLakeReview is not null;
+    private void ToggleJumpNavigation()
+    {
+        ResetMapPointer();
+        _jumpNavigation=!_jumpNavigation;
+        _status.Text=_jumpNavigation?"Tactical review: drag and release to jump (F11).":
+            "Tactical review: continuous drag (F11).";
+    }
     private float _tacticalZoom=1f,_atlasZoom=1f;
     private PhysicalTacticalTileId? _hoverTile,_selectedTile;
     private Button _mapMode=null!,_move=null!;
@@ -2423,6 +2435,7 @@ public partial class SuefLab : Control
     private void ResetMapPointer()
     {
         _dragging=false; _dragMoved=false; _hoverTile=null;_strategicHover=null;
+        _canvas.MouseDefaultCursorShape=Control.CursorShape.Arrow;
         RequestMapRedraw();
     }
 
@@ -2448,6 +2461,13 @@ public partial class SuefLab : Control
                     // Preserve the initial accumulated displacement rather
                     // than losing the first six pixels of a civilian drag.
                     if(RecomposedCivilianPreview)delta=motion.Position-_pressPosition;
+                }
+                if(_dragMoved&&JumpNavigationActive)
+                {
+                    // No camera change, picking, redraw or mesh work
+                    // while held. The cursor acknowledges the gesture.
+                    _canvas.MouseDefaultCursorShape=Control.CursorShape.Drag;
+                    _canvas.AcceptEvent();return;
                 }
                 if(_dragMoved)
                 {
@@ -2476,9 +2496,18 @@ public partial class SuefLab : Control
             else
             {
                 bool select=_dragging && !_dragMoved && click.Position.DistanceTo(_pressPosition)<=6f;
+                bool jump=_dragging&&JumpNavigationActive&&click.Position.DistanceTo(_pressPosition)>6f;
+                var displacement=click.Position-_pressPosition;
                 // Clear capture before Refresh can re-layout or trigger focus
                 // changes. An unmatched release never selects or pans.
                 _dragging=false; _dragMoved=false;
+                _canvas.MouseDefaultCursorShape=Control.CursorShape.Arrow;
+                if(jump)
+                {
+                    var scale=ProjectionScale();
+                    PanView(-displacement.X/scale,displacement.Y/(scale*ReliefDragVerticalScale));
+                    _hoverTile=null;RequestMapRedraw();_canvas.AcceptEvent();return;
+                }
                 if(IndependentStrategic)
                 {
                     if(select)SelectStrategicProvince(click.Position);
@@ -2525,6 +2554,7 @@ public partial class SuefLab : Control
         }
         else if(click.Pressed && (click.ButtonIndex==MouseButton.WheelUp||click.ButtonIndex==MouseButton.WheelDown))
         {
+            if(_dragging&&JumpNavigationActive)ResetMapPointer();
             float factor=click.ButtonIndex==MouseButton.WheelUp?1.12f:1f/1.12f;
             if(_atlas) _atlasZoom=Mathf.Clamp(_atlasZoom*factor,0.75f,3f);
             else _tacticalZoom=Mathf.Clamp(_tacticalZoom*factor,
@@ -2533,6 +2563,7 @@ public partial class SuefLab : Control
         }
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
+            if(_dragging&&JumpNavigationActive)ResetMapPointer();
             if(_geographyReview){RecenterAt(click.Position);RequestMapRedraw();}
             else if(!_atlas && MilitaryPreview && _militaryMoveArmed)
             {
