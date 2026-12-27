@@ -36,18 +36,22 @@ public sealed class SuefFaultBankRelief
 
     private readonly int _amplitudePercent;
     private readonly long _datum;
+    private readonly bool _compressHighRelief;
     private SuefFaultBankRelief(StrategicTopology topology,SuefPhysicalReliefProjection shared,
-        int amplitudePercent=100,long datum=0L)
-    { _topology=topology;_shared=shared;_amplitudePercent=amplitudePercent;_datum=datum; }
+        int amplitudePercent=100,long datum=0L,bool compressHighRelief=false)
+    { _topology=topology;_shared=shared;_amplitudePercent=amplitudePercent;_datum=datum;_compressHighRelief=compressHighRelief; }
 
     // A common monotone transform of the signed elevation relative to sea.
     // Integer rounding away from zero preserves the side of the datum.
     // No clipping, no independent modification of coincident samples.
     private long ScaleHeight(long h)
     {
-        if(_amplitudePercent==100)return h;
-        Int128 delta=((Int128)h-_datum)*_amplitudePercent;
-        return checked((long)(_datum+(delta>=0?(delta+50)/100:(delta-50)/100)));
+        if(_amplitudePercent!=100)
+        {
+            Int128 delta=((Int128)h-_datum)*_amplitudePercent;
+            h=checked((long)(_datum+(delta>=0?(delta+50)/100:(delta-50)/100)));
+        }
+        return _compressHighRelief?SuefHighReliefCompression.Apply(h,_datum):h;
     }
     private Profile ScaleProfile(Profile p)=>new(ScaleHeight(p.StartRaw),ScaleHeight(p.QuarterRaw),
         ScaleHeight(p.MidpointRaw),ScaleHeight(p.ThreeQuarterRaw),ScaleHeight(p.EndRaw));
@@ -72,7 +76,7 @@ public sealed class SuefFaultBankRelief
     // The dense intermediate is temporary; a later generator can build
     // this representation directly without allocating duplicate banks.
     public static SuefFaultBankRelief FromProjection(StrategicTopology topology,
-        SuefPhysicalReliefProjection shared,SuefRegionalFaultLab projection,int amplitudePercent=100,long datum=0L)
+        SuefPhysicalReliefProjection shared,SuefRegionalFaultLab projection,int amplitudePercent=100,long datum=0L,bool compressHighRelief=false)
     {
         if(amplitudePercent is not (100 or 150 or 200))throw new ArgumentOutOfRangeException(nameof(amplitudePercent));
         ArgumentNullException.ThrowIfNull(topology);
@@ -83,7 +87,7 @@ public sealed class SuefFaultBankRelief
             projection.CenterElevationRaw.Count!=topology.Cells.Count||
             projection.Boundaries.Count!=topology.Edges.Count)
             throw new ArgumentException("Require complete matching topology and relief.");
-        var result=new SuefFaultBankRelief(topology,shared,amplitudePercent,datum);
+        var result=new SuefFaultBankRelief(topology,shared,amplitudePercent,datum,compressHighRelief);
         for(int i=0;i<topology.Cells.Count;i++)
         {
             var id=topology.Cells[i].Id;
@@ -114,7 +118,7 @@ public sealed class SuefFaultBankRelief
     {
         if(cuts.Count==0)return this;
         var transform=SuefHydrographicMaturation.CreateHeightTransform(_topology,geometry,cuts);
-        var result=new SuefFaultBankRelief(_topology,_shared,_amplitudePercent,_datum);
+        var result=new SuefFaultBankRelief(_topology,_shared,_amplitudePercent,_datum,_compressHighRelief);
         foreach(var cell in _topology.Cells)
         {
             long h=transform(geometry.GetCell(cell.Id).Center,Center(cell.Id));
