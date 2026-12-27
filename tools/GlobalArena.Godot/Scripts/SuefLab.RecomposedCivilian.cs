@@ -482,6 +482,7 @@ public partial class SuefLab
                     // Build a wide window once, then vary only the lens.
                     // Every reuse must retain actual physical ray coverage.
                     _tacticalZoom=StrategicMinZoom;ReliefPresentation();
+                    _playerRelief.VerifyCheapLandMaterial(ReliefPresentation);
                     _playerRelief.WindowReuseEnabled=true;
                     long builds=_playerRelief.MeshBuilds,reuses=_playerRelief.WindowReuses;
                     var timer=System.Diagnostics.Stopwatch.StartNew();
