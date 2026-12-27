@@ -21,6 +21,8 @@ internal sealed record SuefProvinceGroundAdmission(CivilizationId Owner,
 // It is NOT a fine cell ID, persistent market identity or a price pool.
 internal readonly record struct SuefProvinceLocalDomainKey(StrategicCellId Province,CivilizationId Owner,int Ordinal);
 internal sealed record SuefProvinceLocalQuantity(CommodityId Commodity,ulong ProducedMicro,ulong DemandMicro);
+// Private physical-side quantity rows, grouped by owner, tile and item.
+internal sealed record SuefProvinceLocalSite(PhysicalTacticalTileId Tile,CommodityId Commodity,ulong ProducedMicro,ulong DemandMicro);
 internal sealed record SuefProvinceLocalDomain(SuefProvinceLocalDomainKey Key,int GroundNodes,
     int InternalLinks,int BorderContacts,IReadOnlyList<SuefProvinceLocalQuantity> Quantities);
 
@@ -34,15 +36,18 @@ internal sealed class SuefProvinceLocalEconomy
     // Gross requested consumption at the universal unit reference price;
     // not actual expenditure, deliveries, or a sum of cargo capacities.
     private readonly IReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong> _demandAt;
+    private readonly IReadOnlyDictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>> _sites;
     internal SuefProvinceEconomicOpening Gross {get;}
     internal IReadOnlyList<SuefProvinceLocalDomain> Domains {get;}
 
     private SuefProvinceLocalEconomy(SuefProvinceEconomicOpening gross,
         SuefProvinceLocalDomain[] domains,
         Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey> membership,
-        Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong> demandAt)
+        Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong> demandAt,
+        Dictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>> sites)
     {
         Gross=gross;Domains=Array.AsReadOnly(domains);
+        _sites=new System.Collections.ObjectModel.ReadOnlyDictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>>(sites);
         _demandAt=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong>(demandAt);
         _membership=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey>(membership);
     }
@@ -59,10 +64,14 @@ internal sealed class SuefProvinceLocalEconomy
         return _demandAt.GetValueOrDefault((owner,tile));
     }
 
+    internal IReadOnlyList<SuefProvinceLocalSite> SitesOf(SuefProvinceLocalDomainKey key)
+        =>_sites.TryGetValue(key,out var sites)?sites:Array.Empty<SuefProvinceLocalSite>();
+
     private sealed class Bucket
     {
         internal int Nodes,Links,Border;
         internal Dictionary<CommodityId,(ulong Produced,ulong Demand)> Goods=new();
+        internal Dictionary<(PhysicalTacticalTileId Tile,CommodityId Item),(ulong Produced,ulong Demand)> Sites=new();
     }
 
     internal static SuefProvinceLocalEconomy Prepare(ulong cycle,FoundationPhysicalCommodityMarketInputs market,
@@ -150,6 +159,8 @@ internal sealed class SuefProvinceLocalEconomy
                 throw new InvalidOperationException("Supply or demand outside admitted owner ground.");
             var goods=buckets[key].Goods;var old=goods.GetValueOrDefault(item);
             goods[item]=(checked(old.Produced+produced),checked(old.Demand+demand));
+            var sites=buckets[key].Sites;var site=sites.GetValueOrDefault((tile,item));
+            sites[(tile,item)]=(checked(site.Produced+produced),checked(site.Demand+demand));
         }
         foreach(var lot in market.SupplyLots)Accumulate(lot.Owner,lot.Tile,lot.Commodity,lot.CapacityMicroPerTurn,0UL);
         foreach(var row in market.DemandByCivilization)
@@ -171,6 +182,9 @@ internal sealed class SuefProvinceLocalEconomy
         if(reconciled.Count!=gross.Rows.Count||gross.Rows.Any(r=>!reconciled.TryGetValue(r.Key,out var q)||
             q.Produced!=r.ProducedMicro||q.Demand!=r.DemandMicro))
             throw new InvalidOperationException("Local domain quantities do not reconcile.");
-        return new(gross,domains,membership,demandAt);
+        var siteRows=buckets.Where(p=>p.Value.Sites.Count>0).ToDictionary(p=>p.Key,p=>
+            (IReadOnlyList<SuefProvinceLocalSite>)Array.AsReadOnly(p.Value.Sites.OrderBy(s=>s.Key.Tile.FineStrategicCellId.Value)
+                .ThenBy(s=>s.Key.Item.Value).Select(s=>new SuefProvinceLocalSite(s.Key.Tile,s.Key.Item,s.Value.Produced,s.Value.Demand)).ToArray()));
+        return new(gross,domains,membership,demandAt,siteRows);
     }
 }
