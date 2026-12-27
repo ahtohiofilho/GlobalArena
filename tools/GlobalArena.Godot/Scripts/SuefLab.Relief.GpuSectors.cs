@@ -23,9 +23,12 @@ public partial class SuefLab
         private long _flatGpuWindow,_flatGpuHits,_flatGpuUploads,_flatGpuEvictions;
         private long _flatGpuReusedVertices,_flatGpuUploadedVertices;
         private int _flatGpuRetained,_flatGpuActive;
+        private long _terrainUploadedVertices;
+        internal bool FlatGpuSectorsEnabled{get;set;}=true;
+        internal long TerrainUploadedVertices=>_terrainUploadedVertices;
         internal long FlatGpuHits=>_flatGpuHits;
         internal int FlatGpuActive=>_flatGpuActive;
-        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} reused_vertices={_flatGpuReusedVertices} uploaded_vertices={_flatGpuUploadedVertices} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget}";
+        internal string FlatGpuTelemetry=>$"hits={_flatGpuHits} uploads={_flatGpuUploads} reused_vertices={_flatGpuReusedVertices} uploaded_vertices={_flatGpuUploadedVertices} evictions={_flatGpuEvictions} active_vertices={_flatGpuActive} retained_vertices={_flatGpuRetained} budget={FlatGpuVertexBudget} total_terrain_uploaded_vertices={_terrainUploadedVertices}";
 
         private void RemoveFlatGpuSector((int,int,int) key)
         {
@@ -69,11 +72,11 @@ public partial class SuefLab
         {
             // Qualify the actual manual G96 relief profiles first, not
             // gameplay or the legacy material/mesh diagnostic profiles.
-            if(!source.GeographyReview||!source.CalibratedRelief||_scopedRelief is null||
+            if(!FlatGpuSectorsEnabled||!source.GeographyReview||!source.CalibratedRelief||_scopedRelief is null||
                 System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is null||
                 System.Environment.GetEnvironmentVariable("GA_SUEF_FLAT_GPU_SECTORS")=="0")
             {
-                ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));return;
+                ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));_terrainUploadedVertices+=(long)_faces.Count*3;return;
             }
 
             _flatGpuWindow++;
@@ -95,7 +98,7 @@ public partial class SuefLab
             }
             if(eligible==0||eligible>FlatGpuVertexBudget)
             {
-                ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));return;
+                ClearFlatGpuSectors();ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));_terrainUploadedVertices+=(long)_faces.Count*3;return;
             }
             float tilePixels=Math.Max(2f,_meshScale*1.1f/source.Physical.M);
             float factor=_meshScale/tilePixels/(source.Physical.M/1.1f);
@@ -121,7 +124,7 @@ public partial class SuefLab
                     node.Mesh=BuildFlatGpuSector(payload);
                     _viewport.AddChild(node);
                     cached=new(node,payload);
-                    _flatGpuSectors.Add(pair.Key,cached);_flatGpuRetained+=payload.Length;_flatGpuUploads++;_flatGpuUploadedVertices+=payload.Length;
+                    _flatGpuSectors.Add(pair.Key,cached);_flatGpuRetained+=payload.Length;_flatGpuUploads++;_flatGpuUploadedVertices+=payload.Length;_terrainUploadedVertices+=payload.Length;
                 }
                 cached.LastUse=_flatGpuWindow;cached.Node.CustomAabb=aabb;cached.Node.Visible=true;
             }
@@ -133,6 +136,7 @@ public partial class SuefLab
             }
             _flatGpuActive=eligible;
             ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals,_flatGpuMask,eligible/3));
+            _terrainUploadedVertices+=(long)_faces.Count*3-eligible;
             if(_flatGpuRetained>FlatGpuVertexBudget)
                 throw new InvalidOperationException("Flat GPU sector budget exceeded.");
         }
