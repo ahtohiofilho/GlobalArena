@@ -530,10 +530,14 @@ public partial class SuefLab
                     var sectorWitness=_playerRelief.CoastalGeometryWitness(true);
                     _navigation.SetCenter((panAnchor*Mathf.Cos(.8f)+panAxis*Mathf.Sin(.8f)).Normalized(),NorthAxis);
                     ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
-                    long priorReturns=_playerRelief.SectorReturnHits;
+                    long priorReturns=_playerRelief.SectorReturnHits,priorFans=_playerRelief.CanonicalFanHits;
                     _navigation.SetCenter(panAnchor,NorthAxis);
                     ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
                     long returnHits=_playerRelief.SectorReturnHits-priorReturns;
+                    long fanHits=_playerRelief.CanonicalFanHits-priorFans;
+                    if(fanHits<=0)throw new InvalidOperationException("Returning window did not reuse canonical fans.");
+                    _playerRelief.VerifyCanonicalFaceProjection();
+                    GD.Print($"GA_PERF03E2_FAN profile={profile} return_fans={fanHits} parity=true");
                     if(returnHits<=0||!_playerRelief.SectorCacheWithinBudget||
                         sectorWitness!=_playerRelief.CoastalGeometryWitness(true))
                         throw new InvalidOperationException("Sector revisit lost cached bank readings or changed terrain.");
