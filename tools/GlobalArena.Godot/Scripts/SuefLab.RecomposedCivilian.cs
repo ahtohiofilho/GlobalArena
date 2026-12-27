@@ -544,6 +544,12 @@ public partial class SuefLab
                     _playerRelief.WindowReuseEnabled=true;
                     GD.Print($"GA_PERF03E1_SECTOR profile={profile} return_hits={returnHits} rays=75 parity=true bounded=true {_playerRelief.SectorCacheTelemetry}");
 
+                    // Diagnose the proposed canonical normal field on
+                    // overlapping inclined terrain before changing shaders.
+                    _playerRelief.WindowReuseEnabled=false;
+                    _playerRelief.AuditCanonicalNormals(false);
+                    _navigation.SetCenter((panAnchor*Mathf.Cos(.009f)+panAxis*Mathf.Sin(.009f)).Normalized(),NorthAxis);
+                    ReliefPresentation();_playerRelief.AuditCanonicalNormals(true);
                     // Start with a broad ocean window, then force a
                     // different projection anchor. Interior flat sectors
                     // must reuse actual ArrayMesh resources, not only inputs.
@@ -570,6 +576,37 @@ public partial class SuefLab
                     for(int frame=0;frame<3;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
                     _playerRelief.WindowReuseEnabled=true;
                     GD.Print($"GA_PERF03E3A_GPU profile={profile} reused={reusedGpu} rays=50 parity=true {_playerRelief.FlatGpuTelemetry}");
+                    // Same three anchors and zoom for both submission
+                    // paths. Warm each at the same start outside timing.
+                    _playerRelief.WindowReuseEnabled=false;
+                    (double Ms,long Bytes,long Uploaded,int[] Faces,string Hash) Replay(bool enabled)
+                    {
+                        _playerRelief.FlatGpuSectorsEnabled=enabled;
+                        _navigation.SetCenter(oceanAnchor,NorthAxis);ReliefPresentation();
+                        var faces=new int[3];
+                        long before=_playerRelief.TerrainUploadedVertices;
+                        long bytes=GC.GetAllocatedBytesForCurrentThread();
+                        var timer=System.Diagnostics.Stopwatch.StartNew();
+                        for(int i=0;i<faces.Length;i++)
+                        {
+                            float angle=(i+1)*.009f;
+                            _navigation.SetCenter((oceanAnchor*Mathf.Cos(angle)+oceanAxis*Mathf.Sin(angle)).Normalized(),NorthAxis);
+                            ReliefPresentation();faces[i]=_playerRelief.SubmittedFaces;
+                        }
+                        timer.Stop();
+                        long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+                        long uploaded=_playerRelief.TerrainUploadedVertices-before;
+                        return (timer.Elapsed.TotalMilliseconds,allocated,uploaded,faces,_playerRelief.CoastalGeometryWitness(true));
+                    }
+                    var referenceReplay=Replay(false);
+                    var hybridReplay=Replay(true);
+                    if(!referenceReplay.Faces.SequenceEqual(hybridReplay.Faces)||
+                        referenceReplay.Hash!=hybridReplay.Hash||
+                        hybridReplay.Uploaded>=referenceReplay.Uploaded)
+                        throw new InvalidOperationException("Hybrid replay changed terrain or failed to reduce upload volume.");
+                    _playerRelief.VerifyFullReviewCoverage();_playerRelief.VerifyFlatGpuSubmission();
+                    GD.Print(FormattableString.Invariant($"GA_PERF03E3B_REPLAY profile={profile} builds=3 parity=true reference_ms={referenceReplay.Ms:F2} hybrid_ms={hybridReplay.Ms:F2} reference_bytes={referenceReplay.Bytes} hybrid_bytes={hybridReplay.Bytes} reference_vertices={referenceReplay.Uploaded} hybrid_vertices={hybridReplay.Uploaded}"));
+                    _playerRelief.WindowReuseEnabled=true;
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
