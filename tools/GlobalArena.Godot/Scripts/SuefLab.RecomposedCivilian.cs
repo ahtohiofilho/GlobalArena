@@ -497,6 +497,30 @@ public partial class SuefLab
                     }
                     if(_playerRelief.MeshBuilds!=builds||_playerRelief.WindowReuses!=reuses+8)
                         throw new InvalidOperationException("Picking parity round trip rebuilt resident geometry.");
+                    _tacticalZoom=StrategicMaxZoom;ReliefPresentation();
+                    var panAnchor=_navigation.Center(NorthAxis);
+                    var panAxis=ViewNorth(_navigation).Cross(panAnchor).Normalized();
+                    float savedBearing=_viewBearing;
+                    long panBuilds=_playerRelief.MeshBuilds,panReuses=_playerRelief.WindowReuses;
+                    for(int step=1;step<=4;step++)
+                    {
+                        float angle=step*.009f;
+                        _navigation.SetCenter((panAnchor*Mathf.Cos(angle)+panAxis*Mathf.Sin(angle)).Normalized(),NorthAxis);
+                        ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    }
+                    _navigation.SetCenter(panAnchor,NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    SetViewBearing(savedBearing+15f);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    SetViewBearing(savedBearing);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    if(_playerRelief.MeshBuilds!=panBuilds||_playerRelief.WindowReuses!=panReuses+7)
+                        throw new InvalidOperationException("Bounded pan and bearing rebuilt resident geometry.");
+                    _navigation.SetCenter((panAnchor*Mathf.Cos(.08f)+panAxis*Mathf.Sin(.08f)).Normalized(),NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    if(_playerRelief.MeshBuilds!=panBuilds+1)
+                        throw new InvalidOperationException("Distant pan failed to re-anchor.");
+                    GD.Print($"GA_PERF03C_PAN profile={profile} builds=0 reuses=7 rays=200 reanchor=true");
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();
