@@ -406,6 +406,7 @@ public partial class SuefLab
         {
             _buy.Disabled=_move.Disabled=_civilianConvert.Disabled=_civilianBuild.Disabled=_civilianCancel.Disabled=true;
             _civilianBuildAmount.Editable=false;
+            _civilianDraftReadout.Visible=false;
         }
         else
         {
