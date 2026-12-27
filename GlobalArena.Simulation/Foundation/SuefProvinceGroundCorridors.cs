@@ -44,7 +44,7 @@ internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBor
 // deliberately sparse candidate, not an exact all-interface overlay.
 // Local access is represented by per-item gross-weighted directional
 // costs. They are planning signals, not guaranteed marginal tariffs.
-internal sealed class SuefProvinceGroundCorridors
+internal sealed partial class SuefProvinceGroundCorridors
 {
     private sealed record Arc(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
         PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference);
@@ -66,10 +66,15 @@ internal sealed class SuefProvinceGroundCorridors
     private SuefProvinceGroundCorridors(ulong cycle,SuefProvinceGroundCorridorQuote[] quotes,
         Dictionary<SuefProvinceGroundCorridorKey,Arc[]> witnesses,int searches,int borders,
         Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors,
-        SuefProvinceGroundAccessQuote[] access)
+        SuefProvinceGroundAccessQuote[] access,
+        Dictionary<SuefProvinceGroundCorridorKey,Passage> passages)
     {
         SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);AccessQuotes=Array.AsReadOnly(access);_witnesses=witnesses;
         LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
+        _passages=passages;
+        PassageQuotes=Array.AsReadOnly(quotes.Select(q=>ReadPassage(q.Key,passages[q.Key])).ToArray());
+        var transit=BuildTransit(quotes,passages);
+        TransitQuotes=Array.AsReadOnly(transit.Quotes);_transit=transit.Paths;
     }
 
     internal static SuefProvinceGroundCorridors Prepare(SuefProvinceLocalEconomy local,
@@ -91,6 +96,7 @@ internal sealed class SuefProvinceGroundCorridors
         var access=new List<SuefProvinceGroundAccessQuote>();
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
         var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
+        var passages=new Dictionary<SuefProvinceGroundCorridorKey,Passage>();
         int searches=0,borders=0;
         foreach(var scope in scopes)
         {
@@ -232,7 +238,7 @@ internal sealed class SuefProvinceGroundCorridors
                 {
                     var step=source.Forward[cursor].Step!;path.Add(step);cursor=step.From;
                 }
-                path.Reverse();path.Add(crossing);cursor=crossing.To;
+                path.Reverse();int crossingIndex=path.Count;path.Add(crossing);cursor=crossing.To;
                 while(cursor!=target.Anchor)
                 {
                     var step=target.Reverse[cursor].Step!;path.Add(step);cursor=step.To;
@@ -242,6 +248,7 @@ internal sealed class SuefProvinceGroundCorridors
                 if(physical+tariff!=candidate.Cost)throw new InvalidOperationException("Corridor cost lost a local leg.");
                 quotes.Add(new(key,physical,tariff,path.Min(a=>a.Reference)));
                 witnesses.Add(key,path.ToArray());
+                passages.Add(key,new(path.Take(crossingIndex).ToArray(),crossing,path.Skip(crossingIndex+1).ToArray()));
             }
         }
         var ordered=quotes.OrderBy(q=>q.Key.From.Owner.Value).ThenBy(q=>q.Key.From.Province.Value)
@@ -252,7 +259,7 @@ internal sealed class SuefProvinceGroundCorridors
             .OrderBy(q=>q.Key.Owner.Value).ThenBy(q=>q.Key.Province.Value).ThenBy(q=>q.Key.Ordinal).ThenBy(q=>q.Commodity.Value);
         if(!expected.SequenceEqual(accessOrdered.Select(q=>(q.Domain,q.Commodity,q.ProducedMicro,q.DemandMicro))))
             throw new InvalidOperationException("Local access quantities do not reconcile.");
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered);
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
