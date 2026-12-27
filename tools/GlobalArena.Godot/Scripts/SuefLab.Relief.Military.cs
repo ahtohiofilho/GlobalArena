@@ -64,6 +64,7 @@ public partial class SuefLab
             IReadOnlyDictionary<StrategicVertexId,Vector3> positions)
         {
             ClearMilitary();
+            if(!source.MilitaryUnits.Any())return;
             var up=_camera.GlobalTransform.Basis.Y.Normalized();
             var right=_camera.GlobalTransform.Basis.X.Normalized();
             var rivers=source.Rivers.ToDictionary(r=>r.Edge);
