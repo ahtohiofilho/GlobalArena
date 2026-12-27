@@ -460,6 +460,7 @@ public partial class SuefLab
                 if(!ReliefActive)throw new InvalidOperationException("Expected tactical relief during PERF01 smoke.");
                 EnsurePlayerRelief();
                 _playerRelief!.VerifyIndexedRebuild(ReliefPresentation,()=>ReliefPresentationCore(false));
+                _playerRelief.VerifyScopedBankIndex();
                 if(System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is { } profile)
                 {
                     var coverageFocus=_navigation.Center(NorthAxis);float originalZoom=_tacticalZoom;
