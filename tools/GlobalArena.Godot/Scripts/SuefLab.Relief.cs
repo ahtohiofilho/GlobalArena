@@ -398,7 +398,7 @@ public partial class SuefLab
         private Dictionary<StrategicVertexId,Vector3>? _residentVertices;
         private Vector3 _meshCenter,_meshNorth,_baseCameraPosition;
         private Vector2 _residentSpan;
-        private float _meshScale;
+        private float _meshScale,_meshZoom;
         internal long MeshBuilds{get;private set;}
         internal long WindowReuses{get;private set;}
         internal bool WindowReuseEnabled{get;set;}=true;
@@ -445,7 +445,7 @@ public partial class SuefLab
                 SubmittedCandidateRiverSegments!=0||FaultRiverLines.Length!=0)return false;
             bool adaptive=source.GeographyReview&&source.CalibratedRelief;
             if(!adaptive&&zoom!=_zoom)return false;
-            float scale=zoom==_zoom?_frame.Scale:_frame.Scale*zoom/_zoom;
+            float scale=zoom==_zoom?_frame.Scale:_meshScale*zoom/_meshZoom;
             float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
             float meshTilePixels=Math.Max(2f,_meshScale*1.1f/source.Physical.M);
             // Above the two-pixel floor the physical mesh units are
@@ -460,7 +460,6 @@ public partial class SuefLab
             if(back.LengthSquared()<.99f)return false;
             back=back.Normalized();
             if(back.Z<.9961947f)return false; // cos(5 degrees)
-            using var measured=perf.Measure(PerfPhase.ReliefReuse);
             var previous=_camera.Transform;
             float previousFov=_camera.Fov,previousSize=_camera.Size,previousFar=_camera.Far;
             float heightUnits=adaptive?ReliefHeightPixels(source,scale,true)/tilePixels:0f;
@@ -498,6 +497,7 @@ public partial class SuefLab
                     if(Mathf.Abs(low.X)>span.X||Mathf.Abs(low.Z)>span.Y||
                         Mathf.Abs(high.X)>span.X||Mathf.Abs(high.Z)>span.Y)return Reject();
                 }
+            using var measured=perf.Measure(PerfPhase.ReliefReuse);
             _frame=ProjectResident(_frame.Origin,scale);
             _baseCameraPosition=basePosition;
             _center=center;_north=north;_zoom=zoom;WindowReuses++;
@@ -797,7 +797,7 @@ public partial class SuefLab
             // heights/colors depend ONLY on the disclosed front-side rows,
             // not an undisclosed neighbor or a second geography lookup.
             var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera,heightPixels);
-            _residentSpan=span/tilePixels;_meshScale=flat.Scale;
+            _residentSpan=span/tilePixels;_meshScale=flat.Scale;_meshZoom=zoom;
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
