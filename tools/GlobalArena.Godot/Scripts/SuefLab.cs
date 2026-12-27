@@ -2173,8 +2173,19 @@ public partial class SuefLab : Control
     private void DrawMap()
     {
         using var perf=_perf.Measure(PerfPhase.MapDraw);
-        _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
-        if(_map is null || _state is null || _state.Workers.Count==0) return;
+        // The physical strategic TextureRect draws behind the canvas.
+        // Other map modes retain the original opaque background.
+        if(_map is null||_state is null||_state.Workers.Count==0)
+        {
+            HideStrategicPhysical();
+            _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
+            return;
+        }
+        if(!IndependentStrategic||_strategicTheme!=0)
+        {
+            HideStrategicPhysical();
+            _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
+        }
         if(IndependentStrategic){DrawStrategicMap();return;}
         var view=ReliefActive?ReliefPresentation():Project();
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
