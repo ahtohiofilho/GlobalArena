@@ -77,15 +77,16 @@ public partial class SuefLab
         }
         string? reliefProfile=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE");
         if(reliefProfile is not null&&(!namingProduction||countText is null||!shoreline||!conservedLakes||roughness||
-            model!=SuefPlanetMorphologyLab.Model.GeologicalHistory||_civilianEnergyEnabled||reliefProfile is not ("A" or "B" or "C" or "D")))
-            throw new ArgumentException("Relief comparison requires named A/B/C/D, GeologicalHistory, G96/G12 and conserved shoreline.");
+            model!=SuefPlanetMorphologyLab.Model.GeologicalHistory||_civilianEnergyEnabled||reliefProfile is not ("A" or "B" or "C" or "D" or "E")))
+            throw new ArgumentException("Relief comparison requires named A/B/C/D/E, GeologicalHistory, G96/G12 and conserved shoreline.");
         bool compact=reliefProfile is "B" or "C" or "D";
+        bool compressHighRelief=reliefProfile=="E";
         int faultAmplitude=reliefProfile switch {"C"=>200,"D"=>300,_=>100};
         // GeologicalHistory already carries its own volcanic field.
         // The legacy standalone volcanic option is incompatible with continuous geography.
         var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
             regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
-            compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude);
+            compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief);
         if(founderStyle is { } style)
         {
             var resolved=SuefFounderOpeningCatalogue.Resolve(style,seed);
@@ -114,8 +115,8 @@ public partial class SuefLab
         GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"")+(conservedLakes?" | CONSERVED LAKES":" | BASELINE LAKES");
         if(reliefProfile is not null)
         {
-            GetWindow().Title+=$" | RELIEF {reliefProfile} | micro={(compact?"compact":"original")} | faults={faultAmplitude}%";
-            GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} hash={host.Current.Hash}");
+            GetWindow().Title+=$" | RELIEF {reliefProfile} | micro={(compact?"compact":"original")} | faults={faultAmplitude}%"+(compressHighRelief?" | HIGH RELIEF COMPRESSED":"");
+            GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} compressed={compressHighRelief.ToString().ToLowerInvariant()} hash={host.Current.Hash}");
         }
         ComposeRecomposedShell();
         _reliefMode=true;
