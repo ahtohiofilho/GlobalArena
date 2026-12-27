@@ -485,9 +485,47 @@ public partial class SuefLab
         private LocalView ProjectResident(Vector2 origin,float scale)
         {
             Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
-            return new LocalView(_residentTiles!.Select(t=>new ViewTile(t.Tile,Screen(t.Center),
-                t.Polygon.Select(Screen).ToArray())).ToArray(),
-                _residentVertices!.ToDictionary(p=>p.Key,p=>Screen(p.Value)),Array.Empty<Vector2[]>(),origin,scale);
+            // Fresh immutable screen rows as before, but no per-tile
+            // LINQ iterator, captured delegate or growing dictionary.
+            var resident=_residentTiles!;
+            var rows=new ViewTile[resident.Count];
+            for(int i=0;i<rows.Length;i++)
+            {
+                var t=resident[i];
+                var polygon=new Vector2[t.Polygon.Length];
+                for(int j=0;j<polygon.Length;j++)polygon[j]=Screen(t.Polygon[j]);
+                rows[i]=new ViewTile(t.Tile,Screen(t.Center),polygon);
+            }
+            var vertices=new Dictionary<StrategicVertexId,Vector2>(_residentVertices!.Count);
+            foreach(var p in _residentVertices)vertices.Add(p.Key,Screen(p.Value));
+            return new LocalView(rows,vertices,Array.Empty<Vector2[]>(),origin,scale);
+        }
+
+        internal void ResetReplayWindow()
+        {
+            _frame=null;ClearFlatGpuSectors();
+        }
+
+        internal void VerifyResidentScreenProjection()
+        {
+            if(_frame is null||_residentTiles is null||_residentVertices is null)
+                throw new InvalidOperationException("Missing screen projection witness.");
+            Vector2 Screen(Vector3 p)=>ToCanvas(_camera.UnprojectPosition(p));
+            var expected=_residentTiles.Select(t=>new ViewTile(t.Tile,Screen(t.Center),
+                t.Polygon.Select(Screen).ToArray())).ToArray();
+            var vertices=_residentVertices.ToDictionary(p=>p.Key,p=>Screen(p.Value));
+            if(expected.Length!=_frame.Tiles.Count||vertices.Count!=_frame.Vertices.Count)
+                throw new InvalidOperationException("Resident projection count differs.");
+            for(int i=0;i<expected.Length;i++)
+            {
+                var a=expected[i];var b=_frame.Tiles[i];
+                if(a.Tile!=b.Tile||a.Center!=b.Center||!a.Polygon.SequenceEqual(b.Polygon))
+                    throw new InvalidOperationException("Resident screen row differs from reference.");
+            }
+            foreach(var p in vertices)
+                if(!_frame.Vertices.TryGetValue(p.Key,out var actual)||actual!=p.Value)
+                    throw new InvalidOperationException("Resident screen vertex differs from reference.");
+            GD.Print($"GA_PERF03E4_SCREEN tiles={expected.Length} vertices={vertices.Count} parity=true");
         }
 
         private bool TryMoveWithinWindow(SuefPlayerMap source,Vector2 size,Vector3 center,Vector3 north,float zoom,
