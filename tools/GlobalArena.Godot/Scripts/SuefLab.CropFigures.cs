@@ -46,25 +46,28 @@ public partial class SuefLab
             var eligible=snapshot.Workers.Where(w=>CivilianRole(w)==1).Select(w=>w.Tile).ToHashSet();
             eligible.IntersectWith(_residentTiles.Where(t=>!Water(t.Tile.State.Terrain)).Select(t=>t.Tile.State.Tile));
             if(eligible.Count==0)return;
-            // One pass over already resident faces; retain at most two
-            // sufficiently large actual dry triangles per occupied tile.
+            // A fixed plot footprint per activity, not per unit of capital.
+            // Use one common XZ rectangle and clip it against each actual
+            // dry terrain face so the texture is continuous across sectors.
+            var plots=new Dictionary<PhysicalTacticalTileId,(Vector3 Center,float Half)>();
+            foreach(var tile in _residentTiles)
+            {
+                if(!eligible.Contains(tile.Tile.State.Tile))continue;
+                float radius=tile.Polygon.Min(v=>new Vector2(v.X-tile.Center.X,v.Z-tile.Center.Z).Length());
+                if(radius>.001f)plots[tile.Tile.State.Tile]=(tile.Center,radius*.70f);
+            }
             var patches=new Dictionary<PhysicalTacticalTileId,List<Face>>();
             foreach(var f in _faces)
             {
-                if(!eligible.Contains(f.Tile)||!CropSurface(f))continue;
+                if(!plots.ContainsKey(f.Tile)||!CropSurface(f))continue;
                 if(!patches.TryGetValue(f.Tile,out var list))patches[f.Tile]=list=new();
-                if(list.Count<2)list.Add(f);
-                else
-                {
-                    int smallest=CropArea(list[0])<=CropArea(list[1])?0:1;
-                    if(CropArea(f)>CropArea(list[smallest]))list[smallest]=f;
-                }
+                list.Add(f);
             }
             if(patches.Count==0)return;
             if(_cropMesh is null)
             {
                 var atlas=GD.Load<Texture2D>("res://Assets/Units/ga-crop-study.svg");
-                if(atlas is null||atlas.GetWidth()!=128||atlas.GetHeight()!=64)
+                if(atlas is null||atlas.GetWidth()!=256||atlas.GetHeight()!=128)
                     throw new InvalidOperationException("Missing agricultural sprite atlas.");
                 _cropMesh=new MeshInstance3D{
                     CastShadow=GeometryInstance3D.ShadowCastingSetting.Off,
@@ -88,29 +91,74 @@ public partial class SuefLab
                 Vertex(a,u);Vertex(b,v);Vertex(c,w);Vertex(a,u);Vertex(c,w);Vertex(d,x);
                 CropCardCount++;
             }
+            static List<Vector3> Clip(List<Vector3> input,bool x,float bound,bool greater)
+            {
+                var output=new List<Vector3>();
+                if(input.Count==0)return output;
+                float Axis(Vector3 p)=>x?p.X:p.Z;
+                bool Inside(Vector3 p)=>greater?Axis(p)>=bound:Axis(p)<=bound;
+                var previous=input[^1];
+                foreach(var current in input)
+                {
+                    if(Inside(current)!=Inside(previous))
+                        output.Add(previous.Lerp(current,(bound-Axis(previous))/(Axis(current)-Axis(previous))));
+                    if(Inside(current))output.Add(current);
+                    previous=current;
+                }
+                return output;
+            }
+            static float? Ground(Face f,float x,float z)
+            {
+                float dx=f.B.X-f.A.X,dz=f.B.Z-f.A.Z;
+                float ex=f.C.X-f.A.X,ez=f.C.Z-f.A.Z;
+                float det=dx*ez-dz*ex;
+                if(Mathf.Abs(det)<1e-6f)return null;
+                float u=((x-f.A.X)*ez-(z-f.A.Z)*ex)/det;
+                float v=(dx*(z-f.A.Z)-dz*(x-f.A.X))/det;
+                if(u<-.0001f||v<-.0001f||u+v>1.0001f)return null;
+                return f.A.Y+u*(f.B.Y-f.A.Y)+v*(f.C.Y-f.A.Y);
+            }
             foreach(var pair in patches)
             {
+                var (center,half)=plots[pair.Key];
+                float left=center.X-half,right=center.X+half,top=center.Z-half,bottom=center.Z+half;
+                var lift=Vector3.Up*.014f;
+                int prior=CropPatchCount;
+                Vector2 UV(Vector3 p)=>new(.512f+.476f*(p.X-left)/(2f*half),
+                    .016f+.968f*(p.Z-top)/(2f*half));
                 foreach(var f in pair.Value)
                 {
-                    var center=(f.A+f.B+f.C)/3f;
-                    var lift=Vector3.Up*.014f;
-                    // Patch lies strictly inside its real terrain triangle.
-                    var a=center.Lerp(f.A,.78f)+lift;
-                    var b=center.Lerp(f.B,.78f)+lift;
-                    var c=center.Lerp(f.C,.78f)+lift;
-                    Vertex(a,new(.53f,.04f));Vertex(b,new(.97f,.04f));Vertex(c,new(.75f,.96f));
-                    CropPatchCount++;
-                    if(near)
+                    var polygon=Clip(Clip(Clip(Clip(new List<Vector3>{f.A,f.B,f.C},
+                        true,left,true),true,right,false),false,top,true),false,bottom,false);
+                    for(int i=1;i+1<polygon.Count;i++)
                     {
-                        float size=Mathf.Clamp(Mathf.Sqrt(CropArea(f))*.38f,.045f,.18f);
-                        var p=center+lift;
-                        Card(p,Vector3.Right,size*.85f,size);
-                        Card(p,Vector3.Back,size*.85f,size);
+                        var a=polygon[0];var b=polygon[i];var c=polygon[i+1];
+                        if(Mathf.Abs((b.X-a.X)*(c.Z-a.Z)-(b.Z-a.Z)*(c.X-a.X))<1e-7f)continue;
+                        Vertex(a+lift,UV(a));Vertex(b+lift,UV(b));Vertex(c+lift,UV(c));
+                        CropPatchCount++;
                     }
                 }
+                if(CropPatchCount==prior)continue;
                 _cropTiles.Add(pair.Key);
+                if(!near)continue;
+                // A bounded 4x4 field pattern, with the central worker
+                // standing space left open. Crossed cards share one batch.
+                float height=Mathf.Clamp(half*.29f,.05f,.16f);
+                for(int row=0;row<4;row++)
+                    for(int col=0;col<4;col++)
+                    {
+                        if((row is 1 or 2)&&(col is 1 or 2))continue;
+                        float x=left+(col+.5f)*half*.5f,z=top+(row+.5f)*half*.5f;
+                        float? ground=null;
+                        foreach(var f in pair.Value)
+                            if(Ground(f,x,z) is { } y&&(ground is null||y>ground.Value))ground=y;
+                        if(ground is null)continue;
+                        var p=new Vector3(x,ground.Value,z)+lift;
+                        Card(p,Vector3.Right,half*.47f,height);
+                        Card(p,Vector3.Back,half*.47f,height);
+                    }
             }
-            ReplaceOwnedMesh(_cropMesh,tool.Commit());
+            ReplaceOwnedMesh(_cropMesh,CropPatchCount==0?null:tool.Commit());
         }
 
         internal void VerifyCropFigures(SuefPlayerSnapshot snapshot)
@@ -119,8 +167,8 @@ public partial class SuefLab
             if(_residentTiles is null||_source is null||!_cropTiles.IsSubsetOf(allowed)||
                 !_cropTiles.IsSubsetOf(_residentTiles.Select(t=>t.Tile.State.Tile))||
                 (_source.GeographyReview&&_cropTiles.Count!=0)||
-                CropPatchCount<_cropTiles.Count||CropPatchCount>2*_cropTiles.Count||
-                CropCardCount!=(_cropNear?2*CropPatchCount:0)||
+                CropPatchCount<_cropTiles.Count||CropCardCount%2!=0||
+                CropCardCount>(_cropNear?24*_cropTiles.Count:0)||
                 ((_cropMesh?.Mesh is null)!=(CropPatchCount==0)))
                 throw new InvalidOperationException("Agricultural visual scope or triangle budget failed.");
             if(_cropMesh?.Mesh is { } mesh)
