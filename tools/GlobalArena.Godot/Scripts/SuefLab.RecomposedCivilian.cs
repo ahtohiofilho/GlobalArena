@@ -455,6 +455,35 @@ public partial class SuefLab
                 if(hydrology.Rivers.Any(r=>!edges.Contains(r.Edge)))
                     throw new InvalidOperationException("Rendered reach is outside the canonical river domain.");
                 GD.Print($"GA_SUEF_RIVER_DENSITY_VIEW canonical={edges.Count} exposed={hydrology.Rivers.Count} scope=true");
+                // Focused strategic qualification uses the same real scene,
+                // source, full/player-scope witnesses and authority checks.
+                // It does not enter the accumulated tactical benchmark.
+                if(System.Environment.GetEnvironmentVariable("GA_SUEF_STRATEGIC_SMOKE")=="1")
+                {
+                    var strategicSource=StrategicSource();
+                    var originalView=ProjectStrategic();
+                    if(originalView.Rivers.Length==0)
+                        throw new InvalidOperationException("Expected visible strategic river geometry.");
+                    _navigation.SetCenter(-center,NorthAxis);
+                    RequestMapRedraw();
+                    var opposite=ProjectStrategic();
+                    if(ReferenceEquals(originalView,opposite)||!ReferenceEquals(strategicSource,StrategicSource()))
+                        throw new InvalidOperationException("Strategic camera did not reuse source and reproject.");
+                    VerifyStrategicRivers(strategicSource,opposite);
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    _navigation.SetCenter(center,NorthAxis);
+                    RequestMapRedraw();
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    VerifyIndependentStrategic();
+                    ToggleRecomposedReview();
+                    await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    VerifyIndependentStrategic();
+                    if(_geographyReview||_civilian.Read().OpeningHash!=initial||_state.Turn!=turn)
+                        throw new InvalidOperationException("Strategic review altered accepted opening.");
+                    GD.Print($"GA_CI_STRATEGIC_PASS count={requested} camera=true full=true scoped=true authority=true tactical_benchmark=false");
+                    GD.Print($"GA_SUEF_MANUAL_FOUNDER_REVIEW_PASS count={requested} actual=true unchanged=true");
+                    GetTree().Quit(0);return;
+                }
                 // Real G96 conserved-lakes tactical scene, not a synthetic
                 // geometry benchmark. Force two rebuilds of the same source.
                 ToggleMap();
