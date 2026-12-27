@@ -2175,13 +2175,17 @@ public partial class SuefLab : Control
         using var perf=_perf.Measure(PerfPhase.MapDraw);
         // The physical strategic TextureRect draws behind the canvas.
         // Other map modes retain the original opaque background.
-        bool valid=_map is not null&&_state is not null&&_state.Workers.Count>0;
-        if(!valid||!IndependentStrategic||_strategicTheme!=0)
+        if(_map is null||_state is null||_state.Workers.Count==0)
+        {
+            HideStrategicPhysical();
+            _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
+            return;
+        }
+        if(!IndependentStrategic||_strategicTheme!=0)
         {
             HideStrategicPhysical();
             _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         }
-        if(!valid)return;
         if(IndependentStrategic){DrawStrategicMap();return;}
         var view=ReliefActive?ReliefPresentation():Project();
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
