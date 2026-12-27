@@ -435,6 +435,7 @@ public partial class SuefLab
                 ResetReplayWindow();
                 build();VerifyFullReviewCoverage();
                 if(_opaqueOceanTiles.Count==0||_opaqueOceanSkippedFaces<=0||
+                    reference.Length-_faces.Count!=_opaqueOceanSkippedFaces||
                     !reference.Where(f=>!_opaqueOceanTiles.Contains(f.Tile)||f.Water||f.Wall).SequenceEqual(_faces)||
                     !picks.SequenceEqual(pixels.Select(Pick)))
                     throw new InvalidOperationException("Opaque ocean changed retained geometry or visible ray identity.");
@@ -1174,7 +1175,7 @@ public partial class SuefLab
                         // water quarters per bank (no T-junctions), but
                         // skip buried bed triangles, slope/material work
                         // and clipping. The physical bank is unchanged.
-                        var outline=new Dictionary<StrategicVertexId,Vector3>(ids.Count);
+                        var outline=_outlineCornerScratch;outline.Clear();
                         foreach(var eid in Edges(cid))
                         {
                             var (u,v)=Ends(eid);
