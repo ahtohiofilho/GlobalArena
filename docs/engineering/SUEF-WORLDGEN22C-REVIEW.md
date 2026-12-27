@@ -1,0 +1,12 @@
+# WORLDGEN-22C — inspect compressed physical relief
+
+Base #1932 4f430ab07ee3fe030535fb3c8f7b9de302a758d0: four workflows green, 29 focused tests passed. Six original/compressed worlds completed deterministic two-turn consumer replay. Key G96 evidence:
+- 555555555: h50 .461379/.461266, h90 4.394178/2.406137, h99 9.218322/3.410038, peak 10.348446/3.598135 GA; full snow equivalent area 1520.860698/1180.642963, thermal cultivable equivalent 5910.215596/6455.024898, rivers 700/821, hydro 481/582.
+- 1618033: h50 .327737/.327737, h90 .895934/.895934, h99 1.524973/1.380325, peak 2.547952/1.840877; full snow area 530.732737/518.063057, thermal cultivable equivalent 6360.169707/6374.733599, rivers 966/966.
+- Local center/bank span median and p90 on 555555555 fell .114620/.087345 and .409275/.208477; on 1618033 .060818/.060010 and .150146/.143778. This is a genuine attenuation of highland microrelief, not a pure reduction of broad altitude. Do not assume the result meets the intended terrain expressiveness. The four G48 cases also passed; the strongest second response was 314159265, peak 7.989643/3.190658, local span p90 .586505/.334885. No climate coefficient change yet.
+
+## Decision
+Expose the qualified kernel candidate for manual comparison rather than tune climate or raise microrelief without inspecting the integrated result. A remains original. E = original microrelief, ordinary fault amplitude, 100% global amplitude, explicit high-relief compression. B/C/D unchanged. Same seed, civilization count, morphology and founder policy for A/E; physical changes can legitimately change founder sites. Initial launcher default remains unchanged; no accepted global recipe or save format changes.
+
+## Implementation and gates
+Pass explicit optional compression through civilian startup, trusted preparation and externally supplied archive reconstruction. Test exact compressed recipe reconstruction at G48 including continued turn. This is not a standalone save containing its recipe or a migration of old saves. Add launcher E with compatibility guard and mapping self-test. Expand full worldgen smoke to execute the existing reported seed with A and E, 24 civilizations, all existing coverage, picking, ocean, vegetation, replay and authority gates retained. No extra E world in focused renderer-only scope. The E scene is a new qualification; automated tests from 22B did not exercise its actual renderer. Windows launcher and local Intel UHD usability/performance still require operator inspection. No merge.
