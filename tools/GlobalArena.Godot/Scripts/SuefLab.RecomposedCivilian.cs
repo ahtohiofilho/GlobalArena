@@ -150,14 +150,14 @@ public partial class SuefLab
 
         HBoxContainer HudGroup(bool right)
         {
-            var surface=new PanelContainer{MouseFilter=MouseFilterEnum.Stop};
-            surface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
-            root.AddChild(surface);
-            surface.SetAnchorsAndOffsetsPreset(right?LayoutPreset.TopRight:LayoutPreset.TopLeft);
-            surface.GrowHorizontal=right?GrowDirection.Begin:GrowDirection.End;
-            surface.OffsetLeft=surface.OffsetRight=right?-8:8;
-            surface.OffsetTop=surface.OffsetBottom=8;
-            var group=new HBoxContainer();surface.AddChild(group);return group;
+            var hudSurface=new PanelContainer{MouseFilter=MouseFilterEnum.Stop};
+            hudSurface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+            root.AddChild(hudSurface);
+            hudSurface.SetAnchorsAndOffsetsPreset(right?LayoutPreset.TopRight:LayoutPreset.TopLeft);
+            hudSurface.GrowHorizontal=right?GrowDirection.Begin:GrowDirection.End;
+            hudSurface.OffsetLeft=hudSurface.OffsetRight=right?-8:8;
+            hudSurface.OffsetTop=hudSurface.OffsetBottom=8;
+            var group=new HBoxContainer();hudSurface.AddChild(group);return group;
         }
         var top=HudGroup(false);
         var actions=HudGroup(true);
