@@ -1,0 +1,14 @@
+# PERF-04C — opaque interior ocean surface
+
+Base #1926 edc3fae2b703c3e2bf1be886bfd899e193bf1bf4: four workflows green. Both focused G96 scenes exercised 24 held drag motions with zero rebuilds and zero resident moves; one rebuild on release, cancellation and continuous comparison passed, 25 coverage rays per case.
+
+## Design principle
+The physical world and economic simulation take precedence over graphical sophistication. The tactical shader is opaque: no underwater camera or transparent ocean in the current review. Do not construct invisible seabed geometry when a conservative local classification suffices. Keep the original surface triangulation so shore and shared bank boundaries do not acquire new T-junctions.
+
+## Scope and algorithm
+Calibrated full-geography scoped tactical review only. A tile must be open water, not a modeled lake, without fault walls, with center and all five samples of every bank strictly below its actual water stage. Every edge neighbor must satisfy the same submerged test and have the identical water stage. Require no site/half asset consumers. Cache the submerged classification within each build. For an eligible tile, emit the exact existing four horizontal water quarters per bank, same projected endpoint and canonical texture-anchor arithmetic; omit buried bed faces, slope sampling, material blend and wet clipping. Keep the full bank fan for every other tile, including coast, frozen water, lake, partial exposure, faults, uncertain data and the submerged guard ring. Physical elevations, depths, routes, capacities, resource values and all simulation data remain untouched. Actual native river construction continues to read canonical physical banks, not the simplified visual mesh. No gameplay rendering change outside the review.
+
+## Verification
+Use the existing broad ocean window in each focused G96 scene; one extra rebuild, no extra worlds. Compare the original and simplified face sequence exactly after filtering only the eligible buried bed faces. Require positive omitted-face count, exact face accounting, 81 identical sampled screen-ray tile identities, and existing coverage tests. Continue the existing GPU submission, cache, replay and shader checks afterward. Report omitted bed face and eligible tile counts at F9 boundaries. The original reference mode is retained internally for verification. The two modes share the same surface fan, not a different physical world.
+
+The guard is local, not a formal proof for every oblique ray under every possible relief configuration; local visual homologation and existing coverage gates are required. No claim of pixel identity, verified performance improvement or underwater view support. If the presentation becomes transparent or supports below-water cameras, this shortcut must be disabled or revisited. Focused D + reported A for initial qualification, full profile suite at integrated worldgen milestone. No merge.
