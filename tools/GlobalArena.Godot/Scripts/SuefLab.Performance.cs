@@ -122,11 +122,13 @@ public partial class SuefLab
         if((!MilitaryPreview&&!RecomposedCivilianPreview)||_map is null||_state is null)return;
         if(_perf.Active)
         {
+            if(_playerRelief is { } cache)GD.Print("GA_PERF_SECTOR phase=end "+cache.SectorCacheTelemetry);
             _perf.Stop(PerfMode());_status.Text="PERF: sample written to Godot log (GA_PERF).";
         }
         else
         {
             _perf.Start(PerfMode());
+            if(_playerRelief is { } cache)GD.Print("GA_PERF_SECTOR phase=start "+cache.SectorCacheTelemetry);
             string Env(string key)=>System.Environment.GetEnvironmentVariable(key)??"unset";
             GD.Print($"GA_PERF_CONTEXT seed={Env("GA_SUEF_MILITARY_SEED")} profile={Env("GA_SUEF_RELIEF_PROFILE")} model={Env("GA_SUEF_MORPHOLOGY_MODEL")} civs={Env("GA_SUEF_MANUAL_CIVS")} founder_style={Env("GA_SUEF_FOUNDER_STYLE")} physical={DisplayMap.Physical.M} regional={DisplayMap.Regional.M} calibrated={DisplayMap.CalibratedRelief}");
             if(ReliefActive&&_playerRelief is { } relief)
