@@ -25,6 +25,7 @@ public sealed class SuefPreparedFaultWorld
     public SuefPreparedWorldGeography Donor {get;}
     public bool FaultsEnabled {get;}
     public int ReliefAmplitudePercent {get;}
+    public int FaultAmplitudePercent {get;}
     public SuefFaultBankRelief Relief {get;}
     public IReadOnlyList<SuefOutletIncision> GeologicalIncisions {get;}=Array.Empty<SuefOutletIncision>();
     public IReadOnlyList<SuefGeometricTerrain.TileReading> GeometricTerrain {get;}
@@ -41,10 +42,12 @@ public sealed class SuefPreparedFaultWorld
     private readonly Lazy<SuefNaturalEnergyGeography> _naturalEnergy;
     public SuefNaturalEnergyGeography NaturalEnergy=>_naturalEnergy.Value;
 
-    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration,int reliefAmplitudePercent)
+    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration,int reliefAmplitudePercent,int faultAmplitudePercent)
     {
+        if(faultAmplitudePercent is not (100 or 200 or 300)||(!enabled&&faultAmplitudePercent!=100))
+            throw new ArgumentOutOfRangeException(nameof(faultAmplitudePercent));
         if(reliefAmplitudePercent is not (100 or 150 or 200))throw new ArgumentOutOfRangeException(nameof(reliefAmplitudePercent));
-        Donor=donor;FaultsEnabled=enabled;CalibratedAquatic=calibration;ReliefAmplitudePercent=reliefAmplitudePercent;
+        Donor=donor;FaultsEnabled=enabled;CalibratedAquatic=calibration;ReliefAmplitudePercent=reliefAmplitudePercent;FaultAmplitudePercent=faultAmplitudePercent;
         _naturalEnergy=new(()=>SuefNaturalEnergyGeography.GenerateRecomposed(this));
         if(calibration is { } c&&(c.Dimensions.WidthMicro<=0||c.Dimensions.DepthMicro<=0||
             c.Dimensions.NavigationDepthMicro<=0||c.CargoPerGaWidth==0UL||c.CargoPerGaWidth==ulong.MaxValue))
@@ -58,7 +61,7 @@ public sealed class SuefPreparedFaultWorld
         using(SuefPreparationProfiler.Measure("fault.relief"))
         {
             var projection=SuefRegionalFaultLab.Project(Topology,Geometry,shared,source.World.Seed,enabled,
-                geologicalHistory:history);
+                geologicalHistory:history,faultAmplitudePercent:faultAmplitudePercent);
             if(history)
             {
                 if(shared.OutletIncisions is not null)
@@ -120,7 +123,7 @@ public sealed class SuefPreparedFaultWorld
 
     private SuefPreparedFaultWorld(SuefPreparedFaultWorld prior)
     {
-        Donor=prior.Donor;FaultsEnabled=prior.FaultsEnabled;CalibratedAquatic=prior.CalibratedAquatic;ReliefAmplitudePercent=prior.ReliefAmplitudePercent;
+        Donor=prior.Donor;FaultsEnabled=prior.FaultsEnabled;CalibratedAquatic=prior.CalibratedAquatic;ReliefAmplitudePercent=prior.ReliefAmplitudePercent;FaultAmplitudePercent=prior.FaultAmplitudePercent;
         _naturalEnergy=new(()=>SuefNaturalEnergyGeography.GenerateRecomposed(this));
         Relief=prior.Relief;Geography=prior.Geography;GeometricTerrain=prior.GeometricTerrain;
         GeologicalIncisions=prior.GeologicalIncisions;
@@ -146,10 +149,10 @@ public sealed class SuefPreparedFaultWorld
             Sha256Hex=ComputeDigest();
     }
 
-    public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration=null,int reliefAmplitudePercent=100)
+    public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration=null,int reliefAmplitudePercent=100,int faultAmplitudePercent=100)
     {
         ArgumentNullException.ThrowIfNull(donor);
-        return new(donor,enabled,calibration,reliefAmplitudePercent);
+        return new(donor,enabled,calibration,reliefAmplitudePercent,faultAmplitudePercent);
     }
 
     public FoundationFineSurfaceKind SurfaceAt(StrategicCellId id)
@@ -171,6 +174,7 @@ public sealed class SuefPreparedFaultWorld
         S(PhysicalFormatVersion);S(480);S(11);S(SuefGeometricTerrain.HeightRawPerUnit);S(SuefGeometricProductiveArea.CoordinateScale);h.AppendData(Convert.FromHexString(Donor.PhysicalIdentity.Sha256Hex));
         U(FaultsEnabled?1UL:0UL);S(Geography.SeaLevelRaw);
         if(ReliefAmplitudePercent!=100){U(0x52454C4945464131UL);S(ReliefAmplitudePercent);} // RELIEFA1
+        if(FaultAmplitudePercent!=100){U(0x4641554C54413131UL);S(FaultAmplitudePercent);} // FAULTA11
         if(Donor.Surface.Source.World.Volcanism?.Field.UsesGeologicalHistory==true)
         {
             U(0x47454F434F4E5331UL); // GEOCONS1
