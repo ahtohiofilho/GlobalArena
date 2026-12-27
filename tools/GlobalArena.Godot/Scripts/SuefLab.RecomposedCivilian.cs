@@ -544,6 +544,32 @@ public partial class SuefLab
                     _playerRelief.WindowReuseEnabled=true;
                     GD.Print($"GA_PERF03E1_SECTOR profile={profile} return_hits={returnHits} rays=75 parity=true bounded=true {_playerRelief.SectorCacheTelemetry}");
 
+                    // Start with a broad ocean window, then force a
+                    // different projection anchor. Interior flat sectors
+                    // must reuse actual ArrayMesh resources, not only inputs.
+                    var ocean=DisplayMap.Tiles.Where(t=>t.State.Terrain==SuefTerrainKind.OpenWater)
+                        .MinBy(t=>t.RelativeElevationRaw.GetValueOrDefault())!;
+                    _playerRelief.WindowReuseEnabled=false;
+                    _tacticalZoom=StrategicMinZoom;
+                    _navigation.SetCenter(V(ocean.Center),NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    _playerRelief.VerifyFlatGpuSubmission();
+                    var oceanAnchor=_navigation.Center(NorthAxis);
+                    var oceanAxis=ViewNorth(_navigation).Cross(oceanAnchor).Normalized();
+                    long gpuHits=_playerRelief.FlatGpuHits,gpuBuilds=_playerRelief.MeshBuilds;
+                    const float sectorPan=.009f;
+                    _navigation.SetCenter((oceanAnchor*Mathf.Cos(sectorPan)+oceanAxis*Mathf.Sin(sectorPan)).Normalized(),NorthAxis);
+                    ReliefPresentation();_playerRelief.VerifyFullReviewCoverage();
+                    _playerRelief.VerifyFlatGpuSubmission();
+                    _playerRelief.VerifyCanonicalFaceProjection();
+                    long reusedGpu=_playerRelief.FlatGpuHits-gpuHits;
+                    if(reusedGpu<=0||_playerRelief.MeshBuilds!=gpuBuilds+1)
+                        throw new InvalidOperationException("Different projection anchor did not reuse flat GPU sectors.");
+                    // Allow the compatibility renderer to consume the
+                    // actual sector meshes before closing the smoke scene.
+                    for(int frame=0;frame<3;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                    _playerRelief.WindowReuseEnabled=true;
+                    GD.Print($"GA_PERF03E3A_GPU profile={profile} reused={reusedGpu} rays=50 parity=true {_playerRelief.FlatGpuTelemetry}");
                     _navigation.SetCenter(coverageFocus,NorthAxis);_tacticalZoom=originalZoom;ReliefPresentation();
                 }
                 ToggleMap();

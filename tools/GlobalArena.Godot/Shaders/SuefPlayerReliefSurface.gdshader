@@ -4,6 +4,11 @@ render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
 uniform sampler2D grain_atlas : repeat_enable, filter_linear_mipmap;
 // Same water material for the bank overlay; bias only coplanar fragments.
 uniform bool river_overlay = false;
+// Canonical flat sectors share the existing material and UV anchors.
+uniform bool canonical_sector = false;
+uniform vec3 canonical_east = vec3(1.0, 0.0, 0.0);
+uniform vec3 canonical_north = vec3(0.0, 0.0, 1.0);
+uniform float canonical_factor = 1.0;
 varying vec3 terrain_pos;
 varying vec4 terrain_tint;
 varying float open_water;
@@ -12,6 +17,11 @@ void vertex() {
     terrain_pos = vec3(UV.y, UV2.x, UV2.y);
     terrain_tint = COLOR;
     open_water = UV.x;
+    if (canonical_sector) {
+        VERTEX.x = dot(terrain_pos, canonical_east) * canonical_factor;
+        VERTEX.z = -dot(terrain_pos, canonical_north) * canonical_factor;
+        NORMAL = vec3(0.0, 1.0, 0.0);
+    }
     if (river_overlay) {
         POSITION = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
         POSITION.z += 0.000001 * POSITION.w;

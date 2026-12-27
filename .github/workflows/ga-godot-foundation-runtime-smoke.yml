@@ -985,6 +985,7 @@ jobs:
             grep -q "GA_PERF03C_PAN profile=$profile builds=0 reuses=7 rays=200 reanchor=true" "$log"
             grep -Eq "GA_PERF03E1_SECTOR profile=$profile return_hits=[1-9][0-9]* rays=75 parity=true bounded=true" "$log"
             grep -Eq "GA_PERF03E2_FAN profile=$profile return_fans=[1-9][0-9]* parity=true" "$log"
+            grep -Eq "GA_PERF03E3A_GPU profile=$profile reused=[1-9][0-9]* rays=50 parity=true" "$log"
             grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
             grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
@@ -1002,6 +1003,7 @@ jobs:
           grep -q 'GA_PERF03C_PAN profile=A builds=0 reuses=7 rays=200 reanchor=true' "$log"
           grep -Eq 'GA_PERF03E1_SECTOR profile=A return_hits=[1-9][0-9]* rays=75 parity=true bounded=true' "$log"
           grep -Eq 'GA_PERF03E2_FAN profile=A return_fans=[1-9][0-9]* parity=true' "$log"
+          grep -Eq 'GA_PERF03E3A_GPU profile=A reused=[1-9][0-9]* rays=50 parity=true' "$log"
           grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
           grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi

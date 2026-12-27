@@ -590,6 +590,9 @@ public partial class SuefLab
             material.SetShaderParameter("grain_atlas",atlas);
             _mesh=new MeshInstance3D{MaterialOverride=material};
             _viewport.AddChild(_mesh);
+            _flatGpuMaterial=new ShaderMaterial{Shader=material.Shader};
+            _flatGpuMaterial.SetShaderParameter("grain_atlas",atlas);
+            _flatGpuMaterial.SetShaderParameter("canonical_sector",true);
             _riverWaterMaterial=new ShaderMaterial{Shader=material.Shader};
             _riverWaterMaterial.SetShaderParameter("grain_atlas",atlas);
             _riverWaterMaterial.SetShaderParameter("river_overlay",true);
@@ -623,7 +626,7 @@ public partial class SuefLab
         }
         internal void Invalidate()
         {
-            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
+            _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();ClearFlatGpuSectors();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
              ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
@@ -815,7 +818,7 @@ public partial class SuefLab
             {
                 using var indexPerf=perf.Measure(PerfPhase.ReliefSourceIndex);
                 _reliefIndex=new(source);
-                _previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();
+                _previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();ClearFlatGpuSectors();
                 _reliefIndexBuilds++;
             }
             var sourceIndex=_reliefIndex;
@@ -1752,7 +1755,7 @@ public partial class SuefLab
             }
             using(perf.Measure(PerfPhase.MeshUpload))
             {
-            ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals));
+            SubmitTerrain(source,normals);
             }
             using(perf.Measure(PerfPhase.ReliefAssets))
             {
@@ -1778,10 +1781,10 @@ public partial class SuefLab
         // Preserve the exact face order, winding, shared normal field,
         // vertex colors and canonical UV encoding. Submit packed arrays in
         // one call instead of five native calls for every triangle vertex.
-        private ArrayMesh? BuildReliefMesh(Dictionary<Vector3,Vector3> normals)
+        private ArrayMesh? BuildReliefMesh(Dictionary<Vector3,Vector3> normals,bool[]? excluded=null,int excludedCount=0)
         {
-            if(_faces.Count==0)return null;
-            int count=checked(_faces.Count*3),i=0;
+            int count=checked((_faces.Count-excludedCount)*3),i=0;
+            if(count==0)return null;
             var vertices=new Vector3[count];var normalRows=new Vector3[count];
             var colors=new Color[count];var uv=new Vector2[count];var uv2=new Vector2[count];
             void Add(Vector3 v,Color color,Vector3 tex,bool water,Vector3? wallNormal=null,bool shoreBed=false,bool landRock=false)
@@ -1790,8 +1793,10 @@ public partial class SuefLab
                 uv[i]=new Vector2(wallNormal.HasValue?-2f:shoreBed?-1f:landRock?-3f:water?1f:0f,tex.X);
                 uv2[i]=new Vector2(tex.Y,tex.Z);i++;
             }
-            foreach(var f in _faces)
+            for(int faceIndex=0;faceIndex<_faces.Count;faceIndex++)
             {
+                if(excluded is not null&&excluded[faceIndex])continue;
+                var f=_faces[faceIndex];
                 Vector3? wall=f.Wall?f.Normal:null;
                 Add(f.A,f.CA,f.TA,f.Water,wall,f.ShoreBed,f.LandRock);
                 Add(f.B,f.CB,f.TB,f.Water,wall,f.ShoreBed,f.LandRock);
