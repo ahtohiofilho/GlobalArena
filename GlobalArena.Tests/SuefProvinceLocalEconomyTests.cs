@@ -264,6 +264,63 @@ public sealed class SuefProvinceLocalEconomyTests
     }
 
     [Fact]
+    public void TransitBypassesAnchorLoopsWithoutNewSearchesOrInventedEdges()
+    {
+        // Province B has an economic anchor at 2, off the through route.
+        // Ingress 3 and egress 4 connect without visiting that anchor.
+        var demand=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(1),A,Food,1,10UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,Food,1,100UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(5),A,Food,1,20UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demand,
+            demand.Select(d=>new FoundationPhysicalCommodityMarketDemand(d.Tile,d.Commodity,d.WorkerCount,d.DemandMicro)).ToArray(),
+            Array.Empty<FoundationPhysicalSupplyLot>(),new[]{Food},3,130UL,0UL);
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t.FineStrategicCellId.Value switch
+            {1UL=>1UL,5UL=>3UL,6UL=>4UL,_=>2UL});
+        PhysicalTacticalEdgeId Edge(ulong n)=>new(Physical,new StrategicEdgeId(n));
+        SuefProvinceGroundCostLink Link(ulong a,ulong b,ulong edge,ulong ab,ulong ba,ulong toll,ulong reference)
+            =>new(Tile(a),Tile(b),Edge(edge),ab,ba,toll,reference);
+        var links=new[]{Link(1,3,1,5,6,1,100),Link(3,2,2,7,8,2,10),
+            Link(3,4,3,3,4,1,80),Link(4,5,4,9,10,3,60),Link(3,6,5,11,12,0,90)};
+        var land=Enumerable.Range(1,6).Select(i=>Tile((ulong)i)).ToArray();
+        var costs=new SuefProvinceGroundCostAdmission(A,land,links);
+        var scope=new SuefProvinceGroundAdmission(A,land,links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray());
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,new[]{scope});
+        var graph=SuefProvinceGroundCorridors.Prepare(local,new[]{costs});
+        var a=local.DomainOf(A,Tile(1));var b=local.DomainOf(A,Tile(2));
+        var c=local.DomainOf(A,Tile(5));var d=local.DomainOf(A,Tile(6));
+        var ab=new SuefProvinceGroundCorridorKey(a,b);var ba=new SuefProvinceGroundCorridorKey(b,a);
+        var bc=new SuefProvinceGroundCorridorKey(b,c);var cb=new SuefProvinceGroundCorridorKey(c,b);
+        var bd=new SuefProvinceGroundCorridorKey(b,d);
+        Assert.Equal(Tile(2),graph.AnchorOf(b));
+        Assert.Equal(8,graph.LocalSearches);Assert.Equal(6,graph.Quotes.Count);
+        Assert.Equal(6,graph.TransitQuotes.Count);
+        var turn=new SuefProvinceGroundTransitKey(ab,bc);
+        Assert.Equal(new SuefProvinceGroundTransitQuote(turn,new(3,1,80UL),2),
+            graph.TransitQuotes.Single(q=>q.Key==turn));
+        var samePortal=new SuefProvinceGroundTransitKey(ab,bd);
+        Assert.Equal(new SuefProvinceGroundTransitQuote(samePortal,new(0,0,null),2),
+            graph.TransitQuotes.Single(q=>q.Key==samePortal));
+        var original=graph.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(ab,10),new SuefProvinceGroundCorridorUse(bc,10)});
+        var journey=graph.ReadJourney(new[]{ab,bc},10UL);
+        Assert.Equal(new SuefProvinceGroundLegQuote(17,5,60UL),journey.UnitQuote);
+        Assert.Equal(20UL,original[Edge(2)]);Assert.False(journey.Loads.ContainsKey(Edge(2)));
+        Assert.Equal(3,journey.Loads.Count);Assert.All(journey.Loads.Values,v=>Assert.Equal(10UL,v));
+        var reverse=graph.ReadJourney(new[]{cb,ba},10UL);
+        Assert.Equal(new SuefProvinceGroundLegQuote(20,5,60UL),reverse.UnitQuote);
+        Assert.False(reverse.Loads.ContainsKey(Edge(2)));
+        var single=graph.ReadJourney(new[]{ab},10UL);
+        Assert.Equal(new SuefProvinceGroundLegQuote(12,3,10UL),single.UnitQuote);
+        Assert.Equal(10UL,single.Loads[Edge(2)]);
+        Assert.Throws<ArgumentException>(()=>graph.ReadJourney(new[]{ab,ba},10UL));
+        Assert.Throws<ArgumentException>(()=>graph.ReadJourney(new[]{ab,cb},10UL));
+        Assert.Throws<ArgumentException>(()=>graph.ReadJourney(new[]{ab,bc},0UL));
+        var repeat=SuefProvinceGroundCorridors.Prepare(local,new[]{costs with
+            {Land=land.Reverse().ToArray(),Links=links.Reverse().ToArray()}});
+        Assert.Equal(graph.TransitQuotes.ToArray(),repeat.TransitQuotes.ToArray());
+    }
+
+    [Fact]
     public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -322,6 +379,32 @@ public sealed class SuefProvinceLocalEconomyTests
             if(q.ProducedMicro==0UL)Assert.True(q.SourcePhysicalWeighted.IsZero&&q.SourceTariffWeighted.IsZero);
             if(q.DemandMicro==0UL)Assert.True(q.SinkPhysicalWeighted.IsZero&&q.SinkTariffWeighted.IsZero);
         });
+        var passageByKey=corridors.PassageQuotes.ToDictionary(q=>q.Key);
+        Assert.Equal(corridors.Quotes.Count,passageByKey.Count);
+        foreach(var q in corridors.Quotes)
+        {
+            var p=passageByKey[q.Key];
+            Assert.Equal(q.PhysicalHalfMicro,p.Departure.PhysicalHalfMicro+p.Border.PhysicalHalfMicro+p.Arrival.PhysicalHalfMicro);
+            Assert.Equal(q.TariffHalfMicro,p.Departure.TariffHalfMicro+p.Border.TariffHalfMicro+p.Arrival.TariffHalfMicro);
+            var single=corridors.ReadJourney(new[]{q.Key},1UL);
+            Assert.Equal(new SuefProvinceGroundLegQuote(q.PhysicalHalfMicro,q.TariffHalfMicro,q.BottleneckReferenceCargoMicro),single.UnitQuote);
+        }
+        foreach(var t in corridors.TransitQuotes)
+        {
+            var a=passageByKey[t.Key.Incoming];var b=passageByKey[t.Key.Outgoing];
+            Assert.Equal(a.Key.To,b.Key.From);
+            Assert.True(t.Local.PhysicalHalfMicro<=a.Arrival.PhysicalHalfMicro+b.Departure.PhysicalHalfMicro);
+            Assert.True(t.Local.TariffHalfMicro<=a.Arrival.TariffHalfMicro+b.Departure.TariffHalfMicro);
+            var audit=corridors.ReadJourney(new[]{a.Key,b.Key},1UL);
+            Assert.Equal(a.Departure.PhysicalHalfMicro+a.Border.PhysicalHalfMicro+t.Local.PhysicalHalfMicro+
+                b.Border.PhysicalHalfMicro+b.Arrival.PhysicalHalfMicro,audit.UnitQuote.PhysicalHalfMicro);
+            Assert.Equal(a.Departure.TariffHalfMicro+a.Border.TariffHalfMicro+t.Local.TariffHalfMicro+
+                b.Border.TariffHalfMicro+b.Arrival.TariffHalfMicro,audit.UnitQuote.TariffHalfMicro);
+            var original=corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(a.Key,1UL),
+                new SuefProvinceGroundCorridorUse(b.Key,1UL)});
+            Assert.All(audit.Loads,p=>Assert.True(original.TryGetValue(p.Key,out var load)&&p.Value<=load));
+        }
+        Console.WriteLine($"GA_PROVINCE_ECON07B6_PASS transit_quotes={corridors.TransitQuotes.Count} shortened={corridors.TransitQuotes.Count(t=>t.RemovedEdges>0)} removed_edges={corridors.TransitQuotes.Sum(t=>t.RemovedEdges)} local_searches={corridors.LocalSearches} no_extra_search=true");
         Console.WriteLine($"GA_PROVINCE_ECON07B5_PASS access_rows={corridors.AccessQuotes.Count} active_isolated={local.Domains.Count(d=>d.BorderContacts==0&&d.Quantities.Count>0)} local_searches={corridors.LocalSearches} conserved=true no_pairwise_search=true");
         Console.WriteLine($"GA_PROVINCE_ECON07B2_PASS border_links={corridors.PhysicalBorderLinks} coarse_arcs={corridors.Quotes.Count} local_searches={corridors.LocalSearches} shared_witness=true pre_settlement=true");
         var previous= SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
