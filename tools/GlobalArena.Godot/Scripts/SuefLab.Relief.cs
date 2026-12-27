@@ -354,7 +354,13 @@ public partial class SuefLab
         // not camera-relative vertices or GPU meshes. A stable geographic
         // partition allows revisits beyond the immediately prior window.
         private const int SectorBankBudget=98304;
-        private readonly record struct SectorBankEntry(BankSamples Samples,long Window);
+        // A bank fan is independent of the observer: the fraction along
+        // the canonical chord, unscaled height, and globe-fixed anchor.
+        // Keep ordinary five-point fans with their existing sector entry.
+        private readonly record struct CanonicalFanVertex(double Fraction,double HeightRaw,Vector3 Anchor);
+        private readonly record struct SectorBankEntry(BankSamples Samples,long Window,CanonicalFanVertex[]? Fan);
+        private long _canonicalFanHits,_canonicalFanMisses;
+        internal long CanonicalFanHits=>_canonicalFanHits;
         private sealed class BankSector
         {
             internal readonly Dictionary<(StrategicCellId,StrategicEdgeId),SectorBankEntry> Banks=new();
@@ -365,7 +371,7 @@ public partial class SuefLab
         private long _sectorWindow,_sectorHits,_sectorReturnHits,_sectorMisses,_sectorEvictions;
         internal long SectorReturnHits=>_sectorReturnHits;
         internal bool SectorCacheWithinBudget=>_sectorBankCount<=SectorBankBudget;
-        internal string SectorCacheTelemetry=>$"hits={_sectorHits} return_hits={_sectorReturnHits} misses={_sectorMisses} evicted_sectors={_sectorEvictions} entries={_sectorBankCount} sectors={_bankSectors.Count} budget={SectorBankBudget}";
+        internal string SectorCacheTelemetry=>$"hits={_sectorHits} return_hits={_sectorReturnHits} misses={_sectorMisses} evicted_sectors={_sectorEvictions} entries={_sectorBankCount} sectors={_bankSectors.Count} budget={SectorBankBudget} fan_hits={_canonicalFanHits} fan_misses={_canonicalFanMisses}";
         private void ClearBankSectors()
         {
             _bankSectors.Clear();_sectorBankCount=0;
@@ -1113,11 +1119,12 @@ public partial class SuefLab
                         }
                         var sampleKey=(cid,eid);
                         BankSamples samples;
+                        CanonicalFanVertex[]? fan=null;
                         if(bankSector is not null)
                         {
                             if(bankSector.Banks.TryGetValue(sampleKey,out var entry))
                             {
-                                samples=entry.Samples;
+                                samples=entry.Samples;fan=entry.Fan;
                                 _bankSampleHits++;_sectorHits++;
                                 if(entry.Window<_sectorWindow-1)_sectorReturnHits++;
                                 if(_verifyIndexedReaches&&samples!=ReadSamples())
@@ -1127,7 +1134,32 @@ public partial class SuefLab
                             {
                                 samples=ReadSamples();_sectorBankCount++;_sectorMisses++;
                             }
-                            bankSector.Banks[sampleKey]=new(samples,_sectorWindow);
+                            // The fault-specific variable subdivision path
+                            // remains direct. Ordinary quarter fans reuse
+                            // canonical geometry across distant anchors.
+                            if(ReferenceEquals(fs,QuarterFractions))
+                            {
+                                CanonicalFanVertex ReadVertex(int k)
+                                {
+                                    double f=QuarterFractions[k];
+                                    return new(f,H(f),Tex(f));
+                                }
+                                if(fan is null)
+                                {
+                                    fan=new CanonicalFanVertex[QuarterFractions.Length];
+                                    for(int k=0;k<fan.Length;k++)fan[k]=ReadVertex(k);
+                                    _canonicalFanMisses++;
+                                }
+                                else
+                                {
+                                    _canonicalFanHits++;
+                                    if(_verifyIndexedReaches)
+                                        for(int k=0;k<fan.Length;k++)
+                                            if(fan[k]!=ReadVertex(k))
+                                                throw new InvalidOperationException("Cached canonical fan differs from direct bank geometry.");
+                                }
+                            }
+                            bankSector.Banks[sampleKey]=new(samples,_sectorWindow,fan);
                         }
                         else
                         {
@@ -1142,8 +1174,13 @@ public partial class SuefLab
                         }
                         for(int j=0;j+1<fs.Length;j++)
                         {
-                            var a=Point(fs[j],H(fs[j]));var b=Point(fs[j+1],H(fs[j+1]));
-                            var ta=Tex(fs[j]);var tb=Tex(fs[j+1]);
+                            // Project the stored chord fraction through the
+                            // current exact endpoint projection, preserving
+                            // shared float vertices and the normal field.
+                            var left=fan is null?new CanonicalFanVertex(fs[j],H(fs[j]),Tex(fs[j])):fan[j];
+                            var right=fan is null?new CanonicalFanVertex(fs[j+1],H(fs[j+1]),Tex(fs[j+1])):fan[j+1];
+                            var a=Point(left.Fraction,left.HeightRaw);var b=Point(right.Fraction,right.HeightRaw);
+                            var ta=left.Anchor;var tb=right.Anchor;
                             var bedTint=shoreBlend?new Color("#dbc68f"):sectorTint;
                             int bedIndex=_faces.Count;
                             Triangle(bedTop,a,b,bedTint,bedTint,bedTint,textureTop,ta,tb,false,shoreBlend,landBlend);
@@ -1845,6 +1882,31 @@ public partial class SuefLab
             }
             else foreach(var f in _faces)Test(f);
             tested=count;return hit;
+        }
+
+        // Qualify the common observer-independent horizontal representation
+        // against the existing complete mesh, including wet faces and walls.
+        // This is a prerequisite for a GPU-resident sector path, not a new
+        // rendering projection. The current height remains in local units.
+        internal void VerifyCanonicalFaceProjection()
+        {
+            if(_source is null||_frame is null||_faces.Count==0)
+                throw new InvalidOperationException("Missing canonical projection witness.");
+            float tilePixels=Math.Max(2f,_meshScale*1.1f/_source.Physical.M);
+            float factor=_meshScale/tilePixels/(_source.Physical.M/1.1f);
+            var east=_meshNorth.Cross(_meshCenter).Normalized();
+            float maxError=0f;int vertices=0;
+            void Check(Vector3 p,Vector3 anchor)
+            {
+                var expected=new Vector2(anchor.Dot(east),-anchor.Dot(_meshNorth))*factor;
+                float error=expected.DistanceTo(new Vector2(p.X,p.Z));
+                if(!float.IsFinite(error)||error>.001f)
+                    throw new InvalidOperationException($"Canonical horizontal projection differs by {error} local units.");
+                maxError=Math.Max(maxError,error);vertices++;
+            }
+            foreach(var face in _faces)
+            {Check(face.A,face.TA);Check(face.B,face.TB);Check(face.C,face.TC);}
+            GD.Print(FormattableString.Invariant($"GA_PERF03E2_PROJECTION vertices={vertices} max_error={maxError:F8} parity=true"));
         }
 
         internal void VerifyIndexedPicking()
