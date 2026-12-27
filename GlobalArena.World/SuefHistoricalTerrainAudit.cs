@@ -9,7 +9,7 @@ public static class SuefHistoricalTerrainAudit
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true,
-        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false,bool reuseControlMoisture=true,bool regionalRoughness=false)
+        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false,bool reuseControlMoisture=true,bool regionalRoughness=false,bool compactMicroRelief=false)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
@@ -19,6 +19,8 @@ public static class SuefHistoricalTerrainAudit
             throw new ArgumentException("Regional relief is an explicit morphology audit only.");
         if(broadRegionalMaturity&&regionalRoughness)
             throw new ArgumentException("Compare regional relief mechanisms independently.");
+        if(compactMicroRelief&&(morphology!=SuefPlanetMorphologyLab.Model.GeologicalHistory||broadRegionalMaturity||regionalRoughness))
+            throw new ArgumentException("Compare compact chronological micro relief independently.");
         T Phase<T>(string name,Func<T> action)
         {
             using var timing=SuefPreparationProfiler.Measure(name);
@@ -29,7 +31,8 @@ public static class SuefHistoricalTerrainAudit
         Func<SphericalPoint3,double>? alternative=null;
         if(morphology is { } model)
         {
-            if(regionalRoughness)alternative=SuefRegionalMaturityLab.CreateRoughnessSampler(seed,model);
+            if(compactMicroRelief)alternative=SuefPlanetMorphologyLab.CreateSampler(seed,model,null,compactMicroRelief:true);
+            else if(regionalRoughness)alternative=SuefRegionalMaturityLab.CreateRoughnessSampler(seed,model);
             else if(broadRegionalMaturity)alternative=SuefRegionalMaturityLab.CreateSampler(seed,model);
             else if(model!=SuefPlanetMorphologyLab.Model.CurrentParent)
                 alternative=SuefPlanetMorphologyLab.CreateSampler(seed,model);

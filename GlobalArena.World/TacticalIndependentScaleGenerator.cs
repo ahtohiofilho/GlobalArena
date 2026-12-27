@@ -72,15 +72,20 @@ public static class TacticalIndependentScaleGenerator
 
     // Exact audit reference: switch only the candidate lookup, never
     // the seed, kernel or floating-point accumulation order.
-    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier,bool diverseSummits=false,bool geologicalHistory=false)
-        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed,diverseSummits:diverseSummits,geologicalHistory:geologicalHistory);
+    public static Func<SphericalPoint3,double> CreateRawSamplerForAudit(ulong seed,bool indexed,bool broadMacro,bool includeMacro,bool diffuseDepressions,int microCountMultiplier,bool diverseSummits=false,bool geologicalHistory=false,bool compactMicroRelief=false)
+        =>CreateRawSampler(1.5,2,3,seed,broadMacro,includeMacro,diffuseDepressions,microCountMultiplier,useSupportIndex:indexed,diverseSummits:diverseSummits,geologicalHistory:geologicalHistory,compactMicroRelief:compactMicroRelief);
 
-    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false,bool geologicalHistory=false)
+    internal static Func<SphericalPoint3,double> CreateRawSampler(double macroWeight,double mediumWeight,double microWeight,ulong seed,bool broadMacro,bool includeMacro=true,bool diffuseDepressions=false,int microCountMultiplier=1,Func<SphericalPoint3,double>? fineRetention=null,bool useSupportIndex=true,Func<SphericalPoint3,double>? detailGain=null,bool diverseSummits=false,bool geologicalHistory=false,bool compactMicroRelief=false)
     {
+        if(compactMicroRelief&&(!geologicalHistory||microCountMultiplier!=2))
+            throw new ArgumentException("Compact micro relief requires the chronological dense micro band.");
         if (!double.IsFinite(macroWeight) || !double.IsFinite(mediumWeight) || !double.IsFinite(microWeight) || macroWeight <= 0 || mediumWeight <= 0 || microWeight <= 0) throw new ArgumentOutOfRangeException(nameof(macroWeight));
         if(microCountMultiplier is <1 or >2)throw new ArgumentOutOfRangeException(nameof(microCountMultiplier));
         var originalCounts = GetCounts(seed);
         var counts=(Macro:originalCounts.Macro,Medium:originalCounts.Medium,Micro:checked(originalCounts.Micro*microCountMultiplier));
+        int baseMicro=counts.Micro;
+        int extraStart=checked(counts.Macro+counts.Medium+baseMicro);
+        var localGain=compactMicroRelief?SuefRegionalMaturityLab.CreateRoughnessGain(seed):null;
         var intensities = GetIntensity(seed);
         ulong state = seed ^ 0xD1B54A32D192ED03UL;
         var impulses = new List<(double X, double Y, double Z, double Radius, double CosRadius, double Amplitude, int Band, int Phase)>();
@@ -93,7 +98,7 @@ public static class TacticalIndependentScaleGenerator
         ulong summitState=seed^0x8F4A7C159E3779B9UL;
         for (int band = 0; band < 3; band++)
         {
-            int count = band == 0 ? counts.Macro : band == 1 ? counts.Medium : counts.Micro;
+            int count = band == 0 ? counts.Macro : band == 1 ? counts.Medium : checked(baseMicro*(compactMicroRelief?2:1));
             for (int j = 0; j < count; j++)
             {
                 double longitude = 2.0 * Math.PI * Next(ref state);
@@ -104,6 +109,10 @@ public static class TacticalIndependentScaleGenerator
                 // Append new foci within the small end of the existing micro band.
                 // Preserve all original RNG draws and the macro/medium geometry.
                 if(band==2&&j>=originalCounts.Micro)radius=0.024+(radius-0.024)*0.5;
+                // Append a compact sub-band, without changing any original
+                // impulses, their order, or their normalization. Half the
+                // support radius resolves local terrain at G96.
+                if(band==2&&j>=baseMicro)radius*=0.5d;
                 double weight = band == 0 ? 0.73 : band == 1 ? 0.24 : 0.105;
                 double sign = Next(ref state) < (band == 0 ? 0.50 : 0.50) ? -1.0 : 1.0;
                 var amplitude = weight * sign * (0.35 + 0.65 * Next(ref state));
@@ -149,8 +158,8 @@ public static class TacticalIndependentScaleGenerator
         // numerical margin with 2r and one additional slab per side
         // (minimum generated radius 0.024). Broad exponential tails
         // have no compact support and must remain in every slab.
-        const int slabs=64;
-        static int Slab(double z)=>Math.Clamp((int)((z+1.0)*(slabs/2.0)),0,slabs-1);
+        int slabs=compactMicroRelief?128:64;
+        int Slab(double z)=>Math.Clamp((int)((z+1.0)*(slabs/2.0)),0,slabs-1);
         var all=impulses.ToArray();
         var styles=summitStyles.ToArray();
         var aged=history.ToArray();
@@ -179,6 +188,9 @@ public static class TacticalIndependentScaleGenerator
             double first = -0.08, second = 0.0;
             double retention=fineRetention?.Invoke(p)??1;
             double roughness=detailGain?.Invoke(p)??1;
+            // Only added micro features receive the bounded regional
+            // gain; its square root avoids the full 4x envelope contrast.
+            double local=localGain is null?1d:Math.Sqrt(localGain(p));
             foreach (int i in index is null?full:index[Slab(p.Z)])
             {
                 var impulse=all[i];
@@ -239,6 +251,7 @@ public static class TacticalIndependentScaleGenerator
                 double contribution = weightMultiplier * norm * intensity * impulse.Amplitude * kernel;
                 if(impulse.Band==2&&retention!=1)contribution*=retention;
                 if(impulse.Band>0&&roughness!=1)contribution*=roughness;
+                if(compactMicroRelief&&i>=extraStart)contribution*=local;
                 if (impulse.Phase == 0) first += contribution; else second += contribution;
             }
             return first;
