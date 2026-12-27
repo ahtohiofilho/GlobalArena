@@ -737,7 +737,8 @@ public partial class SuefLab
             // A local window with buffer for tilt and raised peaks. Shared
             // heights/colors depend ONLY on the disclosed front-side rows,
             // not an undisclosed neighbor or a second geography lookup.
-            var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera);
+            var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera,
+                ReliefHeightPixels(source,flat.Scale,_strategicCamera));
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
@@ -1633,6 +1634,17 @@ public partial class SuefLab
                 if(d>=0&&d<best){best=d;hit=f.Tile;}
             }
             return hit;
+        }
+
+        // Full review has no fog holes. Sample actual submitted geometry
+        // at inset screen points, including the near edge of tall relief.
+        internal void VerifyFullReviewCoverage()
+        {
+            if(_source?.GeographyReview!=true||_frame is null)throw new InvalidOperationException("Require full review coverage.");
+            foreach(float x in new[]{.025f,.25f,.5f,.75f,.975f})
+                foreach(float y in new[]{.025f,.25f,.5f,.75f,.975f})
+                    if(!Pick(new Vector2(_size.X*x,_size.Y*y)).HasValue)
+                        throw new InvalidOperationException($"Full relief window missed screen ray {x:F3},{y:F3} at zoom {_zoom:F2}.");
         }
 
         internal (PhysicalTacticalTileId Tile,Vector2 Point) Probe()

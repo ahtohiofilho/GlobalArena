@@ -54,7 +54,7 @@ public partial class SuefLab
         internal float WindowRadius(Vector2 size,float scale)
         {
             float tilePixels=Math.Max(2f,scale*1.1f/Source.Physical.M);
-            var span=ReliefWindowSpan(size,tilePixels,_strategicCamera);
+            var span=ReliefWindowSpan(size,tilePixels,_strategicCamera,ReliefHeightPixels(Source,scale,_strategicCamera));
             return span.Length()/scale+2*MaxCornerChord+0.0001f;
         }
 
@@ -100,7 +100,8 @@ public partial class SuefLab
                 var full=ProjectAt(size*0.5f,scale,false,nav,source:source);
                 var bounded=ProjectAt(size*0.5f,scale,false,nav,source:source,tacticalSize:size);
                 float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
-                var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview);
+                var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,
+                    ReliefHeightPixels(source,scale,RecomposedCivilianPreview));
                 var local=full.Tiles.Where(t=>Mathf.Abs(t.Center.X-full.Origin.X)<=span.X &&
                     Mathf.Abs(t.Center.Y-full.Origin.Y)<=span.Y).ToArray();
                 var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
