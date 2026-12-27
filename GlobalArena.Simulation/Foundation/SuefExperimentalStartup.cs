@@ -50,11 +50,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefRecomposedCivilianHost StartRecomposedCivilian(
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         SuefRecomposedCollectiveDiscoveryRequest automation,bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
-        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
+        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100)
     {
         ArgumentNullException.ThrowIfNull(automation);
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions,reliefAmplitudePercent);
         var opening=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),
             Rules.Time,provider,Rules.Settlement,cycle);
         return new(opening,Human,automation);
@@ -65,7 +65,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100)
     {
         if(energyExtensions is not null&&(!electricalOperation||energyExtensions.Fuel is null||energyExtensions.Maintenance is null||
             energyExtensions.ProductivityBonusMicro==0U||energyExtensions.DryCoolingFactorMicro is 0U or >=1_000_000U))
@@ -81,7 +81,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology,regionalRoughness:regionalRoughness);
         var calibration=calibratedShoreline?
             new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
-        var world=SuefPreparedFaultWorld.Prepare(donor,faults,calibration);
+        var world=SuefPreparedFaultWorld.Prepare(donor,faults,calibration,reliefAmplitudePercent);
         if(conservedLakes)world=world.PrepareConservedLakes();
         var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
             allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes);
@@ -113,10 +113,10 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefRecomposedFirstPublication RestoreRecomposedCivilian(Stream archive,
         SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100)
     {
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
-            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions);
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,energyExtensions,reliefAmplitudePercent);
         return SuefExactCivilianReplayArchive.Read(archive,source,Rules.Time,provider,Rules.Settlement,cycle);
     }
 
