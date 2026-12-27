@@ -83,6 +83,113 @@ public partial class SuefLab
         return _reviewProjectionIndex;
     }
 
+    // Restrict work before constructing screen polygons. The spatial
+    // index returns whole buckets; many rows do not touch the eventual
+    // resident rectangle or its incident neighbors. Preserve the exact
+    // original candidate order and float projection of retained rows.
+    private LocalView ProjectReviewRelief(ReviewProjectionIndex index,Vector2 origin,float scale,Vector2 size,Vector3 normal,Vector3 up,Vector3 right)
+    {
+        var candidates=index.Candidates(normal,size,scale);
+        Vector2 Point(SphericalPoint3 p)
+        {var v=V(p);return origin+new Vector2(v.Dot(right),-v.Dot(up))*scale;}
+        bool Front(SphericalPoint3 p)=>V(p).Dot(normal)>0f;
+        float tilePixels=Math.Max(2f,scale*1.1f/index.Source.Physical.M);
+        var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(index.Source,scale,RecomposedCivilianPreview));
+        var projectedCenters=new Vector2[candidates.Count];
+        var front=new bool[candidates.Count];
+        var needed=new HashSet<StrategicVertexId>();
+        for(int i=0;i<candidates.Count;i++)
+        {
+            var tile=candidates[i];
+            if(!Front(tile.Center))continue;
+            var center=Point(tile.Center);
+            projectedCenters[i]=center;front[i]=true;
+            if(Mathf.Abs(center.X-origin.X)>span.X||Mathf.Abs(center.Y-origin.Y)>span.Y)continue;
+            bool valid=true;
+            foreach(var id in tile.Boundary)
+                if(!Front(index.Vertices[id].Position)){valid=false;break;}
+            if(!valid)continue;
+            foreach(var id in tile.Boundary)needed.Add(id);
+        }
+        var rows=new List<ViewTile>();
+        var vertices=new Dictionary<StrategicVertexId,Vector2>(needed.Count);
+        for(int i=0;i<candidates.Count;i++)
+        {
+            if(!front[i])continue;
+            var tile=candidates[i];
+            bool incident=false;
+            foreach(var id in tile.Boundary)
+                if(needed.Contains(id)){incident=true;break;}
+            if(!incident)continue;
+            bool valid=true;
+            foreach(var id in tile.Boundary)
+                if(!Front(index.Vertices[id].Position)){valid=false;break;}
+            if(!valid)continue;
+            var polygon=new Vector2[tile.Boundary.Count];
+            for(int j=0;j<polygon.Length;j++)
+            {
+                var id=tile.Boundary[j];
+                if(!vertices.TryGetValue(id,out var point))
+                {
+                    point=Point(index.Vertices[id].Position);vertices.Add(id,point);
+                }
+                polygon[j]=point;
+            }
+            rows.Add(new ViewTile(tile,projectedCenters[i],polygon));
+        }
+        return new LocalView(rows,vertices,Array.Empty<Vector2[]>(),origin,scale);
+    }
+
+    private LocalView ProjectRelief()
+    {
+        var source=DisplayMap;
+        var size=_canvas.Size;
+        if(!RecomposedCivilianPreview||!source.GeographyReview||!source.CalibratedRelief||
+            source.ScopedLakeReview is null||_atlas||size.X<2f||size.Y<2f)return Project();
+        using var perf=_perf.Measure(PerfPhase.Projection);
+        using var build=_perf.Measure(PerfPhase.ProjectionBuild);
+        var center=_navigation.Center(NorthAxis);
+        var up=ViewNorth(_navigation);
+        return ProjectReviewRelief(ReviewIndex(source),size*.5f,ProjectionScale(),size,
+            center,up,up.Cross(center).Normalized());
+    }
+
+    private void VerifyReviewReliefProjection()
+    {
+        var source=DisplayMap;
+        var size=_canvas.Size;
+        var index=ReviewIndex(source);
+        foreach(float zoom in new[]{StrategicMinZoom,1f,StrategicMaxZoom})
+        {
+            float scale=Math.Max(20f,Math.Min(size.X,size.Y))*source.Physical.M*.15f*zoom;
+            var center=_navigation.Center(NorthAxis);
+            var up=ViewNorth(_navigation);
+            var right=up.Cross(center).Normalized();
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
+            var reference=ProjectAt(size*.5f,scale,false,source:source,tacticalSize:size);
+            long referenceBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            bytes=GC.GetAllocatedBytesForCurrentThread();
+            var compact=ProjectReviewRelief(index,size*.5f,scale,size,center,up,right);
+            long compactBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            float tilePixels=Math.Max(2f,scale*1.1f/source.Physical.M);
+            var span=ReliefWindowSpan(size,tilePixels,RecomposedCivilianPreview,ReliefHeightPixels(source,scale,RecomposedCivilianPreview));
+            var needed=reference.Tiles.Where(t=>Mathf.Abs(t.Center.X-reference.Origin.X)<=span.X&&
+                Mathf.Abs(t.Center.Y-reference.Origin.Y)<=span.Y).SelectMany(t=>t.Tile.Boundary).ToHashSet();
+            var expected=reference.Tiles.Where(t=>t.Tile.Boundary.Any(needed.Contains)).ToArray();
+            if(expected.Length!=compact.Tiles.Count)throw new InvalidOperationException("Compact relief projection changed incident row count.");
+            for(int i=0;i<expected.Length;i++)
+            {
+                var a=expected[i];var b=compact.Tiles[i];
+                if(a.Tile!=b.Tile||a.Center!=b.Center||!a.Polygon.SequenceEqual(b.Polygon))
+                    throw new InvalidOperationException("Compact relief projection changed an incident row.");
+            }
+            foreach(var pair in compact.Vertices)
+                if(!reference.Vertices.TryGetValue(pair.Key,out var p)||p!=pair.Value)
+                    throw new InvalidOperationException("Compact relief projection changed a vertex.");
+            GD.Print(FormattableString.Invariant($"GA_PERF04A_PROJECT zoom={zoom:F2} reference={reference.Tiles.Count} compact={compact.Tiles.Count} parity=true reference_bytes={referenceBytes} compact_bytes={compactBytes}"));
+        }
+    }
+
     // Compare the optimized projection against the former hemisphere path.
     // Include all local faces and every row sharing any of their vertices.
     private void VerifyBoundedReviewProjection()

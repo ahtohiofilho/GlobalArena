@@ -50,12 +50,15 @@ public partial class SuefLab
         if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas,RecomposedCivilianPreview);
     }
 
-    private LocalView ReliefPresentation()
+    private LocalView ReliefPresentation()=>ReliefPresentationCore(true);
+
+    private LocalView ReliefPresentationCore(bool compact)
     {
         using var perf=_perf.Measure(PerfPhase.Relief);
         EnsurePlayerRelief();
+        Func<LocalView> projection=compact?ProjectRelief:Project;
         return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
-            _tacticalZoom,Project,_perf);
+            _tacticalZoom,projection,_perf);
     }
 
     // A presentation adapter over the existing disclosed map, never the
@@ -411,19 +414,27 @@ public partial class SuefLab
         private static readonly double[] QuarterFractions={0,.25,.5,.75,1};
         private readonly (Vector3 P,Vector3 T)[] _clipInput=new (Vector3,Vector3)[3],_clipOutput=new (Vector3,Vector3)[6];
         private bool _verifyIndexedReaches;
-        internal void VerifyIndexedRebuild(Func<LocalView> build)
+        internal void VerifyIndexedRebuild(Func<LocalView> build,Func<LocalView>? referenceBuild=null)
         {
             _verifyIndexedReaches=true;
             try
             {
                 _previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();
                 long coldStart=GC.GetAllocatedBytesForCurrentThread();
-                _frame=null;build();
+                _frame=null;(referenceBuild??build)();
                 long coldBytes=GC.GetAllocatedBytesForCurrentThread()-coldStart;
                 var first=CoastalGeometryWitness(true);
                 var links=SubmittedCandidateRiverLinks.ToArray();
                 var mouths=SubmittedMouthLinks.ToArray();
                 int ribbons=SubmittedRiverRibbonSegments,trees=TreeCount;
+                Vector3[] RiverPositions()
+                {
+                    if(_candidateRiverMesh.Mesh is not ArrayMesh mesh)return Array.Empty<Vector3>();
+                    using var arrays=mesh.SurfaceGetArrays(0);
+                    return arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                }
+                var referenceRivers=referenceBuild is null?null:RiverPositions();
+                var referenceTrees=referenceBuild is null?null:_trees.ToArray();
                 long indexes=_reliefIndexBuilds,hits=_bankSampleHits;
                 int faceCapacity=_faces.Capacity,faceCount=_faces.Count;
                 long warmStart=GC.GetAllocatedBytesForCurrentThread();
@@ -435,6 +446,12 @@ public partial class SuefLab
                     !links.SequenceEqual(SubmittedCandidateRiverLinks)||!mouths.SequenceEqual(SubmittedMouthLinks)||
                     ribbons!=SubmittedRiverRibbonSegments||trees!=TreeCount)
                     throw new InvalidOperationException("Same immutable relief source changed index or geometry on rebuild.");
+                if(referenceBuild is not null)
+                {
+                    if(!referenceRivers!.SequenceEqual(RiverPositions())||!referenceTrees!.SequenceEqual(_trees))
+                        throw new InvalidOperationException("Compact projection changed river vertices or tree sites.");
+                    GD.Print($"GA_PERF04A_MESH faces={faceCount} river_vertices={referenceRivers!.Length} trees={trees} parity=true");
+                }
                 if(!typeof(Face).IsValueType||_faces.Count!=faceCount||_faces.Capacity!=faceCapacity)
                     throw new InvalidOperationException("Inline face storage did not retain its buffer on identical rebuild.");
                 GD.Print($"GA_PERF03D_BUFFER faces={faceCount} capacity={faceCapacity} warm_alloc_bytes={warmBytes} inline=true reused=true parity=true");

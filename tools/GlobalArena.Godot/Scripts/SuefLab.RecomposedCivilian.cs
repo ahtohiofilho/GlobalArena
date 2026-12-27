@@ -457,7 +457,7 @@ public partial class SuefLab
                 ToggleMap();
                 if(!ReliefActive)throw new InvalidOperationException("Expected tactical relief during PERF01 smoke.");
                 EnsurePlayerRelief();
-                _playerRelief!.VerifyIndexedRebuild(ReliefPresentation);
+                _playerRelief!.VerifyIndexedRebuild(ReliefPresentation,()=>ReliefPresentationCore(false));
                 if(System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE") is { } profile)
                 {
                     var coverageFocus=_navigation.Center(NorthAxis);float originalZoom=_tacticalZoom;
@@ -465,6 +465,7 @@ public partial class SuefLab
                     // rather than assuming a founder sits in extreme relief.
                     var peak=DisplayMap.Tiles.Where(t=>t.State.Terrain is not (SuefTerrainKind.OpenWater or SuefTerrainKind.FrozenWater)).MaxBy(t=>t.RelativeElevationRaw.GetValueOrDefault())!;
                     _navigation.SetCenter(V(peak.Center),NorthAxis);
+                    VerifyReviewReliefProjection();
                     // Keep the prior independent fresh-build coverage gate.
                     _playerRelief.WindowReuseEnabled=false;
                     foreach(float zoom in new[]{StrategicMinZoom,1f,StrategicMaxZoom})

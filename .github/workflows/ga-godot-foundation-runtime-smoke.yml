@@ -1000,6 +1000,8 @@ jobs:
             grep -q "GA_PERF03E3B_REPLAY profile=$profile builds=3 parity=true" "$log"
             grep -Eq "GA_PERF03E3C_SCRATCH profile=$profile reused=[1-9][0-9]* bounded=true assets=true" "$log"
             grep -Eq 'GA_PERF03E4_SCREEN tiles=[1-9][0-9]* vertices=[1-9][0-9]* parity=true' "$log"
+            test "$(grep -c 'GA_PERF04A_PROJECT .*parity=true' "$log")" -eq 3
+            grep -Eq 'GA_PERF04A_MESH faces=[1-9][0-9]* river_vertices=[0-9]+ trees=[0-9]+ parity=true' "$log"
             grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
             grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
@@ -1022,6 +1024,8 @@ jobs:
           grep -q 'GA_PERF03E3B_REPLAY profile=A builds=3 parity=true' "$log"
           grep -Eq 'GA_PERF03E3C_SCRATCH profile=A reused=[1-9][0-9]* bounded=true assets=true' "$log"
           grep -Eq 'GA_PERF03E4_SCREEN tiles=[1-9][0-9]* vertices=[1-9][0-9]* parity=true' "$log"
+          test "$(grep -c 'GA_PERF04A_PROJECT .*parity=true' "$log")" -eq 3
+          grep -Eq 'GA_PERF04A_MESH faces=[1-9][0-9]* river_vertices=[0-9]+ trees=[0-9]+ parity=true' "$log"
           grep -Eq 'GA_PERF_REPLAY_END mode=reference steps=16 builds=[1-9][0-9]* reuses=[0-9]+ uploaded_vertices=[1-9][0-9]*' "$log"
           grep -Eq 'GA_PERF_REPLAY_END mode=hybrid steps=16 builds=[1-9][0-9]* reuses=[0-9]+ uploaded_vertices=[1-9][0-9]*' "$log"
           grep -q 'GA_PERF_REPLAY_PASS modes=2 steps=16 restored=true' "$log"
