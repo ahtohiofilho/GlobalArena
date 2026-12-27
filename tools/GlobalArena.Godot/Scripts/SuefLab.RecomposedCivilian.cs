@@ -549,9 +549,14 @@ public partial class SuefLab
         }
         KeyPress(Key.Escape);
         if(_actorSelected||HasRecomposedDraft)throw new InvalidOperationException("Escape did not deselect.");
-        Click(source.Center,MouseButton.Left);
-        if(!_actorSelected||_selected!=worker.Worker||_moveArmed||HasRecomposedDraft)
-            throw new InvalidOperationException("Map selection armed or drafted a command.");
+        var spritePoint=relief.CivilianFigurePoint(worker.Worker);
+        if(relief.PickCivilianFigure(spritePoint)!=worker.Worker)
+            throw new InvalidOperationException("Actual billboard center did not pick the worker.");
+        Click(spritePoint,MouseButton.Left);
+        if(!_actorSelected||_selected!=worker.Worker||_selectedTile!=worker.Tile||_moveArmed||HasRecomposedDraft)
+            throw new InvalidOperationException("Direct sprite selection failed or drafted a command.");
+        RequireUnchanged();
+        GD.Print("GA_SUEF_VISUAL_SELECT_PASS sprite=true selected=true authority=true");
         var center=_navigation.Center(NorthAxis);
         Click(source.Center,MouseButton.Right);
         if(HasRecomposedDraft||_navigation.Center(NorthAxis)!=center)
