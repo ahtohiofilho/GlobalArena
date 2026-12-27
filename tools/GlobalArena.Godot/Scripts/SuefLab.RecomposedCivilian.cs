@@ -75,10 +75,17 @@ public partial class SuefLab
                 throw new ArgumentException("Select Seeded, Continental, Dispersed, Mixed or Maritime founder style.");
             founderStyle=parsed;
         }
+        string? reliefProfile=System.Environment.GetEnvironmentVariable("GA_SUEF_RELIEF_PROFILE");
+        if(reliefProfile is not null&&(!namingProduction||countText is null||!shoreline||!conservedLakes||roughness||
+            model!=SuefPlanetMorphologyLab.Model.GeologicalHistory||_civilianEnergyEnabled||reliefProfile is not ("A" or "B" or "C" or "D")))
+            throw new ArgumentException("Relief comparison requires named A/B/C/D, GeologicalHistory, G96/G12 and conserved shoreline.");
+        bool compact=reliefProfile is "B" or "C" or "D";
+        int faultAmplitude=reliefProfile switch {"C"=>200,"D"=>300,_=>100};
         // GeologicalHistory already carries its own volcanic field.
         // The legacy standalone volcanic option is incompatible with continuous geography.
         var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
-            regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled);
+            regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
+            compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude);
         if(founderStyle is { } style)
         {
             var resolved=SuefFounderOpeningCatalogue.Resolve(style,seed);
@@ -105,11 +112,16 @@ public partial class SuefLab
             GD.Print($"GA_SUEF_RIVER_DENSITY reference=6000000/12000000/24000000 local={Scale(6_000_000)} tributary={Scale(12_000_000)} principal={Scale(24_000_000)}");
         }
         GetWindow().Title=$"GLOBAL ARENA — {(shoreline?"Calibrated shoreline":"Recomputed civilian")} preview | {model} | {seed}"+(roughness?" | regional roughness":"")+(conservedLakes?" | CONSERVED LAKES":" | BASELINE LAKES");
+        if(reliefProfile is not null)
+        {
+            GetWindow().Title+=$" | RELIEF {reliefProfile} | micro={(compact?"compact":"original")} | faults={faultAmplitude}%";
+            GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} hash={host.Current.Hash}");
+        }
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
         _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
+        if(reliefProfile is not null||System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
         {
             ToggleRecomposedReview();
             if(!_geographyReview)throw new InvalidOperationException("Initial founder review failed.");
