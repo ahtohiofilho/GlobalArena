@@ -1113,6 +1113,7 @@ jobs:
           GA_FOUNDATION_GODOT_SMOKE: '0'
           GA_SUEF_RECOMPOSED_SMOKE: '1'
           GA_SUEF_UX_MOVE_SMOKE: '1'
+          GA_SUEF_UNIT_CAPTURE: ${{ runner.temp }}/ga-godot/suef-ux-civilian
           GA_SUEF_MILITARY_SEED: '104729'
           GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
         run: |
@@ -1121,6 +1122,8 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_SUEF_UX02_SHELL_PASS full_rect=true optional_tools=true unchanged=true' "$log"
           grep -q 'GA_SUEF_UX03_MOVE_PASS select=true direct=true invalid=true single=true cancel=true strategic=true publish=true' "$log"
+          grep -q 'GA_SUEF_VISUAL_UNIT01_PASS atlas=true resident=true depth=true reuse=true accepted=true' "$log"
+          test -s "$GA_SUEF_UNIT_CAPTURE/civilian-opening.png"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
@@ -1236,6 +1239,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-military-visual.log
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
+            ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
             ${{ runner.temp }}/ga-godot/suef-conserved-lakes.log
             ${{ runner.temp }}/ga-godot/suef-conserved-lakes-geological.log
             ${{ runner.temp }}/ga-godot/morphology-*.log
