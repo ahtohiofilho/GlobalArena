@@ -27,6 +27,7 @@ public partial class SuefLab
         var originalZoom=_tacticalZoom;
         bool originalHybrid=relief.FlatGpuSectorsEnabled,originalReuse=relief.WindowReuseEnabled;
         var originalSize=_canvas.Size;
+        bool completed=false;
         _perfReplayActive=true;
         _dragging=false;_dragMoved=false;_hoverTile=null;
         try
@@ -68,8 +69,7 @@ public partial class SuefLab
             await Run(false);
             await Run(true);
             relief.VerifyResidentScreenProjection();
-            GD.Print("GA_PERF_REPLAY_PASS modes=2 steps=16 restored=true");
-            _status.Text="PERF replay complete: reference and hybrid samples in Godot log.";
+            completed=true;
         }
         catch(Exception ex)
         {
@@ -84,6 +84,14 @@ public partial class SuefLab
             _navigation.SetCenter(anchor,NorthAxis);_tacticalZoom=originalZoom;
             relief.ResetReplayWindow();RequestMapRedraw();
             _perfReplayActive=false;
+        }
+        if(completed)
+        {
+            if(_navigation.Center(NorthAxis).DistanceTo(anchor)>.00001f||_tacticalZoom!=originalZoom||
+                relief.FlatGpuSectorsEnabled!=originalHybrid||relief.WindowReuseEnabled!=originalReuse)
+                throw new InvalidOperationException("Replay failed to restore the original view.");
+            GD.Print("GA_PERF_REPLAY_PASS modes=2 steps=16 restored=true");
+            _status.Text="PERF replay complete: reference and hybrid samples in Godot log.";
         }
     }
 }
