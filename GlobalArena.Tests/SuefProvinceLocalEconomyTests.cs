@@ -82,6 +82,54 @@ public sealed class SuefProvinceLocalEconomyTests
     }
 
     [Fact]
+    public void SparseCorridorsIncludeLocalLegsAndAccumulateSharedPhysicalLoads()
+    {
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t.FineStrategicCellId.Value<=3UL?1UL:
+            t.FineStrategicCellId.Value<=5UL?2UL:3UL);
+        PhysicalTacticalEdgeId Edge(ulong n)=>new(Physical,new StrategicEdgeId(n));
+        SuefProvinceGroundCostLink Link(ulong a,ulong b,ulong edge,ulong ab,ulong ba,ulong toll,ulong reference)
+            =>new(Tile(a),Tile(b),Edge(edge),ab,ba,toll,reference);
+        var links=new[]{
+            Link(1,2,1,3,7,1,100),
+            Link(2,3,2,1,1,0,100),
+            Link(4,5,3,4,5,0,80),
+            Link(1,4,4,100,100,0,200),
+            Link(2,5,5,2,6,2,40),
+            Link(2,6,6,1,1,0,70)};
+        var land=Enumerable.Range(1,6).Select(i=>Tile((ulong)i)).ToArray();
+        var scopes=new[]{new SuefProvinceGroundCostAdmission(A,land,links),
+            new SuefProvinceGroundCostAdmission(B,land,links)};
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,Market(),Partition,scopes.Select(s=>
+            new SuefProvinceGroundAdmission(s.Owner,s.Land,s.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())));
+        var corridors=SuefProvinceGroundCorridors.Prepare(local,scopes);
+        var a=local.DomainOf(A,Tile(1));var b=local.DomainOf(A,Tile(4));var c=local.DomainOf(A,Tile(6));
+        var ab=new SuefProvinceGroundCorridorKey(a,b);var ba=new SuefProvinceGroundCorridorKey(b,a);
+        var ac=new SuefProvinceGroundCorridorKey(a,c);
+        var foreign=new SuefProvinceGroundCorridorKey(local.DomainOf(B,Tile(1)),local.DomainOf(B,Tile(4)));
+        Assert.Equal(1UL,corridors.SourceCycle);
+        Assert.Equal(6,corridors.PhysicalBorderLinks);
+        Assert.Equal(12,corridors.LocalSearches);
+        Assert.Equal(8,corridors.Quotes.Count);
+        Assert.Equal(new SuefProvinceGroundCorridorQuote(ab,10,3,40),corridors.Quotes.Single(q=>q.Key==ab));
+        Assert.Equal(new SuefProvinceGroundCorridorQuote(ba,17,3,40),corridors.Quotes.Single(q=>q.Key==ba));
+        Assert.DoesNotContain(corridors.Quotes,q=>q.Key.From.Owner!=q.Key.To.Owner);
+        var loads=corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(ab,10),
+            new SuefProvinceGroundCorridorUse(ba,20),new SuefProvinceGroundCorridorUse(ac,30),
+            new SuefProvinceGroundCorridorUse(foreign,40)});
+        Assert.Equal(100UL,loads[Edge(1)]); // shared by both directions, corridors and owners
+        Assert.Equal(70UL,loads[Edge(3)]);Assert.Equal(70UL,loads[Edge(5)]);
+        Assert.Equal(30UL,loads[Edge(6)]);
+        Assert.False(loads.ContainsKey(Edge(4))); // expensive crossing not used
+        Assert.Throws<ArgumentException>(()=>corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(ab,0)}));
+        var reordered=scopes.Reverse().Select(s=>s with {Land=s.Land.Reverse().ToArray(),
+            Links=s.Links.Reverse().ToArray()});
+        var repeat=SuefProvinceGroundCorridors.Prepare(local,reordered);
+        Assert.Equal(corridors.Quotes.ToArray(),repeat.Quotes.ToArray());
+        Assert.Throws<ArgumentException>(()=>SuefProvinceGroundCorridors.Prepare(local,
+            new[]{scopes[0] with {Links=links.Skip(1).ToArray()},scopes[1]}));
+    }
+
+    [Fact]
     public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -116,6 +164,20 @@ public sealed class SuefProvinceLocalEconomyTests
                 if(a.Province==b.Province)Assert.Equal(a,b);
             }
         }
+        var corridors=SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From));
+        Assert.Equal(local.Gross.SourceCycle,corridors.SourceCycle);
+        Assert.Equal(local.Domains.Sum(d=>d.BorderContacts)/2,corridors.PhysicalBorderLinks);
+        Assert.Equal(2*local.Domains.Count(d=>d.BorderContacts>0),corridors.LocalSearches);
+        Assert.True(corridors.Quotes.Count<=2*corridors.PhysicalBorderLinks);
+        Assert.NotEmpty(corridors.Quotes);
+        Assert.All(corridors.Quotes,q=>
+        {
+            Assert.NotEqual(q.Key.From.Province,q.Key.To.Province);
+            Assert.Equal(q.Key.From.Owner,q.Key.To.Owner);
+            Assert.True(q.PhysicalHalfMicro>0&&q.BottleneckReferenceCargoMicro>0);
+            Assert.NotEmpty(corridors.ReadPhysicalLoads(new[]{new SuefProvinceGroundCorridorUse(q.Key,1UL)}));
+        });
+        Console.WriteLine($"GA_PROVINCE_ECON07B2_PASS border_links={corridors.PhysicalBorderLinks} coarse_arcs={corridors.Quotes.Count} local_searches={corridors.LocalSearches} shared_witness=true pre_settlement=true");
         Assert.Equal(0UL,source.Current.Revision);
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07B1_PASS provinces={local.Gross.Rows.Select(r=>r.Key.Province).Distinct().Count()} domains={local.Domains.Count} active={local.Domains.Count(d=>d.Quantities.Count>0)} contacts={local.Domains.Sum(d=>d.BorderContacts)} conserved=true pre_settlement=true unchanged=true");
