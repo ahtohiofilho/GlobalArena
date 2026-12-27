@@ -1,5 +1,7 @@
 using Godot;
 using GlobalArena.Simulation.Foundation;
+using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Godot;
 
@@ -125,7 +127,7 @@ public partial class SuefLab
                 .OrderBy(p=>p.Value.LastUse).ThenBy(p=>p.Key).ToArray())
             {
                 if(_flatGpuRetained<=FlatGpuVertexBudget)break;
-                RemoveFlatGpuSector(pair.Key);
+                RemoveFlatGpuSector(pair.Key);_flatGpuEvictions++;
             }
             _flatGpuActive=eligible;
             ReplaceOwnedMesh(_mesh,BuildReliefMesh(normals,_flatGpuMask,eligible/3));
