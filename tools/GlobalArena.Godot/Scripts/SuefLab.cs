@@ -1990,12 +1990,18 @@ public partial class SuefLab : Control
         var worker=_state.Workers.Single(w=>w.Worker==_selected);
         var tile=_map.Tiles.Single(t=>t.State.Tile==worker.Tile);
         _navigation.SetCenter(V(tile.Center),NorthAxis);
+        if(RecomposedCivilianPreview)SetCivilianFocusDatum(tile);
         _navigationReady=true;
     }
 
     private void ToggleMap()
     {
-        _atlas=!_atlas; _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
+        _atlas=!_atlas;
+        if(RecomposedCivilianPreview&&!_atlas&&!_civilianEnteredTactical)
+        {
+            _civilianEnteredTactical=true;
+            FocusSelected();
+        } _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
         _strategicHover=null;
         RefreshStrategicControls();
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
@@ -2057,7 +2063,7 @@ public partial class SuefLab : Control
         // explicit full-geography tactical view uses the bounded index.
         var index=source.GeographyReview&&!atlas&&subset is null&&tacticalSize.HasValue?ReviewIndex(source):null;
         var candidates=index is null?source.Tiles.Where(t=>subset is null||subset.Contains(t.State.Tile)).ToArray():
-            index.Candidates(normal,tacticalSize!.Value,scale).ToArray();
+            index.Candidates(normal,tacticalSize!.Value,scale,_civilianFocusRaw).ToArray();
         var needed=subset is null&&index is null?null:candidates.SelectMany(t=>t.Boundary).ToHashSet();
         var vertexRows=index is null?source.PhysicalVertices.AsEnumerable():needed!.Select(id=>index.Vertices[id]);
         var vertices=vertexRows.Where(v=>(needed is null||needed.Contains(v.Id))&&Front(v.Position)).ToDictionary(v=>v.Id,v=>Point(v.Position));
@@ -2082,6 +2088,7 @@ public partial class SuefLab : Control
             var hit=Hit(position);
             if(hit is null)return false;
             _navigation.SetCenter(V(hit.Tile.Center),NorthAxis);
+            if(RecomposedCivilianPreview)SetCivilianFocusDatum(hit.Tile);
             return true;
         }
         var p=(position-view.Origin)/view.Scale;
