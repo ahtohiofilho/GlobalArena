@@ -2257,9 +2257,9 @@ public partial class SuefLab : Control
                 var color=GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value);
                 if(figure)
                 {
-                    // Keep a tiny owner/selection marker at the actual pick
-                    // point; do not paint the former full disc over the figure.
-                    _canvas.DrawCircle(tile.Center+new Vector2(0,3),3f,color);
+                    // The visible sprite replaces the former owner disc.
+                    // Only multiplicity and transient selection remain as
+                    // overlays; no duplicate permanent unit token.
                     int count=group.Count();
                     if(count>1)
                     {
