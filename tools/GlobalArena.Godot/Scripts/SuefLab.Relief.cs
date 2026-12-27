@@ -499,6 +499,46 @@ public partial class SuefLab
                 if(!previous||!previousCoarse)ResetReplayWindow();
             }
         }
+        internal void VerifyScopedBankIndex()
+        {
+            var index=_scopedRelief??throw new InvalidOperationException("Missing scoped bank index.");
+            var source=_source??throw new InvalidOperationException("Missing disclosed source.");
+            // Compare with the former grouping algorithm outside timing.
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
+            var banks=source.Tiles.SelectMany(t=>t.ReliefBanks.Select(b=>(Cell:t.State.Tile.FineStrategicCellId,Bank:b)))
+                .ToDictionary(x=>(x.Cell,x.Bank.Edge.FineStrategicEdgeId),x=>x.Bank);
+            var groups=banks.GroupBy(p=>p.Key.Item2).ToArray();
+            var edges=groups.ToDictionary(g=>g.Key,g=>g.Select(x=>x.Value).ToArray());
+            var positions=source.PhysicalVertices.ToDictionary(v=>v.Id,v=>v.Position);
+            var corners=banks.Values.SelectMany(b=>new[]{(b.From,H:b.RelativeHeight.At(0)),(b.To,H:b.RelativeHeight.At(4))})
+                .ToLookup(p=>p.Item1,p=>p.H);
+            var incident=banks.Keys.GroupBy(k=>k.Item2).ToDictionary(g=>g.Key,g=>g.Select(k=>k.Item1).OrderBy(c=>c.Value).ToArray());
+            var walls=new Dictionary<StrategicEdgeId,SuefFaultWallGeometry.Wall>();
+            foreach(var group in groups)
+            {
+                var pair=group.OrderBy(p=>p.Key.Item1.Value).ToArray();
+                if(pair.Length!=2||pair[0].Value.RelativeHeight==pair[1].Value.RelativeHeight)continue;
+                var a=pair[0].Value;var b=pair[1].Value;
+                walls.Add(group.Key,SuefFaultWallGeometry.BuildStrip(group.Key,pair[0].Key.Item1,pair[1].Key.Item1,
+                    positions[a.From],positions[a.To],a.RelativeHeight,b.RelativeHeight,corners[a.From],corners[a.To]));
+            }
+            long referenceBytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            if(index.Tiles.Count!=source.Tiles.Count||!edges.Keys.SequenceEqual(index.Edges.Keys)||
+                !walls.Keys.SequenceEqual(index.Walls.Keys))
+                throw new InvalidOperationException("Scoped bank index changed edge or wall order.");
+            foreach(var pair in banks)
+                if(index.Bank(pair.Key.Item1,pair.Key.Item2)!=pair.Value)
+                    throw new InvalidOperationException("Scoped bank index changed an input bank.");
+            foreach(var edge in edges)
+                if(!edge.Value.SequenceEqual(index.Edges[edge.Key])||
+                    !incident[edge.Key].SequenceEqual(index.Incident(edge.Key)))
+                    throw new InvalidOperationException("Scoped bank index changed edge or incident order.");
+            foreach(var wall in walls)
+                if(!wall.Value.Triangles.SequenceEqual(index.Walls[wall.Key].Triangles))
+                    throw new InvalidOperationException("Scoped bank index changed wall triangles.");
+            GD.Print($"GA_PERF04F_SCOPE banks={banks.Count} edges={edges.Count} walls={walls.Count} reference_bytes={referenceBytes} parity=true");
+        }
+
         internal void VerifyIndexedRebuild(Func<LocalView> build,Func<LocalView>? referenceBuild=null)
         {
             _verifyIndexedReaches=true;
