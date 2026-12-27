@@ -29,7 +29,7 @@ internal sealed record SuefProvinceGroundCostAdmission(CivilizationId Owner,
     }
 }
 
-internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBorderId }
+internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBorderId, HighestPriorConsumption }
 
 // One representative anchor per admitted local domain with border contact and one
 // witnessed corridor per directed neighboring domain pair. This is a
@@ -60,10 +60,15 @@ internal sealed class SuefProvinceGroundCorridors
 
     internal static SuefProvinceGroundCorridors Prepare(SuefProvinceLocalEconomy local,
         IEnumerable<SuefProvinceGroundCostAdmission> admissions,
-        SuefProvinceGroundAnchorPolicy anchorPolicy=SuefProvinceGroundAnchorPolicy.HighestReferenceDemand)
+        SuefProvinceGroundAnchorPolicy anchorPolicy=SuefProvinceGroundAnchorPolicy.HighestPriorConsumption,
+        SuefProvinceConsumptionHistory? history=null)
     {
         ArgumentNullException.ThrowIfNull(local);ArgumentNullException.ThrowIfNull(admissions);
         if(!Enum.IsDefined(anchorPolicy))throw new ArgumentOutOfRangeException(nameof(anchorPolicy));
+        history?.RequirePrevious(local.Gross.SourceCycle);
+        if(anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestPriorConsumption&&
+            local.Gross.SourceCycle>1UL&&history is null)
+            throw new ArgumentException("Require previous settled consumption for a subsequent opening.");
         var scopes=admissions.OrderBy(a=>a.Owner.Value).ToArray();
         if(scopes.Any(s=>!s.Owner.IsValid)||scopes.Select(s=>s.Owner).Distinct().Count()!=scopes.Length||
             !local.Domains.Select(d=>d.Key.Owner).ToHashSet().IsSubsetOf(scopes.Select(s=>s.Owner)))
@@ -125,16 +130,25 @@ internal sealed class SuefProvinceGroundCorridors
                 throw new ArgumentException("Ground quotes do not match local topology counts.");
             // Only domains with an admitted border participate here. The
             // economic representative may lie anywhere inside its domain.
-            // Zero-demand transit keeps the previous deterministic border
-            // fallback. Scan once, without a centrality or price solve.
-            if(anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestReferenceDemand)
+            // Historical gross receipts take precedence among currently
+            // demanded locations; abandoned sites cannot become ghost hubs.
+            // If no candidate has positive history use current reference
+            // demand, then the deterministic border fallback for transit.
+            // One scan, no price calculation or additional route search.
+            if(anchorPolicy!=SuefProvinceGroundAnchorPolicy.LowestBorderId)
                 foreach(var (tile,key) in nodes)
                 {
                     if(!anchors.TryGetValue(key,out var old))continue;
                     ulong demand=local.ReferenceDemandAt(scope.Owner,tile);
                     if(demand==0UL)continue;
                     ulong previous=local.ReferenceDemandAt(scope.Owner,old);
-                    if(demand>previous||(demand==previous&&tile.FineStrategicCellId.Value<old.FineStrategicCellId.Value))
+                    BigInteger value=anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestPriorConsumption&&history is not null
+                        ?history.ValueAt(scope.Owner,tile):BigInteger.Zero;
+                    BigInteger oldValue=previous>0UL&&anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestPriorConsumption&&history is not null
+                        ?history.ValueAt(scope.Owner,old):BigInteger.Zero;
+                    int comparison=value.CompareTo(oldValue);
+                    if(value.IsZero&&oldValue.IsZero)comparison=demand.CompareTo(previous);
+                    if(comparison>0||(comparison==0&&tile.FineStrategicCellId.Value<old.FineStrategicCellId.Value))
                         anchors[key]=tile;
                 }
             foreach(var (key,anchor) in anchors)selectedAnchors.Add(key,anchor);
