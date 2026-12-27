@@ -659,14 +659,36 @@ public partial class SuefLab
             return offset=>Screen(ground+(right*offset.X+back*offset.Y)*units);
         }
 
+        // A height envelope bounds the mesh footprint, but cannot help if
+        // the camera itself starts below tall terrain. Dolly back along the
+        // same axis when clearance requires it and narrow the lens to retain
+        // the requested ground-focus scale. The nominal 12-degree lens is
+        // unchanged otherwise. Narrower rays fit the existing shared window.
+        private static (float Distance,float Fov) ClearedStrategicCamera(float verticalSpan,float heightUnits,bool perspective)
+        {
+            float tilt=Mathf.DegToRad(StrategicTiltDegrees);
+            float halfFov=Mathf.DegToRad(StrategicVerticalFovDegrees*.5f);
+            float nominal=perspective?verticalSpan/(2f*Mathf.Tan(halfFov)):100f;
+            if(heightUnits<=0f)return(nominal,StrategicVerticalFovDegrees);
+            // Orthographic ray origins also span the vertical image plane.
+            float offset=perspective?0f:verticalSpan*.5f*Mathf.Cos(tilt);
+            float distance=Mathf.Max(nominal,(heightUnits+offset+2f)/Mathf.Sin(tilt));
+            float fov=perspective&&distance>nominal?
+                Mathf.RadToDeg(2f*Mathf.Atan(verticalSpan/(2f*distance))):StrategicVerticalFovDegrees;
+            return(distance,fov);
+        }
+
         internal void VerifyStrategicCamera()
         {
             if(!_strategicCamera||_frame is null)throw new InvalidOperationException("Missing strategic camera frame.");
-            float tilt=Mathf.RadToDeg(Mathf.Atan2(_camera.Position.Y,_camera.Position.Z));
-            if(Mathf.Abs(tilt-StrategicTiltDegrees)>.001f||Mathf.Abs(_camera.Fov-StrategicVerticalFovDegrees)>.001f||
+            float tilePixels=Mathf.Max(2f,_frame.Scale*1.1f/_source!.Physical.M);
+            float heightUnits=ReliefHeightPixels(_source,_frame.Scale,true)/tilePixels;
+            var expected=ClearedStrategicCamera(_size.Y/tilePixels,heightUnits,Perspective);
+            float tilt=Mathf.RadToDeg(Mathf.Atan2(_baseCameraPosition.Y,_baseCameraPosition.Z));
+            if(Mathf.Abs(tilt-StrategicTiltDegrees)>.001f||Mathf.Abs(_camera.Fov-expected.Fov)>.001f||
+                Mathf.Abs(_baseCameraPosition.Length()-expected.Distance)>.001f||
                 _camera.Projection!=(Perspective?Camera3D.ProjectionType.Perspective:Camera3D.ProjectionType.Orthogonal))
                 throw new InvalidOperationException("Strategic camera profile differs from the approved experiment.");
-            float tilePixels=Mathf.Max(2f,_frame.Scale*1.1f/_source!.Physical.M);
             var span=ReliefWindowSpan(_size,tilePixels,true);
             foreach(float x in new[]{0f,_size.X})
                 foreach(float y in new[]{0f,_size.Y})
@@ -720,6 +742,11 @@ public partial class SuefLab
             float fieldOfView=_strategicCamera?StrategicVerticalFovDegrees:18f;
             float tilt=Mathf.DegToRad(_strategicCamera?StrategicTiltDegrees:45f);
             float distance=Perspective?verticalSpan/(2f*Mathf.Tan(Mathf.DegToRad(fieldOfView*0.5f))):100f;
+            float heightPixels=ReliefHeightPixels(source,flat.Scale,_strategicCamera);
+            float heightUnits=heightPixels/tilePixels;
+            if(_strategicCamera)
+                (distance,fieldOfView)=ClearedStrategicCamera(verticalSpan,heightUnits,Perspective);
+            _camera.Far=_strategicCamera?Mathf.Max(500f,distance+4f*(heightUnits+verticalSpan)):500f;
             _camera.Projection=Perspective?Camera3D.ProjectionType.Perspective:Camera3D.ProjectionType.Orthogonal;
             _camera.KeepAspect=Camera3D.KeepAspectEnum.Height;
             _camera.Size=verticalSpan;
@@ -737,7 +764,7 @@ public partial class SuefLab
             // A local window with buffer for tilt and raised peaks. Shared
             // heights/colors depend ONLY on the disclosed front-side rows,
             // not an undisclosed neighbor or a second geography lookup.
-            var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera);
+            var span=ReliefWindowSpan(_size,tilePixels,_strategicCamera,heightPixels);
             var local=flat.Tiles.Where(t=>Mathf.Abs(t.Center.X-flat.Origin.X)<=span.X &&
                 Mathf.Abs(t.Center.Y-flat.Origin.Y)<=span.Y).ToArray();
             var needed=local.SelectMany(t=>t.Tile.Boundary).ToHashSet();
@@ -1633,6 +1660,23 @@ public partial class SuefLab
                 if(d>=0&&d<best){best=d;hit=f.Tile;}
             }
             return hit;
+        }
+
+        // Full review has no fog holes. Sample actual submitted geometry
+        // at inset screen points, including the near edge of tall relief.
+        internal void VerifyFullReviewCoverage()
+        {
+            if(_source?.GeographyReview!=true||_frame is null)throw new InvalidOperationException("Require full review coverage.");
+            foreach(float x in new[]{.025f,.25f,.5f,.75f,.975f})
+                foreach(float y in new[]{.025f,.25f,.5f,.75f,.975f})
+                    if(!Pick(new Vector2(_size.X*x,_size.Y*y)).HasValue)
+                    {
+                        var pixel=ToViewport(new Vector2(_size.X*x,_size.Y*y));
+                        var origin=_camera.ProjectRayOrigin(pixel);var direction=_camera.ProjectRayNormal(pixel);
+                        float minY=_faces.Min(f=>Mathf.Min(f.A.Y,Mathf.Min(f.B.Y,f.C.Y)));
+                        float maxY=_faces.Max(f=>Mathf.Max(f.A.Y,Mathf.Max(f.B.Y,f.C.Y)));
+                        throw new InvalidOperationException($"Full relief window missed screen ray {x:F3},{y:F3} at zoom {_zoom:F2}; origin={origin} direction={direction} meshY=[{minY:F3},{maxY:F3}] camera={_camera.Position} fov={_camera.Fov:F3} far={_camera.Far:F3}.");
+                    }
         }
 
         internal (PhysicalTacticalTileId Tile,Vector2 Point) Probe()

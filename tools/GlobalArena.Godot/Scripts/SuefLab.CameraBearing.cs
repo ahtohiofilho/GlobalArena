@@ -1,4 +1,7 @@
 using Godot;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+using System.Runtime.CompilerServices;
 
 namespace GlobalArena.Godot;
 
@@ -10,8 +13,36 @@ public partial class SuefLab
     // Product-facing civilian camera. Keep the detached legacy scene
     // profiles unchanged while the new presentation is evaluated.
     private const float StrategicTiltDegrees=35f,StrategicVerticalFovDegrees=12f;
-    private const float StrategicMinZoom=.7f,StrategicMaxZoom=1.8f;
-    private static Vector2 ReliefWindowSpan(Vector2 size,float tilePixels,bool strategic)
+    private const float StrategicMinZoom=.4f,StrategicMaxZoom=1.8f;
+
+    // A once-per-disclosed-map conservative height envelope. Never query
+    // unknown terrain or rescan the planet on camera motion. Bank samples
+    // and actual water stages matter, not just average tile elevations.
+    private sealed record ReliefHeightEnvelope(double MaximumAbsoluteRaw);
+    private static readonly ConditionalWeakTable<SuefPlayerMap,ReliefHeightEnvelope> ReliefHeightEnvelopes=new();
+    private static float ReliefHeightPixels(SuefPlayerMap source,float scale,bool strategic)
+    {
+        if(!strategic||!source.CalibratedRelief)return 0f;
+        var envelope=ReliefHeightEnvelopes.GetValue(source,static map=>
+        {
+            double maximum=0d;
+            void Include(double raw)=>maximum=Math.Max(maximum,Math.Abs(raw));
+            foreach(var t in map.Tiles)
+            {
+                Include(t.RelativeElevationRaw.GetValueOrDefault());
+                Include(t.RelativeWaterLevelRaw.GetValueOrDefault());
+                foreach(var bank in t.ReliefBanks)
+                    for(int i=0;i<5;i++)Include(bank.RelativeHeight.At(i));
+            }
+            foreach(var v in map.PhysicalVertices)Include(v.RelativeElevationRaw.GetValueOrDefault());
+            if(map.ScopedLakeReview is { } lakes)
+                foreach(var face in lakes.Faces.Values)Include(face.RelativeLevelSumRaw/2d);
+            return new ReliefHeightEnvelope(maximum);
+        });
+        return (float)(envelope.MaximumAbsoluteRaw/SuefGeometricTerrain.HeightRawPerUnit/SuefGeometricTerrain.PlanetRadius*scale);
+    }
+
+    private static Vector2 ReliefWindowSpan(Vector2 size,float tilePixels,bool strategic,float heightPixels=0f)
     {
         // At tilt a and half-FOV b, the far edge of the ground plane
         // is stretched by 1/(sin(a)-cos(a)*tan(b)). Share the same
@@ -20,8 +51,14 @@ public partial class SuefLab
         if(!strategic)return new(size.X*.65f+4*tilePixels,size.Y*.85f+4*tilePixels);
         float a=Mathf.DegToRad(StrategicTiltDegrees),b=Mathf.DegToRad(StrategicVerticalFovDegrees*.5f);
         float denominator=Mathf.Sin(a)-Mathf.Cos(a)*Mathf.Tan(b);
-        return new(Mathf.Max(.65f,.5f*Mathf.Sin(a)/denominator)*size.X+4*tilePixels,
+        var ground=new Vector2(Mathf.Max(.65f,.5f*Mathf.Sin(a)/denominator)*size.X+4*tilePixels,
             Mathf.Max(.85f,.5f/denominator)*size.Y+4*tilePixels);
+        // Every screen ray can meet a raised or depressed surface away
+        // from its datum-plane intersection. Bound that displacement at
+        // the worst corner ray (also covers orthographic projection).
+        float horizontalSlope=Mathf.Tan(b)*size.X/Mathf.Max(2f,size.Y)/denominator;
+        float verticalSlope=(Mathf.Cos(a)+Mathf.Sin(a)*Mathf.Tan(b))/denominator;
+        return ground+new Vector2(horizontalSlope,verticalSlope)*heightPixels;
     }
     private float ReliefDragVerticalScale=>RecomposedCivilianPreview?
         Mathf.Sin(Mathf.DegToRad(StrategicTiltDegrees)):.70710678f;
