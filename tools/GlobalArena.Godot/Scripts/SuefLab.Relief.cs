@@ -414,6 +414,38 @@ public partial class SuefLab
         private static readonly double[] QuarterFractions={0,.25,.5,.75,1};
         private readonly (Vector3 P,Vector3 T)[] _clipInput=new (Vector3,Vector3)[3],_clipOutput=new (Vector3,Vector3)[6];
         private bool _verifyIndexedReaches;
+        internal bool OpaqueOceanEnabled{get;set;}=true;
+        private readonly HashSet<PhysicalTacticalTileId> _opaqueOceanTiles=new();
+        private int _opaqueOceanSkippedFaces;
+        internal string OpaqueOceanTelemetry=>$"tiles={_opaqueOceanTiles.Count} omitted_bed_faces={_opaqueOceanSkippedFaces}";
+        internal void VerifyOpaqueOcean(Func<LocalView> build)
+        {
+            bool previous=OpaqueOceanEnabled;
+            try
+            {
+                OpaqueOceanEnabled=false;
+                ResetReplayWindow();
+                build();VerifyFullReviewCoverage();
+                var reference=_faces.ToArray();
+                var pixels=new List<Vector2>();
+                for(int x=0;x<9;x++)for(int y=0;y<9;y++)
+                    pixels.Add(new Vector2(_size.X*(.025f+.95f*x/8f),_size.Y*(.025f+.95f*y/8f)));
+                var picks=pixels.Select(Pick).ToArray();
+                OpaqueOceanEnabled=true;
+                ResetReplayWindow();
+                build();VerifyFullReviewCoverage();
+                if(_opaqueOceanTiles.Count==0||_opaqueOceanSkippedFaces<=0||
+                    !reference.Where(f=>!_opaqueOceanTiles.Contains(f.Tile)||f.Water||f.Wall).SequenceEqual(_faces)||
+                    !picks.SequenceEqual(pixels.Select(Pick)))
+                    throw new InvalidOperationException("Opaque ocean changed retained geometry or visible ray identity.");
+                GD.Print($"GA_PERF04C_OCEAN reference_faces={reference.Length} faces={_faces.Count} rays={pixels.Count} parity=true {OpaqueOceanTelemetry}");
+            }
+            finally
+            {
+                OpaqueOceanEnabled=previous;
+                if(!previous)ResetReplayWindow();
+            }
+        }
         internal void VerifyIndexedRebuild(Func<LocalView> build,Func<LocalView>? referenceBuild=null)
         {
             _verifyIndexedReaches=true;
@@ -1034,6 +1066,49 @@ public partial class SuefLab
             _nextBankSamples.Clear();
             bool sectorCaching=source.GeographyReview&&source.CalibratedRelief&&scoped;
             if(sectorCaching)_sectorWindow++;
+            _opaqueOceanTiles.Clear();_opaqueOceanSkippedFaces=0;
+            // Interior open water only. Both the tile and every edge
+            // neighbor must have the same opaque water stage, no modeled
+            // lake and no fault wall, with every bed sample strictly below.
+            // A full one-tile submerged guard retains coastal bed normals.
+            bool cheapOcean=OpaqueOceanEnabled&&sectorCaching&&source.ScopedLakeReview is not null&&
+                candidateLakeTiles is not null&&walls is not null;
+            var submerged=new Dictionary<StrategicCellId,bool>();
+            bool Submerged(StrategicCellId id)
+            {
+                if(submerged.TryGetValue(id,out bool cached))return cached;
+                bool valid=materialTiles!.TryGetValue(id,out var tile)&&
+                    tile.State.Terrain==SuefTerrainKind.OpenWater&&
+                    tile.RelativeWaterLevelRaw is double stage&&
+                    !candidateLakeTiles!.Contains(id)&&Center(tile)-sea<stage;
+                if(valid)
+                {
+                    double stageRaw=tile!.RelativeWaterLevelRaw!.Value;
+                    foreach(var edge in Edges(id))
+                    {
+                        if(walls!.ContainsKey(edge)){valid=false;break;}
+                        var p=Bank(edge,id);
+                        for(int k=0;k<5;k++)
+                            if(p.At(k)-sea>=stageRaw){valid=false;break;}
+                        if(!valid)break;
+                    }
+                }
+                submerged.Add(id,valid);return valid;
+            }
+            bool InteriorOcean(StrategicCellId id,SuefMapTile tile)
+            {
+                if(!cheapOcean||!Submerged(id))return false;
+                foreach(var edge in Edges(id))
+                {
+                    var neighbors=Incident(edge);
+                    if(neighbors.Length!=2)return false;
+                    foreach(var other in neighbors)
+                        if(other!=id&&(!Submerged(other)||
+                            materialTiles![other].RelativeWaterLevelRaw!=tile.RelativeWaterLevelRaw))
+                            return false;
+                }
+                return true;
+            }
             // Infrastructure and military are the only consumers of
             // these auxiliary anchors. In the full scoped review, avoid
             // materializing them for every unoccupied tile and bank.
@@ -1093,6 +1168,35 @@ public partial class SuefLab
                 if(bankRelief)
                 {
                     var cid=t.Tile.FineStrategicCellId;
+                    if(!needSite&&!needHalf&&water&&InteriorOcean(cid,row.Tile))
+                    {
+                        // The shader is opaque. Keep the four original
+                        // water quarters per bank (no T-junctions), but
+                        // skip buried bed triangles, slope/material work
+                        // and clipping. The physical bank is unchanged.
+                        var outline=new Dictionary<StrategicVertexId,Vector3>(ids.Count);
+                        foreach(var eid in Edges(cid))
+                        {
+                            var (u,v)=Ends(eid);
+                            Vector3 Point(double f)=>Position(f==0d?flat.Vertices[u]:f==1d?flat.Vertices[v]:
+                                flat.Vertices[u].Lerp(flat.Vertices[v],(float)f),centerHeight);
+                            Vector3 Tex(double f)=>textureVertices[u].Lerp(textureVertices[v],(float)f);
+                            var a=Point(0);var ta=Tex(0);
+                            outline[u]=a;
+                            for(int q=1;q<=4;q++)
+                            {
+                                double fraction=q/4d;
+                                var b=Point(fraction);var tb=Tex(fraction);
+                                Triangle(top,a,b,tint,tint,tint,textureTop,ta,tb,true);
+                                _opaqueOceanSkippedFaces++;
+                                a=b;ta=tb;
+                            }
+                            outline[v]=a;
+                        }
+                        _opaqueOceanTiles.Add(t.Tile);
+                        rendered.Add(new(row.Tile,top,ids.Select(id=>outline[id]).ToArray()));
+                        continue;
+                    }
                     var bankSector=sectorCaching?SectorFor(V(row.Tile.Center)):null;
                     bool sharedLake=candidateFaces is not null&&
                         (fault is null||!fault.Geography.Ocean.Contains(cid))&&
