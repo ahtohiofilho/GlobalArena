@@ -179,6 +179,47 @@ public sealed class SuefProvinceLocalEconomyTests
     }
 
     [Fact]
+    public void PriorSettledValueOverridesCurrentDemandAndDoesNotReviveAbandonedSites()
+    {
+        var market=Market();
+        var land=Enumerable.Range(1,4).Select(i=>Tile((ulong)i)).ToArray();
+        SuefProvinceGroundCostLink Link(ulong a,ulong b,ulong edge)
+            =>new(Tile(a),Tile(b),new(Physical,new StrategicEdgeId(edge)),1,1,0,100);
+        var links=new[]{Link(1,2,1),Link(2,3,2),Link(1,4,3)};
+        var scopes=new[]{new SuefProvinceGroundCostAdmission(A,land,links),new SuefProvinceGroundCostAdmission(B,land,links)};
+        var local=SuefProvinceLocalEconomy.Prepare(2UL,market,Province,scopes.Select(scope=>
+            new SuefProvinceGroundAdmission(scope.Owner,scope.Land,scope.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())));
+        var a=local.DomainOf(A,Tile(1));var b=local.DomainOf(B,Tile(1));var transit=local.DomainOf(A,Tile(4));
+        var receipts=new[]{
+            new SuefProvinceConsumedValue(A,Tile(2),100),
+            new SuefProvinceConsumedValue(A,Tile(3),60),
+            new SuefProvinceConsumedValue(A,Tile(3),50),
+            new SuefProvinceConsumedValue(A,Tile(1),1000), // no current demand
+            new SuefProvinceConsumedValue(B,Tile(3),10000), // not A's receipts, no current B demand
+            new SuefProvinceConsumedValue(A,Tile(4),5000)}; // now transit
+        var history=SuefProvinceConsumptionHistory.FromSettled(1UL,receipts);
+        Assert.Equal(new System.Numerics.BigInteger(110),history.ValueAt(A,Tile(3)));
+        var result=SuefProvinceGroundCorridors.Prepare(local,scopes,history:history);
+        var control=SuefProvinceGroundCorridors.Prepare(local,scopes,SuefProvinceGroundAnchorPolicy.HighestReferenceDemand);
+        Assert.Equal(Tile(3),result.AnchorOf(a));Assert.Equal(Tile(2),control.AnchorOf(a));
+        Assert.Equal(Tile(2),result.AnchorOf(b));Assert.Equal(Tile(4),result.AnchorOf(transit));
+        Assert.Equal(control.LocalSearches,result.LocalSearches);Assert.Equal(control.Quotes.Count,result.Quotes.Count);
+        Assert.Throws<ArgumentException>(()=>SuefProvinceGroundCorridors.Prepare(local,scopes));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceGroundCorridors.Prepare(local,scopes,
+            history:SuefProvinceConsumptionHistory.FromSettled(2UL,receipts)));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceConsumptionHistory.FromSettled(1UL,
+            new[]{new SuefProvinceConsumedValue(A,Tile(1),-1)}));
+        var repeat=SuefProvinceGroundCorridors.Prepare(local,scopes.Reverse(),
+            history:SuefProvinceConsumptionHistory.FromSettled(1UL,receipts.Reverse()));
+        Assert.Equal(result.AnchorOf(a),repeat.AnchorOf(a));Assert.Equal(result.Quotes.ToArray(),repeat.Quotes.ToArray());
+        var empty=SuefProvinceConsumptionHistory.FromSettled(1UL,Array.Empty<SuefProvinceConsumedValue>());
+        Assert.Equal(control.AnchorOf(a),SuefProvinceGroundCorridors.Prepare(local,scopes,history:empty).AnchorOf(a));
+        var tied=SuefProvinceConsumptionHistory.FromSettled(1UL,new[]{
+            new SuefProvinceConsumedValue(A,Tile(2),100),new SuefProvinceConsumedValue(A,Tile(3),100)});
+        Assert.Equal(Tile(2),SuefProvinceGroundCorridors.Prepare(local,scopes,history:tied).AnchorOf(a));
+    }
+
+    [Fact]
     public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -251,5 +292,38 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Equal(0UL,source.Current.Revision);
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07B1_PASS provinces={local.Gross.Rows.Select(r=>r.Key.Province).Distinct().Count()} domains={local.Domains.Count} active={local.Domains.Count(d=>d.Quantities.Count>0)} contacts={local.Domains.Sum(d=>d.BorderContacts)} conserved=true pre_settlement=true unchanged=true");
+        // Produce exactly one prior native publication as comparison evidence,
+        // then prepare the following physical calendar without settling it.
+        var accepted=SuefRecomposedFirstPublication.Publish(source,Array.Empty<SuefFounderStep>(),config.Rules.Time,
+            provider,config.Rules.Settlement,config.Rules.Cycle);
+        var history=SuefProvinceConsumptionHistory.Capture(accepted);
+        var priorMarket=accepted.Close.Economic.Result.Market;
+        Assert.NotEmpty(priorMarket.Sales);
+        foreach(var group in priorMarket.Sales.GroupBy(s=>(s.Buyer,s.Destination)))
+            Assert.Equal(group.Aggregate(System.Numerics.BigInteger.Zero,(sum,s)=>sum+s.GrossScaled),
+                history.ValueAt(group.Key.Buyer,group.Key.Destination));
+        var second=accepted.Fork();
+        var next=SuefPhysicalCalendar.EvaluateRecomposed(second,Array.Empty<SuefFounderStep>(),config.Rules.Time,
+            config.Rules.Settlement.Demand,provider,accepted);
+        var nextLogistics=next.CaptureRecomposedSettlementLogistics(provider.Logistics,accepted);
+        var nextLocal=SuefProvinceLocalEconomy.Prepare(2UL,next.Market,accepted.ProvincePresence!.ProvinceOf,
+            nextLogistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
+        var nextCorridors=SuefProvinceGroundCorridors.Prepare(nextLocal,nextLogistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
+            history:history);
+        int historical=0;
+        foreach(var d in nextLocal.Domains.Where(d=>d.BorderContacts>0))
+        {
+            var candidates=nextLogistics.Land[d.Key.Owner].KnownLand.Where(t=>nextLocal.DomainOf(d.Key.Owner,t)==d.Key&&
+                nextLocal.ReferenceDemandAt(d.Key.Owner,t)>0UL&&history.ValueAt(d.Key.Owner,t)>0).ToArray();
+            if(candidates.Length==0)continue;
+            historical++;
+            Assert.Equal(candidates.OrderByDescending(t=>history.ValueAt(d.Key.Owner,t))
+                .ThenBy(t=>t.FineStrategicCellId.Value).First(),nextCorridors.AnchorOf(d.Key));
+        }
+        Assert.True(historical>0);
+        Assert.Equal(2*nextLocal.Domains.Count(d=>d.BorderContacts>0),nextCorridors.LocalSearches);
+        Assert.Equal(1UL,second.Current.Revision);
+        Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(second.Current));
+        Console.WriteLine($"GA_PROVINCE_ECON07B4_PASS prior={history.SettledCycle} next={nextCorridors.SourceCycle} historical_domains={historical} local_searches={nextCorridors.LocalSearches} gross_reconciled=true pre_settlement=true unchanged=true");
     }
 }
