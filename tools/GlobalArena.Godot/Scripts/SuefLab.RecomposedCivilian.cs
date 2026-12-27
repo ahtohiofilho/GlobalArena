@@ -9,6 +9,15 @@ public partial class SuefLab
 {
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
+    private bool _civilianEnteredTactical;
+    private long _civilianFocusRaw;
+
+    private void SetCivilianFocusDatum(SuefMapTile tile)
+    {
+        long raw=_map.CalibratedRelief?tile.RelativeElevationRaw.GetValueOrDefault():0L;
+        if(raw==_civilianFocusRaw)return;
+        _civilianFocusRaw=raw;_projectedView=null;
+    }
     private (CivilizationId Owner,PhysicalTacticalTileId Tile)[] _initialFounders=Array.Empty<(CivilizationId,PhysicalTacticalTileId)>();
     private SuefRecomposedPlayerSession _civilian=null!;
     private SuefRecomposedPlayerView _civilianView=null!;
@@ -130,6 +139,7 @@ public partial class SuefLab
             if(!_geographyReview)throw new InvalidOperationException("Initial founder review failed.");
             if(!_atlas)ToggleMap();
         }
+        _civilianEnteredTactical=!_atlas;
         GD.Print($"GA_SUEF_RECOMPOSED_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs} shell_ms={clock.ElapsedMilliseconds-kernelMs}");
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
         if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
