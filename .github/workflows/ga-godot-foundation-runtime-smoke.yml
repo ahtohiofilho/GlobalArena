@@ -988,6 +988,7 @@ jobs:
             grep -Eq "GA_PERF03E3A_GPU profile=$profile reused=[1-9][0-9]* rays=50 parity=true" "$log"
             grep -Eq 'GA_PERF03E3B_NORMAL compare=True vertices=[1-9][0-9]* inclined=[1-9][0-9]* accepted=[1-9][0-9]* inclined_accepted=[1-9][0-9]* rejected=[0-9]+ common=[1-9][0-9]* stable=[0-9]+ max_error=[0-9.]+' "$log"
             grep -q "GA_PERF03E3B_REPLAY profile=$profile builds=3 parity=true" "$log"
+            grep -Eq "GA_PERF03E3C_SCRATCH profile=$profile reused=[1-9][0-9]* bounded=true assets=true" "$log"
             grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
             grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
@@ -1008,6 +1009,7 @@ jobs:
           grep -Eq 'GA_PERF03E3A_GPU profile=A reused=[1-9][0-9]* rays=50 parity=true' "$log"
           grep -Eq 'GA_PERF03E3B_NORMAL compare=True vertices=[1-9][0-9]* inclined=[1-9][0-9]* accepted=[1-9][0-9]* inclined_accepted=[1-9][0-9]* rejected=[0-9]+ common=[1-9][0-9]* stable=[0-9]+ max_error=[0-9.]+' "$log"
           grep -q 'GA_PERF03E3B_REPLAY profile=A builds=3 parity=true' "$log"
+          grep -Eq 'GA_PERF03E3C_SCRATCH profile=A reused=[1-9][0-9]* bounded=true assets=true' "$log"
           grep -Eq 'GA_PERF03E2_PROJECTION vertices=[1-9][0-9]* max_error=[0-9.]+ parity=true' "$log"
           grep -Eq 'GA_PERF03D_BUFFER faces=[1-9][0-9]* capacity=[1-9][0-9]* warm_alloc_bytes=[0-9]+ inline=true reused=true parity=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
