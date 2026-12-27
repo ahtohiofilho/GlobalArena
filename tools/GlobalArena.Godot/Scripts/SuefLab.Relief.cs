@@ -74,6 +74,9 @@ public partial class SuefLab
         private sealed record TreeSite(PhysicalTacticalTileId Tile,Vector3 Ground,float Scale,float Rotation,bool Broadleaf,Color Tint);
         private readonly List<TreeSite> _trees=new();
         private bool _vegetation=true;
+        private bool _treeLodScope,_wideTrees;
+        private int _representativeConifers,_representativeBroadleaf;
+        private const float WideTreeZoom=.65f;
         internal bool Vegetation=>_vegetation;
         internal bool Perspective{get;private set;}
         // Operator-homologated coastal material; retain C as a legacy
@@ -291,7 +294,8 @@ public partial class SuefLab
         private SuefScopedRelief? _scopedRelief;
         private Dictionary<StrategicEdgeId,SuefFaultWallGeometry.Wall>? _faultWalls;
         private Dictionary<StrategicCellId,SuefMapTile>? _faultMaterialTiles;
-        internal int SubmittedTreeInstances=>_vegetation?2*_trees.Count:0;
+        internal int SubmittedTreeInstances=>!_vegetation?0:_wideTrees?
+            _representativeConifers+_representativeBroadleaf:2*_trees.Count;
         internal void TogglePerspective()
         {
             Perspective=!Perspective;
@@ -699,6 +703,7 @@ public partial class SuefLab
             _frame=ProjectResident(_frame.Origin,scale);
             _baseCameraPosition=basePosition;
             _center=center;_north=north;_zoom=zoom;WindowReuses++;
+            ApplyTreePresentation(zoom);
             _viewport.RenderTargetUpdateMode=source.GeographyReview?SubViewport.UpdateMode.Once:SubViewport.UpdateMode.Always;
             _suspended=false;
             return true;
@@ -772,7 +777,7 @@ public partial class SuefLab
         internal void ToggleVegetation()
         {
             _vegetation=!_vegetation;
-            _trunks.Visible=_conifers.Visible=_broadleaf.Visible=_vegetation;
+            ApplyTreePresentation(_zoom,true);
             if(_reviewGeography&&!_suspended)_viewport.RenderTargetUpdateMode=SubViewport.UpdateMode.Once;
         }
 
@@ -806,7 +811,34 @@ public partial class SuefLab
                 footprint*(0.65f+0.60f*variation),Mathf.Tau*variation,seed%3UL!=0,tint);
         }
 
-        private void UpdateTrees()
+        private void ApplyTreePresentation(float zoom,bool force=false)
+        {
+            bool wide=_treeLodScope&&zoom<=WideTreeZoom;
+            if(!force&&wide==_wideTrees)return;
+            _wideTrees=wide;
+            _trunks.Visible=_vegetation&&!wide;
+            _conifers.Visible=_broadleaf.Visible=_vegetation;
+            _conifers.Multimesh.VisibleInstanceCount=wide?_representativeConifers:-1;
+            _broadleaf.Multimesh.VisibleInstanceCount=wide?_representativeBroadleaf:-1;
+        }
+
+        internal void VerifyTreePresentation(float zoom)
+        {
+            bool wide=_treeLodScope&&zoom<=WideTreeZoom;
+            int represented=_trees.Select(t=>t.Tile).Distinct().Count();
+            if(!_treeLodScope||!_vegetation||_wideTrees!=wide||
+                _representativeConifers+_representativeBroadleaf!=represented||
+                _trunks.Visible==wide||!_conifers.Visible||!_broadleaf.Visible||
+                _trunks.Multimesh.InstanceCount!=_trees.Count||
+                _conifers.Multimesh.InstanceCount+_broadleaf.Multimesh.InstanceCount!=_trees.Count||
+                _conifers.Multimesh.VisibleInstanceCount!=(wide?_representativeConifers:-1)||
+                _broadleaf.Multimesh.VisibleInstanceCount!=(wide?_representativeBroadleaf:-1)||
+                SubmittedTreeInstances!=(wide?represented:2*_trees.Count))
+                throw new InvalidOperationException("Tree presentation did not preserve full detail or representative prefix.");
+            GD.Print(FormattableString.Invariant($"GA_PERF04E_TREES zoom={zoom:F2} full_instances={2*_trees.Count} submitted={SubmittedTreeInstances} represented={represented} wide={wide.ToString().ToLowerInvariant()} parity=true"));
+        }
+
+        private void UpdateTrees(float zoom,bool scope)
         {
             void Fill(MultiMeshInstance3D node,IReadOnlyList<TreeSite> rows,float offset,bool colors)
             {
@@ -820,9 +852,34 @@ public partial class SuefLab
                     if(colors)mm.SetInstanceColor(i,t.Tint);
                 }
             }
+            _treeLodScope=scope;
             Fill(_trunks,_trees,0.065f,false);
-            Fill(_conifers,_trees.Where(t=>!t.Broadleaf).ToArray(),0.25f,true);
-            Fill(_broadleaf,_trees.Where(t=>t.Broadleaf).ToArray(),0.22f,true);
+            if(scope)
+            {
+                // One actual, deterministic existing crown per occupied
+                // tile at wide zoom. Prefix order is computed on rebuild,
+                // not on camera movement. Full tree sites remain resident.
+                var seen=new HashSet<PhysicalTacticalTileId>();
+                var conifers=new List<TreeSite>();var broadleaf=new List<TreeSite>();
+                var extraConifers=new List<TreeSite>();var extraBroadleaf=new List<TreeSite>();
+                foreach(var tree in _trees)
+                {
+                    bool first=seen.Add(tree.Tile);
+                    (tree.Broadleaf?(first?broadleaf:extraBroadleaf):
+                        (first?conifers:extraConifers)).Add(tree);
+                }
+                _representativeConifers=conifers.Count;_representativeBroadleaf=broadleaf.Count;
+                conifers.AddRange(extraConifers);broadleaf.AddRange(extraBroadleaf);
+                Fill(_conifers,conifers,0.25f,true);
+                Fill(_broadleaf,broadleaf,0.22f,true);
+            }
+            else
+            {
+                _representativeConifers=_representativeBroadleaf=0;
+                Fill(_conifers,_trees.Where(t=>!t.Broadleaf).ToArray(),0.25f,true);
+                Fill(_broadleaf,_trees.Where(t=>t.Broadleaf).ToArray(),0.22f,true);
+            }
+            ApplyTreePresentation(zoom,true);
         }
 
         internal void VerifyTreeContract(LocalView view)
@@ -2022,7 +2079,7 @@ public partial class SuefLab
             }
             using(perf.Measure(PerfPhase.ReliefAssets))
             {
-                UpdateTrees();
+                UpdateTrees(zoom,sectorCaching&&_strategicCamera&&source.ScopedLakeReview is not null);
                  BuildInfrastructure(source,sites,halves);
                 BuildMilitary(source,sites,positions);
                 _lastAuxSites=sites.Count;_lastAuxHalves=halves.Count;
