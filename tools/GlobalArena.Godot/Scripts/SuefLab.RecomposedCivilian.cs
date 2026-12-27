@@ -495,6 +495,24 @@ public partial class SuefLab
         var worker=_state.Workers.Single();
         FocusSelected();
         var view=ReliefPresentation();
+        var relief=_playerRelief!;
+        relief.VerifyCivilianFigures(_state);
+        if(relief.CivilianFigureCount!=1||!relief.HasCivilianFigure(worker.Tile))
+            throw new InvalidOperationException("Expected one original worker billboard.");
+        long updates=relief.CivilianFigureUpdates;
+        ReliefPresentation();
+        if(relief.CivilianFigureUpdates!=updates)
+            throw new InvalidOperationException("Unchanged map rebuilt civilian sprites.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } capture)
+        {
+            System.IO.Directory.CreateDirectory(capture);
+            RequestMapRedraw();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            var image=GetViewport().GetTexture().GetImage();
+            if(image.IsEmpty()||image.SavePng(System.IO.Path.Combine(capture,"civilian-opening.png"))!=Error.Ok)
+                throw new InvalidOperationException("Could not capture civilian opening.");
+        }
         var legal=_civilian.MoveChoices(worker.Worker);
         var source=view.Tiles.Single(t=>t.Tile.State.Tile==worker.Tile);
         var target=view.Tiles.FirstOrDefault(t=>legal.Contains(t.Tile.State.Tile)&&
@@ -551,6 +569,11 @@ public partial class SuefLab
         if(_state.Turn!=turn+1||_civilian.Read().OpeningHash==opening||HasRecomposedDraft||
             (moved.Tile!=destination&&moved.TravelDestination!=destination))
             throw new InvalidOperationException("E did not publish the actual movement or journey.");
+        ReliefPresentation();
+        relief.VerifyCivilianFigures(_state);
+        if(!relief.HasCivilianFigure(moved.Tile))
+            throw new InvalidOperationException("Accepted worker position has no billboard.");
+        GD.Print("GA_SUEF_VISUAL_UNIT01_PASS atlas=true resident=true depth=true reuse=true accepted=true");
         GD.Print("GA_SUEF_UX03_MOVE_PASS select=true direct=true invalid=true single=true cancel=true strategic=true publish=true");
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();

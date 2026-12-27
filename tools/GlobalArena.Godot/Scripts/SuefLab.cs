@@ -2252,8 +2252,23 @@ public partial class SuefLab : Control
         foreach(var group in _state.Workers.GroupBy(w=>w.Tile))
             if(byTile.TryGetValue(group.Key,out var tile))
             {
-                _canvas.DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),
-                    GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value));
+                bool figure=RecomposedCivilianPreview&&ReliefActive&&!_geographyReview&&
+                    _playerRelief?.HasCivilianFigure(group.Key)==true;
+                var color=GaCivilizationVisualIdentity.ColorFor(_state.Owner.Value);
+                if(figure)
+                {
+                    // Keep a tiny owner/selection marker at the actual pick
+                    // point; do not paint the former full disc over the figure.
+                    _canvas.DrawCircle(tile.Center+new Vector2(0,3),3f,color);
+                    int count=group.Count();
+                    if(count>1)
+                    {
+                        var at=tile.Center+new Vector2(9,5);
+                        _canvas.DrawStringOutline(ThemeDB.FallbackFont,at,count.ToString(),HorizontalAlignment.Left,-1,12,4,Colors.Black);
+                        _canvas.DrawString(ThemeDB.FallbackFont,at,count.ToString(),HorizontalAlignment.Left,-1,12,Colors.White);
+                    }
+                }
+                else _canvas.DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),color);
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }

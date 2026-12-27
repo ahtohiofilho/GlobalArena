@@ -57,8 +57,10 @@ public partial class SuefLab
         using var perf=_perf.Measure(PerfPhase.Relief);
         EnsurePlayerRelief();
         Func<LocalView> projection=compact?ProjectRelief:Project;
-        return _playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
+        var frame=_playerRelief!.Frame(DisplayMap,_canvas.Size,_navigation.Center(NorthAxis),ViewNorth(_navigation),
             _tacticalZoom,projection,_perf);
+        if(RecomposedCivilianPreview)_playerRelief.SyncCivilianFigures(_state);
+        return frame;
     }
 
     // A presentation adapter over the existing disclosed map, never the
@@ -812,7 +814,7 @@ public partial class SuefLab
         internal void Invalidate()
         {
             _source=null;_frame=null;_residentTiles=null;_residentVertices=null;_reliefIndex=null;_scopedRelief=null;_scopedReliefSource=null;_previousBankSamples.Clear();_nextBankSamples.Clear();ClearBankSectors();ClearFlatGpuSectors();_normalScratch.Clear();_faces.Clear();_pickBlocks.Clear();ReplaceOwnedMesh(_mesh,null);ReplaceOwnedMesh(_candidateRiverMesh,null);_trees.Clear();
-             ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();
+             ReplaceOwnedMesh(_infrastructureMesh,null);_activeSites.Clear();_activeEdges.Clear();ClearAdvanced();ClearMilitary();ClearCivilianFigures();
             foreach(var batch in new[]{_trunks,_conifers,_broadleaf})batch.Multimesh.InstanceCount=0;
         }
 
