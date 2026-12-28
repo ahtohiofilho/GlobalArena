@@ -530,6 +530,15 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Throws<InvalidOperationException>(()=>SuefProvinceFinancialSettlement.Close(
             result.Market with {Supply=result.Market.Supply.Select(b=>b with {ProducedMicro=b.ProducedMicro+1}).ToArray()},
             endpoints,flow,taxes));
+        var individual=graph.AuditGroundFlows(result,endpoints,attributeCollection:true);
+        var charge=Assert.Single(individual.CollectionCharges!);
+        Assert.Equal(audit.FreightScaled,charge.FreightScaled);
+        Assert.Equal(audit.TollScaled,charge.TollScaled);
+        Assert.Equal(flow.Edges.ToArray(),individual.Edges.ToArray());
+        var exactClose=SuefProvinceFinancialSettlement.Close(result.Market,endpoints,individual,taxes);
+        Assert.Equal(close.NetScaled,exactClose.NetScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,Assert.Single(exactClose.Producers).SharedCostScaled!.Value);
+        Console.WriteLine("GA_PROVINCE_ECON07E6_CANCEL_PASS retained_collection_only=true");
         Console.WriteLine($"GA_PROVINCE_ECON07D4_TOLL_PASS gross={close.GrossScaled} freight={close.FreightScaled} toll={close.TollScaled} beneficiaries=true blocked_invalid=true");
         Assert.Equal(new System.Numerics.BigInteger(900000),audit.FreightScaled);
         Assert.Equal(new System.Numerics.BigInteger(600000),audit.TollScaled);
@@ -581,6 +590,25 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Equal(close.TollScaled,close.Treasuries.Single(t=>t.Owner==B).TotalScaled);
         Assert.Equal(close.GrossScaled,close.Consumption.ValueAt(A,Tile(3)));
         Assert.NotEqual(Assert.Single(plan.Market.Receipts).FreightScaled,close.FreightScaled);
+        var individual=graph.AuditGroundFlows(plan,endpoints,attributeCollection:true);
+        var attributed=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,individual,taxes);
+        Assert.Equal(flow.Edges.ToArray(),individual.Edges.ToArray());
+        Assert.Equal(flow.Receipts.ToArray(),individual.Receipts.ToArray());
+        Assert.Equal(close.Treasuries.ToArray(),attributed.Treasuries.ToArray());
+        var near=attributed.Producers.Single(p=>p.Dispatch.Lot.Tile==Tile(1));
+        var far=attributed.Producers.Single(p=>p.Dispatch.Lot.Tile==Tile(2));
+        Assert.Equal(new System.Numerics.BigInteger(465000),near.CollectionCharge!.FreightScaled);
+        Assert.Equal(new System.Numerics.BigInteger(310000),near.CollectionCharge.TollScaled);
+        Assert.Equal(new System.Numerics.BigInteger(2415000),far.CollectionCharge!.FreightScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,far.CollectionCharge.TollScaled);
+        Assert.Equal(System.Numerics.BigInteger.Zero,near.SharedCostScaled!.Value);
+        Assert.Equal(System.Numerics.BigInteger.Zero,far.SharedCostScaled!.Value);
+        Assert.True(near.NetScaled*far.Dispatch.GoodsMicro>far.NetScaled*near.Dispatch.GoodsMicro);
+        Assert.Equal(near.Dispatch.GrossScaled-near.TaxScaled-775000,near.NetScaled);
+        Assert.Equal(far.Dispatch.GrossScaled-far.TaxScaled-2415000,far.NetScaled);
+        Assert.Throws<ArgumentException>(()=>SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,
+            individual with {CollectionCharges=Array.Empty<SuefProvinceCollectionCharge>()},taxes));
+        Console.WriteLine("GA_PROVINCE_ECON07E6_COLLECTION_PASS individual_cost=true treasury_conserved=true");
         Console.WriteLine($"GA_PROVINCE_ECON07D4_SPLIT_PASS producers={close.Producers.Count} treasuries={close.Treasuries.Count} exact=true");
     }
 

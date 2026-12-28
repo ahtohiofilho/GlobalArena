@@ -113,7 +113,7 @@ public sealed class SuefProvinceMatchedG96Tests
                 return new(arm,loads,history);
             }
             CoarseResult Coarse()=>RunCoarse(null);
-            CoarseResult RunCoarse(FineResult? auditReference,bool bounded=false,bool reserveLocal=false,bool balanceReceipts=false)
+            CoarseResult RunCoarse(FineResult? auditReference,bool bounded=false,bool reserveLocal=false,bool balanceReceipts=false,bool attributeCollection=false)
             {
                 var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,
                     logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
@@ -128,7 +128,7 @@ public sealed class SuefProvinceMatchedG96Tests
                 if(auditReference is not null)
                     SuefProvinceViabilityAudit.Read(population,local,shared,graph,plan.Market,quotes!,auditReference.Market,cargo,taxes);
                 var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan.Market,cargo,balanceReceipts);
-                var flow=graph.AuditGroundFlows(plan,endpoints);
+                var flow=graph.AuditGroundFlows(plan,endpoints,attributeCollection);
                 SuefProvinceFinancialClose? close=null;string status="qualified";
                 try{close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);}
                 catch(InvalidOperationException e) when(e.Message.StartsWith("Provincial close blocked:",StringComparison.Ordinal))
@@ -363,6 +363,69 @@ public sealed class SuefProvinceMatchedG96Tests
             var oDeficit=open.Flow.Receipts.Where(x=>x.NetScaled.Sign<0)
                 .Aggregate(BigInteger.Zero,(sum,x)=>sum-x.NetScaled);
             Console.WriteLine($"GA_PROVINCE_ECON07E5_SUMMARY workers={population} fine_median_us={Median(nativeTimes.Select(t=>t.Us))} stream_median_us={Median(streamTimes.Select(t=>t.Us))} balanced_median_us={Median(balanceTimes.Select(t=>t.Us))} stream_alloc={Median(streamTimes.Select(t=>t.Bytes))} balanced_alloc={Median(balanceTimes.Select(t=>t.Bytes))} unsold={oUnsold} stream_negative={open.Flow.Receipts.Count(x=>x.NetScaled.Sign<0)} balanced_negative={balanced.Flow.Receipts.Count(x=>x.NetScaled.Sign<0)} stream_deficit={oDeficit} balanced_deficit={eDeficit} stream_slices={open.Endpoints.Dispatches.Count+open.Endpoints.Receptions.Count} balanced_slices={balanced.Endpoints.Dispatches.Count+balanced.Endpoints.Receptions.Count} balanced_freight={eFreight} balanced_net={eNet} local_searches={balanced.LocalSearches} coarse_searches={balanced.Plan.CoarseSearches} status={balanced.Status}");
+            // Keep E5 balanced apportionment, open competition and
+            // retained physical paths. Change financial attribution only.
+            CoarseResult Individual()=>RunCoarse(null,true,false,true,true);
+            var individual=Individual();
+            var individualTimes=new List<Measurement>();
+            var commonCostTimes=new List<Measurement>();
+            for(int sample=0;sample<3;sample++)
+            {
+                CoarseResult commonCost;
+                if((sample+perOwner)%2==0)
+                {individual=Measure(Individual,individualTimes);commonCost=Measure(Balanced,commonCostTimes);}
+                else{commonCost=Measure(Balanced,commonCostTimes);individual=Measure(Individual,individualTimes);}
+                Assert.Equal(balanced.Status,commonCost.Status);
+                Assert.Equal(balanced.Plan.Market.Receipts.ToArray(),individual.Plan.Market.Receipts.ToArray());
+                Assert.Equal(balanced.Endpoints.Dispatches.ToArray(),individual.Endpoints.Dispatches.ToArray());
+                Assert.Equal(balanced.Endpoints.Receptions.ToArray(),individual.Endpoints.Receptions.ToArray());
+                Assert.Equal(balanced.Flow.Edges.ToArray(),individual.Flow.Edges.ToArray());
+                Assert.Equal(balanced.Flow.Receipts.ToArray(),individual.Flow.Receipts.ToArray());
+                Assert.Equal(balanced.Flow.OwnerTolls.ToArray(),individual.Flow.OwnerTolls.ToArray());
+            }
+            var individualReplay=Individual();
+            Assert.Equal(individual.Status,individualReplay.Status);
+            Assert.Equal(individual.Flow.CollectionCharges!.ToArray(),individualReplay.Flow.CollectionCharges!.ToArray());
+            Assert.Equal(balanced.LocalSearches,individual.LocalSearches);
+            Assert.Equal(balanced.Plan.CoarseSearches,individual.Plan.CoarseSearches);
+            var chargeIndex=individual.Flow.CollectionCharges!.ToDictionary(c=>c.Dispatch);
+            Assert.Equal(individual.Endpoints.Dispatches.Count,chargeIndex.Count);
+            var dispatchGroups=individual.Endpoints.Dispatches.ToLookup(x=>x.ReceiptOrdinal);
+            BigInteger collectionTotal=0,sharedTotal=0,individualDeficit=0;
+            int negativeDispatches=0;
+            var lotNet=new Dictionary<FoundationPhysicalSupplyLot,BigInteger>();
+            foreach(var actual in individual.Flow.Receipts)
+            {
+                var r=individual.Plan.Market.Receipts[actual.ReceiptOrdinal-1];
+                var dispatch=dispatchGroups[actual.ReceiptOrdinal];
+                BigInteger collection=dispatch.Aggregate(BigInteger.Zero,(sum,d)=>sum+
+                    chargeIndex[d].FreightScaled+chargeIndex[d].TollScaled);
+                BigInteger sharedCost=actual.FreightScaled+actual.TollScaled-collection;
+                Assert.True(sharedCost.Sign>=0);
+                collectionTotal+=collection;sharedTotal+=sharedCost;
+                ulong cumulative=0;BigInteger sharedAssigned=0,netAssigned=0;
+                foreach(var d in dispatch)
+                {
+                    cumulative=checked(cumulative+d.GoodsMicro);
+                    var next=sharedCost*cumulative/r.GoodsMicro;
+                    var tax=new BigInteger(d.GoodsMicro)*r.PriceMicro*taxes[d.Lot.Owner];
+                    var net=d.GrossScaled-tax-chargeIndex[d].FreightScaled-chargeIndex[d].TollScaled-(next-sharedAssigned);
+                    sharedAssigned=next;netAssigned+=net;
+                    lotNet[d.Lot]=lotNet.GetValueOrDefault(d.Lot)+net;
+                    if(net.Sign<0){negativeDispatches++;individualDeficit-=net;}
+                }
+                Assert.Equal(sharedCost,sharedAssigned);
+                Assert.Equal(actual.NetScaled,netAssigned);
+            }
+            if(individual.Close is {} ic)
+            {
+                Assert.Equal(0,negativeDispatches);
+                Assert.NotNull(balanced.Close);
+                Assert.Equal(balanced.Close!.Treasuries.ToArray(),ic.Treasuries.ToArray());
+                Assert.Equal(balanced.Close.NetScaled,ic.NetScaled);
+                Assert.Equal(ic.GrossScaled,ic.FreightScaled+ic.Treasuries.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.TotalScaled));
+            }
+            Console.WriteLine($"GA_PROVINCE_ECON07E6_SUMMARY workers={population} fine_median_us={Median(nativeTimes.Select(t=>t.Us))} balanced_median_us={Median(commonCostTimes.Select(t=>t.Us))} individual_median_us={Median(individualTimes.Select(t=>t.Us))} balanced_alloc={Median(commonCostTimes.Select(t=>t.Bytes))} individual_alloc={Median(individualTimes.Select(t=>t.Bytes))} unsold={oUnsold} negative_receipts={individual.Flow.Receipts.Count(x=>x.NetScaled.Sign<0)} negative_dispatches={negativeDispatches} negative_lots={lotNet.Values.Count(x=>x.Sign<0)} individual_deficit={individualDeficit} collection_cost={collectionTotal} shared_cost={sharedTotal} local_searches={individual.LocalSearches} coarse_searches={individual.Plan.CoarseSearches} status={individual.Status}");
             Assert.Equal(hash,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
         }

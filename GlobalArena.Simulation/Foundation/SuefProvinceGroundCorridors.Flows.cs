@@ -15,10 +15,15 @@ internal sealed record SuefProvinceGroundFlowSite(PhysicalTacticalTileId Tile,ul
     ulong IncomingCargo,ulong OutgoingCargo);
 internal sealed record SuefProvinceGroundFlowReceipt(int ReceiptOrdinal,BigInteger FreightScaled,
     BigInteger TollScaled,BigInteger NetScaled,BigInteger RemovedCargoEdgeSteps);
+// Financial attribution of the retained collection portion, not a
+// new physical route or an individual commodity shipment.
+internal sealed record SuefProvinceCollectionCharge(SuefProvinceDispatch Dispatch,
+    BigInteger FreightScaled,BigInteger TollScaled);
 internal sealed record SuefProvinceGroundFlowAudit(ulong SourceCycle,
     IReadOnlyList<SuefProvinceGroundFlowEdge> Edges,IReadOnlyList<SuefProvinceGroundFlowSite> Sites,
     IReadOnlyList<SuefProvinceGroundFlowReceipt> Receipts)
 {
+    internal IReadOnlyList<SuefProvinceCollectionCharge>? CollectionCharges {get;init;}
     internal IReadOnlyList<FoundationMixedRouteAuditResult> AquaticAudits {get;init;}=Array.Empty<FoundationMixedRouteAuditResult>();
     internal IReadOnlyList<FoundationLogisticsResourceLoad> Resources {get;init;}=Array.Empty<FoundationLogisticsResourceLoad>();
     internal IReadOnlyList<FoundationMixedOwnerToll> OwnerTolls {get;init;}=Array.Empty<FoundationMixedOwnerToll>();
@@ -73,17 +78,17 @@ internal sealed partial class SuefProvinceGroundCorridors
     // ground cargo with additive rates; not a rule for stateful water legs.
     // Never cancel different owners, goods or receipts against one another.
     internal SuefProvinceGroundFlowAudit AuditGroundFlows(SuefProvinceSharedMarketPlan shared,
-        SuefProvinceEndpointPlan endpoints)
-        =>AuditFlows(shared,endpoints,null,null,null);
+        SuefProvinceEndpointPlan endpoints,bool attributeCollection=false)
+        =>AuditFlows(shared,endpoints,null,null,null,attributeCollection);
 
     internal SuefProvinceGroundFlowAudit AuditMixedFlows(SuefProvinceSharedMarketPlan shared,
         SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways aquatic,
-        IEnumerable<SuefProvinceAquaticBatch> batches,string cargoUnitCode)
-        =>AuditFlows(shared,endpoints,aquatic,batches,cargoUnitCode);
+        IEnumerable<SuefProvinceAquaticBatch> batches,string cargoUnitCode,bool attributeCollection=false)
+        =>AuditFlows(shared,endpoints,aquatic,batches,cargoUnitCode,attributeCollection);
 
     private SuefProvinceGroundFlowAudit AuditFlows(SuefProvinceSharedMarketPlan shared,
         SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways? aquatic,
-        IEnumerable<SuefProvinceAquaticBatch>? batches,string? cargoUnitCode)
+        IEnumerable<SuefProvinceAquaticBatch>? batches,string? cargoUnitCode,bool attributeCollection)
     {
         var market=shared.Market;
         if(SourceCycle!=market.SourceCycle||SourceCycle!=endpoints.SourceCycle||
@@ -120,6 +125,7 @@ internal sealed partial class SuefProvinceGroundCorridors
         var loads=new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>();
         var sites=new Dictionary<PhysicalTacticalTileId,(ulong Origin,ulong Destination,ulong In,ulong Out)>();
         var audits=new List<SuefProvinceGroundFlowReceipt>();
+        var collection=attributeCollection?new List<SuefProvinceCollectionCharge>():null;
         var tollOwners=new Dictionary<CivilizationId,BigInteger>();
         void CreditToll(CivilizationId owner,BigInteger amount)
             =>tollOwners[owner]=tollOwners.GetValueOrDefault(owner)+amount;
@@ -271,6 +277,39 @@ internal sealed partial class SuefProvinceGroundCorridors
             }
             if(balance.Values.Any(v=>!v.IsZero))
                 throw new InvalidOperationException("Ground flow does not conserve cargo at every site.");
+            if(collection is not null)
+            {
+                // Apply the same cancellation fraction to every original
+                // contribution in the retained direction. Only actual
+                // surviving edge charges can be assigned to collection.
+                // Round each financial share down, leaving the exact
+                // remainder in the shared receipt charge. No extra search.
+                BigInteger collectionFreight=0,collectionToll=0;
+                foreach(var d in sent[ordinal])
+                {
+                    BigInteger p=0,t=0;
+                    var cursor=d.Lot.Tile;
+                    while(cursor!=originTree.Anchor)
+                    {
+                        var step=originTree.Reverse[cursor].Step!;
+                        var original=flows[step.Edge];
+                        bool forward=step.From.FineStrategicCellId.Value<step.To.FineStrategicCellId.Value;
+                        ulong direct=forward?original.AB:original.BA;
+                        ulong opposite=forward?original.BA:original.AB;
+                        if(direct<d.CargoMicro)throw new InvalidOperationException("Missing original collection contribution.");
+                        if(direct>opposite)
+                        {
+                            BigInteger retained=new BigInteger(d.CargoMicro)*(direct-opposite)*5000;
+                            p+=retained*step.Rate/direct;
+                            t+=retained*step.Tariff/direct;
+                        }
+                        cursor=step.To;
+                    }
+                    collection.Add(new(d,p,t));collectionFreight+=p;collectionToll+=t;
+                }
+                if(collectionFreight>freight||collectionToll>toll)
+                    throw new InvalidOperationException("Collection charge exceeds retained physical flow.");
+            }
             // Negative reconstructed returns are exposed, not hidden by the
             // market's estimated rates. No actual money is posted here.
             audits.Add(new(ordinal,freight,toll,receipt.GrossScaled-receipt.TaxScaled-freight-toll,removed));
@@ -285,6 +324,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                 .Select(p=>new SuefProvinceGroundFlowSite(p.Key,p.Value.Origin,p.Value.Destination,p.Value.In,p.Value.Out)).ToArray()),
             audits.AsReadOnly())
         {
+            CollectionCharges=collection?.AsReadOnly(),
             AquaticAudits=water?.Sellers??Array.Empty<FoundationMixedRouteAuditResult>(),
             OwnerTolls=Array.AsReadOnly(tollOwners.OrderBy(p=>p.Key.Value)
                 .Select(p=>new FoundationMixedOwnerToll(p.Key,p.Value)).ToArray()),
