@@ -1,0 +1,55 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+
+namespace GlobalArena.Simulation.Foundation;
+
+internal sealed record SuefProvinceSharedMarketPlan(SuefProvinceMarketPlan Market,int CoarseSearches,int AdmittedQuotes);
+
+// Outer compiler receives only consolidated quantities and already
+// qualified seller-specific pool access. No physical graph or callbacks.
+internal static class SuefProvinceSharedMarket
+{
+    internal static SuefProvinceSharedMarketPlan Clear(ulong cycle,
+        IEnumerable<SuefProvinceGroundAccessQuote> supplyAccess,
+        IEnumerable<SuefProvinceMarketDemand> demand,
+        IEnumerable<SuefProvincePoolAccessQuote> poolAccess,
+        SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
+        IReadOnlyDictionary<CivilizationId,uint> taxes)
+    {
+        var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
+            .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
+        var pools=demand.ToArray();var poolByKey=pools.ToDictionary(p=>p.Key);
+        var access=poolAccess.ToArray();
+        if(sellers.Select(q=>(q.Domain,q.Commodity)).Distinct().Count()!=sellers.Length||
+            sellers.Any(q=>q.SourcePhysicalWeighted.Sign<0||q.SourceTariffWeighted.Sign<0)||
+            access.Select(q=>(q.Pool,q.Domain.Owner)).Distinct().Count()!=access.Length||
+            access.Any(q=>!poolByKey.TryGetValue(q.Pool,out var p)||p.DemandMicro!=q.DemandMicro||
+                q.DemandMicro==0UL||q.Domain.Province!=q.Pool.Province||
+                q.SinkPhysicalWeighted.Sign<0||q.SinkTariffWeighted.Sign<0))
+            throw new ArgumentException("Incomplete or duplicated shared pool admission.");
+        var buyerIndex=access.ToLookup(q=>(q.Domain.Owner,q.Pool.Commodity));
+        var quotes=new List<SuefProvinceMarketQuote>();
+        int searches=0;
+        static BigInteger Mean(BigInteger weighted,ulong quantity)=>(weighted+quantity-1)/quantity;
+        foreach(var group in sellers.GroupBy(q=>q.Domain))
+        {
+            var targets=group.SelectMany(q=>buyerIndex[(q.Domain.Owner,q.Commodity)]).Select(q=>q.Domain).Distinct().ToArray();
+            if(targets.Length==0)continue;
+            var routes=network.FindRoutes(group.Key,targets);searches++;
+            foreach(var source in group)
+            foreach(var buyer in buyerIndex[(source.Domain.Owner,source.Commodity)])
+            {
+                var route=routes[buyer.Domain];if(route is null)continue;
+                quotes.Add(new(new(source.Domain,source.Commodity),buyer.Pool,
+                    route.PhysicalHalfMicro+Mean(source.SourcePhysicalWeighted,source.ProducedMicro)+
+                        Mean(buyer.SinkPhysicalWeighted,buyer.DemandMicro),
+                    route.TariffHalfMicro+Mean(source.SourceTariffWeighted,source.ProducedMicro)+
+                        Mean(buyer.SinkTariffWeighted,buyer.DemandMicro)));
+            }
+        }
+        var plan=SuefProvinceMarketClearing.Clear(cycle,
+            sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
+            pools,quotes,cargo,taxes);
+        return new(plan,searches,quotes.Count);
+    }
+}
