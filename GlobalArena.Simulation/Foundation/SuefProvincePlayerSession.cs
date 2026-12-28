@@ -4,7 +4,7 @@ using GlobalArena.World;
 namespace GlobalArena.Simulation.Foundation;
 
 // Opt-in single-human civilian session. No alternate state ledger, AI
-// speculation, market preview, occupation conversion or military orders.
+// speculation, market preview or military orders.
 // The caller sees only its scoped view; Current belongs to this boundary.
 internal sealed class SuefProvincePlayerSession
 {
@@ -44,6 +44,8 @@ internal sealed class SuefProvincePlayerSession
 
     internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_current.ReadPlayerMoveChoices(Owner,worker);
+    internal IReadOnlyList<SuefTileConversionNomination> ConversionChoices(PhysicalWorkerId worker)
+        =>_current.ConversionChoices(Owner,worker);
     internal IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
         =>_current.PlayerConstructionChoices(Owner,worker);
     internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
@@ -91,7 +93,8 @@ internal sealed class SuefProvincePlayerSession
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
+        SuefTileConversionNomination? conversion=null)
     {
         RequireOpening(expected);
         ArgumentNullException.ThrowIfNull(moves);
@@ -112,8 +115,9 @@ internal sealed class SuefProvincePlayerSession
             energy.Any(o=>o is null||o.Owner!=Owner)||energyWork.Any(o=>o is null||!own.Contains(o.Worker))||
             factories.Any(o=>o is null||o.Owner!=Owner)||factoryWork.Any(o=>o is null||!own.Contains(o.Worker)))
             throw new ArgumentException("Only own orders and workers may enter the provincial player boundary.");
+        var occupations=conversion is null?Array.Empty<SuefLocalOccupationOrder>():opening.PrepareCollectiveConversion(Owner,conversion);
         var next=opening.Advance(steps,funding,work,roads,roadWork,
-            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork,occupations);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted next provincial close.");
         var view=next.ReadPlayer(Owner);

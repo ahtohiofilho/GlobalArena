@@ -13,24 +13,29 @@ internal sealed partial class SuefRecomposedFirstPublication
     // new production recipe or a transfer of installed capital.
     internal SuefLocalOccupationOrder[] PrepareCollectiveConversion(CivilizationId owner,
         SuefTileConversionNomination nomination)
+        =>PrepareCollectiveConversionCore(State,Specialization,_provider,_settlement.Demand,owner,nomination);
+
+    internal static SuefLocalOccupationOrder[] PrepareCollectiveConversionCore(WorldState state,
+        FoundationTileSpecializationState specialization,SuefRecomposedCalendarProvider provider,
+        FoundationActivityCommodityDemandPolicy demand,CivilizationId owner,SuefTileConversionNomination nomination)
     {
         ArgumentNullException.ThrowIfNull(nomination);
-        if(!State.Civilizations.Civilizations.Contains(owner)||!nomination.Node.IsValid||
-            State.EdgeTravels.Pending.Count!=0||State.Constructions.Projects.Any(p=>!p.IsActivated)||
-            State.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+        if(!state.Civilizations.Civilizations.Contains(owner)||!nomination.Node.IsValid||
+            state.EdgeTravels.Pending.Count!=0||state.Constructions.Projects.Any(p=>!p.IsActivated)||
+            state.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
             throw new ArgumentException("Require an accepted stationary opening and valid owner/site.");
-        var people=State.Workers.Workers.Where(w=>w.TacticalTileId==nomination.Node).ToArray();
+        var people=state.Workers.Workers.Where(w=>w.TacticalTileId==nomination.Node).ToArray();
         if(people.Length==0||people.Any(w=>w.Owner!=owner||
             w.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))||
             !people.Any(w=>w.Activity==PhysicalWorkerActivity.Producing))
             throw new ArgumentException("Require own stationary running specialization.");
-        var prior=Specialization.Read(nomination.Node);
+        var prior=specialization.Read(nomination.Node);
         if(prior is null||prior.Item==nomination.Commodity&&prior.Occupation==nomination.Occupation||
-            !_settlement.Demand.Commodities.Contains(nomination.Commodity))
+            !demand.Commodities.Contains(nomination.Commodity))
             throw new ArgumentException("Require a different configured specialization.");
         // Quote only after the site and owner are verified. A zero natural
         // output is not a viable conversion even if old capital exists.
-        if(_provider.Primary.Quote(nomination.Node,nomination.Occupation,nomination.Commodity).WholeTurnOutput==0UL)
+        if(provider.Primary.Quote(nomination.Node,nomination.Occupation,nomination.Commodity).WholeTurnOutput==0UL)
             throw new ArgumentException("Require viable local primary output.");
         return people.Where(w=>w.Activity!=PhysicalWorkerActivity.Producing||
             w.Occupation!=nomination.Occupation||w.Commodity!=nomination.Commodity)
@@ -43,25 +48,31 @@ internal sealed partial class SuefRecomposedFirstPublication
     // scheduling only, never a surrogate for the native economic score.
     internal SuefTileConversionNomination[] DiscoverConversionFinalists(
         CivilizationId owner,BigInteger minimumCashScaled)
+        =>DiscoverConversionFinalistsCore(State,Specialization,_provider,_settlement.Demand,owner,minimumCashScaled);
+
+    internal static SuefTileConversionNomination[] DiscoverConversionFinalistsCore(WorldState state,
+        FoundationTileSpecializationState specialization,SuefRecomposedCalendarProvider provider,
+        FoundationActivityCommodityDemandPolicy demand,CivilizationId owner,BigInteger minimumCashScaled,
+        PhysicalTacticalTileId? site=null)
     {
-        if(!State.Civilizations.Civilizations.Contains(owner)||minimumCashScaled.Sign<0)
+        if(!state.Civilizations.Civilizations.Contains(owner)||minimumCashScaled.Sign<0)
             throw new ArgumentException("Require actual owner and nonnegative reserve.");
-        if(State.Treasury.Get(owner).CashScaled<minimumCashScaled||
-            State.EdgeTravels.Pending.Count!=0||State.Constructions.Projects.Any(p=>!p.IsActivated)||
-            State.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
+        if(state.Treasury.Get(owner).CashScaled<minimumCashScaled||
+            state.EdgeTravels.Pending.Count!=0||state.Constructions.Projects.Any(p=>!p.IsActivated)||
+            state.ProductiveInfrastructure.Projects.Any(p=>!p.IsActivated))
             return Array.Empty<SuefTileConversionNomination>();
-        var primary=_provider.Primary;
+        var primary=provider.Primary;
         var options=SuefTileOrdinaryAllocation.PrimaryOptions(primary)
-            .Where(o=>_settlement.Demand.Commodities.Contains(o.Item))
+            .Where(o=>demand.Commodities.Contains(o.Item))
             .OrderBy(o=>o.Role).ThenBy(o=>o.Item.Value).ToArray();
         var result=new List<SuefTileConversionNomination>();
-        foreach(var group in State.Workers.Workers.Where(w=>w.TacticalTileId.HasValue)
+        foreach(var group in state.Workers.Workers.Where(w=>w.TacticalTileId.HasValue&&(!site.HasValue||w.TacticalTileId==site))
             .GroupBy(w=>w.TacticalTileId!.Value).OrderBy(g=>g.Key.FineStrategicCellId.Value))
         {
             if(group.Any(w=>w.Owner!=owner||w.Activity is not
                 (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other))||
                 !group.Any(w=>w.Activity==PhysicalWorkerActivity.Producing))continue;
-            var prior=Specialization.Read(group.Key);
+            var prior=specialization.Read(group.Key);
             if(prior is null)continue;
             foreach(var option in options)
                 if((prior.Item!=option.Item||prior.Occupation!=option.Role)&&
@@ -72,10 +83,15 @@ internal sealed partial class SuefRecomposedFirstPublication
     }
 
     private void RequireCollectiveConversion(IReadOnlyList<SuefLocalOccupationOrder> orders)
+        =>RequireCollectiveConversionCore(State,Specialization,_provider,_settlement.Demand,orders);
+
+    internal static void RequireCollectiveConversionCore(WorldState state,FoundationTileSpecializationState specialization,
+        SuefRecomposedCalendarProvider provider,FoundationActivityCommodityDemandPolicy demand,
+        IReadOnlyList<SuefLocalOccupationOrder> orders)
     {
         if(orders.Count==0||orders.Any(o=>o is null))throw new ArgumentException("Require explicit conversion orders.");
         var first=orders[0];
-        var expected=PrepareCollectiveConversion(first.Owner,new(first.Node,first.Occupation,first.Commodity));
+        var expected=PrepareCollectiveConversionCore(state,specialization,provider,demand,first.Owner,new(first.Node,first.Occupation,first.Commodity));
         if(expected.Length==0||!expected.SequenceEqual(orders.OrderBy(o=>o.Worker.Value)))
             throw new ArgumentException("Require the complete authorized collective conversion.");
     }

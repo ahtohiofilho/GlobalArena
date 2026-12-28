@@ -171,6 +171,20 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Throws<ArgumentException>(()=>player.Submit(read.OpeningHash,
             new[]{new SuefFounderStep(owner,foreign.Id,foreign.TacticalTileId!.Value,foreign.TacticalTileId!.Value)}));
         Assert.Same(read,player.Read());
+        // Independent hybrid branch, no native sales used as inputs.
+        var hybrid=SuefProvinceStationaryPublication.Publish(source,config.Rules.Time,provider,
+            config.Rules.Settlement,config.Rules.Cycle with {ExactCivilianMarket=true},4096,hybridRegional:true);
+        var hybridPlayer=new SuefProvincePlayerSession(hybrid,owner);
+        Assert.Equal(player.ConversionChoices(human.Id).ToArray(),hybridPlayer.ConversionChoices(human.Id).ToArray());
+        Assert.Empty(hybridPlayer.ConversionChoices(foreign.Id));
+        var hybridChoice=hybridPlayer.ConversionChoices(human.Id).First();
+        var hybridOrders=hybrid.PrepareCollectiveConversion(owner,hybridChoice);
+        var expectedHybrid=hybrid.Advance(occupationOrders:hybridOrders);
+        var hybridRead=hybridPlayer.Submit(hybrid.Hash,none,conversion:hybridChoice);
+        Assert.Equal(expectedHybrid.Hash,hybridRead.OpeningHash);
+        Assert.Equal(hybridChoice.Commodity,Assert.Single(hybridRead.Snapshot.Workers).Commodity);
+        Assert.Equal(expectedHybrid.Advance().Hash,hybridPlayer.Submit(expectedHybrid.Hash,none).OpeningHash);
+        Console.WriteLine("GA_PROVINCE_PLAYER03_HYBRID conversion=true continuation=true native_choices=true");
         var conversion=player.ConversionChoices(human.Id).First();
         var orders=opening.PrepareCollectiveConversion(owner,conversion);
         var next=player.Submit(read.OpeningHash,none,conversion:conversion);
