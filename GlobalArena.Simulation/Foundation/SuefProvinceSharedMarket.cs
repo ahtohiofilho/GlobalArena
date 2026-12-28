@@ -16,7 +16,8 @@ internal static class SuefProvinceSharedMarket
         IEnumerable<SuefProvinceMarketDemand> demand,
         IEnumerable<SuefProvincePoolAccessQuote> poolAccess,
         SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
-        IReadOnlyDictionary<CivilizationId,uint> taxes)
+        IReadOnlyDictionary<CivilizationId,uint> taxes,
+        Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null)
     {
         var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
             .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
@@ -53,6 +54,9 @@ internal static class SuefProvinceSharedMarket
                         Mean(buyer.SinkTariffWeighted,buyer.DemandMicro)));
             }
         }
+        // Optional detached diagnostic only; the production caller retains
+        // no extra quote matrix. No fine identities or callbacks to routing.
+        inspectQuotes?.Invoke(quotes.AsReadOnly());
         var plan=SuefProvinceMarketClearing.Clear(cycle,
             sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
             pools,quotes,cargo,taxes);
