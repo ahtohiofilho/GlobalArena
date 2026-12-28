@@ -1,11 +1,22 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefProvinceReceiptRoute(SuefProvinceLocalDomainKey Destination,SuefProvinceMixedRoute Route);
+internal sealed record SuefProvinceDirectGroundStep(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
+    PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference,CivilizationId? InfrastructureOwner);
+internal sealed record SuefProvinceReceiptRoute(SuefProvinceLocalDomainKey Destination,SuefProvinceMixedRoute Route)
+{
+    internal SuefProvinceLocalDomainKey? PhysicalSource {get;init;}
+    internal IReadOnlyList<SuefProvinceDirectGroundStep>? DirectGround {get;init;}
+}
 internal sealed record SuefProvinceSharedMarketPlan(SuefProvinceMarketPlan Market,int CoarseSearches,int AdmittedQuotes,
-    IReadOnlyList<SuefProvinceReceiptRoute> ReceiptRoutes);
+    IReadOnlyList<SuefProvinceReceiptRoute> ReceiptRoutes)
+{
+    internal int RegionalSearches {get;init;}
+    internal int RegionalReceipts {get;init;}
+}
 
 // Outer compiler receives only consolidated quantities and already
 // qualified seller-specific pool access. No physical graph or callbacks.
