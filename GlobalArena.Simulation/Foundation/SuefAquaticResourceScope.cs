@@ -1062,6 +1062,56 @@ internal sealed class SuefAquaticResourceScope
             return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
         }
 
+        // Detached provincial close: use the existing audited water
+        // receipts and retained ground edge flows. No bilateral fine
+        // sale reconstruction, second route audit, or new learning law.
+        internal History NextProvincial(ExactOpening opening,SuefProvinceGroundFlowAudit flow,
+            SuefProvinceFinancialClose close,uint congestionRelaxation,uint learningRelaxation)
+        {
+            if(_land is null||!ReferenceEquals(opening.Owner,this)||
+                opening.Prior is not null&&!ReferenceEquals(opening.Prior.Owner,this)||
+                flow.SourceCycle!=close.Cycle||close.Cycle==0UL||
+                flow.Receipts.Any(r=>r.NetScaled.Sign<0)||
+                flow.Receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.FreightScaled)!=close.FreightScaled||
+                flow.Receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TollScaled)!=close.TollScaled||
+                flow.Receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled)!=close.NetScaled)
+                throw new ArgumentException("Require matching qualified provincial flow and financial close.");
+            var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+            var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+            var interiorProfiles=new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile>();
+            var sellers=new HashSet<CivilizationId>();
+            foreach(var audit in flow.AquaticAudits)
+            {
+                if(!sellers.Add(audit.Seller)||!opening.Sellers.TryGetValue(audit.Seller,out var service)||
+                    !_scopes.TryGetValue(audit.Seller,out var scope)||!ReferenceEquals(service.Scope,scope)||
+                    service.UsesFractionalSea!=ShorelineResources||
+                    !ReferenceEquals(service.Prior,opening.Prior?.View(audit.Seller))||service.Penalty!=opening.Penalty||
+                    audit.Loads.Any(l=>l.Kind==FoundationMixedFreightLinkKind.Ground))
+                    throw new ArgumentException("Foreign or duplicated provincial aquatic audit.");
+                if(ShorelineResources)
+                    scope.AccumulateInteriorLoads(audit.ShorelineTransits.SelectMany(r=>r.Allocation.OceanLoads),
+                        interiorProfiles,loads);
+                AccumulateCivilian(audit.Seller,scope,audit,loads,observed,interiorProfiles);
+            }
+            // Resource history is shared across sellers. Retain the
+            // total surviving directed cargo, not a net across sellers.
+            // The physical auditor already verified seller-specific routes.
+            var admitted=_groundIndex.Values.SelectMany(index=>index.Values).ToHashSet();
+            foreach(var edge in flow.Edges)
+            {
+                var resource=new FoundationLogisticsResourceKey(FoundationLogisticsResourceKind.GroundCrossing,
+                    edge.Edge.FineStrategicEdgeId.Value);
+                if(!admitted.Contains(resource)||edge.TotalCargo==0UL||!loads.TryAdd(resource,edge.TotalCargo))
+                    throw new ArgumentException("Invalid retained provincial ground resource.");
+                observed.Add(FoundationUniversalUseConsolidationPreview.Finite(resource),edge.TotalCargo);
+            }
+            // Reconcile the two independent resource projections exactly.
+            if(loads.Count!=flow.Resources.Count||flow.Resources.Select(r=>r.Resource).Distinct().Count()!=loads.Count||
+                flow.Resources.Any(r=>!loads.TryGetValue(r.Resource,out var cargo)||cargo!=r.CargoMicro))
+                throw new InvalidOperationException("Provincial resource memory does not reconcile to actual audited loads.");
+            return FinishCivilian(opening.Prior,loads,observed,interiorProfiles,congestionRelaxation,learningRelaxation);
+        }
+
         private void AccumulateCivilian(CivilizationId seller,SuefAquaticResourceScope scope,
             FoundationMixedRouteAuditResult audit,Dictionary<FoundationLogisticsResourceKey,ulong> loads,
             Dictionary<FoundationUseConsolidationKey,ulong> observed,
