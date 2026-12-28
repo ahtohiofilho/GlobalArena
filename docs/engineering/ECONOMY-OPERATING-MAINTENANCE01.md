@@ -12,3 +12,6 @@ Expose distinct installed and operating military-industry capacity for the next 
 
 ## Qualification
 Test full/partial/zero power independently from material loss, restored operating capacity without recovery of lost stock; actual G48/G96 industrial receipts excluded from degradation, exact finance, accepted replay and operating throughput planning. Preserve detached provincial tests. No merge. Cross-platform and depth workflow defaults retained; Godot skipped with reason because no viewer changes. CI pending.
+
+## CI plan correction
+The initial head was rejected by all four workflow gates before compilation because the explicit Depth and StateHash fields were absent. Correct the exact-head plan: run cross-platform state-hash validation because recomposed economic publication changes, skip crossing-depth diagnostic because no geographic crossing/depth logic changed, skip Godot because no viewer changes. Preserve all focused tests. No CI gate or economic assertion disabled to address a failing test.
