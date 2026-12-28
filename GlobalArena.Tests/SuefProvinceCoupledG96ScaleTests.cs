@@ -19,7 +19,7 @@ public sealed class SuefProvinceCoupledG96ScaleTests
         const int owners=20;
         const long gatewayBudget=4096;
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,96,owners,continuousGeography:true,
-            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true,manualRoster:true);
         var rules=config.Rules;
         var setup=Stopwatch.StartNew();
         var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
