@@ -18,6 +18,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
     private readonly SuefEconomicCyclePolicy _policy;
     private readonly long _budget;
+    private readonly bool _refineEconomicSites;
+    internal int MarketDomains {get;}
+    internal int MarketPools {get;}
+    internal int CoarseSearches {get;}
     private readonly IReadOnlyDictionary<StrategicCellId,StrategicCellId> _regions;
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
@@ -43,17 +47,19 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         FoundationTileSpecializationState specialization,IReadOnlyList<FoundationPriorNodeWork> work,
         SuefProvinceFinancialClose finance,SuefProvinceConsequenceReading consequences,
         SuefAquaticResourceScope.Shared.Checkpoint history,ulong waterGoods,IReadOnlyList<SuefGrowthPurchaseReservation> growthReservations,
-        FoundationElectricalInstallation? electricalInstallation,SuefElectricalTurn? electrical)
+        FoundationElectricalInstallation? electricalInstallation,SuefElectricalTurn? electrical,bool refineEconomicSites,
+        int marketDomains,int marketPools,int coarseSearches)
     {
         _accepted=accepted;_provider=provider;_time=time;_settlement=settlement;_policy=policy;_budget=budget;_regions=regions;
         Specialization=specialization;ClosedWork=work;Finance=finance;Consequences=consequences;History=history;WaterGoods=waterGoods;GrowthReservations=growthReservations;
-        ElectricalInstallation=electricalInstallation;Electrical=electrical;
+        ElectricalInstallation=electricalInstallation;Electrical=electrical;_refineEconomicSites=refineEconomicSites;
+        MarketDomains=marketDomains;MarketPools=marketPools;CoarseSearches=coarseSearches;
         Hash=new CanonicalWorldStateHasher().Compute(State);
     }
 
     internal static SuefProvinceStationaryPublication Publish(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
-        SuefEconomicCyclePolicy policy,long maximumWaterTargets,IEnumerable<SuefFounderStep>? commands=null)
+        SuefEconomicCyclePolicy policy,long maximumWaterTargets,IEnumerable<SuefFounderStep>? commands=null,bool refineEconomicSites=false)
     {
         using var total=FoundationTurnProfiler.Measure("province.genesis_publication");
         if(genesis.Current.Revision!=0UL||!policy.ExactCivilianMarket||
@@ -67,7 +73,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
             foreach(var tile in board.Value)regions.TryAdd(tile,board.Key);
         if(regions.Count!=provider.World.Topology.Cells.Count)
             throw new InvalidOperationException("Incomplete physical province partition.");
-        return Run(genesis,time,provider,settlement,policy,maximumWaterTargets,regions,null,commands??Array.Empty<SuefFounderStep>(),null,null,null,null,null,null,null,null,null);
+        return Run(genesis,time,provider,settlement,policy,maximumWaterTargets,regions,null,commands??Array.Empty<SuefFounderStep>(),null,null,null,null,null,null,null,null,null,refineEconomicSites);
     }
 
     internal SuefProvinceStationaryPublication Advance(IEnumerable<SuefFounderStep>? commands=null,
@@ -81,7 +87,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
         =>Run(_accepted.Fork(),_time,_provider,_settlement,_policy,_budget,_regions,this,
-            commands??Array.Empty<SuefFounderStep>(),productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork);
+            commands??Array.Empty<SuefFounderStep>(),productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,_refineEconomicSites);
 
     private static SuefProvinceStationaryPublication Run(Session source,SuefPhysicalCalendarPolicy time,
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
@@ -91,7 +97,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding,IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction,
         IReadOnlyList<SuefGrowthPurchaseOrder>? growthOrders,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding,IReadOnlyList<SuefElectricalWorkOrder>? electricalWork,
-        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork)
+        IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork,bool refineEconomicSites)
     {
         using var total=FoundationTurnProfiler.Measure("province.coupled_turn");
         var beginning=source.Current;
@@ -160,7 +166,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefProvinceMixedPreparation prepared;
         using(FoundationTurnProfiler.Measure("province.mixed_preparation"))
             prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,t=>regions[t.FineStrategicCellId],
-                opening,budget,previous?.Finance.Consumption);
+                opening,budget,previous?.Finance.Consumption,refineEconomicSites);
         IReadOnlyList<SuefProvinceMarketQuote> netted;
         using(FoundationTurnProfiler.Measure("province.internal_quotes"))
             netted=prepared.Ground.CompileNettedLocalQuotes(prepared.Local,prepared.Shared);
@@ -195,7 +201,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
             throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
-        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork);
+        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking,
                 physical.ElectricalInstallation is null?null:physical.Ending.Treasury.SuefElectricalProjects);
@@ -234,7 +240,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         for(int i=0;i<plan.Market.Receipts.Count;i++)
             if(plan.ReceiptRoutes[i].Route.Legs.Any(l=>l.Kind==SuefProvinceMixedLegKind.Water))
                 waterGoods=checked(waterGoods+plan.Market.Receipts[i].GoodsMicro);
-        return new(accepted,provider,time,settlement,policy,budget,regions,specialization,work,finance,consequences,next,waterGoods,Array.AsReadOnly(reservations),physical.ElectricalInstallation,grid);
+        return new(accepted,provider,time,settlement,policy,budget,regions,specialization,work,finance,consequences,next,waterGoods,Array.AsReadOnly(reservations),physical.ElectricalInstallation,grid,refineEconomicSites,prepared.Ground.AnchorDomains.Count,prepared.Shared.Pools.Count,plan.CoarseSearches);
     }
 
     // In-memory pilot evidence only, deliberately distinct from the fine
@@ -249,12 +255,12 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefPurchasedGrowthPricePolicy? growth,IReadOnlyList<SuefGrowthPurchaseReservation> reservations,
         SuefRecomposedCalendarProvider provider,SuefElectricalTurn? grid,
         IReadOnlyList<SuefElectricalFundingOrder> energyFunding,IReadOnlyList<SuefElectricalWorkOrder> energyWork,
-        IReadOnlyList<SuefIndustrialFundingOrder> factories,IReadOnlyList<SuefIndustrialWorkOrder> factoryWork)
+        IReadOnlyList<SuefIndustrialFundingOrder> factories,IReadOnlyList<SuefIndustrialWorkOrder> factoryWork,bool refineEconomicSites)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var b=n.ToByteArray();w.Write(b.Length);w.Write(b);}
-        w.Write("GA-PROVINCE-PRIVATE-V8-INDUSTRY");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write(refineEconomicSites?"GA-PROVINCE-PRIVATE-V9-SITE-REFINEMENT":"GA-PROVINCE-PRIVATE-V8-INDUSTRY");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
         w.Write(time.EffortUnitsPerTurn);w.Write(time.PhysicalGroundEffort);
         w.Write(physical.Calendar.Presence.ScheduleDigest);
         w.Write(physical.Commands.Count);
