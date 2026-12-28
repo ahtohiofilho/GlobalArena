@@ -559,6 +559,8 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Throws<ArgumentException>(()=>graph.AuditGroundFlows(result,endpoints with {SourceCycle=2UL}));
         Assert.Throws<ArgumentException>(()=>graph.AuditGroundFlows(result,endpoints with
             {Receptions=Array.Empty<SuefProvinceReception>()}));
+        SuefProvinceAuditEquivalence.Equal(flow,graph.AuditGroundFlows(result,endpoints,freshScratchReference:true));
+        SuefProvinceAuditEquivalence.Equal(individual,graph.AuditGroundFlows(result,endpoints,attributeCollection:true,freshScratchReference:true));
         var repeat=graph.AuditGroundFlows(result,endpoints);
         Assert.Equal(flow.Edges.ToArray(),repeat.Edges.ToArray());
         Assert.Equal(flow.Receipts.ToArray(),repeat.Receipts.ToArray());
@@ -952,6 +954,7 @@ public sealed class SuefProvinceLocalEconomyTests
         var close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
         Assert.Equal(close.GrossScaled-close.FreightScaled,close.Treasuries.Aggregate(System.Numerics.BigInteger.Zero,(sum,t)=>sum+t.TotalScaled));
         Assert.Equal(plan.Market.Receipts.ToArray(),graph.ClearHybrid(coarse,fine,shared,costs,network,rings,cargo,taxes).Market.Receipts.ToArray());
+        SuefProvinceAuditEquivalence.Equal(flow,graph.AuditGroundFlows(plan,endpoints,freshScratchReference:true));
         Console.WriteLine($"GA_PROVINCE_ECON07G4_HYBRID global={plan.CoarseSearches} regional={plan.RegionalSearches} regional_receipts={plan.RegionalReceipts} one_market=true");
     }
 }

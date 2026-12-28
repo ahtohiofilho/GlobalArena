@@ -113,7 +113,7 @@ public sealed class SuefProvinceMatchedG96Tests
                 return new(arm,loads,history);
             }
             CoarseResult Coarse()=>RunCoarse(null);
-            CoarseResult RunCoarse(FineResult? auditReference,bool bounded=false,bool reserveLocal=false,bool balanceReceipts=false,bool attributeCollection=false)
+            CoarseResult RunCoarse(FineResult? auditReference,bool bounded=false,bool reserveLocal=false,bool balanceReceipts=false,bool attributeCollection=false,bool compareScratch=false)
             {
                 var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,
                     logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
@@ -129,6 +129,27 @@ public sealed class SuefProvinceMatchedG96Tests
                     SuefProvinceViabilityAudit.Read(population,local,shared,graph,plan.Market,quotes!,auditReference.Market,cargo,taxes);
                 var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan.Market,cargo,balanceReceipts);
                 var flow=graph.AuditGroundFlows(plan,endpoints,attributeCollection);
+                if(compareScratch)
+                {
+                    var freshTimes=new List<Measurement>();var reusedTimes=new List<Measurement>();
+                    for(int sample=0;sample<3;sample++)
+                    {
+                        SuefProvinceGroundFlowAudit fresh,reused;
+                        if(sample%2==0)
+                        {
+                            fresh=Measure(()=>graph.AuditGroundFlows(plan,endpoints,attributeCollection,freshScratchReference:true),freshTimes);
+                            reused=Measure(()=>graph.AuditGroundFlows(plan,endpoints,attributeCollection),reusedTimes);
+                        }
+                        else
+                        {
+                            reused=Measure(()=>graph.AuditGroundFlows(plan,endpoints,attributeCollection),reusedTimes);
+                            fresh=Measure(()=>graph.AuditGroundFlows(plan,endpoints,attributeCollection,freshScratchReference:true),freshTimes);
+                        }
+                        SuefProvinceAuditEquivalence.Equal(fresh,reused);
+                        SuefProvinceAuditEquivalence.Equal(flow,reused);
+                    }
+                    Console.WriteLine($"GA_PROVINCE_ECON07G7_AUDIT workers={population} receipts={plan.Market.Receipts.Count} collection={attributeCollection} fresh_us={Median(freshTimes.Select(t=>t.Us))} reused_us={Median(reusedTimes.Select(t=>t.Us))} fresh_alloc={Median(freshTimes.Select(t=>t.Bytes))} reused_alloc={Median(reusedTimes.Select(t=>t.Bytes))} exact=true");
+                }
                 SuefProvinceFinancialClose? close=null;string status="qualified";
                 try{close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);}
                 catch(InvalidOperationException e) when(e.Message.StartsWith("Provincial close blocked:",StringComparison.Ordinal))
@@ -315,7 +336,7 @@ public sealed class SuefProvinceMatchedG96Tests
             // Keep the same open market receipts, prices and route witnesses.
             // Compare only local physical apportionment and financial close.
             CoarseResult Balanced()=>RunCoarse(null,true,false,true);
-            var balanced=Balanced();
+            var balanced=RunCoarse(null,true,false,true,compareScratch:true);
             var balanceTimes=new List<Measurement>();
             var streamTimes=new List<Measurement>();
             for(int sample=0;sample<3;sample++)
@@ -366,7 +387,7 @@ public sealed class SuefProvinceMatchedG96Tests
             // Keep E5 balanced apportionment, open competition and
             // retained physical paths. Change financial attribution only.
             CoarseResult Individual()=>RunCoarse(null,true,false,true,true);
-            var individual=Individual();
+            var individual=RunCoarse(null,true,false,true,true,compareScratch:true);
             var individualTimes=new List<Measurement>();
             var commonCostTimes=new List<Measurement>();
             for(int sample=0;sample<3;sample++)
