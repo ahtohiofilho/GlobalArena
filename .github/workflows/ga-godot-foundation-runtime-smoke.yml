@@ -1139,7 +1139,7 @@ jobs:
           fi
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Qualify direct civilian movement in the actual tactical player scene (focused)
-        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-ux-civilian' || steps.impact.outputs.scope == 'suef-visual-infra' || steps.impact.outputs.scope == 'suef-visual-framing')
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-ux-civilian' || steps.impact.outputs.scope == 'suef-visual-infra' || steps.impact.outputs.scope == 'suef-visual-framing' || steps.impact.outputs.scope == 'suef-province-civilian')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -1159,6 +1159,24 @@ jobs:
           grep -q 'GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true' "$log"
           grep -q 'GA_SUEF_VISUAL_SELECT_PASS sprite=true selected=true authority=true' "$log"
           test -s "$GA_SUEF_UNIT_CAPTURE/civilian-opening.png"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Play explicit provincial hybrid civilian scene (focused)
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_PROVINCE_CIVILIAN: '1'
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+          GA_SUEF_MORPHOLOGY_LAND: '35'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-province-civilian.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_PROVINCE_GODOT_READY revision=1 physical=48 regional=12 hybrid=true' "$log"
+          grep -q 'GA_PROVINCE_GODOT_PASS scoped=true unsupported=true draft=true cancel=true map=true close=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
@@ -1273,6 +1291,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-relief-player.log
             ${{ runner.temp }}/ga-godot/suef-military-visual.log
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
+            ${{ runner.temp }}/ga-godot/suef-province-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
             ${{ runner.temp }}/ga-godot/suef-visual-framing.log

@@ -88,7 +88,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
     $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
     $profile=Relief-Profile $c.Mode
-    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
+    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Provincial G96/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
     if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
@@ -109,6 +109,12 @@ function Open-World($c,[string]$checkout,[string]$sha){
         if(-not $supports -and ($c.Civs -ne 7 -or $c.FounderStyle -ne 'Legacy' -or $c.FounderReview)){
             throw 'Branch antiga: selecione 7 civs, Legacy e desmarque a inspecao de fundadores.'
         }
+        if($c.Mode -eq 'Provincial G96/G12'){
+            if(-not $supports -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_PROVINCE_CIVILIAN')){throw 'Branch sem host provincial jogavel.'}
+            if($c.FounderReview){throw 'Modo provincial nao suporta revelacao global de fundadores.'}
+            $env:GA_SUEF_PROVINCE_CIVILIAN='1'
+            if($c.Model -eq 'GeologicalHistory'){$env:GA_SUEF_RELIEF_PROFILE='E'}
+        }
         if($supports){
             $env:GA_SUEF_MANUAL_CIVS=[string]$c.Civs
             if($c.FounderStyle -ne 'Legacy'){$env:GA_SUEF_FOUNDER_STYLE=[string]$c.FounderStyle}
@@ -122,7 +128,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
             Write-Host "WORLDGEN-21D: perfil $profile | GeologicalHistory | G96/G12 | inspecao global"
         }
         $env:GA_SUEF_NAMING_G12='1'
-        if($profile -or $c.Mode -in @('Civil G96/G12','Energia G96/G12')){$env:GA_SUEF_NAMING_G96='1'}
+        if($profile -or $c.Mode -in @('Civil G96/G12','Energia G96/G12','Provincial G96/G12')){$env:GA_SUEF_NAMING_G96='1'}
         if($c.Mode -eq 'Energia G96/G12'){
             if(-not (Test-Path -LiteralPath $sceneSource) -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_RECOMPOSED_ENERGY')){
                 throw 'Branch sem previa energetica recomposta.'
@@ -222,7 +228,7 @@ Label-At 'Seed' 96
 $seedBox=Text-At '104729' 96 300
 $random=Button-At 'Aleatoria' 465 93 120
 Label-At 'Ambiente' 136
-$modeBox=Choice-At (@('Civil G96/G12','Civil G48/G12','Energia G96/G12','Militar nativo G48')+$reliefModes) 136
+$modeBox=Choice-At (@('Civil G96/G12','Civil G48/G12','Energia G96/G12','Militar nativo G48','Provincial G96/G12')+$reliefModes) 136
 Label-At 'Morfologia civil' 176
 $modelBox=Choice-At $models 176
 Label-At 'Civilizacoes' 216
@@ -256,6 +262,7 @@ $inputs=@($repoBox,$pickRepo,$branchBox,$refresh,$seedBox,$random,$modeBox,$mode
 function Civil-Options {
     $enabled=$modeBox.Text -ne 'Militar nativo G48'
     foreach($x in @($modelBox,$civBox,$styleBox,$founderBox)){$x.Enabled=$enabled}
+    if($modeBox.Text -eq 'Provincial G96/G12'){$founderBox.Checked=$false;$founderBox.Enabled=$false}
     if(Relief-Profile $modeBox.Text){$modelBox.SelectedItem='GeologicalHistory';$modelBox.Enabled=$false;$founderBox.Checked=$true;$founderBox.Enabled=$false}
 }
 function Busy([bool]$v){foreach($x in $inputs){$x.Enabled=-not $v};if(-not $v){Civil-Options}}
