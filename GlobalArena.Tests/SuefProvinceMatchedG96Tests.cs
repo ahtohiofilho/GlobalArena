@@ -426,6 +426,57 @@ public sealed class SuefProvinceMatchedG96Tests
                 Assert.Equal(ic.GrossScaled,ic.FreightScaled+ic.Treasuries.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.TotalScaled));
             }
             Console.WriteLine($"GA_PROVINCE_ECON07E6_SUMMARY workers={population} fine_median_us={Median(nativeTimes.Select(t=>t.Us))} balanced_median_us={Median(commonCostTimes.Select(t=>t.Us))} individual_median_us={Median(individualTimes.Select(t=>t.Us))} balanced_alloc={Median(commonCostTimes.Select(t=>t.Bytes))} individual_alloc={Median(individualTimes.Select(t=>t.Bytes))} unsold={oUnsold} negative_receipts={individual.Flow.Receipts.Count(x=>x.NetScaled.Sign<0)} negative_dispatches={negativeDispatches} negative_lots={lotNet.Values.Count(x=>x.Sign<0)} individual_deficit={individualDeficit} collection_cost={collectionTotal} shared_cost={sharedTotal} local_searches={individual.LocalSearches} coarse_searches={individual.Plan.CoarseSearches} status={individual.Status}");
+            // Consumption is an independent downstream contract. Use the
+            // approved E5 monetary close, not the blocked E6 dispatch
+            // attribution, and never fabricate fine bilateral sales.
+            Assert.NotNull(balanced.Close);
+            var consumptionTimes=new List<Measurement>();
+            SuefProvinceConsumptionReading Consume()=>SuefProvinceConsumptionSettlement.Read(
+                calendar,balanced.Plan.Market,balanced.Endpoints,balanced.Close!,provider.Primary,rules.Settlement.Demand);
+            var consumption=Consume();
+            for(int sample=0;sample<3;sample++)consumption=Measure(Consume,consumptionTimes);
+            Assert.NotNull(consumption.Nutrition);
+            Assert.NotNull(consumption.Maintenance);
+            var nutrition=consumption.Nutrition!;
+            var maintenance=consumption.Maintenance!;
+            var replayConsumption=Consume();
+            Assert.Equal(nutrition.Intake.ToArray(),replayConsumption.Nutrition!.Intake.ToArray());
+            Assert.Equal(nutrition.Records.ToArray(),replayConsumption.Nutrition.Records.ToArray());
+            Assert.Equal(population,nutrition.Records.Count);
+            Assert.Equal(population*6,nutrition.Intake.Count);
+            Assert.Equal(workers.Select(w=>w.Id).OrderBy(x=>x.Value).ToArray(),
+                nutrition.Records.Select(x=>x.Worker).OrderBy(x=>x.Value).ToArray());
+            Assert.Equal(market.DemandByCivilization.Count,maintenance.Buckets.Count);
+            var received=balanced.Endpoints.Receptions.GroupBy(x=>(x.Member.Buyer,x.Member.Tile,x.Member.Pool.Commodity))
+                .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,x)=>checked(sum+x.GoodsMicro)));
+            foreach(var bucket in maintenance.Buckets)
+            {
+                Assert.Equal(received.GetValueOrDefault((bucket.Owner,bucket.Node,bucket.Item)),bucket.Market.ReceivedMicro);
+                Assert.Equal(bucket.Market.DemandMicro,bucket.Market.MaintainedMicro+bucket.Market.UnmetMicro);
+                Assert.Equal(bucket.Market.ReceivedMicro,bucket.Market.MaintainedMicro+bucket.Market.ExcessMicro);
+                Assert.Equal(new BigInteger(bucket.Market.MaintainedMicro)*bucket.Market.DemandMicro,
+                    bucket.Shares.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.MaintainedNumerator));
+            }
+            var material=SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares)
+                .Where(x=>!x.Asset.FuelGeneratorId.HasValue&&!x.Asset.ElectricalCapital.HasValue));
+            Assert.Equal(material,SuefSustainabilityPressure.ReadMaterials(replayConsumption.Maintenance!.Buckets
+                .SelectMany(b=>b.Shares).Where(x=>!x.Asset.FuelGeneratorId.HasValue&&!x.Asset.ElectricalCapital.HasValue)));
+            var efficiency=calendar.Ending.HumanEfficiency!;
+            var fineNutrition=SuefFirstEconomicPublication.ReadClosingNutritionFromReceipts(calendar.Ending,calendar.Timeline,
+                fine.Market.Sales.Select(x=>(x.Buyer,x.Destination,x.Commodity,x.GoodsMicro)),market.SupplyLots,
+                market.DemandByCivilization,calendar.MilitaryProcurement,provider.Primary,rules.Settlement.Demand,1UL,
+                efficiency.SubsistenceMicroPerWholeGood,efficiency.BetaNumerator,efficiency.BetaDenominator,0);
+            var fineMaintenance=SuefRealizedMaintenance.ReadRecomposedFromReceipts(calendar,1UL,
+                fine.Market.Sales.Select(x=>(x.Buyer,x.Destination,x.Commodity,x.GoodsMicro,x.PriceMicro)),null);
+            var fineH=fineNutrition.Records.ToDictionary(x=>x.Worker,x=>x.EfficiencyMicro);
+            var hL1=nutrition.Records.Aggregate(BigInteger.Zero,(sum,x)=>sum+BigInteger.Abs(x.EfficiencyMicro-fineH[x.Worker]));
+            var fineFood=fineNutrition.Intake.ToDictionary(x=>(x.Worker,x.Commodity),x=>x.ConsumedMicro);
+            var foodL1=nutrition.Intake.Aggregate(BigInteger.Zero,(sum,x)=>sum+BigInteger.Abs(
+                new BigInteger(x.ConsumedMicro)-fineFood[(x.Worker,x.Commodity)]));
+            Assert.Throws<InvalidOperationException>(()=>SuefProvinceConsumptionSettlement.Read(calendar,
+                balanced.Plan.Market,balanced.Endpoints with {Receptions=Array.Empty<SuefProvinceReception>()},
+                balanced.Close!,provider.Primary,rules.Settlement.Demand));
+            Console.WriteLine($"GA_PROVINCE_ECON07E7_SUMMARY workers={population} consumption_median_us={Median(consumptionTimes.Select(t=>t.Us))} consumption_alloc={Median(consumptionTimes.Select(t=>t.Bytes))} worker_food_rows={nutrition.Intake.Count} worker_h_rows={nutrition.Records.Count} fine_zero_h={fineNutrition.Records.Count(x=>x.EfficiencyMicro.IsZero)} provincial_zero_h={nutrition.Records.Count(x=>x.EfficiencyMicro.IsZero)} food_l1={foodL1} h_l1={hL1} maintenance_buckets={maintenance.Buckets.Count} asset_materials={material.Length} fine_unmet_buckets={fineMaintenance.Buckets.Count(x=>x.Market.UnmetMicro>0)} provincial_unmet_buckets={maintenance.Buckets.Count(x=>x.Market.UnmetMicro>0)} native_laws=true no_new_search=true");
             Assert.Equal(hash,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
         }
