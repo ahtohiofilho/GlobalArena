@@ -376,6 +376,17 @@ internal sealed class SuefPlayerCartography
         return ProjectCore(accepted.ReadPlayer(owner).Snapshot,riverCutoffRaw,accepted.Close.Economic);
     }
 
+    // Physical cartography can consume the same scoped snapshot.
+    // Provincial trade-line geometry is not yet projected: never
+    // manufacture native bilateral sales to draw those lines.
+    internal SuefPlayerMap ProjectProvincial(SuefProvinceStationaryPublication accepted,
+        CivilizationId owner,long riverCutoffRaw)
+    {
+        if(_recomposed is null||accepted.State.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(_recomposed))
+            throw new ArgumentException("Require accepted matching provincial geography.");
+        return ProjectCore(accepted.ReadPlayer(owner).Snapshot,riverCutoffRaw,null);
+    }
+
     private IReadOnlyList<SuefMapReliefBank> Banks(StrategicCellId id)
     {
         if(_recomposed is not { } actual)return Array.Empty<SuefMapReliefBank>();
