@@ -7,9 +7,9 @@ using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// First coupled private pilot. No imported receipts, no native market
-// execution and no live session mutation. Stationary civilian commands
-// only; unsupported capabilities are rejected rather than silently lost.
+// Coupled private civilian pilot (stationary and movement). No imported
+// receipts, native market execution or live session mutation. Unsupported
+// capabilities are rejected rather than silently lost.
 internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysicalPrior
 {
     private readonly Session _accepted;
@@ -27,6 +27,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal SuefProvinceConsequenceReading Consequences {get;}
     internal SuefAquaticResourceScope.Shared.Checkpoint History {get;}
     internal ulong WaterGoods {get;}
+    internal Session Fork()=>_accepted.Fork();
     WorldState ISuefRecomposedPhysicalPrior.State=>State;
     FoundationTileSpecializationState ISuefRecomposedPhysicalPrior.Specialization=>Specialization;
     FoundationElectricalInstallation? ISuefRecomposedPhysicalPrior.ElectricalInstallation=>null;
@@ -45,32 +46,32 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
 
     internal static SuefProvinceStationaryPublication Publish(Session genesis,SuefPhysicalCalendarPolicy time,
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
-        SuefEconomicCyclePolicy policy,long maximumWaterTargets)
+        SuefEconomicCyclePolicy policy,long maximumWaterTargets,IEnumerable<SuefFounderStep>? commands=null)
     {
         if(genesis.Current.Revision!=0UL||provider.PurchasedGrowth is not null||provider.ElectricalConstruction is not null||
             provider.IndustrialConstructionRate is not null||!policy.ExactCivilianMarket||
             !ReferenceEquals(policy.Cargo,settlement.Cargo)||maximumWaterTargets<0)
-            throw new ArgumentException("Require stationary civilian genesis without growth or electrical/industrial construction.");
+            throw new ArgumentException("Require civilian genesis without growth or electrical/industrial construction.");
         policy.RequireValid();
         var regions=new Dictionary<StrategicCellId,StrategicCellId>();
         foreach(var board in provider.World.Donor.Boards.OrderBy(p=>p.Key.Value))
             foreach(var tile in board.Value)regions.TryAdd(tile,board.Key);
         if(regions.Count!=provider.World.Topology.Cells.Count)
             throw new InvalidOperationException("Incomplete physical province partition.");
-        return Run(genesis,time,provider,settlement,policy,maximumWaterTargets,regions,null);
+        return Run(genesis,time,provider,settlement,policy,maximumWaterTargets,regions,null,commands??Array.Empty<SuefFounderStep>());
     }
 
-    internal SuefProvinceStationaryPublication Advance()
-        =>Run(_accepted.Fork(),_time,_provider,_settlement,_policy,_budget,_regions,this);
+    internal SuefProvinceStationaryPublication Advance(IEnumerable<SuefFounderStep>? commands=null)
+        =>Run(_accepted.Fork(),_time,_provider,_settlement,_policy,_budget,_regions,this,commands??Array.Empty<SuefFounderStep>());
 
     private static SuefProvinceStationaryPublication Run(Session source,SuefPhysicalCalendarPolicy time,
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
         SuefEconomicCyclePolicy policy,long budget,IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,
-        SuefProvinceStationaryPublication? previous)
+        SuefProvinceStationaryPublication? previous,IEnumerable<SuefFounderStep> commands)
     {
         var beginning=source.Current;
         ulong cycle=checked(beginning.Revision+1UL);
-        var physical=SuefPhysicalCalendar.EvaluateRecomposed(source,Array.Empty<SuefFounderStep>(),time,settlement.Demand,provider,previous);
+        var physical=SuefPhysicalCalendar.EvaluateRecomposed(source,commands.ToArray(),time,settlement.Demand,provider,previous);
         var capture=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
         var scope=policy.ExperimentalShorelineMarket?capture.Shared.ForShorelineShadow():capture.Shared;
         scope.RequireCyclePolicy(policy);
@@ -98,7 +99,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(previous?.Specialization??
             FoundationTileSpecializationState.FromFounders(provider.Binding.SuefPhysicalParameters!.Value,beginning.Workers.Workers),physical);
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
-        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy);
+        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking);
         if(consequences.Consumption.Nutrition is {} nutrition)state=state.RecordAuditedHumanEfficiency(cycle,nutrition.Records);
@@ -128,12 +129,24 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     // a fabricated producer-to-consumer matrix.
     private static string Digest(SuefPhysicalCalendar physical,SuefProvinceMarketPlan market,
         SuefProvinceEndpointPlan endpoints,SuefProvinceGroundFlowAudit flow,SuefProvinceConsequenceReading consequences,
-        SuefAquaticResourceScope.Shared.Checkpoint history,SuefEconomicCyclePolicy policy)
+        SuefAquaticResourceScope.Shared.Checkpoint history,SuefEconomicCyclePolicy policy,SuefPhysicalCalendarPolicy time,
+        FoundationTileSpecializationState specialization,IReadOnlyList<FoundationPriorNodeWork> work)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var b=n.ToByteArray();w.Write(b.Length);w.Write(b);}
-        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V3-ZERO-CAPACITY");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write("GA-PROVINCE-CIVILIAN-PRIVATE-V4-MOVEMENT");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write(time.EffortUnitsPerTurn);w.Write(time.PhysicalGroundEffort);
+        w.Write(physical.Calendar.Presence.ScheduleDigest);
+        w.Write(physical.Commands.Count);
+        foreach(var step in physical.Commands)
+        {w.Write(step.Owner.Value);w.Write(step.Worker.Value);w.Write(step.Origin.FineStrategicCellId.Value);w.Write(step.Target.FineStrategicCellId.Value);}
+        w.Write(specialization.Rows.Count);
+        foreach(var row in specialization.Rows)
+        {w.Write(row.Node.FineStrategicCellId.Value);w.Write((uint)row.Occupation);w.Write(row.Item.Value);}
+        w.Write(work.Count);
+        foreach(var row in work)
+        {w.Write(row.Owner.Value);w.Write(row.Node.FineStrategicCellId.Value);w.Write(row.StartMicro);w.Write(row.DurationMicro);}
         w.Write(market.SourceCycle);w.Write(policy.Cargo.CargoUnitCode);w.Write(policy.ExperimentalShorelineMarket);
         w.Write(policy.ReferenceAutonomyHalfEdges);w.Write((uint)policy.AutonomyLaw);w.Write(policy.PenaltyMicro);
         w.Write(policy.CongestionRelaxation);w.Write(policy.LearningRelaxation);
