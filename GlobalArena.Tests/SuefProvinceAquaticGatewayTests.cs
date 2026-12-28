@@ -1,0 +1,106 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefProvinceAquaticGatewayTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RealAdmittedWaterVoyageUsesNativeExactLawWithoutGroundSubstitution(bool sea)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true);
+        var consumers=new SuefPreparedFaultConsumers(world,config.Rules,100_000);
+        var policy=config.Rules.Cycle;var owner=config.Roster.Civilizations.First();
+        var admission=consumers.CreateAquaticAdmission();
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(world.Topology.Parameters,id);
+        IEnumerable<StrategicCellId> Adjacent(StrategicCellId id)=>world.Topology.Cells[checked((int)id.Value-1)].AdjacentCellIds;
+        IEnumerable<StrategicCellId> Shores(StrategicCellId id)=>Adjacent(id).Where(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land);
+        StrategicCellId left,right,waterLeft,waterRight;
+        StrategicCellId[] known;
+        if(sea)
+        {
+            var water=world.WaterGeometry;var book=admission.WaterFreight.Interior!;
+            var contacts=water.Borders.Values.Where(b=>b.DirectPassage)
+                .SelectMany(b=>new[]{(At:b.First,Other:b.Second),(At:b.Second,Other:b.First)})
+                .ToLookup(p=>p.At,p=>p.Other);
+            var candidate=(from middle in water.Tiles.Values.Where(t=>t.Open).OrderBy(t=>t.Cell.Value)
+                from a in contacts[middle.Cell] from b in contacts[middle.Cell]
+                where a.Value<b.Value&&!contacts[a].Contains(b)
+                from l in Shores(a) from rr in Shores(b)
+                where l!=rr&&!Adjacent(l).Contains(rr)&&book.CanPass(a,middle.Cell,b)&&
+                    book.Quote(a,middle.Cell,b)!.Geometry.WidthQuanta>=book.WidthScale/10
+                select (A:a,Middle:middle.Cell,B:b,Left:l,Right:rr)).First();
+            left=candidate.Left;right=candidate.Right;waterLeft=candidate.A;waterRight=candidate.B;
+            known=new[]{left,right,waterLeft,waterRight,candidate.Middle};
+        }
+        else
+        {
+            var lake=new StrategicCellId(16011UL);
+            var shores=Shores(lake).Take(2).ToArray();Assert.Equal(2,shores.Length);
+            left=shores[0];right=shores[1];waterLeft=waterRight=lake;
+            known=new[]{left,right,lake};
+        }
+        var territory=SuefRevealedTerritorySnapshot.FromPreparedFault(world,known.Select(Tile));
+        var ground=consumers.CreateGroundCoast().CaptureKnown(territory,owner);
+        var start=new FoundationAquaticBankAccess(left,FoundationAquaticLocation.Sea(waterLeft));
+        var finish=new FoundationAquaticBankAccess(right,FoundationAquaticLocation.Sea(waterRight));
+        var services=admission.CaptureTerritory(territory,ground.Coasts.Select(c=>c.Quote)
+            .Where(q=>q.Access==start||q.Access==finish));
+        Assert.Equal(2,services.Ports.Count);
+        SuefAquaticResourceScope Scope(bool admitted)=>new(admission.WaterFreight,
+            admitted?services.Ports:Array.Empty<FoundationAquaticPortQuote>(),services.Links,policy.Sensitivity,
+            policy.RiverReferenceFlowRaw,policy.RiverReferenceCargoMicro,policy.SeaLearningCargoMicro,seller:owner);
+        var opening=Scope(true).FreezeExactOpening(ground.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+        var item=new CommodityId(1U);
+        var demand=new[]{new FoundationPhysicalCommodityDemandLine(Tile(right),owner,item,1,100UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demand,
+            new[]{new FoundationPhysicalCommodityMarketDemand(Tile(right),item,1,100UL)},
+            new[]{new FoundationPhysicalSupplyLot(Tile(left),owner,PhysicalWorkerOccupation.Agriculture,item,1,50UL)},
+            new[]{item},2,100UL,50UL);
+        // Deliberate distinct experimental provinces for a real water
+        // connection; no modifications to the production partition.
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t==Tile(left)?1UL:2UL);
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,new[]{SuefProvinceGroundAdmission.From(ground.Land)});
+        var gateways=SuefProvinceAquaticGateways.Prepare(local,
+            new Dictionary<CivilizationId,SuefExactAutonomyOpening>{{owner,opening}});
+        Assert.Equal(2,gateways.AdmittedPorts);Assert.Equal(2,gateways.Gateways.Count);
+        var a=gateways.Gateways.Single(g=>gateways.TileOf(g.Key)==Tile(left)).Key;
+        var b=gateways.Gateways.Single(g=>gateways.TileOf(g.Key)==Tile(right)).Key;
+        Assert.NotEqual(a.Domain.Province,b.Domain.Province);
+        Assert.Equal(0,gateways.Qualify(a,Array.Empty<SuefProvinceAquaticGatewayKey>()).Searches);
+        Assert.Throws<ArgumentException>(()=>gateways.Qualify(a,new[]{a}));
+        var batch=gateways.Qualify(a,new[]{b,b});
+        Assert.Equal(1,batch.Searches);Assert.Equal(1,batch.RequestedTargets);
+        var quote=Assert.Single(batch.Quotes);Assert.Equal(a,quote.From);Assert.Equal(b,quote.To);
+        var witness=batch.Witness(b);
+        Assert.Equal(witness.Cost.Exact,quote.PhysicalHalfMicro+quote.TariffHalfMicro);
+        Assert.True(quote.PhysicalHalfMicro>0);Assert.Equal(BigInteger.Zero,quote.TariffHalfMicro);
+        Assert.DoesNotContain(witness.Steps,s=>s.Link?.Kind==FoundationMixedFreightLinkKind.Ground);
+        Assert.Equal(FoundationMixedLocation.Ground(left),witness.Steps[0].From);
+        Assert.Equal(FoundationMixedLocation.Ground(right),witness.Steps[^1].To);
+        Assert.Equal(2,witness.Steps.Count(s=>s.Link?.Kind==FoundationMixedFreightLinkKind.PortAccess));
+        if(sea)
+        {
+            Assert.True(witness.Steps.Sum(s=>(decimal)s.SeaDistance)>0);
+            Assert.Equal(2,witness.Steps.Count(s=>s.Link?.Kind==FoundationMixedFreightLinkKind.Aquatic));
+            // No ground path exists in this deliberately small admission.
+            var direct=opening.FindKnownRoutes(opening.CreateSearch(),left,new[]{right})[right];
+            Assert.NotNull(direct);Assert.Equal(direct.Cost.Exact,witness.Cost.Exact);
+        }
+        var reverse=gateways.Qualify(b,new[]{a});
+        Assert.Single(reverse.Quotes);
+        var noPorts=Scope(false).FreezeExactOpening(ground.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
+        var unavailable=SuefProvinceAquaticGateways.Prepare(local,
+            new Dictionary<CivilizationId,SuefExactAutonomyOpening>{{owner,noPorts}});
+        Assert.Empty(unavailable.Gateways);Assert.Equal(0,unavailable.AdmittedPorts);
+        Console.WriteLine($"GA_PROVINCE_ECON07B7_WATER_PASS sea={sea} gateways={gateways.Gateways.Count} searches={batch.Searches} steps={witness.Steps.Count} physical={quote.PhysicalHalfMicro} native_admission=true water_only=true");
+    }
+}
