@@ -30,7 +30,7 @@ internal static class SuefProvinceMarketClearing
     private const uint Basis=10_000U;
     private sealed record Buyer(SuefProvinceMarketQuote Quote,ulong DemandMicro,BigInteger BaseQuoteScaled,
         BigInteger CostScaled,ulong PreviousGoodsMicro,ulong CargoQuantum,
-        ulong MaximumAdditionalGoodsMicro=ulong.MaxValue):FoundationPhysicalMarginalMarketDistributor.IQuantityBuyer;
+        ulong MaximumAdditionalGoodsMicro=ulong.MaxValue,ulong SafeCapacity=ulong.MaxValue):FoundationPhysicalMarginalMarketDistributor.IQuantityBuyer;
 
     // Same universal marginal law and integer threshold allocation as
     // the native engine, applied once per aggregate source/commodity.
@@ -40,7 +40,7 @@ internal static class SuefProvinceMarketClearing
         IEnumerable<SuefProvinceMarketDemand> demands,IEnumerable<SuefProvinceMarketQuote> quotes,
         FoundationCommodityCargoConversionPolicy cargo,IReadOnlyDictionary<CivilizationId,uint> taxes,
         IReadOnlySet<(SuefProvinceSupplyKey Source,SuefProvincePricePoolKey Target)>? localFallbacks=null,
-        bool protectZeroCostCapacity=false)
+        bool protectZeroCostCapacity=false,bool eagerCapacityReference=false)
     {
         if(cycle==0UL)throw new ArgumentOutOfRangeException(nameof(cycle));
         var sources=supplies.OrderBy(s=>s.Key.Domain.Owner.Value).ThenBy(s=>s.Key.Domain.Province.Value)
@@ -68,7 +68,18 @@ internal static class SuefProvinceMarketClearing
         bool bounded=localFallbacks is not null;
         if(protectZeroCostCapacity&&(!bounded||localFallbacks!.Count!=0))
             throw new ArgumentException("Zero-cost feasibility guard requires open bounded clearing.");
-        var caps=new Dictionary<(SuefProvinceSupplyKey,SuefProvincePricePoolKey),ulong>();
+        // The eager all-pairs capacity table is retained only as an
+        // independent diagnostic reference. Normal clearing computes
+        // each cap as its source is processed, and retains only the
+        // eligible buyer's cap until the lot's allocations are locked.
+        var caps=eagerCapacityReference&&bounded?
+            new Dictionary<(SuefProvinceSupplyKey,SuefProvincePricePoolKey),ulong>():null;
+        ulong Capacity(SuefProvinceMarketQuote q,ulong demand,BigInteger cost,uint tax)
+            =>caps is null?FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(demand,cost,tax,2U):
+                caps[(q.Source,q.Target)];
+        ulong ReservationCapacity(SuefProvinceMarketQuote q)
+            =>Capacity(q,poolByKey[q.Target].DemandMicro,new BigInteger(cargo.CargoMicro(q.Source.Commodity,Micro))*
+                (q.PhysicalHalfMicro+q.TariffHalfMicro),taxes[q.Source.Domain.Owner]);
         var locked=new Dictionary<SuefProvincePricePoolKey,ulong>();
         var reserved=new Dictionary<SuefProvincePricePoolKey,ulong>();
         var protection=new Dictionary<SuefProvincePricePoolKey,SortedDictionary<ulong,int>>();
@@ -77,11 +88,13 @@ internal static class SuefProvinceMarketClearing
             ?book.First().Key:ulong.MaxValue;
         if(bounded)
         {
-            foreach(var q in routes)
-                caps.Add((q.Source,q.Target),FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
-                    poolByKey[q.Target].DemandMicro,new BigInteger(cargo.CargoMicro(q.Source.Commodity,Micro))*
-                    (q.PhysicalHalfMicro+q.TariffHalfMicro),taxes[q.Source.Domain.Owner],2U));
-            if(localFallbacks!.Any(p=>!caps.ContainsKey(p)||p.Source.Domain.Province!=p.Target.Province))
+            if(caps is not null)
+                foreach(var q in routes)
+                    caps.Add((q.Source,q.Target),FoundationPhysicalMarginalMarketDistributor.SafeDestinationCapacity(
+                        poolByKey[q.Target].DemandMicro,new BigInteger(cargo.CargoMicro(q.Source.Commodity,Micro))*
+                        (q.PhysicalHalfMicro+q.TariffHalfMicro),taxes[q.Source.Domain.Owner],2U));
+            if(localFallbacks!.Any(p=>p.Source.Domain.Province!=p.Target.Province||
+                !(caps?.ContainsKey(p)??bySource[p.Source].Any(q=>q.Target==p.Target))))
                 throw new ArgumentException("Local reservation requires an admitted same-domain offer.");
             // Historical geographic reservation remains a control only.
             // The zero-cost guard instead follows native localRemaining:
@@ -95,9 +108,10 @@ internal static class SuefProvinceMarketClearing
                 var choices=bySource[source.Key].Where(q=>protectZeroCostCapacity?
                         q.PhysicalHalfMicro.IsZero&&q.TariffHalfMicro.IsZero:
                         localFallbacks!.Contains((q.Source,q.Target)))
-                    .Select(q=>(Quote:q,Cap:caps[(q.Source,q.Target)],
+                    .Select(q=>(Quote:q,Cap:ReservationCapacity(q)))
+                    .Select(q=>(q.Quote,q.Cap,
                         Free:FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
-                            Math.Min(caps[(q.Source,q.Target)],Protected(q.Target)),0UL,reserved.GetValueOrDefault(q.Target))))
+                            Math.Min(q.Cap,Protected(q.Quote.Target)),0UL,reserved.GetValueOrDefault(q.Quote.Target))))
                     .Where(q=>q.Free>=source.ProducedMicro)
                     .OrderByDescending(q=>q.Free).ThenBy(q=>q.Quote.Target.Province.Value)
                     .ThenBy(q=>q.Quote.Target.Ordinal).ToArray();
@@ -131,10 +145,11 @@ internal static class SuefProvinceMarketClearing
             {
                 ulong demand=poolByKey[quote.Target].DemandMicro;
                 BigInteger cost=new BigInteger(mass)*(quote.PhysicalHalfMicro+quote.TariffHalfMicro);
-                ulong additional=ulong.MaxValue;
+                ulong additional=ulong.MaxValue,safeCapacity=ulong.MaxValue;
                 if(bounded)
                 {
-                    ulong cap=Math.Min(caps[(quote.Source,quote.Target)],Math.Min(
+                    safeCapacity=Capacity(quote,demand,cost,tax);
+                    ulong cap=Math.Min(safeCapacity,Math.Min(
                         locked.GetValueOrDefault(quote.Target,ulong.MaxValue),Protected(quote.Target)));
                     additional=FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
                         cap,delivered[quote.Target],reserved.GetValueOrDefault(quote.Target));
@@ -151,7 +166,7 @@ internal static class SuefProvinceMarketClearing
                         new BigInteger(demand)*Micro*Micro/totalSupply[source.Key.Commodity]);
                     if(floor*Micro*2*(Basis-tax)<cost*Basis)continue;
                 }
-                buyers.Add(new(quote,demand,reference,cost,delivered[quote.Target],quantum,additional));
+                buyers.Add(new(quote,demand,reference,cost,delivered[quote.Target],quantum,additional,safeCapacity));
             }
             if(buyers.Count==0)
             {
@@ -171,7 +186,7 @@ internal static class SuefProvinceMarketClearing
                 delivered[quote.Target]=checked(delivered[quote.Target]+goods);
                 if(bounded)
                 {
-                    ulong cap=Math.Min(caps[(quote.Source,quote.Target)],locked.GetValueOrDefault(quote.Target,ulong.MaxValue));
+                    ulong cap=Math.Min(buyers[i].SafeCapacity,locked.GetValueOrDefault(quote.Target,ulong.MaxValue));
                     locked[quote.Target]=cap;
                     ulong effective=Math.Min(cap,Protected(quote.Target));
                     if(delivered[quote.Target]>effective||reserved.GetValueOrDefault(quote.Target)>effective-delivered[quote.Target])
