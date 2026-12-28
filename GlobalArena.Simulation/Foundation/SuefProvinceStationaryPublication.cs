@@ -32,6 +32,22 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         =>SuefRecomposedFirstPublication.ReadPlayerCore(State,Hash,_provider,owner,_player.Visibility.For(owner),
             _player.Presence,_player.Learned,Electrical,_=>_player.Sales(owner));
     internal SuefPlayerCartography CreatePlayerCartography()=>new(_provider.World);
+    internal IReadOnlyList<PhysicalTacticalTileId> ReadPlayerMoveChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>SuefRecomposedFirstPublication.ReadPlayerMoveChoicesCore(_accepted,owner,worker);
+    internal IReadOnlyList<SuefRecomposedConstructionChoice> PlayerConstructionChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>SuefRecomposedFirstPublication.PlayerConstructionChoicesCore(_accepted,_provider,Specialization,owner,worker);
+    internal (SuefProductiveFundingOrder[] Productive,FoundationProductiveWorkerAssignment[] Work,
+        SuefEdgeFundingOrder[] Edges,FoundationConstructionWorkerAssignment[] EdgeWork)
+        PreparePlayerConstruction(CivilizationId owner,SuefRecomposedConstructionIntent intent)
+        =>SuefRecomposedFirstPublication.PreparePlayerConstructionCore(_accepted,_provider,Specialization,owner,intent);
+    internal SuefPlayerElectricalSite? ReadPlayerElectricalSite(CivilizationId owner,PhysicalWorkerId worker)
+        =>SuefRecomposedFirstPublication.ReadPlayerElectricalSiteCore(_accepted,_provider,owner,worker);
+    internal IReadOnlyList<SuefPlayerElectricalChoice> ReadPlayerElectricalChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>SuefRecomposedFirstPublication.ReadPlayerElectricalChoicesCore(_accepted,_provider,owner,worker);
+    internal (IReadOnlyList<SuefElectricalFundingOrder> Funding,IReadOnlyList<SuefElectricalWorkOrder> Work)
+        PreparePlayerElectricalConstruction(CivilizationId owner,PhysicalWorkerId worker,SuefPlayerElectricalChoice choice,ulong money)
+        =>SuefRecomposedFirstPublication.PreparePlayerElectricalConstructionCore(_accepted,_provider,ElectricalInstallation,owner,worker,choice,money);
+
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
     internal FoundationTileSpecializationState Specialization {get;}

@@ -535,6 +535,14 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         // The unspent half produces as before. No injected food or cash.
         var orders=families.Select(f=>new SuefIndustrialFundingOrder(owner,site,f,1UL)).ToArray();
         var current=solar.Advance(industrialFunding:orders);
+        var player=new SuefProvincePlayerSession(solar,owner);
+        var openingView=player.Read();
+        var other=genesis.Current.Civilizations.Civilizations.First(o=>o!=owner);
+        Assert.Throws<ArgumentException>(()=>player.Submit(solar.Hash,Array.Empty<SuefFounderStep>(),
+            industrialFunding:new[]{new SuefIndustrialFundingOrder(other,site,families[0],1UL)}));
+        Assert.Same(openingView,player.Read());
+        Assert.Equal(current.Hash,player.Submit(solar.Hash,Array.Empty<SuefFounderStep>(),industrialFunding:orders).OpeningHash);
+        Assert.Equal(4,player.Read().Snapshot.OwnIndustrialProjects.Count);
         Assert.Equal(4,current.State.Treasury.SuefIndustrialProjects.Count);
         Assert.All(current.State.Treasury.SuefIndustrialProjects,p=>Assert.False(p.Activated));
         Assert.Empty(current.ReadIndustrialOperatingCapacity(owner));
@@ -544,6 +552,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             var opening=current;
             var assignment=new SuefIndustrialWorkOrder(worker.Id,id);
             current=opening.Advance(industrialWork:new[]{assignment});
+            Assert.Equal(current.Hash,player.Submit(opening.Hash,Array.Empty<SuefFounderStep>(),industrialWork:new[]{assignment}).OpeningHash);
             Assert.Equal(current.Hash,opening.Advance(industrialWork:new[]{assignment}).Hash);
             var built=current.State.Treasury.SuefIndustrialProjects.Single(p=>p.Id==id);
             Assert.True(built.Activated);

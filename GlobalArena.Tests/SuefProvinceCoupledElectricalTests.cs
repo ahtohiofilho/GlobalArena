@@ -50,6 +50,14 @@ public sealed class SuefProvinceCoupledElectricalTests
         var edge=crossing.Edge;
         var target=crossing.A==node?crossing.B:crossing.A;
         Assert.Empty(first.Electrical!.Close.Balance.Supply);
+        var player=new SuefProvincePlayerSession(first,owner);
+        var priorView=player.Read();
+        var choice=Assert.Single(player.ElectricalChoices(worker.Id),c=>c.NewFunding&&c.Family==FoundationGeneratorFamily.Solar);
+        player.ValidateElectricalConstruction(first.Hash,worker.Id,choice,capital);
+        Assert.Same(priorView,player.Read());
+        var solarOnly=first.Advance(electricalFunding:new[]{new SuefElectricalFundingOrder(owner,node,null,FoundationGeneratorFamily.Solar,capital)},
+            electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,1UL,null)});
+        Assert.Equal(solarOnly.Hash,player.SubmitElectricalConstruction(first.Hash,worker.Id,choice,capital).OpeningHash);
         var built=first.Advance(electricalFunding:new SuefElectricalFundingOrder[]{
             new(owner,node,null,FoundationGeneratorFamily.Solar,capital),
             new(owner,null,edge,null,capital)},
@@ -71,6 +79,9 @@ public sealed class SuefProvinceCoupledElectricalTests
         var move=new SuefFounderStep(owner,worker.Id,node,target);
         var moved=line.Advance(new[]{move});
         Assert.Equal(moved.Hash,line.Advance(new[]{move}).Hash);
+        var mover=new SuefProvincePlayerSession(line,owner);
+        Assert.Contains(target,mover.MoveChoices(worker.Id));
+        Assert.Equal(moved.Hash,mover.Submit(line.Hash,new[]{move}).OpeningHash);
         Assert.Equal(target,moved.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId);
         var grid=moved.Electrical!.Close;
         var plant=line.State.Treasury.SuefElectricalProjects.Single(p=>p.GeneratorId==1UL);

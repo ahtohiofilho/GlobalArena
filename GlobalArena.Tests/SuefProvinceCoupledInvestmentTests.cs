@@ -34,6 +34,18 @@ public sealed class SuefProvinceCoupledInvestmentTests
         Assert.True(funded>0UL);
         var order=new SuefProductiveFundingOrder(owner,target,funded);
         var pending=first.Advance(productiveFunding:new[]{order});
+        var player=new SuefProvincePlayerSession(first,owner);
+        var openingView=player.Read();
+        var foreign=first.State.Workers.Workers.First(w=>w.Owner!=owner);
+        Assert.Throws<ArgumentException>(()=>player.Submit(first.Hash,Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{order with {Investor=foreign.Owner}}));
+        Assert.Throws<ArgumentException>(()=>player.Submit(first.Hash,Array.Empty<SuefFounderStep>(),
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(foreign.Id,1UL)}));
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(first.Hash,Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{order with {MoneyMicro=affordable+1UL}}));
+        Assert.Same(openingView,player.Read());
+        Assert.Equal(pending.Hash,player.Submit(first.Hash,Array.Empty<SuefFounderStep>(),
+            productiveFunding:new[]{order}).OpeningHash);
         var project=Assert.Single(pending.State.ProductiveInfrastructure.Projects);
         Assert.False(project.IsActivated);
         Assert.Equal(0UL,project.CompletedWorkMicro);
@@ -43,6 +55,12 @@ public sealed class SuefProvinceCoupledInvestmentTests
         var assignment=new FoundationProductiveWorkerAssignment(worker.Id,project.Id);
         var built=pending.Advance(productiveConstruction:new[]{assignment});
         Assert.Equal(built.Hash,pending.Advance(productiveConstruction:new[]{assignment}).Hash);
+        var choice=Assert.Single(player.ConstructionChoices(worker.Id),c=>c.ProjectId==project.Id&&c.Target==target);
+        var intent=new SuefRecomposedConstructionIntent(choice,0UL);
+        player.ValidateConstruction(pending.Hash,intent);
+        Assert.Equal(pending.Hash,player.Read().OpeningHash);
+        Assert.Equal(built.Hash,player.SubmitConstruction(pending.Hash,intent).OpeningHash);
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(pending.Hash,Array.Empty<SuefFounderStep>()));
         var activated=Assert.Single(built.State.ProductiveInfrastructure.Projects);
         Assert.True(activated.IsActivated);
         Assert.Equal(project.RequiredWorkMicro,activated.CompletedWorkMicro);
@@ -79,6 +97,11 @@ public sealed class SuefProvinceCoupledInvestmentTests
         var roadAssignment=new FoundationConstructionWorkerAssignment(builder.Id,road.Id);
         var roadBuilt=roadPending.Advance(edgeConstruction:new[]{roadAssignment});
         Assert.Equal(roadBuilt.Hash,roadPending.Advance(edgeConstruction:new[]{roadAssignment}).Hash);
+        var roadPlayer=new SuefProvincePlayerSession(roadPending,roadOwner);
+        var roadChoice=Assert.Single(roadPlayer.ConstructionChoices(builder.Id),c=>c.ProjectId==road.Id&&c.Edge==crossing.Edge);
+        var roadIntent=new SuefRecomposedConstructionIntent(roadChoice,0UL);
+        roadPlayer.ValidateConstruction(roadPending.Hash,roadIntent);
+        Assert.Equal(roadBuilt.Hash,roadPlayer.SubmitConstruction(roadPending.Hash,roadIntent).OpeningHash);
         Assert.True(Assert.Single(roadBuilt.State.Constructions.Projects).IsActivated);
         var roadKey=new SuefCapitalAssetKey(roadOwner,null,crossing.Edge,null);
         Assert.Equal(roadMoney,roadBuilt.State.SuefCapitalTracking!.Read(roadKey,roadMoney).SurvivingMoneyMicro);
