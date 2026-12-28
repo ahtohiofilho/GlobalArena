@@ -145,8 +145,10 @@ public sealed class SuefProvinceCoupledGrowthTests
         Assert.Throws<InvalidOperationException>(()=>converter.Submit(next.Hash,Array.Empty<SuefFounderStep>(),conversion:choice));
         Assert.Same(view,converter.Read());
         Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.State));
-        Assert.Equal(converted.Hash,converted.Advance().State.Revision==converted.State.Revision+1UL?
-            new CanonicalWorldStateHasher().Compute(converted.State):throw new InvalidOperationException("Invalid continuation."));
+        var continued=converted.Advance();
+        Assert.Equal(converted.State.Revision+1UL,continued.State.Revision);
+        Assert.Equal(continued.Hash,converter.Submit(converted.Hash,Array.Empty<SuefFounderStep>()).OpeningHash);
+        Assert.Equal(converted.Hash,new CanonicalWorldStateHasher().Compute(converted.State));
         Console.WriteLine($"GA_PROVINCE_PLAYER03_COLLECTIVE workers={orders.Length} item={choice.Commodity.Value} exact=true foreign_rejected=true partial_rejected=true");
         Assert.Same(source.Genesis,source.Current);
         Console.WriteLine($"GA_PROVINCE_ECON07F4_GROWTH funded={reservation.MoneyMicro} births={children.Length} revision={bought.State.Revision} next={next.State.Revision} own_cash=true replay=true split_equivalent=true");
