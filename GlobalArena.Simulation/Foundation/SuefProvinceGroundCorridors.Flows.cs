@@ -26,6 +26,9 @@ internal sealed record SuefProvinceGroundFlowAudit(ulong SourceCycle,
     internal IReadOnlyList<SuefProvinceCollectionCharge>? CollectionCharges {get;init;}
     internal IReadOnlyList<FoundationMixedRouteAuditResult> AquaticAudits {get;init;}=Array.Empty<FoundationMixedRouteAuditResult>();
     internal IReadOnlyList<FoundationLogisticsResourceLoad> Resources {get;init;}=Array.Empty<FoundationLogisticsResourceLoad>();
+    internal IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>> SellerFootprints {get;init;}=
+        new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>(
+            new Dictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>());
     internal IReadOnlyList<FoundationMixedOwnerToll> OwnerTolls {get;init;}=Array.Empty<FoundationMixedOwnerToll>();
 }
 
@@ -136,6 +139,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             new Dictionary<PhysicalTacticalTileId,BigInteger>();
         var collection=attributeCollection?new List<SuefProvinceCollectionCharge>():null;
         var tollOwners=new Dictionary<CivilizationId,BigInteger>();
+        var footprints=new Dictionary<CivilizationId,HashSet<FoundationMixedLocation>>();
         void CreditToll(CivilizationId owner,BigInteger amount)
             =>tollOwners[owner]=tollOwners.GetValueOrDefault(owner)+amount;
         if(water is not null)
@@ -155,6 +159,9 @@ internal sealed partial class SuefProvinceGroundCorridors
                 throw new ArgumentException("Invalid hybrid settlement witness.");
             if(source.Owner!=destination.Owner||destination.Province!=receipt.Target.Province)
                 throw new ArgumentException("Foreign or mismatched route witness.");
+            if(!footprints.TryGetValue(source.Owner,out var footprint))
+                footprints.Add(source.Owner,footprint=new());
+            void Mark(PhysicalTacticalTileId tile)=>footprint.Add(FoundationMixedLocation.Ground(tile.FineStrategicCellId));
             var originTree=_settlementTrees[source];var targetTree=_settlementTrees[destination];
             var flows=flowScratch??new Dictionary<PhysicalTacticalEdgeId,(Arc? Forward,Arc? Reverse,ulong AB,ulong BA)>();
             var balance=balanceScratch??new Dictionary<PhysicalTacticalTileId,BigInteger>();
@@ -185,7 +192,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                     !originTree.Reverse.ContainsKey(d.Lot.Tile)||d.CargoMicro==0)
                     throw new ArgumentException("Unadmitted dispatch site.");
                 dispatchCargo=checked(dispatchCargo+d.CargoMicro);
-                Site(d.Lot.Tile,origin:d.CargoMicro);Balance(d.Lot.Tile,d.CargoMicro);
+                Mark(d.Lot.Tile);Site(d.Lot.Tile,origin:d.CargoMicro);Balance(d.Lot.Tile,d.CargoMicro);
                 if(route.DirectGround is not null)
                 {
                     if(directOrigin is { } priorOrigin&&priorOrigin!=d.Lot.Tile)throw new ArgumentException("Regional quote requires one physical source.");
@@ -203,7 +210,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                 if(d.Member.Pool!=receipt.Target||!targetTree.Forward.ContainsKey(d.Member.Tile)||d.CargoMicro==0)
                     throw new ArgumentException("Unadmitted reception site.");
                 receptionCargo=checked(receptionCargo+d.CargoMicro);
-                Site(d.Member.Tile,destination:d.CargoMicro);Balance(d.Member.Tile,-new BigInteger(d.CargoMicro));
+                Mark(d.Member.Tile);Site(d.Member.Tile,destination:d.CargoMicro);Balance(d.Member.Tile,-new BigInteger(d.CargoMicro));
                 if(route.DirectGround is not null)
                 {
                     if(directTarget is { } priorTarget&&priorTarget!=d.Member.Tile)throw new ArgumentException("Regional quote requires one physical destination.");
@@ -236,6 +243,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                     // and landing; water-side continuity is native-audited.
                     foreach(var step in voyage.Steps)
                     {
+                        footprint.Add(step.From);footprint.Add(step.To);
                         if(step.From.Kind==FoundationMixedLocationKind.GroundTile)
                         {
                             var tile=new PhysicalTacticalTileId(from.FineGoldbergParameters,new StrategicCellId(step.From.Ordinal));
@@ -292,6 +300,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                     throw new InvalidOperationException("Inconsistent physical edge endpoints.");
                 void Account(Arc step,ulong cargo)
                 {
+                    Mark(step.From);Mark(step.To);
                     Balance(step.From,-new BigInteger(cargo));Balance(step.To,cargo);
                     Site(step.From,outgoing:cargo);Site(step.To,incoming:cargo);
                     freight+=new BigInteger(cargo)*step.Rate*5000;
@@ -361,6 +370,9 @@ internal sealed partial class SuefProvinceGroundCorridors
             audits.AsReadOnly())
         {
             CollectionCharges=collection?.AsReadOnly(),
+            SellerFootprints=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>(
+                footprints.ToDictionary(p=>p.Key,p=>(IReadOnlyList<FoundationMixedLocation>)Array.AsReadOnly(
+                    p.Value.OrderBy(t=>t.Kind).ThenBy(t=>t.Ordinal).ToArray()))),
             AquaticAudits=water?.Sellers??Array.Empty<FoundationMixedRouteAuditResult>(),
             OwnerTolls=Array.AsReadOnly(tollOwners.OrderBy(p=>p.Key.Value)
                 .Select(p=>new FoundationMixedOwnerToll(p.Key,p.Value)).ToArray()),
