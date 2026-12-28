@@ -24,7 +24,9 @@ internal static class SuefProvinceConsequences
             provider.ElectricalOperation!=(grid is not null)||
             grid is not null&&!ReferenceEquals(grid.Installation,physical.ElectricalInstallation))
             throw new ArgumentException("Require matching physical calendar and electrical close.");
-        var consumption=SuefProvinceConsumptionSettlement.Read(physical,market,endpoints,close,provider.Primary,demand,grid);
+        SuefProvinceConsumptionReading consumption;
+        using(FoundationTurnProfiler.Measure("province.consequences.consumption"))
+            consumption=SuefProvinceConsumptionSettlement.Read(physical,market,endpoints,close,provider.Primary,demand,grid);
         // Province receipts need not credit every civilization. Restore
         // zero rows for inactive owners, as in the native financial bridge.
         var credits=physical.Beginning.Civilizations.Civilizations.ToDictionary(o=>o,_=>BigInteger.Zero);
@@ -42,9 +44,10 @@ internal static class SuefProvinceConsequences
                 credits[f.Owner]+=f.CreditScaled;
         var maintenance=consumption.Maintenance;
         ulong cycle=consumption.SourceCycle;
-        var tracking=SuefRecomposedMaintenance.Advance(physical,cycle,provider,maintenance);
-        var sustainability=maintenance is null?null:
-            SuefRecomposedMaintenance.ReadFinance(physical,cycle,credits,grid,maintenance,growth);
+        SuefSurvivingCapitalLedger? tracking;
+        SuefSustainabilityPressure.Reading? sustainability;
+        using(FoundationTurnProfiler.Measure("province.consequences.material_finance_loss"))
+            (tracking,sustainability)=SuefRecomposedMaintenance.ReadFinanceAndAdvance(physical,cycle,provider,credits,grid,maintenance,growth);
         var industrial=provider.IndustrialEffects?.Close(physical.Beginning,physical.Ending,
             sustainability?.Materials??throw new InvalidOperationException("Missing industrial material receipts."));
         var electrical=provider.ElectricalMaintenance?.Close(physical.Beginning.Treasury,physical.Ending.Treasury,

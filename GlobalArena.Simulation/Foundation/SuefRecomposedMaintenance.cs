@@ -13,6 +13,27 @@ internal static class SuefRecomposedMaintenance
 
     internal static SuefSurvivingCapitalLedger? Advance(SuefPhysicalCalendar physical,ulong cycle,
         SuefRecomposedCalendarProvider provider,SuefRealizedMaintenance.Reading? maintenance)
+        =>AdvanceCore(physical,cycle,provider,maintenance,null);
+
+    // Both consequences consume the same realized material fractions.
+    // The finance reader validates and projects every share exactly once.
+    // Its additional electrical share category is currently empty (all
+    // industrial power is excluded). Preserve the historical independent
+    // projection if another category is introduced in the future.
+    internal static (SuefSurvivingCapitalLedger? Tracking,SuefSustainabilityPressure.Reading? Sustainability)
+        ReadFinanceAndAdvance(SuefPhysicalCalendar physical,ulong cycle,SuefRecomposedCalendarProvider provider,
+            IReadOnlyDictionary<CivilizationId,BigInteger> credits,SuefElectricalTurn? grid,
+            SuefRealizedMaintenance.Reading? maintenance,IReadOnlyDictionary<CivilizationId,BigInteger>? growth=null)
+    {
+        if(maintenance is null)return (Advance(physical,cycle,provider,null),null);
+        var finance=ReadFinance(physical,cycle,credits,grid,maintenance,growth);
+        var shared=maintenance.IndustrialElectricityShares.Any(s=>!s.Asset.Industry.HasValue)?null:finance.Materials;
+        return (AdvanceCore(physical,cycle,provider,maintenance,shared),finance);
+    }
+
+    private static SuefSurvivingCapitalLedger? AdvanceCore(SuefPhysicalCalendar physical,ulong cycle,
+        SuefRecomposedCalendarProvider provider,SuefRealizedMaintenance.Reading? maintenance,
+        IReadOnlyList<SuefSustainabilityPressure.Material>? projected)
     {
         var opening=physical.Beginning;
         var ending=physical.Ending;
@@ -35,7 +56,7 @@ internal static class SuefRecomposedMaintenance
         if(loss.ApplyExperimentalLoss)
         {
             var evidence=SuefCapitalLossAudit.ReadEvidence(installed,cycle,
-                SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue&&!s.Asset.ElectricalCapital.HasValue)),loss.Weights,loss.Inertia);
+                projected??SuefSustainabilityPressure.ReadMaterials(maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue&&!s.Asset.ElectricalCapital.HasValue)),loss.Weights,loss.Inertia);
             return SuefVerifiedCapitalLossTransition.AdvanceEvidence(opening,ending,ledger,evidence,loss.Inertia,cycle);
         }
         if(ledger.Entries.Count!=0)throw new InvalidOperationException("Cannot disable tracked losses.");
