@@ -9,6 +9,7 @@ public partial class SuefLab
 {
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
+    private bool _provincialCivilian;
     private bool _civilianEnteredTactical;
     private long _civilianFocusRaw;
 
@@ -19,7 +20,7 @@ public partial class SuefLab
         _civilianFocusRaw=raw;_projectedView=null;
     }
     private (CivilizationId Owner,PhysicalTacticalTileId Tile)[] _initialFounders=Array.Empty<(CivilizationId,PhysicalTacticalTileId)>();
-    private SuefRecomposedPlayerSession _civilian=null!;
+    private ISuefCivilianPlayerSession _civilian=null!;
     private SuefRecomposedPlayerView _civilianView=null!;
     private SuefFounderStep? _civilianMove;
     private SuefTileConversionNomination? _civilianConversion;
@@ -40,6 +41,9 @@ public partial class SuefLab
     {
         _recomposedSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_SMOKE")=="1";
         _civilianEnergyEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_ENERGY")=="1";
+        _provincialCivilian=System.Environment.GetEnvironmentVariable("GA_SUEF_PROVINCE_CIVILIAN")=="1";
+        if(_provincialCivilian&&System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
+            throw new ArgumentException("Full founder review is unavailable in the provincial player session.");
         if(SceneFilePath!="res://Scenes/SuefRecomposedCivilian.tscn"||MilitaryPreview||ElectricalPreview||
             TerritorialPreview||ApplicationCandidate||_smoke||_nutritionSmoke||_morphologyVisualSmoke||
             _militaryVisualSmoke||_reliefPlayerSmoke||_territorialSmoke||_electricalSmoke)
@@ -56,7 +60,7 @@ public partial class SuefLab
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,namingProduction?96:48,civilizationCount,true,
             SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true,manualRoster:countText is not null);
         // Explicit G12 naming preview, without changing legacy world recipes.
-        if(namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
+        if(_provincialCivilian||namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
             config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};
         // The manual G96/G12 civilian game uses the approved intermediate
         // density. Historical scene/replay fixtures retain their recipes.
@@ -65,7 +69,7 @@ public partial class SuefLab
         bool shoreline=System.Environment.GetEnvironmentVariable("GA_SUEF_CALIBRATED_SHORELINE")=="1";
         bool roughness=System.Environment.GetEnvironmentVariable("GA_SUEF_REGIONAL_ROUGHNESS")=="1";
         bool conservedLakes=System.Environment.GetEnvironmentVariable("GA_SUEF_CONSERVED_LAKES")=="1";
-        if(shoreline&&System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is { } landText)
+        if((shoreline||_provincialCivilian)&&System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_LAND") is { } landText)
         {
             int land=int.Parse(landText,System.Globalization.CultureInfo.InvariantCulture);
             if(land is <1 or >99)throw new ArgumentOutOfRangeException(nameof(land));
@@ -95,6 +99,21 @@ public partial class SuefLab
         int faultAmplitude=reliefProfile switch {"C"=>200,"D"=>300,_=>100};
         // GeologicalHistory already carries its own volcanic field.
         // The legacy standalone volcanic option is incompatible with continuous geography.
+        if(_provincialCivilian)
+        {
+            // Explicit hybrid-only startup. No native fallback, global founder
+            // data or AI policy is handed to the provincial player surface.
+            const long maximumWaterTargets=4096;
+            _civilian=config.StartProvinceCivilian(model,true,100_000,maximumWaterTargets,
+                calibratedShoreline:shoreline,regionalRoughness:roughness,conservedLakes:conservedLakes,
+                founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
+                compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief);
+            if(_civilian.Capabilities.CollectiveConversion||_civilian.Capabilities.GeographyReview||
+                _civilian.Capabilities.AutonomousStrategicOrders)
+                throw new InvalidOperationException("Unexpected provincial player capabilities.");
+        }
+        else
+        {
         var host=config.StartRecomposedCivilian(model,true,100_000,new(requests,budget),calibratedShoreline:shoreline,
             regionalRoughness:roughness,conservedLakes:conservedLakes,founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
             compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief);
@@ -115,7 +134,8 @@ public partial class SuefLab
             _initialFounders.Select(x=>x.Tile).Distinct().Count()!=civilizationCount)
             throw new InvalidOperationException("Expected one distinct original founder per civilization.");
         GD.Print($"GA_SUEF_MANUAL_FOUNDERS count={_initialFounders.Length} style={founderStyle?.ToString()??"Legacy"}");
-        _civilian=new(host);
+        _civilian=new SuefRecomposedPlayerSession(host);
+        }
         long kernelMs=clock.ElapsedMilliseconds;
         if(config.World.ModerateRiverDensity)
         {
@@ -127,13 +147,16 @@ public partial class SuefLab
         if(reliefProfile is not null)
         {
             GetWindow().Title+=$" | RELIEF {reliefProfile} | micro={(compact?"compact":"original")} | faults={faultAmplitude}%"+(compressHighRelief?" | HIGH RELIEF COMPRESSED":"");
-            GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} compressed={compressHighRelief.ToString().ToLowerInvariant()} hash={host.Current.Hash}");
+            GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} compressed={compressHighRelief.ToString().ToLowerInvariant()} hash={_civilian.Read().OpeningHash}");
         }
+        if(_provincialCivilian)GetWindow().Title+=" | PROVINCIAL HYBRID";
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
-        _status.Text="Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
-        if(reliefProfile is not null||System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
+        _status.Text=_provincialCivilian?
+            "Provincial hybrid — E publishes. M map, V relief. Conversion, reveal and AI orders unavailable.":
+            "Civilian preview — draft one action, E publishes. M map, V relief, F9 performance.";
+        if(!_provincialCivilian&&(reliefProfile is not null||System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1"))
         {
             ToggleRecomposedReview();
             if(!_geographyReview)throw new InvalidOperationException("Initial founder review failed.");
@@ -144,6 +167,7 @@ public partial class SuefLab
         if(shoreline)GD.Print($"GA_SUEF_SHORELINE_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn} exact=true");
         if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
         if(roughness)GD.Print($"GA_SUEF_REGIONAL_ROUGHNESS_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn}");
+        if(_provincialCivilian)GD.Print($"GA_PROVINCE_GODOT_READY revision={_state.Turn} physical={_map.Physical.M} regional={_map.Regional.M} hybrid=true");
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
     }
 
@@ -211,6 +235,8 @@ public partial class SuefLab
         _civilianReview=new Button{Text="Reveal (F8)",FocusMode=FocusModeEnum.None};
         GaVisualFoundation.StyleHudAction(_civilianReview);tools.AddChild(_civilianReview);
         _civilianReview.Pressed+=ToggleRecomposedReview;
+        _civilianReview.Visible=_civilian.Capabilities.GeographyReview;
+        _civilianReview.Disabled=!_civilian.Capabilities.GeographyReview;
         if(_civilianEnergyEnabled)ActionButton(tools,"Energy (I)",OpenRecomposedEnergy);
         VBoxContainer Card(string title)
         {
@@ -230,6 +256,7 @@ public partial class SuefLab
         _civilianConvert=ActionButton(unit,"Queue conversion",()=>{
             int i=_civilianProducts.Selected;if(i>=0&&i<_civilianChoices.Count)QueueRecomposedConversion(_civilianChoices[i]);
         });
+        _civilianProducts.Visible=_civilianConvert.Visible=_civilian.Capabilities.CollectiveConversion;
         var context=Card("CONTEXT / ORDERS");
         _civilianBuildSites=new OptionButton();context.AddChild(_civilianBuildSites);
         _civilianBuildAmount=new LineEdit{PlaceholderText="Investment (money)",Text="0.1"};context.AddChild(_civilianBuildAmount);
@@ -380,7 +407,7 @@ public partial class SuefLab
             $"{w.Activity} | {ItemReading(w.Commodity)}\n"+
             (workerTile?.ProvinceName is { } province?$"{province}\n":"")+
             $"Tile {w.Tile.FineStrategicCellId.Value}";
-        _civilianChoices=w is null||HasRecomposedDraft?Array.Empty<SuefTileConversionNomination>():_civilian.ConversionChoices(w.Worker);
+        _civilianChoices=!_civilian.Capabilities.CollectiveConversion||w is null||HasRecomposedDraft?Array.Empty<SuefTileConversionNomination>():_civilian.ConversionChoices(w.Worker);
         _civilianProducts.Clear();
         foreach(var choice in _civilianChoices)_civilianProducts.AddItem($"{choice.Occupation} | {ItemReading(choice.Commodity)}");
         _civilianConvert.Disabled=_civilianChoices.Count==0;
@@ -406,6 +433,11 @@ public partial class SuefLab
     }
     private void ToggleRecomposedReview()
     {
+        if(!_civilian.Capabilities.GeographyReview)
+        {
+            _status.Text="Full geography review is unavailable in this session.";
+            return;
+        }
         // Build before changing mode, so failure cannot leave orders locked.
         if(!_geographyReview)
         {
@@ -613,11 +645,53 @@ public partial class SuefLab
         GetTree().Quit();
     }
 
+    // Real scene and input callbacks, with the already qualified small
+    // hybrid startup recipe. Kernel tests cover the other typed batches.
+    private async System.Threading.Tasks.Task RunProvinceCivilianSmoke()
+    {
+        if(_state.Turn!=1UL||_map.Turn!=_state.Turn||_map.Regional!=new GoldbergParameters(12,0)||
+            _civilianReview.Visible||!_civilianReview.Disabled||_civilianProducts.Visible||
+            _civilianConvert.Visible||!_civilianConvert.Disabled||_geographyReview||_atlas||
+            _initialFounders.Length!=0||_map.GeographyReview||_map.FaultReview is not null)
+            throw new InvalidOperationException("Provincial scope or unsupported controls are incorrect.");
+        var opening=_civilianView.OpeningHash;var originalMap=_map;
+        void KeyPress(Key key)=>RecomposedKey(new InputEventKey{Pressed=true,Keycode=key});
+        KeyPress(Key.F8);
+        if(_geographyReview||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Unsupported review modified accepted state.");
+        KeyPress(Key.M);
+        if(!_atlas||_civilian.Read().OpeningHash!=opening)throw new InvalidOperationException("Strategic navigation changed authority.");
+        KeyPress(Key.M);
+        if(_atlas||!ReferenceEquals(originalMap,_map))throw new InvalidOperationException("Tactical return rebuilt accepted map.");
+        var worker=_state.Workers.Single();
+        var choices=_civilian.MoveChoices(worker.Worker);
+        if(choices.Count==0)throw new InvalidOperationException("Expected a legal movement draft.");
+        Execute(()=>QueueRecomposedMove(choices[0]));
+        if(!HasRecomposedDraft||_civilian.Read().OpeningHash!=opening||_state.PendingMoves.Count!=1)
+            throw new InvalidOperationException("Draft changed accepted provincial opening.");
+        KeyPress(Key.X);
+        if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Cancel changed provincial authority.");
+        KeyPress(Key.E);
+        if(_state.Turn!=2UL||_map.Turn!=2UL||_civilian.Read().OpeningHash==opening||
+            HasRecomposedDraft||ReferenceEquals(originalMap,_map))
+            throw new InvalidOperationException("Actual provincial close did not reach UI.");
+        var accepted=_civilian.Read().OpeningHash;
+        var acceptedMap=_map;
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        if(_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(_civilian.Map(RiverCutoff),acceptedMap))
+            throw new InvalidOperationException("Rendering modified accepted provincial state.");
+        GD.Print("GA_PROVINCE_GODOT_PASS scoped=true unsupported=true draft=true cancel=true map=true close=true");
+        GetTree().Quit();
+    }
+
     private async void RunRecomposedSmoke()
     {
         try
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_provincialCivilian){await RunProvinceCivilianSmoke();return;}
             if(_civilianEnergyEnabled){await RunRecomposedEnergySmoke();return;}
             var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
             if(_planetReadout.GetParent()!=_civilianPanel||
