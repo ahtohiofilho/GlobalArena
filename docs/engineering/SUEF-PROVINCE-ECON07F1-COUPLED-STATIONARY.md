@@ -1,0 +1,13 @@
+# PROVINCE-ECON-07F1 — Coupled stationary private publication
+
+## Verified baseline
+PR #1968 at a163d835dfd41da0dcaca170e27abee5cbcb0d90: 4/4 workflow checks, 30/30 focused tests (expensive state-hash, depth and viewer execution skipped in that detached increment). Seed 20261223 cycles 3–6 closed with own provincial logistics and consumption history after the common cycle-3 opening. Water goods 4,504,355 then 4,028,086 then zero and zero; actual observed loads exactly reconciled, deterministic memory replay, no unsold output or negative receipts. Cycle 4 had 39 loaded resources, cycle 5 had 3 ground resources with 19 idle surcharged resources, cycle 6 retained the decaying idle history. These were fixed native physical calendars.
+
+## Scope
+Extract the shared prior-physical evidence interface (accepted state, specialization, installed electrical evidence, actual prior worker time). Existing native publication supplies it unchanged. New private stationary civilian publication starts from actual revision-zero session and derives every subsequent calendar, admission, market, endpoints, physical loads, finance, individual nutrition/maintenance and logistics history from its own preceding accepted state. No call to the native fine market, no imported receipt or cash. Existing WorldState verified publication and nutrition/maintenance functions apply the proposal to a private fork, and actual owner cash is checked against prior cash, receipts and burdens. Stationary only; no orders, purchases or electrical/industrial construction provider. Supports native maintenance when configured, but the coupled test here has no installed capital. Uses unchanged balanced open provincial market and explicit small-fixture gateway budget.
+
+## Qualification
+Run two actual calibrated G48 worker holdouts from genuine genesis for six turns each, using independent private provincial states and history. Compare each step to deterministic replay of itself, reconcile treasury and individual human efficiency, verify initial session remains unchanged. Log actual water volume and financial totals; no requirement to replicate native market allocations. A blocked close is a failing test; no fine fallback. Existing native publication tests and cross-platform state hash validation remain enabled.
+
+## Limits
+Private stationary pilot, not player session activation. Distinct in-memory evidence digest binds key receipts, loads and checkpoint rows, not a complete durable replay/policy manifest. Growth, movement, investment, grid operation, military commands, installed capital coupled qualification and large-gateway scalability remain future work. No new law, merge, or local test run claimed. CI pending.
