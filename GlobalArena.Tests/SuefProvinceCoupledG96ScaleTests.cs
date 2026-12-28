@@ -54,6 +54,8 @@ public sealed class SuefProvinceCoupledG96ScaleTests
         var census=SuefProvinceEconomicBaselineTests.BuildMatchedCensus(world,provider.Primary,regions,founders.Workers,50,out int nonlocal);
         Assert.Equal(1000,census.Length);
         Console.WriteLine($"GA_PROVINCE_ECON07G1_SETUP seed={seed} physical=96 strategic=12 owners={owners} workers={census.Length} nonlocal_placements={nonlocal} setup_ms={setup.ElapsedMilliseconds} freight_divisor=1 gateway_budget={gatewayBudget} runtime={RuntimeInformation.FrameworkDescription.Replace(' ','_')} processors={Environment.ProcessorCount}");
+        foreach(bool refined in new[]{false,true})
+        {
         int completed=0,blocked=0,attempted=0;
         foreach(int perOwner in new[]{1,5,15,30,50})
         {
@@ -75,7 +77,7 @@ public sealed class SuefProvinceCoupledG96ScaleTests
                 if(cycle==2)
                     PlanEarnedGrid(opening!,world,electric,funding,work);
                 SuefProvinceStationaryPublication Run()=>opening is null?
-                    SuefProvinceStationaryPublication.Publish(source,rules.Time,provider,rules.Settlement,policy,gatewayBudget):
+                    SuefProvinceStationaryPublication.Publish(source,rules.Time,provider,rules.Settlement,policy,gatewayBudget,refineEconomicSites:refined):
                     opening.Advance(electricalFunding:funding,electricalWork:work);
                 var status="qualified";
                 SuefProvinceStationaryPublication? result=null;
@@ -96,16 +98,16 @@ public sealed class SuefProvinceCoupledG96ScaleTests
                     phases=profiler.Read();
                 }
                 foreach(var phase in phases.Where(p=>p.Phase.StartsWith("province.",StringComparison.Ordinal)))
-                    Console.WriteLine($"GA_PROVINCE_ECON07G1_PHASE workers={workers.Length} cycle={cycle} phase={phase.Phase} calls={phase.Calls} us={phase.ElapsedMicroseconds} alloc={phase.AllocatedBytes}");
+                    Console.WriteLine($"GA_PROVINCE_ECON07G3_PHASE refined={refined} workers={workers.Length} cycle={cycle} phase={phase.Phase} calls={phase.Calls} us={phase.ElapsedMicroseconds} alloc={phase.AllocatedBytes}");
                 Assert.Same(genesis,source.Current);
                 Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(source.Current));
                 if(opening is not null)Assert.Equal(opening.Hash,new CanonicalWorldStateHasher().Compute(opening.State));
                 if(result is null)
                 {
                     blocked++;
-                    Console.WriteLine($"GA_PROVINCE_ECON07G1_TURN workers={workers.Length} cycle={cycle} turn_us={us} turn_alloc={bytes} status={status}");
+                    Console.WriteLine($"GA_PROVINCE_ECON07G3_TURN refined={refined} workers={workers.Length} cycle={cycle} turn_us={us} turn_alloc={bytes} status={status}");
                     // Unprofiled matched diagnostic, not a fallback.
-                    if(cycle==1UL&&status.StartsWith("blocked:Provincial_close_blocked:_unsold_output.",StringComparison.Ordinal))
+                    if(!refined&&cycle==1UL&&status.StartsWith("blocked:Provincial_close_blocked:_unsold_output.",StringComparison.Ordinal))
                         SuefProvinceCoupledViabilityAudit.Read(source,provider,rules.Time,rules.Settlement,policy,regions,gatewayBudget);
                     Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(source.Current));
                     break; // no fictitious accepted state after a blocked close
@@ -123,14 +125,15 @@ public sealed class SuefProvinceCoupledG96ScaleTests
                 Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(accepted.State));
                 Assert.Equal(accepted.Hash,Run().Hash); // profiler off, actual identical branch
                 var active=accepted.State.Treasury.SuefElectricalProjects.Count(p=>p.Activated);
-                Console.WriteLine($"GA_PROVINCE_ECON07G1_TURN workers={workers.Length} cycle={cycle} turn_us={us} turn_alloc={bytes} funded_projects={funding.Count} active_projects={active} generators={grid.Supply.Count} consumers={grid.Demand.Count} lines={grid.Lines.Count} pair_checks={grid.EvaluatedPairs} route_searches={grid.RouteSearches} energy_delivered={grid.DeliveredMicro} water_goods={accepted.WaterGoods} gross={accepted.Finance.GrossScaled} status={status} replay=true");
+                Console.WriteLine($"GA_PROVINCE_ECON07G3_TURN refined={refined} workers={workers.Length} cycle={cycle} turn_us={us} turn_alloc={bytes} domains={accepted.MarketDomains} pools={accepted.MarketPools} coarse_searches={accepted.CoarseSearches} funded_projects={funding.Count} active_projects={active} generators={grid.Supply.Count} consumers={grid.Demand.Count} lines={grid.Lines.Count} pair_checks={grid.EvaluatedPairs} route_searches={grid.RouteSearches} energy_delivered={grid.DeliveredMicro} water_goods={accepted.WaterGoods} gross={accepted.Finance.GrossScaled} status={status} replay=true");
             }
         }
         Assert.Equal(attempted,completed+blocked);
-        Console.WriteLine($"GA_PROVINCE_ECON07G1_SUMMARY attempted={attempted} qualified={completed} blocked={blocked} no_fallback=true");
+        Console.WriteLine($"GA_PROVINCE_ECON07G3_SUMMARY refined={refined} attempted={attempted} qualified={completed} blocked={blocked} no_fallback=true");
         // This is a diagnostic, not authorization for activation. Keep all
         // explicit blocked results visible; unforeseen errors fail normally.
         Assert.True(completed>0,"No coupled G96 close qualified at unmodified freight rates.");
+        }
     }
 
     private static void PlanEarnedGrid(SuefProvinceStationaryPublication opening,SuefPreparedFaultWorld world,
