@@ -132,4 +132,121 @@ public sealed class FoundationElectricalBalanceTests
         Assert.Throws<ArgumentException>(()=>FoundationElectricalBalancing.Dispatch(grid,
             new[]{row with {Site=Site(new CivilizationId(3UL),t.Source)}},Array.Empty<FoundationElectricalDemand>(),1,0));
     }
+
+    [Fact]
+    public void SparseDispatchMatchesPairwiseAcrossRightsLossesAndSaturation()
+    {
+        var random=new Random(104729);
+        var nodes=Topology.Cells.Select(c=>Tile(c.Id)).ToArray();
+        var taxes=new Dictionary<CivilizationId,uint>{{A,1000U},{B,2000U}};
+        for(int sample=0;sample<32;sample++)
+        {
+            var lines=Topology.Edges.Where(_=>random.Next(4)!=0)
+                .Select(e=>new FoundationElectricalLine(Edge(e),random.Next(2)==0?A:B,
+                    (ulong)random.Next(1,151),(uint)random.Next(700_000,1_000_001))).ToArray();
+            var grants=lines.Where(_=>random.Next(2)==0).Select(l=>new FoundationElectricalAccessGrant(l.Edge,l.Owner,l.Owner==A?B:A)).ToArray();
+            var grid=new FoundationElectricalNetwork(Topology,new[]{A,B},lines,grants);
+            var supplies=nodes.Take(12).Select((n,j)=>new FoundationElectricalSupply(Site(j%2==0?A:B,n),(ulong)random.Next(0,301))).ToArray();
+            var demands=nodes.Skip(6).Take(24).Select((n,j)=>new FoundationElectricalDemand(Site(j%2==0?B:A,n),(ulong)random.Next(0,301))).ToArray();
+            var expected=FoundationElectricalBalancing.DispatchPairwiseReference(grid,supplies,demands,4,1152);
+            var actual=FoundationElectricalBalancing.Dispatch(grid,supplies.Reverse(),demands.Reverse(),4,1152);
+            EqualDispatch(expected,actual,taxes);
+            Assert.True(actual.EvaluatedPairs<=expected.EvaluatedPairs);
+        }
+        // A saturated direct edge must not leave a stale cached route.
+        // Three real adjacent tiles form a triangle in this topology.
+        var first=Topology.Edges[0];
+        var a=first.IncidentCellIds[0];var b=first.IncidentCellIds[1];
+        var ac=Topology.Edges.First(e=>e.Id!=first.Id&&e.IncidentCellIds.Contains(a)&&
+            Topology.Edges.Any(other=>other.IncidentCellIds.Contains(b)&&
+                other.IncidentCellIds.Contains(e.IncidentCellIds.Single(n=>n!=a))));
+        var c=ac.IncidentCellIds.Single(n=>n!=a);
+        var cb=Topology.Edges.Single(e=>e.IncidentCellIds.Contains(b)&&e.IncidentCellIds.Contains(c));
+        var triangle=new FoundationElectricalNetwork(Topology,new[]{A,B},new[]{
+            new FoundationElectricalLine(Edge(first),A,20UL,1_000_000U),
+            new FoundationElectricalLine(Edge(ac),A,100UL,1_000_000U),
+            new FoundationElectricalLine(Edge(cb),A,100UL,1_000_000U)});
+        var source=new[]{new FoundationElectricalSupply(Site(A,Tile(a)),100UL)};
+        var sink=new[]{new FoundationElectricalDemand(Site(B,Tile(b)),100UL)};
+        var rerouted=FoundationElectricalBalancing.Dispatch(triangle,source,sink,4,4);
+        EqualDispatch(FoundationElectricalBalancing.DispatchPairwiseReference(triangle,source,sink,4,4),rerouted,taxes);
+        Assert.Equal(2,rerouted.Dispatch.Count);
+        Assert.Equal(20UL,rerouted.Dispatch[0].Transfer.DeliveredMicro);
+        Assert.Equal(80UL,rerouted.Dispatch[1].Transfer.DeliveredMicro);
+        Assert.Equal(2,rerouted.Dispatch[1].Transfer.Legs.Count);
+        Assert.Equal(2L,rerouted.RouteSearches);
+        Console.WriteLine("GA_ENERGY18_EQUIVALENCE samples=32 saturation_reroute=true exact_finance=true");
+    }
+
+    [Fact]
+    public void G96SparseGridPrunesDisconnectedConsumersWithoutReducingPhysicalResolution()
+    {
+        var topology=GoldbergStrategicTopologyGenerator.Generate(new GoldbergParameters(96,0));
+        var occupied=new HashSet<StrategicCellId>();
+        var lines=new List<FoundationElectricalLine>();
+        var supplies=new List<FoundationElectricalSupply>();
+        var demands=new List<FoundationElectricalDemand>();
+        PhysicalTacticalTileId Fine(StrategicCellId id)=>new(topology.Parameters,id);
+        foreach(var e in topology.Edges)
+        {
+            var a=e.IncidentCellIds[0];var b=e.IncidentCellIds[1];
+            if(occupied.Contains(a)||occupied.Contains(b))continue;
+            occupied.Add(a);occupied.Add(b);
+            lines.Add(new(new(topology.Parameters,e.Id),A,1000UL,950_000U));
+            supplies.Add(new(Site(A,Fine(a)),1800UL));
+            demands.Add(new(Site(A,Fine(a)),1000UL));
+            demands.Add(new(Site(B,Fine(b)),1000UL));
+            if(lines.Count==100)break;
+        }
+        Assert.Equal(100,lines.Count);
+        demands.AddRange(topology.Cells.Where(c=>!occupied.Contains(c.Id)).Take(800)
+            .Select(c=>new FoundationElectricalDemand(Site(B,Fine(c.Id)),1000UL)));
+        Assert.Equal(1000,demands.Count);
+        var grid=new FoundationElectricalNetwork(topology,new[]{A,B},lines);
+        // Warm both paths, then compare measured dispatch only; topology
+        // generation is common and excluded from these timings.
+        _=FoundationElectricalBalancing.Dispatch(grid,supplies,demands,4,800);
+        var before=GC.GetAllocatedBytesForCurrentThread();
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        var optimized=FoundationElectricalBalancing.Dispatch(grid,supplies,demands,4,800);
+        var sparseUs=watch.Elapsed.TotalMicroseconds;
+        var sparseAlloc=GC.GetAllocatedBytesForCurrentThread()-before;
+        _=FoundationElectricalBalancing.DispatchPairwiseReference(grid,supplies,demands,4,400_000);
+        before=GC.GetAllocatedBytesForCurrentThread();watch.Restart();
+        var reference=FoundationElectricalBalancing.DispatchPairwiseReference(grid,supplies,demands,4,400_000);
+        var referenceUs=watch.Elapsed.TotalMicroseconds;
+        var referenceAlloc=GC.GetAllocatedBytesForCurrentThread()-before;
+        EqualDispatch(reference,optimized,new Dictionary<CivilizationId,uint>{{A,1000U},{B,0U}});
+        Assert.InRange(optimized.EvaluatedPairs,1L,800L);
+        Assert.True(optimized.RouteSearches<reference.RouteSearches/100);
+        Assert.True(optimized.TreeReuses>0L);
+        Assert.Throws<InvalidOperationException>(()=>FoundationElectricalBalancing.Dispatch(grid,supplies,demands,4,799));
+        Assert.Throws<InvalidOperationException>(()=>FoundationElectricalBalancing.DispatchPairwiseReference(grid,supplies,demands,4,800));
+        Console.WriteLine($"GA_ENERGY18_G96 generators=100 consumers=1000 lines=100 logical_pairs={optimized.PairChecks} actual_pairs={optimized.EvaluatedPairs} reference_searches={reference.RouteSearches} sparse_searches={optimized.RouteSearches} tree_reuses={optimized.TreeReuses} reference_us={referenceUs:F0} sparse_us={sparseUs:F0} reference_alloc={referenceAlloc} sparse_alloc={sparseAlloc} exact=true");
+    }
+
+    private static void EqualDispatch(FoundationElectricalBalance expected,FoundationElectricalBalance actual,
+        IReadOnlyDictionary<CivilizationId,uint> taxes)
+    {
+        Assert.Equal(expected.Supply.ToArray(),actual.Supply.ToArray());
+        Assert.Equal(expected.Demand.ToArray(),actual.Demand.ToArray());
+        Assert.Equal(expected.Lines.ToArray(),actual.Lines.ToArray());
+        Assert.Equal(expected.Rounds,actual.Rounds);
+        Assert.Equal(expected.PairChecks,actual.PairChecks);
+        Assert.Equal(expected.Dispatch.Count,actual.Dispatch.Count);
+        for(int i=0;i<expected.Dispatch.Count;i++)
+        {
+            var a=expected.Dispatch[i];var b=actual.Dispatch[i];
+            Assert.Equal(a.Seller,b.Seller);Assert.Equal(a.Buyer,b.Buyer);
+            Assert.Equal(a.Transfer.InjectedMicro,b.Transfer.InjectedMicro);
+            Assert.Equal(a.Transfer.DeliveredMicro,b.Transfer.DeliveredMicro);
+            Assert.Equal(a.Transfer.Legs.ToArray(),b.Transfer.Legs.ToArray());
+        }
+        var x=FoundationElectricalClose.FromDispatch(expected,taxes);
+        var y=FoundationElectricalClose.FromDispatch(actual,taxes);
+        Assert.Equal(x.Receipts.ToArray(),y.Receipts.ToArray());
+        Assert.Equal(x.Finances.ToArray(),y.Finances.ToArray());
+        Assert.Equal(x.Sales.Select(s=>(s.GrossScaled,s.TaxScaled,s.SellerNetScaled)).ToArray(),
+            y.Sales.Select(s=>(s.GrossScaled,s.TaxScaled,s.SellerNetScaled)).ToArray());
+    }
 }
