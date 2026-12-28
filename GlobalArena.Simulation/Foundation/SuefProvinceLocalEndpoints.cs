@@ -46,11 +46,12 @@ internal static class SuefProvinceLocalEndpoints
             assigned=checked(assigned+amounts[i]);
         }
         ulong tail=quanta-assigned;
-        foreach(int i in Enumerable.Range(0,sites.Length).OrderByDescending(i=>remainders[i]).ThenBy(i=>i))
-        {
-            if(tail==0UL)break;
-            amounts[i]=checked(amounts[i]+1UL);tail--;
-        }
+        if(tail>0UL)
+            foreach(int i in Enumerable.Range(0,sites.Length).OrderByDescending(i=>remainders[i]).ThenBy(i=>i))
+            {
+                if(tail==0UL)break;
+                amounts[i]=checked(amounts[i]+1UL);tail--;
+            }
         if(tail!=0UL)throw new InvalidOperationException("Endpoint remainder not conserved.");
         int at=0;
         foreach(var receipt in receipts)
