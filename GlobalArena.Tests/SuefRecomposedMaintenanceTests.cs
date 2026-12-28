@@ -48,6 +48,13 @@ public sealed class SuefRecomposedMaintenanceTests
         var expected=SuefVerifiedCapitalLossTransition.AdvanceEvidence(built.State,operated.Close.Physical.Ending,
             built.State.SuefCapitalTracking,evidence,loss.Inertia,operated.State.Revision);
         Assert.Equal(expected.Entries.ToArray(),operated.State.SuefCapitalTracking!.Entries.ToArray());
+        var shared=SuefRecomposedMaintenance.ReadFinanceAndAdvance(operated.Close.Physical,operated.State.Revision,
+            provider,operated.Close.Credits,operated.Close.Electrical,operated.Maintenance);
+        Assert.Equal(expected.Entries.ToArray(),shared.Tracking!.Entries.ToArray());
+        Assert.Equal(expected.SourceCycle,shared.Tracking.SourceCycle);
+        Assert.Equal(expected.ResidualDenominator,shared.Tracking.ResidualDenominator);
+        Assert.Equal(operated.Sustainability.Materials.ToArray(),shared.Sustainability!.Materials.ToArray());
+        Assert.Equal(operated.Sustainability.Finances.ToArray(),shared.Sustainability.Finances.ToArray());
         var stock=operated.State.SuefCapitalTracking.Read(key,funded);
         Assert.True(stock.CumulativeLossMoneyMicro>0UL||stock.ResidualNumerator>0);
         Assert.Equal(funded,stock.SurvivingMoneyMicro+stock.CumulativeLossMoneyMicro);
