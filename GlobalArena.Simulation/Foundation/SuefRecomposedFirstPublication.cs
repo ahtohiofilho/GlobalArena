@@ -10,10 +10,14 @@ namespace GlobalArena.Simulation.Foundation;
 // Actual first civilian publication on a private ending fork. Derive the
 // complete proposal internally; never accept an imported cash, food,
 // observation or history row. This is not a persisted replay archive.
-internal sealed partial class SuefRecomposedFirstPublication
+internal sealed partial class SuefRecomposedFirstPublication : ISuefRecomposedPhysicalPrior
 {
     private readonly Session _accepted;
     internal WorldState State=>_accepted.Current;
+    WorldState ISuefRecomposedPhysicalPrior.State=>State;
+    FoundationTileSpecializationState ISuefRecomposedPhysicalPrior.Specialization=>Specialization;
+    FoundationElectricalInstallation? ISuefRecomposedPhysicalPrior.ElectricalInstallation=>Close.Physical.ElectricalInstallation;
+    IReadOnlyList<FoundationPriorNodeWork> ISuefRecomposedPhysicalPrior.ClosedWork=>Close.ClosedWork;
     internal ulong NamingWorldSeed=>_provider.World.Donor.PhysicalIdentity.Seed;
     internal WorldStateHash Hash {get;}
     // Derived naming history; not a new territorial or canonical hash field.
