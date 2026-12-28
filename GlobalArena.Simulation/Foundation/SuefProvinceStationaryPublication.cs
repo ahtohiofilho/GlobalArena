@@ -162,10 +162,24 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         w.Write(physical.Commands.Count);
         foreach(var step in physical.Commands)
         {w.Write(step.Owner.Value);w.Write(step.Worker.Value);w.Write(step.Origin.FineStrategicCellId.Value);w.Write(step.Target.FineStrategicCellId.Value);}
-        // Before/after canonical physical hashes bind actual funded
-        // project identities, money and completed work. Also bind the
-        // number of submitted funding and work orders, without new DTOs.
-        w.Write(funding.Count);w.Write(workOrders.Count);w.Write(roads.Count);w.Write(roadWork.Count);
+        w.Write(funding.Count);
+        foreach(var order in funding)
+        {
+            w.Write(order.Investor.Value);w.Write(order.Target.Node.FineStrategicCellId.Value);
+            w.Write((uint)order.Target.Activity);w.Write(order.Target.Mineral.HasValue);
+            if(order.Target.Mineral is { } mineral)w.Write((uint)mineral);
+            w.Write(order.MoneyMicro);
+        }
+        w.Write(workOrders.Count);
+        foreach(var assignment in workOrders){w.Write(assignment.Worker.Value);w.Write(assignment.ProjectId);}
+        w.Write(roads.Count);
+        foreach(var order in roads)
+        {
+            w.Write(order.Investor.Value);w.Write(order.Edge.FineStrategicEdgeId.Value);
+            w.Write(order.RiverBank?.Value??0UL);w.Write(order.MoneyMicro);
+        }
+        w.Write(roadWork.Count);
+        foreach(var assignment in roadWork){w.Write(assignment.Worker.Value);w.Write(assignment.ProjectId);}
         w.Write(specialization.Rows.Count);
         foreach(var row in specialization.Rows)
         {w.Write(row.Node.FineStrategicCellId.Value);w.Write((uint)row.Occupation);w.Write(row.Item.Value);}
