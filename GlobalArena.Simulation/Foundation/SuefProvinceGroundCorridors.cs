@@ -61,6 +61,7 @@ internal sealed partial class SuefProvinceGroundCorridors
     internal ulong SourceCycle {get;}
     internal IReadOnlyList<SuefProvinceGroundCorridorQuote> Quotes {get;}
     internal IReadOnlyList<SuefProvinceGroundAccessQuote> AccessQuotes {get;}
+    internal IReadOnlyList<SuefProvincePoolAccessQuote> PoolAccess {get;}
     internal IReadOnlyList<SuefProvinceGatewayAccessQuote> GatewayAccess {get;}
     internal IReadOnlyList<SuefProvinceLocalDomainKey> AnchorDomains {get;}
     private readonly Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> _gatewayPaths;
@@ -71,9 +72,11 @@ internal sealed partial class SuefProvinceGroundCorridors
         Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors,
         SuefProvinceGroundAccessQuote[] access,
         Dictionary<SuefProvinceGroundCorridorKey,Passage> passages,
-        Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> gatewayPaths)
+        Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> gatewayPaths,
+        SuefProvincePoolAccessQuote[] poolAccess)
     {
         SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);AccessQuotes=Array.AsReadOnly(access);_witnesses=witnesses;
+        PoolAccess=Array.AsReadOnly(poolAccess);
         LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
         _passages=passages;_gatewayPaths=gatewayPaths;
         AnchorDomains=Array.AsReadOnly(anchors.Keys.OrderBy(k=>k.Owner.Value).ThenBy(k=>k.Province.Value).ThenBy(k=>k.Ordinal).ToArray());
@@ -88,11 +91,13 @@ internal sealed partial class SuefProvinceGroundCorridors
     internal static SuefProvinceGroundCorridors Prepare(SuefProvinceLocalEconomy local,
         IEnumerable<SuefProvinceGroundCostAdmission> admissions,
         SuefProvinceGroundAnchorPolicy anchorPolicy=SuefProvinceGroundAnchorPolicy.HighestPriorConsumption,
-        SuefProvinceConsumptionHistory? history=null,SuefProvinceAquaticGateways? aquatic=null)
+        SuefProvinceConsumptionHistory? history=null,SuefProvinceAquaticGateways? aquatic=null,SuefProvinceSharedDemand? sharedDemand=null)
     {
         ArgumentNullException.ThrowIfNull(local);ArgumentNullException.ThrowIfNull(admissions);
         if(!Enum.IsDefined(anchorPolicy))throw new ArgumentOutOfRangeException(nameof(anchorPolicy));
         history?.RequirePrevious(local.Gross.SourceCycle);
+        if(sharedDemand is not null&&sharedDemand.SourceCycle!=local.Gross.SourceCycle)
+            throw new ArgumentException("Shared demand must belong to this opening.");
         if(aquatic is not null&&aquatic.SourceCycle!=local.Gross.SourceCycle)
             throw new ArgumentException("Aquatic gateways must belong to this opening.");
         var gateways= aquatic?.Gateways.ToLookup(g=>g.Key.Domain.Owner);
@@ -105,6 +110,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             throw new ArgumentException("Require matching owner scopes.");
         var quotes=new List<SuefProvinceGroundCorridorQuote>();
         var access=new List<SuefProvinceGroundAccessQuote>();
+        var poolAccess=new List<SuefProvincePoolAccessQuote>();
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
         var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         var passages=new Dictionary<SuefProvinceGroundCorridorKey,Passage>();
@@ -177,6 +183,15 @@ internal sealed partial class SuefProvinceGroundCorridors
                         throw new ArgumentException("Foreign aquatic gateway membership.");
                     anchors.TryAdd(key,tile);
                 }
+            // Foreign demand can activate an otherwise empty admitted
+            // domain. The fallback is an actual eligible demand site.
+            if(sharedDemand is not null)
+                foreach(var domain in domains)
+                    if(!anchors.ContainsKey(domain.Key))
+                    {
+                        var site=sharedDemand.SitesFor(domain.Key).FirstOrDefault();
+                        if(site is not null)anchors.Add(domain.Key,site.Tile);
+                    }
             // The economic representative may lie anywhere inside its domain.
             // Historical gross receipts take precedence among currently
             // demanded locations; abandoned sites cannot become ghost hubs.
@@ -228,6 +243,17 @@ internal sealed partial class SuefProvinceGroundCorridors
                 if(forward.Count!=count||reverse.Count!=count)
                     throw new InvalidOperationException("Local representative cannot reach its admitted domain.");
                 trees.Add(key,new(anchor,forward,reverse));searches+=2;
+                if(sharedDemand is not null)
+                    foreach(var group in sharedDemand.SitesFor(key).GroupBy(site=>site.Pool))
+                    {
+                        ulong demand=0UL;BigInteger physical=0,tariff=0;
+                        foreach(var site in group)
+                        {
+                            var sink=forward[site.Tile];demand=checked(demand+site.DemandMicro);
+                            physical+=sink.Physical*site.DemandMicro;tariff+=sink.Tariff*site.DemandMicro;
+                        }
+                        poolAccess.Add(new(group.Key,key,demand,physical,tariff));
+                    }
                 foreach(var group in local.SitesOf(key).GroupBy(site=>site.Commodity).OrderBy(g=>g.Key.Value))
                 {
                     ulong produced=0UL,demand=0UL;
@@ -300,7 +326,11 @@ internal sealed partial class SuefProvinceGroundCorridors
             throw new InvalidOperationException("Local access quantities do not reconcile.");
         if(aquatic is not null&&gatewayPaths.Count!=aquatic.Gateways.Count)
             throw new ArgumentException("Incomplete gateway access.");
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages,gatewayPaths);
+        var poolOrdered=poolAccess.OrderBy(q=>q.Domain.Owner.Value).ThenBy(q=>q.Pool.Province.Value)
+            .ThenBy(q=>q.Pool.Ordinal).ThenBy(q=>q.Pool.Commodity.Value).ToArray();
+        if(sharedDemand is not null&&poolOrdered.Select(q=>q.Domain).Distinct().Count()!=sharedDemand.AccessDomains)
+            throw new InvalidOperationException("Shared demand access incomplete.");
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages,gatewayPaths,poolOrdered);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
