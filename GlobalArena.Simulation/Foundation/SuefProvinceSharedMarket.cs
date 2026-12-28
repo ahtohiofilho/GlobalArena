@@ -18,7 +18,7 @@ internal static class SuefProvinceSharedMarket
         SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null,bool boundedCapacity=false,
-        bool reserveLocal=false,IReadOnlyList<SuefProvinceMarketQuote>? nettedLocalQuotes=null)
+        bool reserveLocal=false,IReadOnlyList<SuefProvinceMarketQuote>? nettedLocalQuotes=null,bool protectZeroCostCapacity=false)
     {
         var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
             .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
@@ -82,7 +82,7 @@ internal static class SuefProvinceSharedMarket
                 :new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
         var plan=SuefProvinceMarketClearing.Clear(cycle,
             sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
-            pools,quotes,cargo,taxes,localFallbacks);
+            pools,quotes,cargo,taxes,localFallbacks,protectZeroCostCapacity);
         // Only successful receipt routes survive compilation. Multiple
         // items may reference the same coarse path; never search again.
         var receiptRoutes=plan.Receipts.Select(r=>
