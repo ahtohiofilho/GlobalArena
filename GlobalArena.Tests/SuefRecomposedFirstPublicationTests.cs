@@ -202,7 +202,7 @@ public sealed class SuefRecomposedFirstPublicationTests
                     Assert.Equal(sale.GrossScaled,sale.NetScaled+sale.TaxScaled+sale.TollScaled+sale.FreightScaled);
                     gross+=sale.GrossScaled;freight+=sale.FreightScaled;
                 }
-                var map=chart.ProjectProvincial(publication,owner,0L);
+                var map=chart.ProjectProvincial(publication,owner,1L);
                 Assert.Equal(snapshot.Tiles.Select(t=>t.Tile).ToArray(),map.Tiles.Select(t=>t.State.Tile).ToArray());
                 Assert.Empty(map.TradeSegments); // overlay not yet wired
                 Assert.Equal(read.OpeningHash,new CanonicalWorldStateHasher().Compute(publication.State));
