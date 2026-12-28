@@ -595,6 +595,22 @@ internal sealed class SuefAquaticResourceScope
         return new(this,next,memory);
     }
 
+    // Detached projection of the already replayed exact aquatic witness.
+    // Same shared resource identities as NextExact, without advancing
+    // learning/congestion or publishing an economic close.
+    internal IReadOnlyList<FoundationLogisticsResourceLoad> ReadAuditedAquaticLoads(FoundationMixedRouteAuditResult audit)
+    {
+        var loads=new Dictionary<FoundationLogisticsResourceKey,ulong>();
+        var observed=new Dictionary<FoundationUseConsolidationKey,ulong>();
+        var profiles=new Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile>();
+        Accumulate(audit.Loads,audit.CoastalScaleLoads,loads,observed);
+        AccumulateInterior(audit.InteriorTransits,profiles,loads);
+        if(UsesShorelineResources)
+            AccumulateInteriorLoads(audit.ShorelineTransits.SelectMany(r=>r.Allocation.OceanLoads),profiles,loads);
+        return Array.AsReadOnly(loads.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary)
+            .Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)).ToArray());
+    }
+
     private void AccumulateInterior(IEnumerable<SuefInteriorWaterTransit.Receipt> receipts,
         Dictionary<FoundationLogisticsResourceKey,FoundationLogisticsResourceProfile> profiles,
         Dictionary<FoundationLogisticsResourceKey,ulong> loads)
