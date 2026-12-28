@@ -72,6 +72,23 @@ internal sealed class SuefFirstEconomicPublication
         SuefPrimaryProduction? primary,FoundationActivityCommodityDemandPolicy demandPolicy,
         ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths,
         IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null)
+        =>ReadClosingNutritionFromReceipts(state,timeline,
+            lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),supply,demand,
+            militaryProcurement,primary,demandPolicy,ordinal,conversion,betaNumerator,betaDenominator,
+            excludedBirths,settledOwners);
+
+    // Consumption-only boundary: native and provincial settlement can
+    // supply actual buyer/site/item quantities without fabricating any
+    // fine producer-to-buyer accounting lines.
+    internal static SuefNutritionReading ReadClosingNutritionFromReceipts(WorldState state,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
+        IEnumerable<(CivilizationId Buyer,PhysicalTacticalTileId BuyerTile,CommodityId Commodity,ulong GoodsMicro)> receipts,
+        IReadOnlyList<FoundationPhysicalSupplyLot> supply,
+        IReadOnlyList<FoundationPhysicalCommodityDemandLine> demand,
+        IReadOnlyList<SuefMilitaryUnitDemand> militaryProcurement,
+        SuefPrimaryProduction? primary,FoundationActivityCommodityDemandPolicy demandPolicy,
+        ulong ordinal,ulong conversion,ulong betaNumerator,ulong betaDenominator,int excludedBirths,
+        IReadOnlyDictionary<PhysicalWorkerId,CivilizationId>? settledOwners=null)
     {
         if(conversion==0UL || betaDenominator==0UL)
             throw new ArgumentOutOfRangeException(nameof(conversion));
@@ -87,7 +104,7 @@ internal sealed class SuefFirstEconomicPublication
             throw new InvalidOperationException("Nutrition must cover the closing census, excluding post-close births.");
         var intake=SuefMilitaryUnitPolicy.AttributeCivilianFood(census,
             timeline.Select(s=>(s.Worker,s.Node,(ulong)s.DurationMicro)),
-            lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro)),foods,
+            receipts,foods,
             food=>supply.Where(l=>l.Commodity==food)
                 .Aggregate(0UL,(sum,l)=>checked(sum+l.CapacityMicroPerTurn)),demand,militaryProcurement);
         var grouped=intake.ToLookup(r=>r.Worker);
