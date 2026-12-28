@@ -141,7 +141,7 @@ public sealed class SuefProvinceMarketClearingTests
         var key=new SuefProvinceGroundCorridorKey(a,remote);
         var zero=new SuefProvinceGroundLegQuote(0,0,null);
         var network=SuefProvinceMixedNetwork.Compile(new[]{a,remote,b},
-            new[]{new SuefProvinceGroundPassageQuote(key,zero,zero,zero)},
+            new[]{new SuefProvinceGroundPassageQuote(key,zero,new SuefProvinceGroundLegQuote(1,0,100UL),zero)},
             Array.Empty<SuefProvinceGroundTransitQuote>(),Array.Empty<SuefProvinceGatewayAccessQuote>(),
             Array.Empty<SuefProvinceAquaticQuote>());
         var p=Pool(1,Food);var q=Pool(2,Food);
