@@ -67,6 +67,14 @@ internal sealed class SuefProvinceLocalEconomy
     internal IReadOnlyList<SuefProvinceLocalSite> SitesOf(SuefProvinceLocalDomainKey key)
         =>_sites.TryGetValue(key,out var sites)?sites:Array.Empty<SuefProvinceLocalSite>();
 
+    // Reverse admission index for actual demand sites only. One scan of
+    // the existing local inventory, not a seller/worker route matrix.
+    internal ILookup<PhysicalTacticalTileId,SuefProvinceLocalDomainKey> ReadDemandAdmissions()
+    {
+        var sites=_demandAt.Keys.Select(k=>k.Item2).ToHashSet();
+        return _membership.Where(p=>sites.Contains(p.Key.Item2)).ToLookup(p=>p.Key.Item2,p=>p.Value);
+    }
+
     private sealed class Bucket
     {
         internal int Nodes,Links,Border;
