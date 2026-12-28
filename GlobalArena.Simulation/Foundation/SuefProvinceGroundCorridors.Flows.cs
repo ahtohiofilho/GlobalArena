@@ -17,7 +17,11 @@ internal sealed record SuefProvinceGroundFlowReceipt(int ReceiptOrdinal,BigInteg
     BigInteger TollScaled,BigInteger NetScaled,BigInteger RemovedCargoEdgeSteps);
 internal sealed record SuefProvinceGroundFlowAudit(ulong SourceCycle,
     IReadOnlyList<SuefProvinceGroundFlowEdge> Edges,IReadOnlyList<SuefProvinceGroundFlowSite> Sites,
-    IReadOnlyList<SuefProvinceGroundFlowReceipt> Receipts);
+    IReadOnlyList<SuefProvinceGroundFlowReceipt> Receipts)
+{
+    internal IReadOnlyList<FoundationMixedRouteAuditResult> AquaticAudits {get;init;}=Array.Empty<FoundationMixedRouteAuditResult>();
+    internal IReadOnlyList<FoundationLogisticsResourceLoad> Resources {get;init;}=Array.Empty<FoundationLogisticsResourceLoad>();
+}
 
 internal sealed partial class SuefProvinceGroundCorridors
 {
@@ -26,8 +30,21 @@ internal sealed partial class SuefProvinceGroundCorridors
     private IEnumerable<Arc> GroundLeg(SuefProvinceMixedLeg leg)
     {
         var from=leg.From;var to=leg.To;
-        if(from.Domain.Owner!=to.Domain.Owner||from.GatewayOrdinal!=0||to.GatewayOrdinal!=0)
-            throw new ArgumentException("Ground audit cannot accept water services.");
+        if(from.Domain.Owner!=to.Domain.Owner)
+            throw new ArgumentException("Foreign coarse leg.");
+        if(leg.Kind==SuefProvinceMixedLegKind.ToGateway||leg.Kind==SuefProvinceMixedLegKind.FromGateway)
+        {
+            if(from.Domain!=to.Domain||from.GroundArrival is not null||to.GroundArrival is not null)
+                throw new ArgumentException("Invalid gateway access.");
+            bool departure=leg.Kind==SuefProvinceMixedLegKind.ToGateway;
+            var port=departure?to:from;var anchor=departure?from:to;
+            if(port.GatewayOrdinal<=0||anchor.GatewayOrdinal!=0)
+                throw new ArgumentException("Invalid gateway access nodes.");
+            var paths=_gatewayPaths[new(port.Domain,port.GatewayOrdinal)];
+            return departure?paths.Departure:paths.Arrival;
+        }
+        if(from.GatewayOrdinal!=0||to.GatewayOrdinal!=0)
+            throw new ArgumentException("Ground leg cannot accept water services.");
         switch(leg.Kind)
         {
             case SuefProvinceMixedLegKind.GroundDeparture:
@@ -56,6 +73,16 @@ internal sealed partial class SuefProvinceGroundCorridors
     // Never cancel different owners, goods or receipts against one another.
     internal SuefProvinceGroundFlowAudit AuditGroundFlows(SuefProvinceSharedMarketPlan shared,
         SuefProvinceEndpointPlan endpoints)
+        =>AuditFlows(shared,endpoints,null,null,null);
+
+    internal SuefProvinceGroundFlowAudit AuditMixedFlows(SuefProvinceSharedMarketPlan shared,
+        SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways aquatic,
+        IEnumerable<SuefProvinceAquaticBatch> batches,string cargoUnitCode)
+        =>AuditFlows(shared,endpoints,aquatic,batches,cargoUnitCode);
+
+    private SuefProvinceGroundFlowAudit AuditFlows(SuefProvinceSharedMarketPlan shared,
+        SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways? aquatic,
+        IEnumerable<SuefProvinceAquaticBatch>? batches,string? cargoUnitCode)
     {
         var market=shared.Market;
         if(SourceCycle!=market.SourceCycle||SourceCycle!=endpoints.SourceCycle||
@@ -64,6 +91,29 @@ internal sealed partial class SuefProvinceGroundCorridors
         if(endpoints.Dispatches.Any(d=>d.ReceiptOrdinal<=0||d.ReceiptOrdinal>market.Receipts.Count)||
             endpoints.Receptions.Any(d=>d.ReceiptOrdinal<=0||d.ReceiptOrdinal>market.Receipts.Count))
             throw new ArgumentException("Unknown receipt ordinal.");
+        var waterUses=new List<SuefProvinceWaterUse>();
+        var waterOrdinals=new Dictionary<(int Receipt,int Leg),ulong>();
+        for(int i=0;i<shared.ReceiptRoutes.Count;i++)
+        {
+            var legs=shared.ReceiptRoutes[i].Route.Legs;
+            for(int j=0;j<legs.Count;j++)
+            {
+                var leg=legs[j];
+                if(leg.Kind!=SuefProvinceMixedLegKind.Water)continue;
+                if(aquatic is null||aquatic.SourceCycle!=SourceCycle||
+                    leg.From.GatewayOrdinal<=0||leg.To.GatewayOrdinal<=0||
+                    leg.From.GroundArrival is not null||leg.To.GroundArrival is not null||
+                    leg.From.Domain.Owner!=market.Receipts[i].Source.Domain.Owner||
+                    leg.To.Domain.Owner!=leg.From.Domain.Owner)
+                    throw new ArgumentException("Require matching admitted aquatic services.");
+                ulong ordinal=checked((ulong)waterUses.Count+1);
+                waterOrdinals.Add((i,j),ordinal);
+                waterUses.Add(new(ordinal,new(leg.From.Domain,leg.From.GatewayOrdinal),
+                    new(leg.To.Domain,leg.To.GatewayOrdinal),market.Receipts[i].Source.Commodity,
+                    market.Receipts[i].CargoMicro,leg.PhysicalHalfMicro,leg.TariffHalfMicro));
+            }
+        }
+        var water=waterUses.Count==0?null:aquatic!.AuditUses(batches!,waterUses,cargoUnitCode!);
         var sent=endpoints.Dispatches.ToLookup(d=>d.ReceiptOrdinal);
         var received=endpoints.Receptions.ToLookup(d=>d.ReceiptOrdinal);
         var loads=new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>();
@@ -135,9 +185,36 @@ internal sealed partial class SuefProvinceGroundCorridors
             var node=new SuefProvinceMixedNode(source);
             var at=originTree.Anchor;
             BigInteger coarsePhysical=0,coarseTariff=0;
-            foreach(var leg in route.Route.Legs)
+            BigInteger waterFreight=0,waterToll=0;
+            for(int j=0;j<route.Route.Legs.Count;j++)
             {
+                var leg=route.Route.Legs[j];
                 if(leg.From!=node)throw new ArgumentException("Disconnected coarse itinerary.");
+                if(leg.Kind==SuefProvinceMixedLegKind.Water)
+                {
+                    var from=aquatic!.TileOf(new(leg.From.Domain,leg.From.GatewayOrdinal));
+                    var to=aquatic.TileOf(new(leg.To.Domain,leg.To.GatewayOrdinal));
+                    if(at!=from)throw new InvalidOperationException("Disconnected water departure.");
+                    var voyage=water!.Voyages[waterOrdinals[(i,j)]];
+                    // Ground site balance includes every actual boarding
+                    // and landing; water-side continuity is native-audited.
+                    foreach(var step in voyage.Steps)
+                    {
+                        if(step.From.Kind==FoundationMixedLocationKind.GroundTile)
+                        {
+                            var tile=new PhysicalTacticalTileId(from.FineGoldbergParameters,new StrategicCellId(step.From.Ordinal));
+                            Balance(tile,-new BigInteger(receipt.CargoMicro));Site(tile,outgoing:receipt.CargoMicro);
+                        }
+                        if(step.To.Kind==FoundationMixedLocationKind.GroundTile)
+                        {
+                            var tile=new PhysicalTacticalTileId(from.FineGoldbergParameters,new StrategicCellId(step.To.Ordinal));
+                            Balance(tile,receipt.CargoMicro);Site(tile,incoming:receipt.CargoMicro);
+                        }
+                    }
+                    waterFreight+=voyage.PhysicalFreightScaled;waterToll+=voyage.ExternalTollsScaled;
+                    coarsePhysical+=leg.PhysicalHalfMicro;coarseTariff+=leg.TariffHalfMicro;
+                    at=to;node=leg.To;continue;
+                }
                 var path=GroundLeg(leg);
                 BigInteger physical=0,tariff=0;
                 foreach(var step in path)
@@ -153,7 +230,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             if(node!=new SuefProvinceMixedNode(destination)||at!=targetTree.Anchor||
                 coarsePhysical!=route.Route.PhysicalHalfMicro||coarseTariff!=route.Route.TariffHalfMicro)
                 throw new InvalidOperationException("Ground witness does not reach the intended destination.");
-            BigInteger freight=0,toll=0,removed=0;
+            BigInteger freight=waterFreight,toll=waterToll,removed=0;
             foreach(var (edge,flow) in flows)
             {
                 ulong cancel=Math.Min(flow.AB,flow.BA);
@@ -187,9 +264,19 @@ internal sealed partial class SuefProvinceGroundCorridors
             // market's estimated rates. No actual money is posted here.
             audits.Add(new(ordinal,freight,toll,receipt.GrossScaled-receipt.TaxScaled-freight-toll,removed));
         }
+        var resources=loads.Values.ToDictionary(e=>new FoundationLogisticsResourceKey(
+            FoundationLogisticsResourceKind.GroundCrossing,e.Edge.FineStrategicEdgeId.Value),e=>e.TotalCargo);
+        if(water is not null)
+            foreach(var row in water.Resources)
+                resources[row.Resource]=checked(resources.GetValueOrDefault(row.Resource)+row.CargoMicro);
         return new(SourceCycle,Array.AsReadOnly(loads.Values.OrderBy(e=>e.Edge.FineStrategicEdgeId.Value).ToArray()),
             Array.AsReadOnly(sites.OrderBy(p=>p.Key.FineStrategicCellId.Value)
                 .Select(p=>new SuefProvinceGroundFlowSite(p.Key,p.Value.Origin,p.Value.Destination,p.Value.In,p.Value.Out)).ToArray()),
-            audits.AsReadOnly());
+            audits.AsReadOnly())
+        {
+            AquaticAudits=water?.Sellers??Array.Empty<FoundationMixedRouteAuditResult>(),
+            Resources=Array.AsReadOnly(resources.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary)
+                .Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)).ToArray())
+        };
     }
 }
