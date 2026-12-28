@@ -17,7 +17,7 @@ internal static class SuefProvinceSharedMarket
         IEnumerable<SuefProvincePoolAccessQuote> poolAccess,
         SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
-        Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null)
+        Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null,bool boundedCapacity=false)
     {
         var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
             .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
@@ -57,9 +57,11 @@ internal static class SuefProvinceSharedMarket
         // Optional detached diagnostic only; the production caller retains
         // no extra quote matrix. No fine identities or callbacks to routing.
         inspectQuotes?.Invoke(quotes.AsReadOnly());
+        var localFallbacks=boundedCapacity?quotes.Where(q=>destinations[(q.Target,q.Source.Domain.Owner)]==q.Source.Domain)
+            .Select(q=>(q.Source,q.Target)).ToHashSet():null;
         var plan=SuefProvinceMarketClearing.Clear(cycle,
             sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
-            pools,quotes,cargo,taxes);
+            pools,quotes,cargo,taxes,localFallbacks);
         // Only successful receipt routes survive compilation. Multiple
         // items may reference the same coarse path; never search again.
         var receiptRoutes=plan.Receipts.Select(r=>
