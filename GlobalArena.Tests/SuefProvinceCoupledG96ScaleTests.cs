@@ -132,7 +132,10 @@ public sealed class SuefProvinceCoupledG96ScaleTests
         Console.WriteLine($"GA_PROVINCE_ECON07G3_SUMMARY refined={refined} attempted={attempted} qualified={completed} blocked={blocked} no_fallback=true");
         // This is a diagnostic, not authorization for activation. Keep all
         // explicit blocked results visible; unforeseen errors fail normally.
-        Assert.True(completed>0,"No coupled G96 close qualified at unmodified freight rates.");
+        if(refined)
+            Assert.Equal(15,completed); // candidate qualification, not just diagnostic execution
+        else
+            Assert.True(completed>0,"No coupled G96 close qualified at unmodified freight rates.");
         }
     }
 
