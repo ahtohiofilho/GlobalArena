@@ -519,6 +519,7 @@ public sealed class SuefRecomposedFirstPublicationTests
                 lastControl=continued;
             }
         var realizedPassages=new List<(CivilizationId Seller,SuefShorelineTransit.Receipt Receipt)>();
+        ProvincialMemory? provincialMemory=null;
         foreach(var (publication,previous) in closes)
         {
             var physical=publication.Close.Physical;
@@ -725,8 +726,23 @@ public sealed class SuefRecomposedFirstPublicationTests
                 var provinceIndex=donor.Boards.OrderBy(p=>p.Key.Value)
                     .SelectMany(p=>p.Value.Select(t=>(Tile:t,Province:p.Key)))
                     .GroupBy(p=>p.Tile).ToDictionary(g=>g.Key,g=>g.First().Province);
-                VerifyMixedProvincialOpening(publication,previous,provider,rules.Settlement,openingShadow,
-                    t=>provinceIndex[t.FineStrategicCellId],shadowMarket,seed);
+                var result=VerifyMixedProvincialOpening(publication,previous,provider,rules.Settlement,openingShadow,
+                    t=>provinceIndex[t.FineStrategicCellId],shadowMarket,seed,exactPolicy);
+                Assert.NotNull(result);
+                if(laggedFixture&&publication.State.Revision==3UL)provincialMemory=result;
+            }
+            if(laggedFixture&&publication.State.Revision>=4UL)
+            {
+                Assert.NotNull(provincialMemory);
+                var index=donor.Boards.OrderBy(p=>p.Key.Value)
+                    .SelectMany(p=>p.Value.Select(t=>(Tile:t,Province:p.Key)))
+                    .GroupBy(p=>p.Tile).ToDictionary(g=>g.Key,g=>g.First().Province);
+                var ownPrior=shadow.Restore(provincialMemory.Logistics);
+                var ownOpening=shadow.FreezeExact(actual.Land,exactPolicy.ReferenceAutonomyHalfEdges,
+                    exactPolicy.AutonomyLaw,ownPrior,exactPolicy.PenaltyMicro);
+                provincialMemory=VerifyMixedProvincialOpening(publication,previous,provider,rules.Settlement,ownOpening,
+                    t=>index[t.FineStrategicCellId],shadowMarket,seed,exactPolicy,provincialMemory.Consumption);
+                Assert.NotNull(provincialMemory);
             }
             Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
             if(publication.State.Revision==1)
@@ -857,15 +873,18 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.False(genesis.Treasury.IsInitialized);
     }
 
-    private static void VerifyMixedProvincialOpening(SuefRecomposedFirstPublication publication,
+    private sealed record ProvincialMemory(SuefAquaticResourceScope.Shared.Checkpoint Logistics,SuefProvinceConsumptionHistory Consumption);
+
+    private static ProvincialMemory? VerifyMixedProvincialOpening(SuefRecomposedFirstPublication publication,
         SuefRecomposedFirstPublication? previous,SuefRecomposedCalendarProvider provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,
         SuefAquaticResourceScope.Shared.ExactOpening opening,
-        Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,FoundationRiverShadowArm fine,ulong seed)
+        Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,FoundationRiverShadowArm fine,ulong seed,
+        SuefEconomicCyclePolicy policy,SuefProvinceConsumptionHistory? ownConsumption=null)
     {
         var physical=publication.Close.Physical;
         ulong cycle=publication.State.Revision;
-        var history=previous is null?null:SuefProvinceConsumptionHistory.Capture(previous);
+        var history=ownConsumption??(previous is null?null:SuefProvinceConsumptionHistory.Capture(previous));
         var start=System.Diagnostics.Stopwatch.StartNew();
         // Explicit small-fixture budget, not a runtime route cap.
         var prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,provinceOf,opening,4096,history);
@@ -905,6 +924,7 @@ public sealed class SuefRecomposedFirstPublicationTests
             .Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
         ulong unsold=plan.Market.Supply.Aggregate(0UL,(sum,b)=>checked(sum+b.UnsoldMicro));
         string status;
+        ProvincialMemory? memory=null;
         try
         {
             var close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
@@ -912,6 +932,29 @@ public sealed class SuefRecomposedFirstPublicationTests
             var consequence=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand);
             Assert.Equal(close.GrossScaled-close.FreightScaled,consequence.Credits.Values.Aggregate(BigInteger.Zero,(sum,v)=>sum+v));
             Assert.Equal(publication.State.Workers.Workers.Count,consequence.Consumption.Nutrition!.Records.Count);
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            var next=opening.Owner.NextProvincial(opening,flow,close,policy.CongestionRelaxation,policy.LearningRelaxation);
+            var elapsed=clock.Elapsed.TotalMicroseconds;
+            var repeat=opening.Owner.NextProvincial(opening,replay,close,policy.CongestionRelaxation,policy.LearningRelaxation);
+            Assert.Equal(next.Quotes.ToArray(),repeat.Quotes.ToArray());
+            Assert.Equal(next.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                repeat.Memory.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            var actualLoads=flow.Resources.ToDictionary(r=>r.Resource,r=>r.CargoMicro);
+            var observedLoads=next.Quotes.Where(q=>q.ObservedCargoMicro>0).ToDictionary(q=>q.Profile.Resource,q=>q.ObservedCargoMicro);
+            Assert.Equal(actualLoads.Count,observedLoads.Count);
+            Assert.All(actualLoads,p=>Assert.Equal(p.Value,observedLoads[p.Key]));
+            var checkpoint=next.CaptureCheckpoint();
+            var restored=opening.Owner.Restore(checkpoint).CaptureCheckpoint();
+            Assert.Equal(checkpoint.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                restored.ReadExactSurcharges().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            Assert.Equal(checkpoint.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray(),
+                restored.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
+            if(flow.Resources.Count>0)
+                Assert.Throws<InvalidOperationException>(()=>opening.Owner.NextProvincial(opening,
+                    flow with {Resources=Array.Empty<FoundationLogisticsResourceLoad>()},close,
+                    policy.CongestionRelaxation,policy.LearningRelaxation));
+            memory=new(checkpoint,close.Consumption);
+            Console.WriteLine($"GA_PROVINCE_ECON07E10_MEMORY seed={seed} cycle={cycle} own_prior={ownConsumption is not null} loaded={observedLoads.Count} ground={flow.Edges.Count} water={flow.AquaticAudits.Count} surcharged={next.Quotes.Count(q=>q.HasSurcharge)} learning={next.Memory.Count} idle_prior={next.Quotes.Count(q=>q.ObservedCargoMicro==0UL&&q.HasSurcharge)} memory_us={elapsed:F0} exact_loads=true replay=true");
             status=waterGoods>0UL?"qualified_mixed":"qualified_ground_only";
         }
         catch(InvalidOperationException e) when(e.Message.StartsWith("Provincial close blocked:",StringComparison.Ordinal))
@@ -921,5 +964,6 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Equal(publication.Hash,new CanonicalWorldStateHasher().Compute(publication.State));
         if(previous is not null)Assert.Equal(previous.Hash,new CanonicalWorldStateHasher().Compute(physical.Beginning));
         Console.WriteLine($"GA_PROVINCE_ECON07E9_MIXED seed={seed} cycle={cycle} gateways={prepared.Aquatic.Gateways.Count} ports={prepared.Aquatic.AdmittedPorts} water_targets={prepared.RequestedWaterTargets} water_searches={prepared.WaterSearches} water_quotes={prepared.Batches.Sum(b=>b.Quotes.Count)} local_searches={prepared.Ground.LocalSearches} coarse_searches={plan.CoarseSearches} fine_water_goods={fineWater} provincial_water_goods={waterGoods} water_leg_cargo={waterLegCargo} water_resources={flow.Resources.Count(r=>r.Resource.Kind!=FoundationLogisticsResourceKind.GroundCrossing)} seams={flow.Resources.Count(r=>r.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam)} unsold={unsold} negative={flow.Receipts.Count(r=>r.NetScaled.Sign<0)} prepare_us={preparationUs:F0} status={status}");
+        return memory;
     }
 }
