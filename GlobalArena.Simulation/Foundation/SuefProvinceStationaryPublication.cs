@@ -161,7 +161,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
             throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
-        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider.ElectricalConstruction,grid);
+        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking,
                 physical.ElectricalInstallation is null?null:physical.Ending.Treasury.SuefElectricalProjects);
@@ -211,7 +211,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefProductiveFundingOrder> funding,IReadOnlyList<FoundationProductiveWorkerAssignment> workOrders,
         IReadOnlyList<SuefEdgeFundingOrder> roads,IReadOnlyList<FoundationConstructionWorkerAssignment> roadWork,
         SuefPurchasedGrowthPricePolicy? growth,IReadOnlyList<SuefGrowthPurchaseReservation> reservations,
-        SuefElectricalPolicy? electricalPolicy,SuefElectricalTurn? grid)
+        SuefRecomposedCalendarProvider provider,SuefElectricalTurn? grid,
+        IReadOnlyList<SuefElectricalFundingOrder> energyFunding,IReadOnlyList<SuefElectricalWorkOrder> energyWork)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -288,8 +289,23 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         // Bind the native electrical reference policy and actual grid
         // settlement digest. Canonical physical hashes include the funded
         // projects and completed work even in construction-only mode.
-        w.Write(electricalPolicy is not null);
-        electricalPolicy?.WriteIdentity(w);
+        w.Write(energyFunding.Count);
+        foreach(var order in energyFunding)
+        {
+            w.Write(order.Owner.Value);w.Write(order.Node?.FineStrategicCellId.Value??0UL);
+            w.Write(order.Edge?.FineStrategicEdgeId.Value??0UL);w.Write(order.Family.HasValue);
+            if(order.Family is { } family)w.Write((uint)family);
+            w.Write(order.MoneyMicro);
+        }
+        w.Write(energyWork.Count);
+        foreach(var order in energyWork)
+        {w.Write(order.Worker.Value);w.Write(order.GeneratorId??0UL);w.Write(order.Edge?.FineStrategicEdgeId.Value??0UL);}
+        w.Write(provider.ElectricalConstruction is not null);
+        provider.ElectricalConstruction?.WriteIdentity(w);
+        w.Write(provider.ElectricalProductivityBonusMicro??0U);
+        w.Write(provider.ElectricalFuel is not null);provider.ElectricalFuel?.WriteIdentity(w);
+        w.Write(provider.ElectricalCooling is not null);provider.ElectricalCooling?.WriteIdentity(w);
+        w.Write(provider.ElectricalMaintenance is not null);provider.ElectricalMaintenance?.WriteIdentity(w);
         w.Write(grid is not null);
         if(grid is not null){var evidence=grid.Digest();w.Write(evidence.Length);w.Write(evidence);}
         w.Write(consequences.Credits.Count);
