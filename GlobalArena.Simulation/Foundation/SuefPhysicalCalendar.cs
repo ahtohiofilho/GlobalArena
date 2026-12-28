@@ -144,7 +144,7 @@ internal sealed class SuefPhysicalCalendar
     // The private calendar fork may contain an unfinished crossing;
     // its worker stays at the origin and has acquired no new knowledge.
     internal SuefRecomposedLogisticsOpeningProvider.Capture CaptureRecomposedSettlementLogistics(
-        SuefRecomposedLogisticsOpeningProvider provider,SuefRecomposedFirstPublication? previous=null)
+        SuefRecomposedLogisticsOpeningProvider provider,ISuefRecomposedPhysicalPrior? previous=null)
     {
         if(!ReferenceEquals(Ending,_endingSession.Current)||
             new CanonicalWorldStateHasher().Compute(Ending)!=After)
@@ -181,7 +181,7 @@ internal sealed class SuefPhysicalCalendar
     // accepted specialization ledger, not reconstruct it from residents.
     internal static SuefPhysicalCalendar EvaluateRecomposed(Session session,IEnumerable<SuefFounderStep> commands,
         SuefPhysicalCalendarPolicy policy,FoundationActivityCommodityDemandPolicy demand,
-        SuefRecomposedCalendarProvider provider,SuefRecomposedFirstPublication? previous=null,
+        SuefRecomposedCalendarProvider provider,ISuefRecomposedPhysicalPrior? previous=null,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
@@ -202,7 +202,7 @@ internal sealed class SuefPhysicalCalendar
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
             funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders,
-            electricalPrior:previous?.Close.Physical.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork,
+            electricalPrior:previous?.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork,
             industrialFunding:industrialFunding,industrialWork:industrialWork);
     }
 
@@ -225,7 +225,7 @@ internal sealed class SuefPhysicalCalendar
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
         SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false,
         FoundationTileSpecializationState? tileSpecialization=null,SuefRecomposedCalendarProvider? recomposed=null,
-        SuefRecomposedFirstPublication? recomposedPrevious=null)
+        ISuefRecomposedPhysicalPrior? recomposedPrevious=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -245,7 +245,7 @@ internal sealed class SuefPhysicalCalendar
                 activityOrders is {Count:>0}||(beginning.Revision==0UL&&occupationOrders is {Count:>0})||reassessActive||
                 ((beginning.Revision==0UL||recomposed.ElectricalConstruction is null)&&
                     (electricalFunding is {Count:>0}||electricalWork is {Count:>0}))||
-                !ReferenceEquals(electricalPrior,recomposedPrevious?.Close.Physical.ElectricalInstallation)||
+                !ReferenceEquals(electricalPrior,recomposedPrevious?.ElectricalInstallation)||
                 (recomposed.ElectricalConstruction is null&&electricalPrior is not null)||
                 ((beginning.Revision==0UL||recomposed.IndustrialConstructionRate is null)&&
                     (industrialFunding is {Count:>0}||industrialWork is {Count:>0}))||

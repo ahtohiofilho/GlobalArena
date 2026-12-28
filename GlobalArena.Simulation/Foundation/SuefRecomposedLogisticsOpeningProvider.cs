@@ -99,11 +99,11 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
     // Only the physical calendar calls this for its verified private
     // ending. Pending journeys are not new territory or port authority.
     internal Capture CaptureCalendarEnding(WorldState.SuefGenesisExploration session,
-        SuefRecomposedFirstPublication? previous=null)
+        ISuefRecomposedPhysicalPrior? previous=null)
         =>CaptureSession(session,true,previous);
 
     private Capture CaptureSession(WorldState.SuefGenesisExploration session,bool allowPending,
-        SuefRecomposedFirstPublication? previous)
+        ISuefRecomposedPhysicalPrior? previous)
     {
         ArgumentNullException.ThrowIfNull(session);
         var state=session.Current;
@@ -139,7 +139,7 @@ internal sealed class SuefRecomposedLogisticsOpeningProvider
         foreach(var owner in state.Civilizations.Civilizations)
         {
             var local=CaptureKnownRights(session.Knowledge(owner),owner,checked(state.Revision+1UL),
-                previous?.Close.Economic.Ordinal,previous?.Close.ClosedWork,active,banks,rates,rates);
+                previous?.State.Revision,previous?.ClosedWork,active,banks,rates,rates);
             land.Add(owner,local.Land);scopes.Add(owner,local.Scope);
         }
         if(!ReferenceEquals(state,session.Current))throw new InvalidOperationException("Session changed during capture.");
