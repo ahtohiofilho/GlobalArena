@@ -497,6 +497,33 @@ public sealed class SuefRecomposedFirstPublicationTests
         _=ReadTrade(third);
         Assert.Equal(third.Hash,next.Advance(commands).Hash);
 
+        // Fully coupled private branch from genuine genesis: the native
+        // calendars above are comparison only, never fed into this arm.
+        if(!exposedFixture&&seed==104729UL||crossWater&&seed==20261223UL)
+        {
+            var provincialPolicy=exactPolicy with {ExperimentalShorelineMarket=true};
+            var coupledProvince=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,provincialPolicy,4096);
+            Assert.Equal(coupledProvince.Hash,SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,provincialPolicy,4096).Hash);
+            for(ulong turn=1;turn<=6;turn++)
+            {
+                Assert.Equal(turn,coupledProvince.State.Revision);
+                Assert.Equal(turn,coupledProvince.Finance.Cycle);
+                Assert.Equal(turn,coupledProvince.State.HumanEfficiency!.SourceCycle);
+                Assert.Equal(coupledProvince.Consequences.Consumption.Nutrition!.Records.ToArray(),
+                    coupledProvince.State.HumanEfficiency.Records.ToArray());
+                Assert.Equal(coupledProvince.Finance.GrossScaled-coupledProvince.Finance.FreightScaled,
+                    coupledProvince.Consequences.Credits.Values.Aggregate(BigInteger.Zero,(sum,v)=>sum+v));
+                Assert.Equal(genesis.Workers.Workers.Count,coupledProvince.State.Workers.Workers.Count);
+                Console.WriteLine($"GA_PROVINCE_ECON07F1_COUPLED seed={seed} cycle={turn} water_goods={coupledProvince.WaterGoods} gross={coupledProvince.Finance.GrossScaled} freight={coupledProvince.Finance.FreightScaled} hash={coupledProvince.Hash} own_state=true");
+                if(turn==6)break;
+                var advanced=coupledProvince.Advance();
+                Assert.Equal(advanced.Hash,coupledProvince.Advance().Hash);
+                Assert.Equal(turn,coupledProvince.State.Revision);
+                coupledProvince=advanced;
+            }
+            Assert.Same(genesis,source.Current);
+        }
+
         // Fixed-input A/B: use the very same verified worker calendar,
         // revealed territory, actual prior work and economic policy.
         // The shadow is deliberately NOT published; its history alone
