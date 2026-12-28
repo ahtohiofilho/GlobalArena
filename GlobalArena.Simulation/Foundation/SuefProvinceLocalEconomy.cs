@@ -38,15 +38,19 @@ internal sealed class SuefProvinceLocalEconomy
     private readonly IReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong> _demandAt;
     private readonly IReadOnlyDictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>> _sites;
     internal SuefProvinceEconomicOpening Gross {get;}
+    internal bool SiteRefined {get;}
+    private readonly Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> _economicAnchors;
+    internal bool TryEconomicAnchor(SuefProvinceLocalDomainKey key,out PhysicalTacticalTileId tile)=>_economicAnchors.TryGetValue(key,out tile);
     internal IReadOnlyList<SuefProvinceLocalDomain> Domains {get;}
 
     private SuefProvinceLocalEconomy(SuefProvinceEconomicOpening gross,
         SuefProvinceLocalDomain[] domains,
         Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey> membership,
         Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong> demandAt,
-        Dictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>> sites)
+        Dictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>> sites,bool siteRefined,
+        Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> economicAnchors)
     {
-        Gross=gross;Domains=Array.AsReadOnly(domains);
+        Gross=gross;Domains=Array.AsReadOnly(domains);SiteRefined=siteRefined;_economicAnchors=economicAnchors;
         _sites=new System.Collections.ObjectModel.ReadOnlyDictionary<SuefProvinceLocalDomainKey,IReadOnlyList<SuefProvinceLocalSite>>(sites);
         _demandAt=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),ulong>(demandAt);
         _membership=new System.Collections.ObjectModel.ReadOnlyDictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey>(membership);
@@ -83,7 +87,8 @@ internal sealed class SuefProvinceLocalEconomy
     }
 
     internal static SuefProvinceLocalEconomy Prepare(ulong cycle,FoundationPhysicalCommodityMarketInputs market,
-        Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,IEnumerable<SuefProvinceGroundAdmission> admissions)
+        Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,IEnumerable<SuefProvinceGroundAdmission> admissions,
+        bool refineEconomicSites=false)
     {
         ArgumentNullException.ThrowIfNull(market);
         ArgumentNullException.ThrowIfNull(provinceOf);
@@ -107,6 +112,12 @@ internal sealed class SuefProvinceLocalEconomy
         var membership=new Dictionary<(CivilizationId,PhysicalTacticalTileId),SuefProvinceLocalDomainKey>();
         var buckets=new Dictionary<SuefProvinceLocalDomainKey,Bucket>();
         var demandAt=new Dictionary<(CivilizationId,PhysicalTacticalTileId),ulong>();
+        // Shared physical seeds, irrespective of seller ownership. No
+        // artificial province identifiers and no new right of admission.
+        var economicSites=refineEconomicSites?market.SupplyLots.Where(l=>l.CapacityMicroPerTurn>0UL).Select(l=>l.Tile)
+            .Concat(market.DemandByCivilization.Where(d=>d.DemandMicro>0UL).Select(d=>d.Tile)).ToHashSet():
+            new HashSet<PhysicalTacticalTileId>();
+        var economicAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         foreach(var scope in scopes)
         {
             var nodes=scope.Land.OrderBy(t=>t.FineStrategicCellId.Value).ToArray();
@@ -128,7 +139,29 @@ internal sealed class SuefProvinceLocalEconomy
                 if(!index.TryGetValue(link.A,out int a)||!index.TryGetValue(link.B,out int b)||a==b||
                     !edges.Add((Math.Min(a,b),Math.Max(a,b))))
                     throw new ArgumentException("Require unique real admitted ground connections.");
-                if(regions[a]!=regions[b])continue; // do not join by leaving and re-entering the province
+            }
+            // Deterministic multi-source flood within each actual
+            // province and admitted graph. Each active site has its
+            // own catchment; passive transit cells stay consolidated.
+            var catchment=Enumerable.Repeat(-1,nodes.Length).ToArray();
+            if(refineEconomicSites)
+            {
+                var adjacent=Enumerable.Range(0,nodes.Length).Select(_=>new List<int>()).ToArray();
+                foreach(var (a,b) in edges)
+                    if(regions[a]==regions[b]){adjacent[a].Add(b);adjacent[b].Add(a);}
+                var queue=new Queue<int>();
+                for(int i=0;i<nodes.Length;i++)
+                    if(economicSites.Contains(nodes[i])){catchment[i]=i;queue.Enqueue(i);}
+                while(queue.TryDequeue(out int at))
+                    foreach(int next in adjacent[at].OrderBy(i=>i))
+                    {
+                        if(catchment[next]>=0)continue;
+                        catchment[next]=catchment[at];queue.Enqueue(next);
+                    }
+            }
+            foreach(var (a,b) in edges)
+            {
+                if(regions[a]!=regions[b]||catchment[a]!=catchment[b])continue;
                 int ra=Root(a),rb=Root(b);
                 if(ra==rb)continue;
                 if(size[ra]<size[rb])(ra,rb)=(rb,ra);
@@ -150,6 +183,7 @@ internal sealed class SuefProvinceLocalEconomy
                 }
                 keys[i]=key;membership.Add((scope.Owner,nodes[i]),key);
                 buckets[key].Nodes++;
+                if(refineEconomicSites&&economicSites.Contains(nodes[i]))economicAnchors.Add(key,nodes[i]);
             }
             foreach(var (a,b) in edges)
             {
@@ -193,6 +227,6 @@ internal sealed class SuefProvinceLocalEconomy
         var siteRows=buckets.Where(p=>p.Value.Sites.Count>0).ToDictionary(p=>p.Key,p=>
             (IReadOnlyList<SuefProvinceLocalSite>)Array.AsReadOnly(p.Value.Sites.OrderBy(s=>s.Key.Tile.FineStrategicCellId.Value)
                 .ThenBy(s=>s.Key.Item.Value).Select(s=>new SuefProvinceLocalSite(s.Key.Tile,s.Key.Item,s.Value.Produced,s.Value.Demand)).ToArray()));
-        return new(gross,domains,membership,demandAt,siteRows);
+        return new(gross,domains,membership,demandAt,siteRows,refineEconomicSites,economicAnchors);
     }
 }
