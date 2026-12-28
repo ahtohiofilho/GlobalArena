@@ -13,14 +13,15 @@ internal sealed record SuefProvinceAquaticQuote(SuefProvinceAquaticGatewayKey Fr
 // the global market. The future outer market receives only compiled quotes.
 internal sealed class SuefProvinceAquaticBatch
 {
+    internal SuefProvinceAquaticGateways Opening {get;}
     internal IReadOnlyList<SuefProvinceAquaticQuote> Quotes {get;}
     internal int Searches {get;}
     internal int RequestedTargets {get;}
     private readonly Dictionary<SuefProvinceAquaticGatewayKey,FoundationExactAutonomySearchResult> _witnesses;
-    internal SuefProvinceAquaticBatch(SuefProvinceAquaticQuote[] quotes,int searches,int targets,
+    internal SuefProvinceAquaticBatch(SuefProvinceAquaticGateways opening,SuefProvinceAquaticQuote[] quotes,int searches,int targets,
         Dictionary<SuefProvinceAquaticGatewayKey,FoundationExactAutonomySearchResult> witnesses)
     {
-        Quotes=Array.AsReadOnly(quotes);Searches=searches;RequestedTargets=targets;_witnesses=witnesses;
+        Opening=opening;Quotes=Array.AsReadOnly(quotes);Searches=searches;RequestedTargets=targets;_witnesses=witnesses;
     }
     internal FoundationExactAutonomySearchResult Witness(SuefProvinceAquaticGatewayKey target)=>_witnesses[target];
 }
@@ -29,7 +30,7 @@ internal sealed class SuefProvinceAquaticBatch
 // coarse water component; deduplicate identical land terminals. Connectivity
 // is only a grouping heuristic, not a navigation grant. Real quotes must
 // pass the native stateful water-only search with autonomy and continuity.
-internal sealed class SuefProvinceAquaticGateways
+internal sealed partial class SuefProvinceAquaticGateways
 {
     private readonly Dictionary<SuefProvinceAquaticGatewayKey,PhysicalTacticalTileId> _tiles;
     private readonly IReadOnlyDictionary<CivilizationId,SuefExactAutonomyOpening> _openings;
@@ -118,7 +119,7 @@ internal sealed class SuefProvinceAquaticGateways
             throw new ArgumentException("Require other admitted gateways of the same seller.");
         var quotes=new List<SuefProvinceAquaticQuote>();
         var witnesses=new Dictionary<SuefProvinceAquaticGatewayKey,FoundationExactAutonomySearchResult>();
-        if(targets.Length==0)return new(Array.Empty<SuefProvinceAquaticQuote>(),0,0,witnesses);
+        if(targets.Length==0)return new(this,Array.Empty<SuefProvinceAquaticQuote>(),0,0,witnesses);
         var opening=_openings[source.Domain.Owner];
         var search=opening.CreateAquaticSearch();
         var found=opening.FindKnownRoutes(search,origin.FineStrategicCellId,targets.Select(k=>_tiles[k].FineStrategicCellId));
@@ -134,6 +135,6 @@ internal sealed class SuefProvinceAquaticGateways
             if(physical.Sign<0)throw new InvalidOperationException("Invalid aquatic cost reconciliation.");
             quotes.Add(new(source,target,physical,toll));witnesses.Add(target,route);
         }
-        return new(quotes.ToArray(),1,targets.Length,witnesses);
+        return new(this,quotes.ToArray(),1,targets.Length,witnesses);
     }
 }
