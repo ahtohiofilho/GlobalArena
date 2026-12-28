@@ -160,7 +160,18 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             var shares=operated.Maintenance!.IndustrialElectricityShares;
             Assert.Equal(4,shares.Count);
             Assert.All(shares,q=>Assert.True(q.MaintainedNumerator>0&&q.UnmetNumerator>0));
-            Assert.All(operated.State.Treasury.SuefIndustrialProjects,p=>Assert.True(p.LossResidual>0||p.LostMoneyMicro>0UL));
+            Assert.DoesNotContain(operated.Sustainability!.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
+            var readiness=operated.ReadIndustrialOperatingCapacity(config.Human);
+            Assert.Equal(4,readiness.Count);
+            foreach(var row in readiness)
+            {
+                var power=Assert.Single(shares,q=>q.Asset.Industry==row.Installed.Family&&q.Asset.Node==row.Installed.Node);
+                Assert.Equal(power.MaintainedNumerator,row.FulfilledNumerator);
+                Assert.Equal((BigInteger)power.Asset.DemandMicro*power.Denominator,row.FulfilledDenominator);
+                Assert.Equal(row.Installed.SurvivingMoneyMicro*row.FulfilledNumerator/row.FulfilledDenominator,row.Available);
+                if(row.Installed.SurvivingMoneyMicro>0)Assert.True(row.Available<row.Installed.SurvivingMoneyMicro);
+            }
+            Console.WriteLine($"GA_OPERATING_MAINTENANCE01_READY installed={readiness.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.Installed.SurvivingMoneyMicro)} available={readiness.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.Available)} power_not_loss=true");
             Console.WriteLine($"GA_INDUSTRY07 grid_shares={shares.Count} surviving={player.MilitaryIndustryCapacity().Sum(p=>(long)p.SurvivingMoneyMicro)} exact_finance=true");
         }
         var built=host.Current;
@@ -212,6 +223,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         Assert.Equal(final.Hash,replay.Hash);
         Assert.Equal(final.State.Treasury.SuefIndustrialProjects.ToArray(),replay.State.Treasury.SuefIndustrialProjects.ToArray());
         Assert.Equal(final.State.Treasury.SuefElectricalProjects.ToArray(),replay.State.Treasury.SuefElectricalProjects.ToArray());
+        Assert.Equal(final.ReadIndustrialOperatingCapacity(config.Human).ToArray(),replay.ReadIndustrialOperatingCapacity(config.Human).ToArray());
         if(combined)
         {
             stream.Position=0;
@@ -330,7 +342,17 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var opening=accepted.State;
         var capacity=SuefMilitaryIndustry.Read(opening.Treasury,owner)
             .Single(c=>c.Node==node&&c.Family==SuefIndustrialFamily.Infantry).SurvivingMoneyMicro;
-        Assert.True(capacity>=2);
+        if(capacity<2)
+        {
+            // Actual material loss can now be higher or lower than the
+            // old mixed basket. Do not assume at least two surviving units.
+            var unavailable=new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,2UL,
+                new[]{new SuefMilitaryUnitNeed(new CommodityId(3U),1UL)});
+            Assert.Throws<InvalidOperationException>(()=>SuefMilitaryIndustry.PlanOpeningThroughput(opening,
+                new Dictionary<uint,SuefMilitaryUnitDefinition>{{1U,unavailable}},
+                new[]{new SuefMilitaryPurchaseOrder(owner,node,province,1U)}));
+            return;
+        }
         SuefMilitaryUnitDefinition Type(uint id,ulong required)=>new(id,SuefIndustrialFamily.Infantry,1UL,required,
             new[]{new SuefMilitaryUnitNeed(new CommodityId(3U),1UL)});
         var definitions=new[]{Type(1,1UL),Type(2,checked((ulong)capacity-1UL))}.ToDictionary(d=>d.Id);
@@ -344,6 +366,10 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         Assert.Throws<InvalidOperationException>(()=>SuefMilitaryIndustry.PlanOpeningThroughput(opening,definitions,orders.Append(orders[0]).ToArray()));
         Assert.Same(opening,accepted.State);
         Assert.Empty(opening.Warfare.Units);
+        var ready=accepted.ReadIndustrialOperatingCapacity(owner).Single(x=>x.Installed.Node==node&&x.Installed.Family==SuefIndustrialFamily.Infantry);
+        if(ready.Available<capacity)
+            Assert.Throws<InvalidOperationException>(()=>accepted.PlanIndustrialOperatingThroughput(definitions,orders));
+        else Assert.Equal(plan.ToArray(),accepted.PlanIndustrialOperatingThroughput(definitions,orders).ToArray());
         Console.WriteLine($"GA_INDUSTRY08 available={capacity} pooled=true no_units=true");
     }
 
@@ -411,6 +437,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             Assert.Equal(finance.BurdenScaled,closed.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled-
                 opening.State.Treasury.Get(finance.Owner).TotalSuefMaintenanceDebitsScaled);
         }
+        Assert.DoesNotContain(closed.Sustainability.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
         var losses=effects.Close(opening.State,closed.Close.Physical.Ending,closed.Sustainability.Materials);
         Assert.Equal(losses,closed.State.Treasury.SuefIndustrialProjects.ToArray());
         foreach(var p in closed.State.Treasury.SuefIndustrialProjects)
