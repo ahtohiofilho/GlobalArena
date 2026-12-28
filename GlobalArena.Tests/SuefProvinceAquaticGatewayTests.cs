@@ -32,12 +32,12 @@ public sealed class SuefProvinceAquaticGatewayTests
                 .SelectMany(b=>new[]{(At:b.First,Other:b.Second),(At:b.Second,Other:b.First)})
                 .ToLookup(p=>p.At,p=>p.Other);
             var candidate=(from middle in water.Tiles.Values.Where(t=>t.Open).OrderBy(t=>t.Cell.Value)
-                from a in contacts[middle.Cell] from b in contacts[middle.Cell]
-                where a.Value<b.Value&&!contacts[a].Contains(b)
-                from l in Shores(a) from rr in Shores(b)
-                where l!=rr&&!Adjacent(l).Contains(rr)&&book.CanPass(a,middle.Cell,b)&&
-                    book.Quote(a,middle.Cell,b)!.Geometry.WidthQuanta>=book.WidthScale/10
-                select (A:a,Middle:middle.Cell,B:b,Left:l,Right:rr)).First();
+                from waterA in contacts[middle.Cell] from waterB in contacts[middle.Cell]
+                where waterA.Value<waterB.Value&&!contacts[waterA].Contains(waterB)
+                from l in Shores(waterA) from rr in Shores(waterB)
+                where l!=rr&&!Adjacent(l).Contains(rr)&&book.CanPass(waterA,middle.Cell,waterB)&&
+                    book.Quote(waterA,middle.Cell,waterB)!.Geometry.WidthQuanta>=book.WidthScale/10
+                select (A:waterA,Middle:middle.Cell,B:waterB,Left:l,Right:rr)).First();
             left=candidate.Left;right=candidate.Right;waterLeft=candidate.A;waterRight=candidate.B;
             known=new[]{left,right,waterLeft,waterRight,candidate.Middle};
         }
