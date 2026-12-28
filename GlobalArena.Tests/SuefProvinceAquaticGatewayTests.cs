@@ -97,10 +97,74 @@ public sealed class SuefProvinceAquaticGatewayTests
         }
         var reverse=gateways.Qualify(b,new[]{a});
         Assert.Single(reverse.Quotes);
+        var groundGraph=SuefProvinceGroundCorridors.Prepare(local,
+            new[]{SuefProvinceGroundCostAdmission.From(ground.Land)},aquatic:gateways);
+        Assert.Equal(2,groundGraph.GatewayAccess.Count);
+        foreach(var access in groundGraph.GatewayAccess)
+        {
+            Assert.Equal(groundGraph.AnchorOf(access.Gateway.Domain),gateways.TileOf(access.Gateway));
+            Assert.Equal(BigInteger.Zero,access.Departure.PhysicalHalfMicro);
+            Assert.Equal(BigInteger.Zero,access.Arrival.PhysicalHalfMicro);
+        }
+        var network=SuefProvinceMixedNetwork.Compile(groundGraph.AnchorDomains,groundGraph.PassageQuotes,
+            groundGraph.TransitQuotes,groundGraph.GatewayAccess,batch.Quotes.Concat(reverse.Quotes));
+        var best=network.FindRoutes(a.Domain,new[]{b.Domain})[b.Domain];
+        Assert.NotNull(best);
+        Assert.True(best.PhysicalHalfMicro+best.TariffHalfMicro<=quote.PhysicalHalfMicro+quote.TariffHalfMicro);
+        // The lake's shores may also have a direct ground connection.
+        // Isolate the qualified water alternative when checking its exact cost.
+        var waterNetwork=SuefProvinceMixedNetwork.Compile(groundGraph.AnchorDomains,
+            Array.Empty<SuefProvinceGroundPassageQuote>(),Array.Empty<SuefProvinceGroundTransitQuote>(),
+            groundGraph.GatewayAccess,batch.Quotes.Concat(reverse.Quotes));
+        var mixed=waterNetwork.FindRoutes(a.Domain,new[]{b.Domain})[b.Domain];
+        Assert.NotNull(mixed);
+        Assert.Equal(quote.PhysicalHalfMicro,mixed.PhysicalHalfMicro);
+        Assert.Equal(quote.TariffHalfMicro,mixed.TariffHalfMicro);
+        if(sea)Assert.Equal(mixed.Legs.ToArray(),best.Legs.ToArray());
+        Assert.Equal(new[]{SuefProvinceMixedLegKind.ToGateway,SuefProvinceMixedLegKind.Water,SuefProvinceMixedLegKind.FromGateway},
+            mixed.Legs.Select(l=>l.Kind).ToArray());
+        Console.WriteLine($"GA_PROVINCE_ECON07B8_WATER_PASS sea={sea} nodes={network.Nodes} arcs={network.Legs.Count} exact_water_cost=true");
         var noPorts=Scope(false).FreezeExactOpening(ground.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
         var unavailable=SuefProvinceAquaticGateways.Prepare(local,
             new Dictionary<CivilizationId,SuefExactAutonomyOpening>{{owner,noPorts}});
         Assert.Empty(unavailable.Gateways);Assert.Equal(0,unavailable.AdmittedPorts);
         Console.WriteLine($"GA_PROVINCE_ECON07B7_WATER_PASS sea={sea} gateways={gateways.Gateways.Count} searches={batch.Searches} steps={witness.Steps.Count} physical={quote.PhysicalHalfMicro} native_admission=true water_only=true");
+    }
+
+    [Fact]
+    public void CoarseMixedFrontierPreservesGroundBypassAndIncludesBothPortAccessLegs()
+    {
+        var owner=new CivilizationId(1UL);
+        SuefProvinceLocalDomainKey Domain(ulong i)=>new(new StrategicCellId(i),owner,1);
+        var a=Domain(1);var b=Domain(2);var c=Domain(3);var d=Domain(4);var isolated=Domain(5);
+        var ab=new SuefProvinceGroundCorridorKey(a,b);var bc=new SuefProvinceGroundCorridorKey(b,c);
+        var gc=new SuefProvinceAquaticGatewayKey(c,1);var gd=new SuefProvinceAquaticGatewayKey(d,1);
+        SuefProvinceGroundLegQuote Rate(int physical,int tariff=0)=>new(physical,tariff,100UL);
+        var passages=new[]{
+            new SuefProvinceGroundPassageQuote(ab,Rate(2),Rate(5),Rate(10)),
+            new SuefProvinceGroundPassageQuote(bc,Rate(10),Rate(4),Rate(1))};
+        var transit=new[]{new SuefProvinceGroundTransitQuote(new(ab,bc),Rate(2),2)};
+        var access=new[]{new SuefProvinceGatewayAccessQuote(gc,Rate(3),Rate(9)),
+            new SuefProvinceGatewayAccessQuote(gd,Rate(8),Rate(4))};
+        var water=new[]{new SuefProvinceAquaticQuote(gc,gd,6,2)};
+        var network=SuefProvinceMixedNetwork.Compile(new[]{a,b,c,d,isolated},passages,transit,access,water);
+        var result=network.FindRoutes(a,new[]{a,c,d,isolated,d});
+        Assert.Equal(4,result.Count);
+        Assert.Empty(result[a]!.Legs);
+        Assert.Null(result[isolated]);
+        Assert.Equal(new BigInteger(14),result[c]!.PhysicalHalfMicro);
+        var route=result[d]!;
+        Assert.Equal(new BigInteger(27),route.PhysicalHalfMicro);
+        Assert.Equal(new BigInteger(2),route.TariffHalfMicro);
+        Assert.Equal(new[]{SuefProvinceMixedLegKind.GroundDeparture,SuefProvinceMixedLegKind.GroundTransit,
+            SuefProvinceMixedLegKind.GroundArrival,SuefProvinceMixedLegKind.ToGateway,
+            SuefProvinceMixedLegKind.Water,SuefProvinceMixedLegKind.FromGateway},route.Legs.Select(l=>l.Kind).ToArray());
+        Assert.Null(network.FindRoutes(d,new[]{a})[a]);
+        Assert.Throws<ArgumentException>(()=>network.FindRoutes(a,new[]{d with {Owner=new CivilizationId(2UL)}}));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceMixedNetwork.Compile(new[]{a,b,c,d,isolated},passages,transit,
+            access.Take(1),water));
+        var repeat=SuefProvinceMixedNetwork.Compile(new[]{isolated,d,c,b,a},passages.Reverse(),transit,access.Reverse(),water);
+        Assert.Equal(route.Legs.ToArray(),repeat.FindRoutes(a,new[]{d})[d]!.Legs.ToArray());
+        Console.WriteLine($"GA_PROVINCE_ECON07B8_MIXED_PASS nodes={network.Nodes} arcs={network.Legs.Count} ground_bypass=true water=true port_access=true");
     }
 }

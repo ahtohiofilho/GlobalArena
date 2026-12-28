@@ -61,17 +61,25 @@ internal sealed partial class SuefProvinceGroundCorridors
     internal ulong SourceCycle {get;}
     internal IReadOnlyList<SuefProvinceGroundCorridorQuote> Quotes {get;}
     internal IReadOnlyList<SuefProvinceGroundAccessQuote> AccessQuotes {get;}
+    internal IReadOnlyList<SuefProvinceGatewayAccessQuote> GatewayAccess {get;}
+    internal IReadOnlyList<SuefProvinceLocalDomainKey> AnchorDomains {get;}
+    private readonly Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> _gatewayPaths;
     internal int LocalSearches {get;}
     internal int PhysicalBorderLinks {get;}
     private SuefProvinceGroundCorridors(ulong cycle,SuefProvinceGroundCorridorQuote[] quotes,
         Dictionary<SuefProvinceGroundCorridorKey,Arc[]> witnesses,int searches,int borders,
         Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId> anchors,
         SuefProvinceGroundAccessQuote[] access,
-        Dictionary<SuefProvinceGroundCorridorKey,Passage> passages)
+        Dictionary<SuefProvinceGroundCorridorKey,Passage> passages,
+        Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> gatewayPaths)
     {
         SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);AccessQuotes=Array.AsReadOnly(access);_witnesses=witnesses;
         LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
-        _passages=passages;
+        _passages=passages;_gatewayPaths=gatewayPaths;
+        AnchorDomains=Array.AsReadOnly(anchors.Keys.OrderBy(k=>k.Owner.Value).ThenBy(k=>k.Province.Value).ThenBy(k=>k.Ordinal).ToArray());
+        GatewayAccess=Array.AsReadOnly(gatewayPaths.Select(p=>new SuefProvinceGatewayAccessQuote(p.Key,Rate(p.Value.Departure),Rate(p.Value.Arrival)))
+            .OrderBy(q=>q.Gateway.Domain.Owner.Value).ThenBy(q=>q.Gateway.Domain.Province.Value)
+            .ThenBy(q=>q.Gateway.Domain.Ordinal).ThenBy(q=>q.Gateway.Ordinal).ToArray());
         PassageQuotes=Array.AsReadOnly(quotes.Select(q=>ReadPassage(q.Key,passages[q.Key])).ToArray());
         var transit=BuildTransit(quotes,passages);
         TransitQuotes=Array.AsReadOnly(transit.Quotes);_transit=transit.Paths;
@@ -80,11 +88,14 @@ internal sealed partial class SuefProvinceGroundCorridors
     internal static SuefProvinceGroundCorridors Prepare(SuefProvinceLocalEconomy local,
         IEnumerable<SuefProvinceGroundCostAdmission> admissions,
         SuefProvinceGroundAnchorPolicy anchorPolicy=SuefProvinceGroundAnchorPolicy.HighestPriorConsumption,
-        SuefProvinceConsumptionHistory? history=null)
+        SuefProvinceConsumptionHistory? history=null,SuefProvinceAquaticGateways? aquatic=null)
     {
         ArgumentNullException.ThrowIfNull(local);ArgumentNullException.ThrowIfNull(admissions);
         if(!Enum.IsDefined(anchorPolicy))throw new ArgumentOutOfRangeException(nameof(anchorPolicy));
         history?.RequirePrevious(local.Gross.SourceCycle);
+        if(aquatic is not null&&aquatic.SourceCycle!=local.Gross.SourceCycle)
+            throw new ArgumentException("Aquatic gateways must belong to this opening.");
+        var gateways= aquatic?.Gateways.ToLookup(g=>g.Key.Domain.Owner);
         if(anchorPolicy==SuefProvinceGroundAnchorPolicy.HighestPriorConsumption&&
             local.Gross.SourceCycle>1UL&&history is null)
             throw new ArgumentException("Require previous settled consumption for a subsequent opening.");
@@ -97,6 +108,7 @@ internal sealed partial class SuefProvinceGroundCorridors
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
         var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         var passages=new Dictionary<SuefProvinceGroundCorridorKey,Passage>();
+        var gatewayPaths=new Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)>();
         int searches=0,borders=0;
         foreach(var scope in scopes)
         {
@@ -155,6 +167,16 @@ internal sealed partial class SuefProvinceGroundCorridors
             foreach(var domain in domains)
                 if(!anchors.ContainsKey(domain.Key)&&domain.Quantities.Count>0)
                     anchors.Add(domain.Key,local.SitesOf(domain.Key)[0].Tile);
+            // A water-only transit domain also needs a local reference, even
+            // when it has no production, demand or terrestrial border.
+            if(gateways is not null)
+                foreach(var gateway in gateways[scope.Owner])
+                {
+                    var tile=aquatic!.TileOf(gateway.Key);
+                    if(!nodes.TryGetValue(tile,out var key)||key!=gateway.Key.Domain)
+                        throw new ArgumentException("Foreign aquatic gateway membership.");
+                    anchors.TryAdd(key,tile);
+                }
             // The economic representative may lie anywhere inside its domain.
             // Historical gross receipts take precedence among currently
             // demanded locations; abandoned sites cannot become ghost hubs.
@@ -220,6 +242,23 @@ internal sealed partial class SuefProvinceGroundCorridors
                     access.Add(new(key,group.Key,produced,demand,sourcePhysical,sourceTariff,sinkPhysical,sinkTariff));
                 }
             }
+            if(gateways is not null)
+                foreach(var gateway in gateways[scope.Owner])
+                {
+                    var tile=aquatic!.TileOf(gateway.Key);var tree=trees[gateway.Key.Domain];
+                    var departure=new List<Arc>();var arrival=new List<Arc>();
+                    var cursor=tile;
+                    while(cursor!=tree.Anchor)
+                    {
+                        var step=tree.Forward[cursor].Step!;departure.Add(step);cursor=step.From;
+                    }
+                    departure.Reverse();cursor=tile;
+                    while(cursor!=tree.Anchor)
+                    {
+                        var step=tree.Reverse[cursor].Step!;arrival.Add(step);cursor=step.To;
+                    }
+                    gatewayPaths.Add(gateway.Key,(departure.ToArray(),arrival.ToArray()));
+                }
             // Candidate cost includes both local legs, not just the border.
             // Keep a real route, never average the cost of fictitious routes.
             var best=new Dictionary<SuefProvinceGroundCorridorKey,(BigInteger Cost,Arc Crossing)>();
@@ -259,7 +298,9 @@ internal sealed partial class SuefProvinceGroundCorridors
             .OrderBy(q=>q.Key.Owner.Value).ThenBy(q=>q.Key.Province.Value).ThenBy(q=>q.Key.Ordinal).ThenBy(q=>q.Commodity.Value);
         if(!expected.SequenceEqual(accessOrdered.Select(q=>(q.Domain,q.Commodity,q.ProducedMicro,q.DemandMicro))))
             throw new InvalidOperationException("Local access quantities do not reconcile.");
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages);
+        if(aquatic is not null&&gatewayPaths.Count!=aquatic.Gateways.Count)
+            throw new ArgumentException("Incomplete gateway access.");
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages,gatewayPaths);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
