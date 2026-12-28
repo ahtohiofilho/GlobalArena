@@ -150,9 +150,18 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Equal(2UL,carriedNext.State.Revision);
         Assert.Equal(2UL,carriedNext.State.HumanEfficiency!.SourceCycle);
         Assert.Equal(1UL,provincialCarry.State.Revision);
-        // A stale origin cannot be used to initiate a new movement.
-        var stale=step with {Origin=target,Target=origin};
-        Assert.Throws<ArgumentException>(()=>provincialCarry.Advance(new[]{stale}));
+        // A carried crossing is scheduled before any new commands.
+        // If it finishes this turn, a return FROM target is legitimate;
+        // repeating the original departure FROM origin is not. If it
+        // remains pending, no new departure can be scheduled at all.
+        var nativeCarriedNext=carry.Advance(Array.Empty<SuefFounderStep>());
+        Assert.Equal(nativeCarriedNext.State.EdgeTravels.Pending.ToArray(),carriedNext.State.EdgeTravels.Pending.ToArray());
+        Assert.Equal(nativeCarriedNext.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId,
+            carriedNext.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId);
+        var carriedBeforeHash=provincialCarry.Hash;
+        Assert.Throws<ArgumentException>(()=>provincialCarry.Advance(new[]{step}));
+        Assert.Equal(carriedBeforeHash,new CanonicalWorldStateHasher().Compute(provincialCarry.State));
+        Assert.Equal(carriedNext.Hash,provincialCarry.Advance().Hash);
         var provincialContinued=provincial.Advance();
         Assert.Equal(provincialContinued.Hash,provincial.Advance().Hash);
         Assert.Equal(2UL,provincialContinued.State.Revision);
