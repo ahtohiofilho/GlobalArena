@@ -1,0 +1,18 @@
+# ENERGY-18 — Exact sparse electrical dispatch
+
+## Baseline and architectural decision
+PR #1974 exact head 0846f0e3a4eeb176aec4b95c4efdbfcaccf15f2e: 4/4 workflow checks, 50/50 focused tests, 12/12 canonical hash tests per OS. Godot and depth execution intentionally skipped. Autonomous G48 industry: cycle 8, four families, surviving installed capital 3, available operating capacity 0, four actual power shares, exact replay. Electricity remains on the fine physical graph, with actual lines, losses, rights, and endpoints. Do not consolidate transmission via provincial anchors.
+
+## Optimization
+Before dispatch, build connected components of the actual admitted graph separately for each seller/operator, including authorized foreign lines. Index actual positive buyer sites by node; share sorted reachable buyer lists within each component. Local consumption remains possible on an isolated source node. The initial reachable-pair upper bound times the configured maximum rounds replaces the former global Cartesian preflight. No admissible pair is dropped or chosen preferentially. A fully connected network has the same bound as before.
+
+Use one ordered BFS predecessor tree per source for all relevant buyers, retaining exactly the existing canonical minimum-hop tie break. Reuse the component traversal tree for its first seller. Cache predecessor trees within the dispatch under a 65,536-edge storage budget; exceeding cache capacity causes recomputation, not route rejection. On any newly saturated line invalidate cached trees before the next residual round. Reuse positive-residual routes when no line saturates; exact capacity fitting and proportional quotas still run on current residual quantities. Nothing persists across turns or changes of network/access. The old logical PairChecks statistic is calculated arithmetically, keeping canonical digest compatibility on formerly admissible workloads; actual evaluated pairs, searches and reuse are noncanonical diagnostics. The original pairwise enumeration remains a matched test reference sharing the allocation code.
+
+## Qualification
+Compare original and optimized dispatch on 32 deterministic mixed-rights/loss/capacity small grids and a direct-line saturation with real alternate path, exact dispatch order, paths, per-line flow, losses, supply/demand, price, financial receipts and legacy logical counts. Compare ordered tree paths directly to original single-destination BFS. On actual G96 topology, benchmark two synthetic commissioned-grid workloads:
+- 100 generators, 100 isolated links, 1,000 consumers (200 reachable source/consumer pairs, 800 disconnected consumers), including same-tile demand. Four-round upper bound becomes 800 from 400,000; original comparator uses the old budget. Check exact results and rejection below the reachable budget.
+- Connected 200-node patch, 20 generators, 200 consumers, all admitted; no disconnected-pair savings. Check exact results and reduction in searches from multidestination reuse alone.
+Report warm dispatch timings and thread allocations, excluding shared topology generation; do not assert speed or extrapolate to full turn. Keep electrical and industry coupled and native regression tests, cross-platform state hashes.
+
+## Limits
+This preserves the existing bounded proportional dispatch semantics, not a claim of globally optimal power flow. Pair-proposal and route-witness costs may still grow quadratically inside large connected grids. Benchmark actual mature coupled G96 networks before further optimization; a persistent cross-turn topology cache needs exact network/access identity and invalidation, not justified yet. No new physical or financial law, no new provincial electrical abstraction. CI pending, no merge.
