@@ -498,6 +498,18 @@ public sealed class SuefProvinceLocalEconomyTests
         // Exact proportional physical rate is 1.8 and tariff is 1.2.
         // Integer ceiling is intentionally preserved, not free transport.
         Assert.Equal(quote,Assert.Single(original!));
+        var compiled=graph.CompileNettedLocalQuotes(local,shared);
+        Assert.Equal(netted,Assert.Single(compiled));
+        var nettedPlan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,
+            network,cargo,new Dictionary<CivilizationId,uint>{{A,0U}},boundedCapacity:true,nettedLocalQuotes:compiled);
+        Assert.Equal(result.CoarseSearches,nettedPlan.CoarseSearches);
+        Assert.Equal(result.Market.Prices.ToArray(),nettedPlan.Market.Prices.ToArray());
+        var nettedEndpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,nettedPlan.Market,cargo,true);
+        var nettedFlow=graph.AuditGroundFlows(nettedPlan,nettedEndpoints);
+        Assert.Equal(new SuefProvinceGroundFlowEdge(edge,Tile(1),Tile(2),60UL,0UL),Assert.Single(nettedFlow.Edges));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,
+            network,cargo,new Dictionary<CivilizationId,uint>{{A,0U}},boundedCapacity:true,
+            nettedLocalQuotes:new[]{netted with {PhysicalHalfMicro=quote.PhysicalHalfMicro+1}}));
         var receipt=Assert.Single(result.Market.Receipts);
         Assert.Equal(100UL,receipt.GoodsMicro);
         Assert.Empty(Assert.Single(result.ReceiptRoutes).Route.Legs);
