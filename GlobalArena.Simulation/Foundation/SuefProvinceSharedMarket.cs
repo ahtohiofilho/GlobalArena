@@ -18,7 +18,7 @@ internal static class SuefProvinceSharedMarket
         SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
         Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null,bool boundedCapacity=false,
-        bool reserveLocal=false)
+        bool reserveLocal=false,IReadOnlyList<SuefProvinceMarketQuote>? nettedLocalQuotes=null)
     {
         var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
             .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
@@ -35,6 +35,7 @@ internal static class SuefProvinceSharedMarket
         var quotes=new List<SuefProvinceMarketQuote>();
         var witnesses=new Dictionary<(SuefProvinceLocalDomainKey Source,SuefProvinceLocalDomainKey Destination),SuefProvinceMixedRoute>();
         var destinations=access.ToDictionary(q=>(q.Pool,q.Domain.Owner),q=>q.Domain);
+        var internalQuotes=nettedLocalQuotes?.ToDictionary(q=>(q.Source,q.Target));
         int searches=0;
         static BigInteger Mean(BigInteger weighted,ulong quantity)=>(weighted+quantity-1)/quantity;
         foreach(var group in sellers.GroupBy(q=>q.Domain))
@@ -48,13 +49,22 @@ internal static class SuefProvinceSharedMarket
             foreach(var buyer in buyerIndex[(source.Domain.Owner,source.Commodity)])
             {
                 var route=routes[buyer.Domain];if(route is null)continue;
-                quotes.Add(new(new(source.Domain,source.Commodity),buyer.Pool,
+                var original=new SuefProvinceMarketQuote(new(source.Domain,source.Commodity),buyer.Pool,
                     route.PhysicalHalfMicro+Mean(source.SourcePhysicalWeighted,source.ProducedMicro)+
                         Mean(buyer.SinkPhysicalWeighted,buyer.DemandMicro),
                     route.TariffHalfMicro+Mean(source.SourceTariffWeighted,source.ProducedMicro)+
-                        Mean(buyer.SinkTariffWeighted,buyer.DemandMicro)));
+                        Mean(buyer.SinkTariffWeighted,buyer.DemandMicro));
+                if(internalQuotes is not null&&internalQuotes.Remove((original.Source,original.Target),out var replacement))
+                {
+                    if(buyer.Domain!=source.Domain||replacement.PhysicalHalfMicro.Sign<0||replacement.TariffHalfMicro.Sign<0||
+                        replacement.PhysicalHalfMicro>original.PhysicalHalfMicro||replacement.TariffHalfMicro>original.TariffHalfMicro)
+                        throw new ArgumentException("Invalid netted internal quote.");
+                    quotes.Add(replacement);
+                }
+                else quotes.Add(original);
             }
         }
+        if(internalQuotes is {Count:>0})throw new ArgumentException("Unused netted internal quote.");
         // Optional detached diagnostic only; the production caller retains
         // no extra quote matrix. No fine identities or callbacks to routing.
         inspectQuotes?.Invoke(quotes.AsReadOnly());
