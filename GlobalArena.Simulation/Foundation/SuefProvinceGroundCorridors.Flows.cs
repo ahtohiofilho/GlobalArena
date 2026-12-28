@@ -253,10 +253,10 @@ internal sealed partial class SuefProvinceGroundCorridors
                     throw new InvalidOperationException("Coarse leg rate mismatch.");
                 coarsePhysical+=physical;coarseTariff+=tariff;node=leg.To;
             }
-            if(route.DirectGround is { } direct)
+            if(route.DirectGround is { } regionalPath)
             {
                 var cursor=directOrigin??throw new InvalidOperationException("Missing regional source.");
-                foreach(var step in direct)
+                foreach(var step in regionalPath)
                 {
                     if(step.From!=cursor)throw new InvalidOperationException("Disconnected regional witness.");
                     Add(new Arc(step.From,step.To,step.Edge,step.Rate,step.Tariff,step.Reference,step.InfrastructureOwner),receipt.CargoMicro);
