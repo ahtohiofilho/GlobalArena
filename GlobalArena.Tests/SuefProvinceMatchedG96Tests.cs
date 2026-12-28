@@ -477,6 +477,24 @@ public sealed class SuefProvinceMatchedG96Tests
                 balanced.Plan.Market,balanced.Endpoints with {Receptions=Array.Empty<SuefProvinceReception>()},
                 balanced.Close!,provider.Primary,rules.Settlement.Demand));
             Console.WriteLine($"GA_PROVINCE_ECON07E7_SUMMARY workers={population} consumption_median_us={Median(consumptionTimes.Select(t=>t.Us))} consumption_alloc={Median(consumptionTimes.Select(t=>t.Bytes))} worker_food_rows={nutrition.Intake.Count} worker_h_rows={nutrition.Records.Count} fine_zero_h={fineNutrition.Records.Count(x=>x.EfficiencyMicro.IsZero)} provincial_zero_h={nutrition.Records.Count(x=>x.EfficiencyMicro.IsZero)} food_l1={foodL1} h_l1={hL1} maintenance_buckets={maintenance.Buckets.Count} asset_materials={material.Length} fine_unmet_buckets={fineMaintenance.Buckets.Count(x=>x.Market.UnmetMicro>0)} provincial_unmet_buckets={maintenance.Buckets.Count(x=>x.Market.UnmetMicro>0)} native_laws=true no_new_search=true");
+            var consequenceTimes=new List<Measurement>();
+            SuefProvinceConsequenceReading Consequences()=>SuefProvinceConsequences.Read(calendar,
+                balanced.Plan.Market,balanced.Endpoints,balanced.Close!,provider,rules.Settlement.Demand);
+            var consequence=Consequences();
+            for(int sample=0;sample<3;sample++)consequence=Measure(Consequences,consequenceTimes);
+            Assert.Equal(nutrition.Records.ToArray(),consequence.Consumption.Nutrition!.Records.ToArray());
+            Assert.Equal(material,consequence.Sustainability!.Materials.ToArray());
+            Assert.Equal(owners,consequence.Credits.Keys.OrderBy(o=>o.Value).ToArray());
+            Assert.Equal(balanced.Close!.GrossScaled-balanced.Close.FreightScaled,
+                consequence.Credits.Values.Aggregate(BigInteger.Zero,(sum,v)=>sum+v));
+            Assert.Equal(1UL,consequence.CapitalTracking!.SourceCycle);
+            Assert.Empty(consequence.CapitalTracking.Entries);
+            Assert.Null(consequence.IndustrialLoss);
+            Assert.Null(consequence.ElectricalLoss);
+            var consequenceReplay=Consequences();
+            Assert.Equal(consequence.Sustainability.Finances.ToArray(),consequenceReplay.Sustainability!.Finances.ToArray());
+            Assert.Equal(consequence.Sustainability.Materials.ToArray(),consequenceReplay.Sustainability.Materials.ToArray());
+            Console.WriteLine($"GA_PROVINCE_ECON07E8_SUMMARY workers={population} consequence_median_us={Median(consequenceTimes.Select(t=>t.Us))} consequence_alloc={Median(consequenceTimes.Select(t=>t.Bytes))} owner_finances={consequence.Sustainability.Finances.Count} asset_materials={consequence.Sustainability.Materials.Count} native_laws=true no_new_search=true");
             Assert.Equal(hash,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
         }

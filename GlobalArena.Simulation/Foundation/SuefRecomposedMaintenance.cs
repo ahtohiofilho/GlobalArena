@@ -9,11 +9,14 @@ internal static class SuefRecomposedMaintenance
 {
     internal static SuefSurvivingCapitalLedger? Advance(SuefRecomposedEconomicClose close,
         SuefRecomposedCalendarProvider provider,SuefRealizedMaintenance.Reading? maintenance)
+        =>Advance(close.Physical,close.Economic.Ordinal,provider,maintenance);
+
+    internal static SuefSurvivingCapitalLedger? Advance(SuefPhysicalCalendar physical,ulong cycle,
+        SuefRecomposedCalendarProvider provider,SuefRealizedMaintenance.Reading? maintenance)
     {
-        var opening=close.Physical.Beginning;
-        var ending=close.Physical.Ending;
+        var opening=physical.Beginning;
+        var ending=physical.Ending;
         var prior=opening.SuefCapitalTracking;
-        ulong cycle=close.Economic.Ordinal;
         if(!ReferenceEquals(prior,ending.SuefCapitalTracking)||cycle!=checked(opening.Revision+1UL))
             throw new InvalidOperationException("Capital tracking needs actual consecutive opening.");
         if(provider.LossPolicy is not { } loss)
@@ -21,7 +24,7 @@ internal static class SuefRecomposedMaintenance
             if(prior is not null||maintenance is not null)throw new InvalidOperationException("Cannot change maintenance policy.");
             return null;
         }
-        var installed=close.Physical.InstalledDemand??throw new InvalidOperationException("Missing installed demand.");
+        var installed=physical.InstalledDemand??throw new InvalidOperationException("Missing installed demand.");
         if(maintenance is null||maintenance.SourceCycle!=cycle)
             throw new InvalidOperationException("Missing actual maintenance receipts.");
         if(prior is null&&opening.Revision!=0UL)throw new InvalidOperationException("Tracking must start at genesis.");
@@ -43,17 +46,26 @@ internal static class SuefRecomposedMaintenance
 
     internal static SuefSustainabilityPressure.Reading ReadFinance(SuefRecomposedEconomicClose close,
         SuefRealizedMaintenance.Reading maintenance,IReadOnlyDictionary<CivilizationId,BigInteger>? growth=null)
+        =>ReadFinance(close.Physical,close.Economic.Ordinal,close.Credits,close.Electrical,maintenance,growth);
+
+    internal static SuefSustainabilityPressure.Reading ReadFinance(SuefPhysicalCalendar physical,ulong cycle,
+        IReadOnlyDictionary<CivilizationId,BigInteger> credits,SuefElectricalTurn? grid,
+        SuefRealizedMaintenance.Reading maintenance,IReadOnlyDictionary<CivilizationId,BigInteger>? growth=null)
     {
-        if(maintenance.SourceCycle!=close.Economic.Ordinal)throw new ArgumentException("Foreign maintenance cycle.");
+        if(maintenance.SourceCycle!=cycle||cycle!=checked(physical.Beginning.Revision+1UL))
+            throw new ArgumentException("Foreign maintenance cycle.");
+        if(!physical.Beginning.Civilizations.Civilizations.ToHashSet().SetEquals(credits.Keys)||
+            credits.Values.Any(v=>v.Sign<0)||growth is not null&&growth.Keys.Any(o=>!credits.ContainsKey(o)))
+            throw new ArgumentException("Require complete civilization credit roster.");
         var burdens=maintenance.Buckets.GroupBy(b=>b.Owner).ToDictionary(g=>g.Key,
             g=>g.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled));
         // Operating electricity is still paid once in the existing
         // monetary burden channel. It is not industrial capital upkeep.
-        if(close.Electrical is { } electrical)
+        if(grid is { } electrical)
             foreach(var finance in electrical.Close.Finances)
                 burdens[finance.Owner]=burdens.GetValueOrDefault(finance.Owner)+finance.BurdenScaled;
-        var ending=close.Physical.Ending;
-        var finances=close.Credits.OrderBy(p=>p.Key.Value).Select(p=>
+        var ending=physical.Ending;
+        var finances=credits.OrderBy(p=>p.Key.Value).Select(p=>
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?
                 ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,growth?.GetValueOrDefault(p.Key)??BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
         return new(maintenance.SourceCycle,Array.AsReadOnly(SuefSustainabilityPressure.ReadMaterials(

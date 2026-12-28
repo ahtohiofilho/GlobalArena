@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 
@@ -157,6 +158,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             player.Submit(opening.Hash,none);
             VerifyMaintenance(opening,host.Current,basket,effects);
             var operated=host.Current;
+            VerifyProvincialConsequences(opening,operated,provider,rules.Settlement,combined);
             var shares=operated.Maintenance!.IndustrialElectricityShares;
             Assert.Equal(4,shares.Count);
             Assert.All(shares,q=>Assert.True(q.MaintainedNumerator>0&&q.UnmetNumerator>0));
@@ -410,6 +412,63 @@ public sealed class SuefRecomposedIndustrialConstructionTests
                 electricalOperation:true,industrialOperation:true));
         }
         Assert.Empty(restored.State.Warfare.Units);
+    }
+
+    // Actual installed industry and solar grid, with an accepted prior
+    // opening. The native result is comparison only, not a market input.
+    private static void VerifyProvincialConsequences(SuefRecomposedFirstPublication opening,
+        SuefRecomposedFirstPublication accepted,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,bool combined)
+    {
+        var physical=accepted.Close.Physical;
+        ulong cycle=accepted.State.Revision;
+        var logistics=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,opening);
+        var local=SuefProvinceLocalEconomy.Prepare(cycle,physical.Market,opening.ProvincePresence!.ProvinceOf,
+            logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
+        var shared=SuefProvinceSharedDemand.Prepare(local);
+        var graph=SuefProvinceGroundCorridors.Prepare(local,
+            logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
+            history:SuefProvinceConsumptionHistory.Capture(opening),sharedDemand:shared);
+        var network=SuefProvinceMixedNetwork.Compile(graph.AnchorDomains,graph.PassageQuotes,graph.TransitQuotes,
+            graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
+        var taxes=settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
+        var plan=SuefProvinceSharedMarket.Clear(cycle,graph.AccessQuotes,shared.Pools,graph.PoolAccess,
+            network,settlement.Cargo,taxes,boundedCapacity:true);
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,physical.Market,plan.Market,settlement.Cargo,true);
+        var flow=graph.AuditGroundFlows(plan,endpoints);
+        SuefProvinceFinancialClose close;
+        try{close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);}
+        catch(InvalidOperationException e) when(combined&&e.Message.StartsWith("Provincial close blocked:",StringComparison.Ordinal))
+        {
+            Console.WriteLine($"GA_PROVINCE_ECON07E8_INSTALLED physical={provider.World.Topology.Parameters.M} status={e.Message.Replace(' ','_')}");
+            return;
+        }
+        var grid=accepted.Close.Electrical!;
+        var consequence=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand,grid);
+        var replay=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand,grid);
+        Assert.Equal(cycle,consequence.SourceCycle);
+        Assert.Equal(consequence.CapitalTracking!.Entries.ToArray(),replay.CapitalTracking!.Entries.ToArray());
+        var industrialLoss=consequence.IndustrialLoss??throw new InvalidOperationException("Expected actual industrial loss proposal.");
+        Assert.Equal(industrialLoss.ToArray(),replay.IndustrialLoss!.ToArray());
+        Assert.Equal(consequence.Sustainability!.Finances.ToArray(),replay.Sustainability!.Finances.ToArray());
+        Assert.Equal(consequence.Sustainability.Materials.ToArray(),replay.Sustainability.Materials.ToArray());
+        Assert.Equal(accepted.Maintenance!.IndustrialElectricityShares.ToArray(),
+            consequence.Consumption.Maintenance!.IndustrialElectricityShares.ToArray());
+        Assert.DoesNotContain(consequence.Sustainability.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
+        Assert.Equal(physical.Beginning.Treasury.SuefIndustrialProjects.Count,industrialLoss.Count);
+        Assert.Equal(close.GrossScaled-close.FreightScaled+grid.Close.Finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.CreditScaled),
+            consequence.Credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c));
+        foreach(var finance in consequence.Sustainability.Finances)
+            Assert.Equal(consequence.Consumption.Maintenance.Buckets.Where(b=>b.Owner==finance.Owner)
+                .Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)+grid.Close.Finances.Single(f=>f.Owner==finance.Owner).BurdenScaled,finance.BurdenScaled);
+        if(provider.ElectricalMaintenance is not null)
+        {
+            Assert.NotNull(consequence.ElectricalLoss);
+            Assert.Equal(consequence.ElectricalLoss!.ToArray(),replay.ElectricalLoss!.ToArray());
+        }
+        Assert.Equal(opening.Hash,new CanonicalWorldStateHasher().Compute(physical.Beginning));
+        Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(accepted.State));
+        Console.WriteLine($"GA_PROVINCE_ECON07E8_INSTALLED physical={provider.World.Topology.Parameters.M} industrial={industrialLoss.Count} electrical={consequence.ElectricalLoss?.Count??0} power_shares={consequence.Consumption.Maintenance.IndustrialElectricityShares.Count} local_searches={graph.LocalSearches} coarse_searches={plan.CoarseSearches} status=qualified");
     }
 
     private static void VerifyMaintenance(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication closed,
