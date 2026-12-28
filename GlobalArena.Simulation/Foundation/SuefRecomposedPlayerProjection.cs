@@ -13,22 +13,30 @@ internal sealed partial class SuefRecomposedFirstPublication
 
     internal SuefRecomposedPlayerView ReadPlayer(CivilizationId owner)
     {
-        var state=State;
-        var view=SuefVisibilitySnapshot.BuildRecomposed(this,_provider.World).For(owner);
+        return ReadPlayerCore(State,Hash,_provider,owner,SuefVisibilitySnapshot.BuildRecomposed(this,_provider.World).For(owner),
+            ProvincePresence,LearnedProvinceNames,Close.Electrical,disclosed=>ProvincePresence is { } presence?
+                SuefProvincialCommerce.Project(owner,Close.Economic.Result.Market.Sales,Close.Economic.Policy.Cargo,disclosed,presence.ProvinceOf):
+                Array.Empty<SuefProvincialSale>());
+    }
+
+    internal static SuefRecomposedPlayerView ReadPlayerCore(WorldState state,WorldStateHash hash,
+        SuefRecomposedCalendarProvider provider,CivilizationId owner,SuefOwnerVisibility view,
+        SuefProvincePresenceHistory? presence,SuefLearnedProvinceNames learned,SuefElectricalTurn? grid,
+        Func<IReadOnlySet<PhysicalTacticalTileId>,IReadOnlyList<SuefProvincialSale>> sales)
+    {
         var known=view.KnownByScouts.ToHashSet();var units=view.UnitVisible.ToHashSet();
         var trade=view.CommercialVisible.ToHashSet();
         var residents=state.Workers.Workers.Where(w=>w.Owner==owner).OrderBy(w=>w.Id.Value).ToArray();
         var pending=state.EdgeTravels.Pending.Where(p=>p.Owner==owner).ToDictionary(p=>p.Worker);
-        var primary=_provider.Primary;
-        var presence=ProvincePresence;
+        var primary=provider.Primary;
         // Learned names persist even after sight is lost, but only on
         // already disclosed tiles. They cannot disclose geography by themselves.
         string? ProvinceName(PhysicalTacticalTileId tile)
             =>presence is null?null:
-                LearnedProvinceNames.Read(owner,presence.ProvinceOf(tile),presence.Assignment);
+                learned.Read(owner,presence.ProvinceOf(tile),presence.Assignment);
         var ownObservations=state.SuefExploration!.Observations.Where(o=>o.Owner==owner)
             .ToDictionary(o=>o.Worker);
-        ulong seed=_provider.World.Donor.PhysicalIdentity.Seed;
+        ulong seed=provider.World.Donor.PhysicalIdentity.Seed;
         var assessed=residents.Where(w=>w.TacticalTileId.HasValue&&!pending.ContainsKey(w.Id)&&
             w.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)
             .Select(w=>w.TacticalTileId!.Value).ToHashSet();
@@ -42,7 +50,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 .ToArray());
         }
         var tiles=known.Concat(units).Concat(trade).Distinct().OrderBy(n=>n.FineStrategicCellId.Value)
-            .Select(n=>new SuefPlayerTile(n,_provider.World.Soil[checked((int)n.FineStrategicCellId.Value-1)].Terrain,
+            .Select(n=>new SuefPlayerTile(n,provider.World.Soil[checked((int)n.FineStrategicCellId.Value-1)].Terrain,
                 known.Contains(n),units.Contains(n),trade.Contains(n)){LocalMinerals=Minerals(n),ProvinceName=ProvinceName(n)}).ToArray();
         var workers=residents.Select(w=>
         {
@@ -59,15 +67,13 @@ internal sealed partial class SuefRecomposedFirstPublication
         var snapshot=new SuefPlayerSnapshot(owner,state.Revision,cash,Array.AsReadOnly(tiles),
             Array.AsReadOnly(workers),Array.Empty<SuefFounderStep>())
         {
-            ProvincialSales=presence is null?Array.Empty<SuefProvincialSale>():
-                SuefProvincialCommerce.Project(owner,Close.Economic.Result.Market.Sales,Close.Economic.Policy.Cargo,
-                    tiles.Select(t=>t.Tile).ToHashSet(),presence.ProvinceOf),
+            ProvincialSales=sales(tiles.Select(t=>t.Tile).ToHashSet()),
             OwnCapital=SuefPlayerSession.ReadOwnCapital(state,owner),
             OwnIndustrialProjects=SuefPlayerSession.ReadOwnIndustrialProjects(state.Treasury,owner),
-            IndustrialCapacityReport=IndustrialConstructionEnabled?
+            IndustrialCapacityReport=provider.IndustrialConstructionRate is not null?
                 SuefPlayerIndustrialCapacityReport.Project(state,owner,presence is null?null:presence.ProvinceOf):null,
             OwnElectricalProjects=SuefPlayerSession.ReadOwnElectricalProjects(state.Treasury,owner),
-            ElectricalReport=Close.Electrical is { } electrical?
+            ElectricalReport=grid is { } electrical?
                 SuefPlayerElectricalReport.Project(electrical.Close,owner,state.Revision,
                     tiles.Select(t=>t.Tile).ToHashSet(),presence is null?null:presence.ProvinceOf):null,
             OwnGroundProjects=Array.AsReadOnly(state.Constructions.Projects.Where(p=>p.Investor==owner).ToArray()),
@@ -75,11 +81,11 @@ internal sealed partial class SuefRecomposedFirstPublication
         };
         // Quote only within actual opening cash. Null is unaffordable or
         // disabled, not a capped price; no lottery or market preview.
-        var price=_provider.PurchasedGrowth is { } growth&&state.PurchasedDemography.IsInitialized?
+        var price=provider.PurchasedGrowth is { } growth&&state.PurchasedDemography.IsInitialized?
             growth.QuoteBatchWithinBudget(state.PurchasedDemography.Get(owner),1UL,
                 BigInteger.Max(BigInteger.Zero,cash)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro):null;
-        bool canBuy=price.HasValue&&SuefPurchasedGrowthAdmission.EligibleParentsRecomposed(state,_provider.World,owner).Length!=0;
-        return new(Hash,snapshot,price,canBuy);
+        bool canBuy=price.HasValue&&SuefPurchasedGrowthAdmission.EligibleParentsRecomposed(state,provider.World,owner).Length!=0;
+        return new(hash,snapshot,price,canBuy);
     }
 
     // Read-only prospecting, not permission to build. Only an own
