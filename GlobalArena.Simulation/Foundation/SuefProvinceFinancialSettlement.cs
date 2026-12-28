@@ -4,7 +4,11 @@ using GlobalArena.Runtime;
 namespace GlobalArena.Simulation.Foundation;
 
 internal sealed record SuefProvinceProducerCredit(SuefProvinceDispatch Dispatch,
-    BigInteger TaxScaled,BigInteger NetScaled);
+    BigInteger TaxScaled,BigInteger NetScaled)
+{
+    internal SuefProvinceCollectionCharge? CollectionCharge {get;init;}
+    internal BigInteger? SharedCostScaled {get;init;}
+}
 internal sealed record SuefProvinceTreasuryCredit(CivilizationId Owner,BigInteger ProducerNetScaled,
     BigInteger TaxScaled,BigInteger TollIncomeScaled)
 {
@@ -42,6 +46,11 @@ internal static class SuefProvinceFinancialSettlement
             throw new ArgumentException("Incomplete receipt accounting.");
         var sent=endpoints.Dispatches.ToLookup(d=>d.ReceiptOrdinal);
         var received=endpoints.Receptions.ToLookup(d=>d.ReceiptOrdinal);
+        var charges=flow.CollectionCharges?.ToDictionary(x=>x.Dispatch);
+        if(charges is not null&&(charges.Count!=endpoints.Dispatches.Count||
+            charges.Values.Any(x=>x.FreightScaled.Sign<0||x.TollScaled.Sign<0)||
+            endpoints.Dispatches.Any(d=>!charges.ContainsKey(d))))
+            throw new ArgumentException("Incomplete individual collection accounting.");
         var producers=new List<SuefProvinceProducerCredit>();
         var treasuries=new Dictionary<CivilizationId,(BigInteger Net,BigInteger Tax,BigInteger Toll)>();
         void Credit(CivilizationId owner,BigInteger net,BigInteger tax,BigInteger toll)
@@ -64,7 +73,21 @@ internal static class SuefProvinceFinancialSettlement
                 throw new ArgumentException("Invalid reconstructed monetary receipt.");
             if(a.NetScaled.Sign<0)
                 throw new InvalidOperationException("Provincial close blocked: negative reconstructed seller return.");
+            BigInteger sharedCost=a.FreightScaled+a.TollScaled;
+            if(charges is not null)
+            {
+                BigInteger collectionFreight=0,collectionToll=0;
+                foreach(var d in sent[ordinal])
+                {
+                    var charge=charges[d];
+                    collectionFreight+=charge.FreightScaled;collectionToll+=charge.TollScaled;
+                }
+                if(collectionFreight>a.FreightScaled||collectionToll>a.TollScaled)
+                    throw new ArgumentException("Individual collection exceeds actual receipt cost.");
+                sharedCost-=collectionFreight+collectionToll;
+            }
             ulong cumulative=0,sentCargo=0,receivedGoods=0,receivedCargo=0;
+            BigInteger creditedShared=0;
             BigInteger creditedNet=0,creditedGross=0,creditedTax=0,receivedGross=0;
             foreach(var d in sent[ordinal])
             {
@@ -75,13 +98,31 @@ internal static class SuefProvinceFinancialSettlement
                 // Split the reconstructed net proportionally by delivered
                 // quantity. Cumulative integer division conserves every
                 // scaled unit without a second per-lot route computation.
-                var next=a.NetScaled*cumulative/r.GoodsMicro;
-                var net=next-creditedNet;
                 var tax=new BigInteger(d.GoodsMicro)*r.PriceMicro*rate;
-                if(net.Sign<0||net+tax>d.GrossScaled)
-                    throw new InvalidOperationException("Invalid proportional producer credit.");
-                producers.Add(new(d,tax,net));
-                creditedNet=next;creditedGross+=d.GrossScaled;creditedTax+=tax;
+                BigInteger net;
+                if(charges is null)
+                {
+                    // Historical detached control.
+                    var next=a.NetScaled*cumulative/r.GoodsMicro;
+                    net=next-creditedNet;
+                    if(net.Sign<0||net+tax>d.GrossScaled)
+                        throw new InvalidOperationException("Invalid proportional producer credit.");
+                    producers.Add(new(d,tax,net));
+                }
+                else
+                {
+                    var charge=charges[d];
+                    var nextShared=sharedCost*cumulative/r.GoodsMicro;
+                    var share=nextShared-creditedShared;creditedShared=nextShared;
+                    net=d.GrossScaled-tax-charge.FreightScaled-charge.TollScaled-share;
+                    // Keep the native nonnegative sale contract. A coarse
+                    // viable receipt need not be viable for every producer.
+                    // Do not hide that failure in another producer's credit.
+                    if(net.Sign<0)
+                        throw new InvalidOperationException("Provincial close blocked: negative individual producer return.");
+                    producers.Add(new(d,tax,net){CollectionCharge=charge,SharedCostScaled=share});
+                }
+                creditedNet+=net;creditedGross+=d.GrossScaled;creditedTax+=tax;
             }
             foreach(var d in received[ordinal])
             {
@@ -92,6 +133,7 @@ internal static class SuefProvinceFinancialSettlement
                 receivedGross+=d.GrossScaled;
             }
             if(cumulative!=r.GoodsMicro||receivedGoods!=r.GoodsMicro||sentCargo!=r.CargoMicro||receivedCargo!=r.CargoMicro||
+                charges is not null&&creditedShared!=sharedCost||
                 creditedNet!=a.NetScaled||creditedTax!=r.TaxScaled||creditedGross!=r.GrossScaled||receivedGross!=r.GrossScaled)
                 throw new InvalidOperationException("Financial endpoint reconciliation failed.");
             Credit(seller,a.NetScaled,r.TaxScaled,BigInteger.Zero);
