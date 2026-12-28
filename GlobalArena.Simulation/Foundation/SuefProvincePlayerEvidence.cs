@@ -34,8 +34,11 @@ internal sealed class SuefProvincePlayerEvidence
         if(presence is not null)
         {
             if(previous is null)
-                learned=learned.Observe(opening!.Assignment,physical.Beginning.SuefExploration!.Observations
-                    .SelectMany(o=>o.KnownTiles.Select(t=>(o.Owner,opening.ProvinceOf(t)))));
+            {
+                var genesis=opening??throw new InvalidOperationException("Missing genesis presence.");
+                learned=learned.Observe(genesis.Assignment,physical.Beginning.SuefExploration!.Observations
+                    .SelectMany(o=>o.KnownTiles.Select(t=>(o.Owner,genesis.ProvinceOf(t)))));
+            }
             learned=learned.Observe(presence.Assignment,accepted.Civilizations.Civilizations
                 .SelectMany(o=>visibility.For(o).Visible.Select(t=>(o,presence.ProvinceOf(t)))));
         }
