@@ -1,0 +1,15 @@
+# PROVINCE-ECON-07E9 — Mixed opening qualification
+
+## Verified baseline
+PR #1966 exact head 47235b2451eeceb87cefc98b74196234b4eb28b0: 4/4 workflow checks, 42/42 focused tests, 12/12 canonical hash tests per OS. Godot and depth intentionally skipped. Actual installed fixtures G48/G96 all qualify, including G96 with four industrial projects and one electrical capital project. 1000-worker E5 balanced cargo close 169.993 ms, E8 downstream consequence projection (includes individual consumption) 543.241 ms, measured separately on the same CI run; no whole-turn performance claim. Native fine cargo benchmark 1303.678 ms. Allocation/GC and parallel test contention may affect timing; no speedup claim for the full turn. E5 remains monetary reference, E6 diagnostic.
+
+## Mixed scope
+Construct local domains and ground costs directly from the same frozen native exact seller graphs used for aquatic quotes. This preserves the actual lagged congestion and use-consolidation rates, without accidentally using unrepriced land rates. Native directional ground cost equality is checked; aquatic searches and witness audit remain native. Prepare representative gateways, qualify one explicit multi-target batch per representative source, compile the mixed graph, then use the existing open bounded market and balanced physical endpoint apportionment.
+
+For this small laboratory only, enumerate directed same-seller representative gateway pairs under an explicit target budget. Reject exceeding the budget, never silently truncate trade. This is NOT a proposed permanent all-pairs water policy; gateway search scaling and a sparse economically justified interface remain open. No new fine-tile pair search or transport law.
+
+## Qualification
+Extend existing real-worker calibrated river/sea-mouth holdouts (seed 104729, cycle 3; seed 20261223, cycles 3 and 6). Use the same physical calendar and native fractional shoreline shadow with its actual prior repriced rates, and the preceding accepted consumption history for anchor selection. Fixed physical calendars remain native control, not consecutive provincial states. Check deterministic market and physical replay without new searches, actual cargo conservation at each site, water-leg cargo, full financial close and individual nutrition through E8. Log native versus provincial aquatic volume, requested pairs, searches, quotes, retained water resources/seams, deficits, unsold and prep time. Distinguish mixed qualified, ground-only qualified, and blocked; never label an unsold or deficit result as success. A missing native water quote is a diagnostic failure, not an economic override. No synthetic supplies, lower freight coefficients or manufactured ports.
+
+## Limits
+Gateway representatives may omit opportunities, and a native positive voyage need not be selected by the coarse market. A passed test is not proof of mixed market qualification unless positive audited water cargo and a valid close are present. No new history evolution, canonical activation, or merge. CI pending.
