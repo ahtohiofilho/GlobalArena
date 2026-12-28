@@ -91,14 +91,18 @@ internal sealed partial class SuefRecomposedFirstPublication
     // Read-only prospecting, not permission to build. Only an own
     // stationary resident and already scout-known adjacent banks.
     internal SuefPlayerElectricalSite? ReadPlayerElectricalSite(CivilizationId owner,PhysicalWorkerId worker)
+        =>ReadPlayerElectricalSiteCore(_accepted,_provider,owner,worker);
+
+    internal static SuefPlayerElectricalSite? ReadPlayerElectricalSiteCore(WorldState.SuefGenesisExploration accepted,
+        SuefRecomposedCalendarProvider provider,CivilizationId owner,PhysicalWorkerId worker)
     {
-        var row=State.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);
+        var row=accepted.Current.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);
         if(row?.TacticalTileId is not { } node||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)||
-            State.EdgeTravels.Pending.Any(p=>p.Worker==worker))return null;
-        var world=_provider.World;
+            accepted.Current.EdgeTravels.Pending.Any(p=>p.Worker==worker))return null;
+        var world=provider.World;
         if(world.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)return null;
-        var known=_accepted.Knowledge(owner).KnownTiles.ToHashSet();
+        var known=accepted.Knowledge(owner).KnownTiles.ToHashSet();
         if(!known.Contains(node))return null;
         var atlas=world.NaturalEnergy;
         var cell=world.Topology.Cells[checked((int)node.FineStrategicCellId.Value-1)];
@@ -116,15 +120,19 @@ internal sealed partial class SuefRecomposedFirstPublication
     // The same local admission conditions as the shared electrical calendar.
     // Read-only options; the subsequent exact opening is checked again.
     internal IReadOnlyList<SuefPlayerElectricalChoice> ReadPlayerElectricalChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>ReadPlayerElectricalChoicesCore(_accepted,_provider,owner,worker);
+
+    internal static IReadOnlyList<SuefPlayerElectricalChoice> ReadPlayerElectricalChoicesCore(WorldState.SuefGenesisExploration accepted,
+        SuefRecomposedCalendarProvider provider,CivilizationId owner,PhysicalWorkerId worker)
     {
-        if(_provider.ElectricalConstruction is null||ReadPlayerElectricalSite(owner,worker) is not { } site)
+        if(provider.ElectricalConstruction is null||ReadPlayerElectricalSiteCore(accepted,provider,owner,worker) is not { } site)
             return Array.Empty<SuefPlayerElectricalChoice>();
-        var person=State.Workers.Workers.Single(w=>w.Id==worker&&w.Owner==owner);
+        var person=accepted.Current.Workers.Workers.Single(w=>w.Id==worker&&w.Owner==owner);
         var node=person.TacticalTileId!.Value;
-        var world=_provider.World;
-        var projects=State.Treasury.SuefElectricalProjects;
-        bool canFund=State.Treasury.HasClosedEconomicCycle&&
-            State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL);
+        var world=provider.World;
+        var projects=accepted.Current.Treasury.SuefElectricalProjects;
+        bool canFund=accepted.Current.Treasury.HasClosedEconomicCycle&&
+            accepted.Current.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(1UL);
         var choices=new List<SuefPlayerElectricalChoice>();
         foreach(var p in projects.Where(p=>p.Owner==owner&&p.Node==node&&!p.Activated))
             choices.Add(new(node,p.Edge,(FoundationGeneratorFamily)p.Family,p.GeneratorId,false));
@@ -136,7 +144,7 @@ internal sealed partial class SuefRecomposedFirstPublication
             foreach(var river in site.KnownRivers)
             {
                 var edge=new PhysicalTacticalEdgeId(world.Topology.Parameters,river.Edge);
-                if(_accepted.IsKnownConstructionSite(owner,edge,node)&&
+                if(accepted.IsKnownConstructionSite(owner,edge,node)&&
                     !projects.Any(p=>p.GeneratorId!=0UL&&p.Edge==edge))
                     choices.Add(new(node,edge,FoundationGeneratorFamily.Hydro,null,true));
             }
@@ -144,7 +152,7 @@ internal sealed partial class SuefRecomposedFirstPublication
         foreach(var id in world.Topology.Cells[checked((int)node.FineStrategicCellId.Value-1)].IncidentEdgeIds.OrderBy(e=>e.Value))
         {
             var edge=new PhysicalTacticalEdgeId(world.Topology.Parameters,id);
-            if(!_accepted.IsKnownConstructionSite(owner,edge,node)||
+            if(!accepted.IsKnownConstructionSite(owner,edge,node)||
                 !world.Topology.Edges[checked((int)id.Value-1)].IncidentCellIds.All(c=>world.SurfaceAt(c)==FoundationFineSurfaceKind.Land))continue;
             var p=projects.SingleOrDefault(p=>p.GeneratorId==0UL&&p.Edge==edge);
             if(p is {Activated:false}&&p.Owner==owner)choices.Add(new(null,edge,null,null,false));
@@ -156,35 +164,45 @@ internal sealed partial class SuefRecomposedFirstPublication
     internal (IReadOnlyList<SuefElectricalFundingOrder> Funding,IReadOnlyList<SuefElectricalWorkOrder> Work)
         PreparePlayerElectricalConstruction(CivilizationId owner,PhysicalWorkerId worker,
             SuefPlayerElectricalChoice choice,ulong money)
+        =>PreparePlayerElectricalConstructionCore(_accepted,_provider,Close.Physical.ElectricalInstallation,owner,worker,choice,money);
+
+    internal static (IReadOnlyList<SuefElectricalFundingOrder> Funding,IReadOnlyList<SuefElectricalWorkOrder> Work)
+        PreparePlayerElectricalConstructionCore(WorldState.SuefGenesisExploration accepted,SuefRecomposedCalendarProvider provider,
+            FoundationElectricalInstallation? installation,CivilizationId owner,PhysicalWorkerId worker,
+            SuefPlayerElectricalChoice choice,ulong money)
     {
-        if(!ReadPlayerElectricalChoices(owner,worker).Contains(choice)||choice.NewFunding!=(money>0UL)||
-            (money>0UL&&State.Treasury.Get(owner).CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(money)))
+        if(!ReadPlayerElectricalChoicesCore(accepted,provider,owner,worker).Contains(choice)||choice.NewFunding!=(money>0UL)||
+            (money>0UL&&accepted.Current.Treasury.Get(owner).CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(money)))
             throw new ArgumentException("Require an available own local project and affordable funding only for a new project.");
         var generator=choice.GeneratorId;
         if(choice.NewFunding&&choice.Node.HasValue)
-            generator=checked(State.Treasury.SuefElectricalProjects.Select(p=>p.GeneratorId).DefaultIfEmpty(0UL).Max()+1UL);
+            generator=checked(accepted.Current.Treasury.SuefElectricalProjects.Select(p=>p.GeneratorId).DefaultIfEmpty(0UL).Max()+1UL);
         var funding=choice.NewFunding?new[]{new SuefElectricalFundingOrder(owner,choice.Node,choice.Edge,choice.Family,money)}:
             Array.Empty<SuefElectricalFundingOrder>();
         // The exact reservation contract checks actual funding, work quote,
         // and representable line sizing on a private fork, not the live state.
         if(funding.Length!=0)
-            _=SuefElectricalConstructionCalendar.ReserveRecomposed(Fork(),_provider,Close.Physical.ElectricalInstallation,funding);
+            _=SuefElectricalConstructionCalendar.ReserveRecomposed(accepted.Fork(),provider,installation,funding);
         return (Array.AsReadOnly(funding),Array.AsReadOnly(new[]{new SuefElectricalWorkOrder(worker,generator,generator.HasValue?null:choice.Edge)}));
     }
 
     internal IReadOnlyList<PhysicalTacticalTileId> ReadPlayerMoveChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>ReadPlayerMoveChoicesCore(_accepted,owner,worker);
+
+    internal static IReadOnlyList<PhysicalTacticalTileId> ReadPlayerMoveChoicesCore(WorldState.SuefGenesisExploration accepted,
+        CivilizationId owner,PhysicalWorkerId worker)
     {
-        var row=State.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);
+        var row=accepted.Current.Workers.Workers.SingleOrDefault(w=>w.Owner==owner&&w.Id==worker);
         if(row?.TacticalTileId is not { } origin||
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)||
-            State.EdgeTravels.Pending.Any(p=>p.Worker==worker))
+            accepted.Current.EdgeTravels.Pending.Any(p=>p.Worker==worker))
             return Array.Empty<PhysicalTacticalTileId>();
-        var targets=_accepted.KnownLand(owner).Crossings.Where(c=>c.A==origin||c.B==origin)
+        var targets=accepted.KnownLand(owner).Crossings.Where(c=>c.A==origin||c.B==origin)
             .Select(c=>c.A==origin?c.B:c.A).Distinct().OrderBy(n=>n.FineStrategicCellId.Value);
         var valid=new List<PhysicalTacticalTileId>();
         foreach(var target in targets)
         {
-            try{_accepted.RequireKnownTimedEdge(new(owner,worker,origin,target));}
+            try{accepted.RequireKnownTimedEdge(new(owner,worker,origin,target));}
             catch(ArgumentException){continue;}
             valid.Add(target);
         }
