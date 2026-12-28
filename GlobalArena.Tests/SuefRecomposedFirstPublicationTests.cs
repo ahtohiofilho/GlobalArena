@@ -521,6 +521,10 @@ public sealed class SuefRecomposedFirstPublicationTests
             var candidate=SuefProvinceSharedMarket.Clear(1UL,firstPrepared.Ground.AccessQuotes,firstPrepared.Shared.Pools,
                 firstPrepared.Ground.PoolAccess,firstPrepared.Network,provincialPolicy.Cargo,firstTaxes,
                 boundedCapacity:true,nettedLocalQuotes:nettedQuotes);
+            var guarded=SuefProvinceSharedMarket.Clear(1UL,firstPrepared.Ground.AccessQuotes,firstPrepared.Shared.Pools,
+                firstPrepared.Ground.PoolAccess,firstPrepared.Network,provincialPolicy.Cargo,firstTaxes,
+                boundedCapacity:true,nettedLocalQuotes:nettedQuotes,protectZeroCostCapacity:true);
+            var originalIndex=originalQuotes!.ToDictionary(q=>(q.Source,q.Target));
             var nettedIndex=nettedQuotes.ToDictionary(q=>(q.Source,q.Target));
             var demandIndex=firstPrepared.Shared.Pools.ToDictionary(q=>q.Key,q=>q.DemandMicro);
             foreach(var blocked in original.Market.Supply.Where(b=>b.UnsoldMicro>0UL))
@@ -532,12 +536,19 @@ public sealed class SuefRecomposedFirstPublicationTests
                 foreach(var q in originalQuotes!.Where(q=>q.Source==blocked.Source))
                 {
                     var net=nettedIndex.GetValueOrDefault((q.Source,q.Target),q);
+                    var accepted=original.Market.Receipts.Where(r=>r.Target==q.Target).ToArray();
+                    ulong locked=accepted.Select(r=>Cap(originalIndex[(r.Source,r.Target)])).DefaultIfEmpty(ulong.MaxValue).Min();
+                    Console.WriteLine($"GA_PROVINCE_ECON07F1_LOCK seed={seed} pool={q.Target.Province.Value}/{q.Target.Ordinal} item={q.Target.Commodity.Value} effective_cap={locked} contributors={accepted.Length} zero_quote={q.PhysicalHalfMicro.IsZero&&q.TariffHalfMicro.IsZero}");
+                    foreach(var r in accepted.Where(r=>Cap(originalIndex[(r.Source,r.Target)])==locked))
+                        Console.WriteLine($"GA_PROVINCE_ECON07F1_LOCK_SOURCE seed={seed} pool={q.Target.Province.Value}/{q.Target.Ordinal} owner={r.Source.Domain.Owner.Value} province={r.Source.Domain.Province.Value} domain={r.Source.Domain.Ordinal} goods={r.GoodsMicro} cap={locked}");
                     Console.WriteLine($"GA_PROVINCE_ECON07F1_BLOCK_QUOTE seed={seed} owner={blocked.Source.Domain.Owner.Value} province={blocked.Source.Domain.Province.Value} domain={blocked.Source.Domain.Ordinal} item={blocked.Source.Commodity.Value} target={q.Target.Province.Value}/{q.Target.Ordinal} original_rate={q.PhysicalHalfMicro+q.TariffHalfMicro} netted_rate={net.PhysicalHalfMicro+net.TariffHalfMicro} original_cap={Cap(q)} netted_cap={Cap(net)} original_delivered={original.Market.Prices.Single(p=>p.Pool==q.Target).ReceivedMicro} candidate_delivered={candidate.Market.Prices.Single(p=>p.Pool==q.Target).ReceivedMicro}");
                 }
                 Console.WriteLine($"GA_PROVINCE_ECON07F1_BLOCK_GROUP seed={seed} owner={blocked.Source.Domain.Owner.Value} province={blocked.Source.Domain.Province.Value} domain={blocked.Source.Domain.Ordinal} item={blocked.Source.Commodity.Value} produced={blocked.ProducedMicro} original_unsold={blocked.UnsoldMicro} netted_unsold={revised.UnsoldMicro} native_self={exact.Close.Economic.Result.Market.Sales.Where(s=>s.Source==s.Destination&&new SuefProvinceSupplyKey(firstPrepared.Local.DomainOf(s.Seller,s.Source),s.Commodity)==blocked.Source).Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro))}");
             }
             Console.WriteLine($"GA_PROVINCE_ECON07F1_NETTING seed={seed} original_unsold={original.Market.Supply.Aggregate(0UL,(sum,b)=>checked(sum+b.UnsoldMicro))} netted_unsold={candidate.Market.Supply.Aggregate(0UL,(sum,b)=>checked(sum+b.UnsoldMicro))} local_quotes={nettedQuotes.Count} same_searches={original.CoarseSearches==candidate.CoarseSearches}");
             Assert.Equal(original.CoarseSearches,candidate.CoarseSearches);
+            Assert.Equal(original.CoarseSearches,guarded.CoarseSearches);
+            Console.WriteLine($"GA_PROVINCE_ECON07F1_GUARDED seed={seed} unsold={guarded.Market.Supply.Aggregate(0UL,(sum,b)=>checked(sum+b.UnsoldMicro))} same_searches=true");
             var coupledProvince=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,provincialPolicy,4096);
             Assert.Equal(coupledProvince.Hash,SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,provincialPolicy,4096).Hash);
             for(ulong turn=1;turn<=6;turn++)
