@@ -105,6 +105,8 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             new PhysicalWorkerRuntimeState(census,true,true),rules.Nutrition);
         var none=Array.Empty<SuefFounderStep>();
         var cycle=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=modern};
+        if(maintenance&&!modern)
+            VerifyCoupledProvinceIndustry(genesis,rules.Time,provider,rules.Settlement,cycle,worker,coast.Tile);
         var first=SuefRecomposedFirstPublication.Publish(genesis,none,rules.Time,provider,rules.Settlement,cycle);
         if(maintenance)
         {
@@ -505,5 +507,109 @@ public sealed class SuefRecomposedIndustrialConstructionTests
             if(!prior.Activated){Assert.Equal(0UL,p.LostMoneyMicro);Assert.Equal(BigInteger.Zero,p.LossResidual);}
             Assert.Equal(prior.FundedMoneyMicro,p.FundedMoneyMicro);
         }
+    }
+
+    // Same real coast and explicit small policy as the native G48
+    // fixture. Entirely independent provincial cash, grid and history.
+    private static void VerifyCoupledProvinceIndustry(WorldState.SuefGenesisExploration genesis,
+        SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
+        PhysicalWorkerRuntimeRecord worker,PhysicalTacticalTileId site)
+    {
+        var owner=worker.Owner;
+        var first=SuefProvinceStationaryPublication.Publish(genesis,time,provider,settlement,policy,4096);
+        Assert.Empty(first.ReadIndustrialOperatingCapacity(owner));
+        var solar=first.Advance(electricalFunding:new[]{new SuefElectricalFundingOrder(owner,site,null,FoundationGeneratorFamily.Solar,1UL)},
+            electricalWork:new[]{new SuefElectricalWorkOrder(worker.Id,1UL,null)});
+        Assert.True(Assert.Single(solar.State.Treasury.SuefElectricalProjects).Activated);
+        Assert.Empty(solar.Consequences.Consumption.Maintenance!.IndustrialElectricityShares);
+        VerifyIndustryFinance(first,solar,owner,1UL);
+        var families=SuefIndustrialFamilies.Military.ToArray();
+        Assert.All(families,f=>Assert.True(SuefMilitaryIndustry.IsRecomposedSite(solar.Fork(),provider,owner,site,f)));
+        // Fund all families at once; each needs half a worker-turn.
+        // The unspent half produces as before. No injected food or cash.
+        var orders=families.Select(f=>new SuefIndustrialFundingOrder(owner,site,f,1UL)).ToArray();
+        var current=solar.Advance(industrialFunding:orders);
+        Assert.Equal(4,current.State.Treasury.SuefIndustrialProjects.Count);
+        Assert.All(current.State.Treasury.SuefIndustrialProjects,p=>Assert.False(p.Activated));
+        Assert.Empty(current.ReadIndustrialOperatingCapacity(owner));
+        VerifyIndustryFinance(solar,current,owner,4UL);
+        for(ulong id=1;id<=4;id++)
+        {
+            var opening=current;
+            var assignment=new SuefIndustrialWorkOrder(worker.Id,id);
+            current=opening.Advance(industrialWork:new[]{assignment});
+            Assert.Equal(current.Hash,opening.Advance(industrialWork:new[]{assignment}).Hash);
+            var built=current.State.Treasury.SuefIndustrialProjects.Single(p=>p.Id==id);
+            Assert.True(built.Activated);
+            Assert.Equal(500_000UL,built.CompletedWorkMicro);
+            Assert.Equal(1UL,built.SurvivingMoneyMicro);
+            Assert.DoesNotContain(current.Consequences.Consumption.Maintenance!.IndustrialElectricityShares,
+                s=>s.Asset.Industry==built.Family);
+            Assert.Equal(BigInteger.Zero,current.ReadIndustrialOperatingCapacity(owner).Single(r=>r.Installed.Family==built.Family).Available);
+            VerifyIndustryFinance(opening,current,owner,0UL);
+        }
+        var operated=current.Advance();
+        Assert.Equal(operated.Hash,current.Advance().Hash);
+        var maintenance=operated.Consequences.Consumption.Maintenance!;
+        var shares=maintenance.IndustrialElectricityShares;
+        Assert.Equal(4,shares.Count);
+        Assert.All(shares,s=>Assert.True(s.MaintainedNumerator>0&&s.UnmetNumerator>0));
+        var claims=provider.IndustrialMaintenance!.Project(current.State.Treasury).Contributions.Where(c=>c.DemandMicro>0UL).ToArray();
+        var attributed=maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.Industry.HasValue)
+            .Concat(shares).ToArray();
+        Assert.Equal(claims.Length,attributed.Length);
+        foreach(var claim in claims)
+        {
+            var receipt=Assert.Single(attributed,s=>s.Asset.Owner==claim.Owner&&s.Asset.Node==claim.Node&&
+                s.Asset.Industry==claim.Family&&s.Asset.Item==claim.Item);
+            Assert.Equal(claim.DemandMicro,receipt.Asset.DemandMicro);
+            Assert.Equal((BigInteger)claim.DemandMicro*receipt.Denominator,receipt.MaintainedNumerator+receipt.UnmetNumerator);
+        }
+        var sustainability=operated.Consequences.Sustainability!;
+        Assert.DoesNotContain(sustainability.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
+        Assert.Equal(provider.IndustrialEffects!.Close(current.State,operated.State,sustainability.Materials),
+            operated.State.Treasury.SuefIndustrialProjects.ToArray());
+        var capacity=operated.ReadIndustrialOperatingCapacity(owner);
+        Assert.Equal(4,capacity.Count);
+        Assert.All(capacity,r=>
+        {
+            var share=Assert.Single(shares,s=>s.Asset.Industry==r.Installed.Family);
+            Assert.Equal(share.MaintainedNumerator,r.FulfilledNumerator);
+            Assert.Equal((BigInteger)share.Asset.DemandMicro*share.Denominator,r.FulfilledDenominator);
+            Assert.Equal(r.Installed.SurvivingMoneyMicro*r.FulfilledNumerator/r.FulfilledDenominator,r.Available);
+            if(r.Installed.SurvivingMoneyMicro>0)Assert.True(r.Available<r.Installed.SurvivingMoneyMicro);
+        });
+        Assert.Empty(operated.State.Warfare.Units);
+        Assert.Empty(operated.ReadIndustrialOperatingCapacity(genesis.Current.Civilizations.Civilizations.First(o=>o!=owner)));
+        VerifyIndustryFinance(current,operated,owner,0UL);
+        Assert.Throws<InvalidOperationException>(()=>operated.Advance(industrialWork:new[]{new SuefIndustrialWorkOrder(worker.Id,1UL)}));
+        Assert.Equal(first.Hash,new CanonicalWorldStateHasher().Compute(first.State));
+        Assert.Equal(0UL,genesis.Current.Revision);
+        Console.WriteLine($"GA_PROVINCE_ECON07F6_INDUSTRY cycle={operated.State.Revision} families={capacity.Count} installed={capacity.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Installed.SurvivingMoneyMicro)} available={capacity.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Available)} power_shares={shares.Count} power_not_loss=true own_cash=true replay=true");
+    }
+
+    private static void VerifyIndustryFinance(SuefProvinceStationaryPublication opening,
+        SuefProvinceStationaryPublication accepted,CivilizationId investor,ulong funding)
+    {
+        var grid=accepted.Electrical!.Close;
+        foreach(var finance in accepted.Consequences.Sustainability!.Finances)
+        {
+            var owner=finance.Owner;
+            var prior=opening.State.Treasury.Get(owner);
+            var account=accepted.State.Treasury.Get(owner);
+            var power=grid.Finances.Single(f=>f.Owner==owner);
+            var goods=accepted.Finance.Treasuries.Where(t=>t.Owner==owner).Aggregate(BigInteger.Zero,(sum,t)=>sum+t.TotalScaled);
+            var material=accepted.Consequences.Consumption.Maintenance!.Buckets.Where(b=>b.Owner==owner)
+                .Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled);
+            var debit=owner==investor?GlobalArenaMoneyScale.FromMoneyMicro(funding):BigInteger.Zero;
+            Assert.Equal(goods+power.CreditScaled,accepted.Consequences.Credits[owner]);
+            Assert.Equal(material+power.BurdenScaled,finance.BurdenScaled);
+            Assert.Equal(prior.CashScaled+goods+power.CreditScaled-debit-finance.BurdenScaled,account.CashScaled);
+            Assert.Equal(finance.NetBalanceScaled,account.CashScaled);
+            Assert.Equal(prior.TotalInfrastructureInvestmentScaled+debit,account.TotalInfrastructureInvestmentScaled);
+            Assert.Equal(prior.TotalSuefMaintenanceDebitsScaled+finance.BurdenScaled,account.TotalSuefMaintenanceDebitsScaled);
+        }
+        Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(accepted.Fork().Current));
     }
 }
