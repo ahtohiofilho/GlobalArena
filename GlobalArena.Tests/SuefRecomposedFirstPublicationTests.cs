@@ -716,6 +716,18 @@ public sealed class SuefRecomposedFirstPublicationTests
                 Console.WriteLine($"GA_EXPOSED_WORKER_OPENING seed={seed} cross_water={crossWater} turn={publication.State.Revision} river={targetRiver.Value.Value} sea_fraction={measure.Distance}/{exposedService.SeaDistanceScale} forward_cost={forward?.Cost.Exact} reverse_cost={reverse?.Cost.Exact} forward_fractional={Fractional(forward)} reverse_fractional={Fractional(reverse)} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo}");
             }
             var controlMarket=publication.Close.Economic.Result.Market;
+            // Real worker holdouts, with the calibrated native graph
+            // and the same lagged shadow rates. No synthetic commodity,
+            // port admission, route, or lower freight coefficient.
+            if((!exposedFixture&&seed==104729UL&&publication.State.Revision==3UL)||
+                (laggedFixture&&publication.State.Revision is 3UL or 6UL))
+            {
+                var provinceIndex=donor.Boards.OrderBy(p=>p.Key.Value)
+                    .SelectMany(p=>p.Value.Select(t=>(Tile:t,Province:p.Key)))
+                    .GroupBy(p=>p.Tile).ToDictionary(g=>g.Key,g=>g.First().Province);
+                VerifyMixedProvincialOpening(publication,previous,provider,rules.Settlement,openingShadow,
+                    t=>provinceIndex[t.FineStrategicCellId],shadowMarket,seed);
+            }
             Console.WriteLine($"GA_SHORELINE_WORKER_SHADOW seed={seed} turn={publication.State.Revision} candidates={candidateLinks} fractional_sales={fractionalSales.Length} fractional_cargo={fractionalCargo} control_remote={controlMarket.RemoteGoodsMicro} shadow_remote={shadowMarket.RemoteGoodsMicro} control_freight={controlMarket.FreightScaled} shadow_freight={shadowMarket.FreightScaled} control_treasury={controlMarket.TreasuryCreditScaled} shadow_treasury={shadowMarket.TreasuryCreditScaled} loaded_seams={shadowClose.NextAquaticHistory.Quotes.Count(q=>q.Profile.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam&&q.ObservedCargoMicro>0)} replay=true");
             if(publication.State.Revision==1)
             {
@@ -843,5 +855,71 @@ public sealed class SuefRecomposedFirstPublicationTests
             replay.Close.Economic.History.ReadResiduals().OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary).ToArray());
         Assert.Same(genesis,source.Current);
         Assert.False(genesis.Treasury.IsInitialized);
+    }
+
+    private static void VerifyMixedProvincialOpening(SuefRecomposedFirstPublication publication,
+        SuefRecomposedFirstPublication? previous,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,
+        SuefAquaticResourceScope.Shared.ExactOpening opening,
+        Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,FoundationRiverShadowArm fine,ulong seed)
+    {
+        var physical=publication.Close.Physical;
+        ulong cycle=publication.State.Revision;
+        var history=previous is null?null:SuefProvinceConsumptionHistory.Capture(previous);
+        var start=System.Diagnostics.Stopwatch.StartNew();
+        // Explicit small-fixture budget, not a runtime route cap.
+        var prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,provinceOf,opening,4096,history);
+        var preparationUs=start.Elapsed.TotalMicroseconds;
+        var taxes=settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints);
+        SuefProvinceSharedMarketPlan Clear()=>SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,
+            prepared.Shared.Pools,prepared.Ground.PoolAccess,prepared.Network,settlement.Cargo,taxes,boundedCapacity:true);
+        var plan=Clear();
+        var repeated=Clear();
+        Assert.Equal(plan.Market.Receipts.ToArray(),repeated.Market.Receipts.ToArray());
+        Assert.Equal(plan.Market.Prices.ToArray(),repeated.Market.Prices.ToArray());
+        Assert.Equal(prepared.RequestedWaterTargets,prepared.Batches.Sum(b=>(long)b.RequestedTargets));
+        Assert.True(prepared.WaterSearches<=prepared.Aquatic.Gateways.Count);
+        Assert.NotEmpty(prepared.Batches.SelectMany(b=>b.Quotes));
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(prepared.Local,prepared.Shared,physical.Market,
+            plan.Market,settlement.Cargo,balanceReceipts:true);
+        SuefProvinceGroundFlowAudit Audit()=>prepared.Ground.AuditMixedFlows(plan,endpoints,prepared.Aquatic,
+            prepared.Batches,settlement.Cargo.CargoUnitCode);
+        var flow=Audit();
+        var replay=Audit();
+        Assert.Equal(flow.Receipts.ToArray(),replay.Receipts.ToArray());
+        Assert.Equal(flow.Resources.ToArray(),replay.Resources.ToArray());
+        Assert.Equal(flow.Edges.ToArray(),replay.Edges.ToArray());
+        Assert.Equal(flow.Sites.ToArray(),replay.Sites.ToArray());
+        Assert.All(flow.Sites,row=>Assert.Equal((BigInteger)row.OriginCargo+row.IncomingCargo,
+            (BigInteger)row.DestinationCargo+row.OutgoingCargo));
+        ulong waterGoods=0,waterLegCargo=0;
+        for(int j=0;j<plan.Market.Receipts.Count;j++)
+        {
+            int legs=plan.ReceiptRoutes[j].Route.Legs.Count(l=>l.Kind==SuefProvinceMixedLegKind.Water);
+            if(legs==0)continue;
+            waterGoods=checked(waterGoods+plan.Market.Receipts[j].GoodsMicro);
+            waterLegCargo=checked(waterLegCargo+(ulong)legs*plan.Market.Receipts[j].CargoMicro);
+        }
+        Assert.Equal(waterLegCargo,flow.AquaticAudits.Aggregate(0UL,(sum,a)=>checked(sum+a.DeliveredCargoMicro)));
+        ulong fineWater=fine.Sales.Where(s=>s.Route.Links.Any(l=>l.Kind==FoundationMixedFreightLinkKind.PortAccess))
+            .Aggregate(0UL,(sum,s)=>checked(sum+s.GoodsMicro));
+        ulong unsold=plan.Market.Supply.Aggregate(0UL,(sum,b)=>checked(sum+b.UnsoldMicro));
+        string status;
+        try
+        {
+            var close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
+            Assert.Equal(0UL,unsold);
+            var consequence=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand);
+            Assert.Equal(close.GrossScaled-close.FreightScaled,consequence.Credits.Values.Aggregate(BigInteger.Zero,(sum,v)=>sum+v));
+            Assert.Equal(publication.State.Workers.Workers.Count,consequence.Consumption.Nutrition!.Records.Count);
+            status=waterGoods>0UL?"qualified_mixed":"qualified_ground_only";
+        }
+        catch(InvalidOperationException e) when(e.Message.StartsWith("Provincial close blocked:",StringComparison.Ordinal))
+        {
+            status=e.Message.Replace(' ','_');
+        }
+        Assert.Equal(publication.Hash,new CanonicalWorldStateHasher().Compute(publication.State));
+        if(previous is not null)Assert.Equal(previous.Hash,new CanonicalWorldStateHasher().Compute(physical.Beginning));
+        Console.WriteLine($"GA_PROVINCE_ECON07E9_MIXED seed={seed} cycle={cycle} gateways={prepared.Aquatic.Gateways.Count} ports={prepared.Aquatic.AdmittedPorts} water_targets={prepared.RequestedWaterTargets} water_searches={prepared.WaterSearches} water_quotes={prepared.Batches.Sum(b=>b.Quotes.Count)} local_searches={prepared.Ground.LocalSearches} coarse_searches={plan.CoarseSearches} fine_water_goods={fineWater} provincial_water_goods={waterGoods} water_leg_cargo={waterLegCargo} water_resources={flow.Resources.Count(r=>r.Resource.Kind!=FoundationLogisticsResourceKind.GroundCrossing)} seams={flow.Resources.Count(r=>r.Resource.Kind==FoundationLogisticsResourceKind.InteriorWaterSeam)} unsold={unsold} negative={flow.Receipts.Count(r=>r.NetScaled.Sign<0)} prepare_us={preparationUs:F0} status={status}");
     }
 }
