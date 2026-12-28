@@ -60,6 +60,25 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         return new(opening,Human,automation);
     }
 
+    // Explicit opt-in host startup. The hybrid provincial market is the
+    // only calendar on this path; failure propagates without native fallback.
+    // No AI policy is accepted until a provincial automation contract exists.
+    internal ISuefCivilianPlayerSession StartProvinceCivilian(
+        SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,long maximumWaterTargets,
+        bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
+        SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,
+        SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,
+        bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false)
+    {
+        if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
+        var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
+            calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,
+            energyExtensions,reliefAmplitudePercent,compactMicroRelief,faultAmplitudePercent,compressHighRelief);
+        var opening=SuefProvinceStationaryPublication.Publish(source,Rules.Time,provider,Rules.Settlement,
+            cycle with {ExactCivilianMarket=true},maximumWaterTargets,hybridRegional:true);
+        return new SuefProvincePlayerSession(opening,Human);
+    }
+
     // Shared trusted genesis preparation for the opening and command replay.
     // A null style preserves the historic unweighted neutral opening exactly.
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)

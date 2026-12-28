@@ -27,7 +27,8 @@ public sealed class SuefRecomposedPlayerSessionTests
                 SuefTileFinalistObjective.CashAndSurvivingCapital,4,EnableMigration:false,
                 EnableGrowth:false,EnableConversion:true)).ToArray(),4);
         var host=new SuefRecomposedCivilianHost(opening,owner,policy);
-        var player=new SuefRecomposedPlayerSession(host);
+        ISuefCivilianPlayerSession player=new SuefRecomposedPlayerSession(host);
+        Assert.Equal(new SuefCivilianSessionCapabilities(true,true,true),player.Capabilities);
         var read=player.Read();
         Assert.Same(read,player.Read());
         Assert.Equal(opening.Hash,read.OpeningHash);

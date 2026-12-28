@@ -1,0 +1,43 @@
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefProvinceCivilianStartupTests
+{
+    [Fact]
+    public void ExplicitHostStartsHybridPublicationAndAdvancesOnlyItsOwnCalendar()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        config=config with {World=config.World with {LandTargetPercent=35,Regional=new GoldbergParameters(12,0)}};
+        var model=SuefPlanetMorphologyLab.Model.CurrentParent;
+        Assert.Throws<ArgumentOutOfRangeException>(()=>config.StartProvinceCivilian(model,true,100_000,-1));
+        var (source,provider,cycle)=config.PrepareRecomposedCivilian(model,true,100_000);
+        var genesis=source.Current;
+        var direct=SuefProvinceStationaryPublication.Publish(source,config.Rules.Time,provider,
+            config.Rules.Settlement,cycle with {ExactCivilianMarket=true},4096,hybridRegional:true);
+        ISuefCivilianPlayerSession player=config.StartProvinceCivilian(model,true,100_000,4096);
+        Assert.IsType<SuefProvincePlayerSession>(player);
+        Assert.Equal(config.Human,player.Owner);
+        Assert.Equal(new SuefCivilianSessionCapabilities(false,false,false),player.Capabilities);
+        var opening=player.Read();
+        var map=player.Map(1L);
+        Assert.Equal(direct.Hash,opening.OpeningHash);
+        Assert.Equal(1UL,opening.Snapshot.Turn);
+        Assert.Equal(config.Human,opening.Snapshot.Owner);
+        Assert.Equal(opening.Snapshot.Tiles.Select(t=>t.Tile),map.Tiles.Select(t=>t.State.Tile));
+        var none=Array.Empty<SuefFounderStep>();
+        var next=direct.Advance();
+        var accepted=player.Submit(opening.OpeningHash,none);
+        Assert.Equal(next.Hash,accepted.OpeningHash);
+        Assert.Equal(2UL,accepted.Snapshot.Turn);
+        Assert.Equal(2UL,player.Map(1L).Turn);
+        Assert.NotSame(map,player.Map(1L));
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(opening.OpeningHash,none));
+        Assert.Same(accepted,player.Read());
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine("GA_PROVINCE_PLAYER03_HOST hybrid=true explicit=true parity=true no_fallback=true");
+    }
+}

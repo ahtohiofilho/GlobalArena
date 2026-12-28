@@ -6,7 +6,7 @@ namespace GlobalArena.Simulation.Foundation;
 // Opt-in single-human civilian session. No alternate state ledger, AI
 // speculation, market preview, occupation conversion or military orders.
 // The caller sees only its scoped view; Current belongs to this boundary.
-internal sealed class SuefProvincePlayerSession
+internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
 {
     private SuefProvinceStationaryPublication _current;
     private SuefRecomposedPlayerView? _cached;
@@ -14,7 +14,8 @@ internal sealed class SuefProvincePlayerSession
     private SuefPlayerMap? _map;
     private WorldStateHash? _mapOpening;
     private long _mapCutoff;
-    internal CivilizationId Owner {get;}
+    public CivilizationId Owner {get;}
+    public SuefCivilianSessionCapabilities Capabilities {get;}=new(false,false,false);
     internal SuefProvincePlayerSession(SuefProvinceStationaryPublication opening,CivilizationId owner)
     {
         ArgumentNullException.ThrowIfNull(opening);
@@ -23,9 +24,9 @@ internal sealed class SuefProvincePlayerSession
         _current=opening;Owner=owner;
     }
 
-    internal SuefRecomposedPlayerView Read()
+    public SuefRecomposedPlayerView Read()
         =>_cached??= _current.ReadPlayer(Owner);
-    internal SuefPlayerMap Map(long riverCutoffRaw)
+    public SuefPlayerMap Map(long riverCutoffRaw)
     {
         if(_map is null||_mapOpening!=_current.Hash||_mapCutoff!=riverCutoffRaw)
         {
@@ -37,40 +38,47 @@ internal sealed class SuefProvincePlayerSession
         return _map;
     }
 
+    // Unsupported read commands are explicit; never substitute unrestricted geography
+    // or an empty list that could be mistaken for a completed economic review.
+    public SuefPlayerMap ReviewGeography(long riverCutoffRaw)
+        =>throw new NotSupportedException("Geography review is not enabled in the provincial civilian host.");
+    public IReadOnlyList<SuefTileConversionNomination> ConversionChoices(PhysicalWorkerId worker)
+        =>throw new NotSupportedException("Collective conversion is not enabled in the provincial civilian host.");
+
     private void RequireOpening(WorldStateHash expected)
     {
         if(expected!=_current.Hash)throw new InvalidOperationException("Stale provincial player opening.");
     }
 
-    internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_current.ReadPlayerMoveChoices(Owner,worker);
-    internal IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
         =>_current.PlayerConstructionChoices(Owner,worker);
-    internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
+    public SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
         =>_current.ReadPlayerElectricalSite(Owner,worker);
-    internal IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
         =>_current.ReadPlayerElectricalChoices(Owner,worker);
-    internal IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
+    public IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
         =>SuefMilitaryIndustry.Read(_current.State.Treasury,Owner);
 
-    internal void ValidateConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
+    public void ValidateConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
     {
         RequireOpening(expected);
         _=_current.PreparePlayerConstruction(Owner,intent);
     }
-    internal SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
+    public SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
     {
         RequireOpening(expected);
         var batch=_current.PreparePlayerConstruction(Owner,intent);
         return Submit(expected,Array.Empty<SuefFounderStep>(),batch.Productive,batch.Work,batch.Edges,batch.EdgeWork);
     }
-    internal void ValidateElectricalConstruction(WorldStateHash expected,PhysicalWorkerId worker,
+    public void ValidateElectricalConstruction(WorldStateHash expected,PhysicalWorkerId worker,
         SuefPlayerElectricalChoice choice,ulong money)
     {
         RequireOpening(expected);
         _=_current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
     }
-    internal SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expected,PhysicalWorkerId worker,
+    public SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expected,PhysicalWorkerId worker,
         SuefPlayerElectricalChoice choice,ulong money)
     {
         RequireOpening(expected);
@@ -82,18 +90,20 @@ internal sealed class SuefProvincePlayerSession
     // independently validates all funding, projects, work, movement and
     // joint affordability. A thrown close or projection never replaces
     // the accepted opening or invalidates its cached presentation.
-    internal SuefRecomposedPlayerView Submit(WorldStateHash expected,IEnumerable<SuefFounderStep> moves,
+    public SuefRecomposedPlayerView Submit(WorldStateHash expected,IEnumerable<SuefFounderStep> moves,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
         IReadOnlyList<SuefEdgeFundingOrder>? edgeFunding=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? edgeConstruction=null,
-        ulong purchases=0,
+        ulong purchases=0,SuefTileConversionNomination? conversion=null,
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
         RequireOpening(expected);
+        if(conversion is not null)
+            throw new NotSupportedException("Collective conversion is not enabled in the provincial civilian host.");
         ArgumentNullException.ThrowIfNull(moves);
         var opening=_current;
         var steps=moves.ToArray();
