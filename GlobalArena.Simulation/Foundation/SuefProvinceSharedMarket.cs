@@ -3,7 +3,9 @@ using GlobalArena.Runtime;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefProvinceSharedMarketPlan(SuefProvinceMarketPlan Market,int CoarseSearches,int AdmittedQuotes);
+internal sealed record SuefProvinceReceiptRoute(SuefProvinceLocalDomainKey Destination,SuefProvinceMixedRoute Route);
+internal sealed record SuefProvinceSharedMarketPlan(SuefProvinceMarketPlan Market,int CoarseSearches,int AdmittedQuotes,
+    IReadOnlyList<SuefProvinceReceiptRoute> ReceiptRoutes);
 
 // Outer compiler receives only consolidated quantities and already
 // qualified seller-specific pool access. No physical graph or callbacks.
@@ -29,6 +31,8 @@ internal static class SuefProvinceSharedMarket
             throw new ArgumentException("Incomplete or duplicated shared pool admission.");
         var buyerIndex=access.ToLookup(q=>(q.Domain.Owner,q.Pool.Commodity));
         var quotes=new List<SuefProvinceMarketQuote>();
+        var witnesses=new Dictionary<(SuefProvinceLocalDomainKey Source,SuefProvinceLocalDomainKey Destination),SuefProvinceMixedRoute>();
+        var destinations=access.ToDictionary(q=>(q.Pool,q.Domain.Owner),q=>q.Domain);
         int searches=0;
         static BigInteger Mean(BigInteger weighted,ulong quantity)=>(weighted+quantity-1)/quantity;
         foreach(var group in sellers.GroupBy(q=>q.Domain))
@@ -36,6 +40,8 @@ internal static class SuefProvinceSharedMarket
             var targets=group.SelectMany(q=>buyerIndex[(q.Domain.Owner,q.Commodity)]).Select(q=>q.Domain).Distinct().ToArray();
             if(targets.Length==0)continue;
             var routes=network.FindRoutes(group.Key,targets);searches++;
+            foreach(var (target,route) in routes)
+                if(route is not null)witnesses.Add((group.Key,target),route);
             foreach(var source in group)
             foreach(var buyer in buyerIndex[(source.Domain.Owner,source.Commodity)])
             {
@@ -50,6 +56,13 @@ internal static class SuefProvinceSharedMarket
         var plan=SuefProvinceMarketClearing.Clear(cycle,
             sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
             pools,quotes,cargo,taxes);
-        return new(plan,searches,quotes.Count);
+        // Only successful receipt routes survive compilation. Multiple
+        // items may reference the same coarse path; never search again.
+        var receiptRoutes=plan.Receipts.Select(r=>
+        {
+            var target=destinations[(r.Target,r.Source.Domain.Owner)];
+            return new SuefProvinceReceiptRoute(target,witnesses[(r.Source.Domain,target)]);
+        }).ToArray();
+        return new(plan,searches,quotes.Count,Array.AsReadOnly(receiptRoutes));
     }
 }
