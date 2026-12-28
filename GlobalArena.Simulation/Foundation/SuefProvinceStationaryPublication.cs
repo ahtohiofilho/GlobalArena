@@ -83,7 +83,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
             throw new ArgumentException("Incomplete tax roster.");
         var netted=prepared.Ground.CompileNettedLocalQuotes(prepared.Local,prepared.Shared);
         var plan=SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,prepared.Shared.Pools,
-            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true,nettedLocalQuotes:netted);
+            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true,nettedLocalQuotes:netted,protectZeroCostCapacity:true);
         if(plan.Market.Supply.Any(b=>b.UnsoldMicro>0UL))
         {
             var detail=string.Join("; ",plan.Market.Supply.Where(b=>b.UnsoldMicro>0UL)
@@ -133,7 +133,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var b=n.ToByteArray();w.Write(b.Length);w.Write(b);}
-        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V2-NETTED");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V3-ZERO-CAPACITY");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
         w.Write(market.SourceCycle);w.Write(policy.Cargo.CargoUnitCode);w.Write(policy.ExperimentalShorelineMarket);
         w.Write(policy.ReferenceAutonomyHalfEdges);w.Write((uint)policy.AutonomyLaw);w.Write(policy.PenaltyMicro);
         w.Write(policy.CongestionRelaxation);w.Write(policy.LearningRelaxation);
