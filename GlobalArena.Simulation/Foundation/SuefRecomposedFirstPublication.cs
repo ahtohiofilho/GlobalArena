@@ -28,6 +28,8 @@ internal sealed partial class SuefRecomposedFirstPublication
     internal FoundationTileSpecializationState Specialization {get;}
     internal SuefRealizedMaintenance.Reading? Maintenance {get;}
     internal SuefSustainabilityPressure.Reading? Sustainability {get;}
+    internal IReadOnlyList<SuefIndustrialOperatingCapacity.Reading> ReadIndustrialOperatingCapacity(CivilizationId owner)
+        =>SuefIndustrialOperatingCapacity.Read(State,owner,_provider.IndustrialMaintenance,Maintenance);
     internal IReadOnlyList<SuefGrowthPurchaseReservation> GrowthReservations {get;}
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefRecomposedCalendarProvider _provider;
@@ -288,6 +290,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 w.Write(industry.Coefficients.Count);
                 foreach(var c in industry.Coefficients)
                 {w.Write((uint)c.Family);w.Write(c.Item.Value);w.Write(c.MicroGoodsPerWholeCapital);}
+                w.Write("GA-INDUSTRIAL-OPERATING-ELECTRICITY-V1");
                 provider.IndustrialEffects!.WriteIdentity(w);
                 var lossRows=industrialLoss??throw new InvalidOperationException("Missing industrial loss evidence.");
                 w.Write(lossRows.Count);
