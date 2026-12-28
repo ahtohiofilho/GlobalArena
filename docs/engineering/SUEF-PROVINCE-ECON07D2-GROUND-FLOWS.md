@@ -1,0 +1,20 @@
+# PROVINCE-ECON-07D2 — Witnessed ground cargo flows
+
+## Baseline
+PR #1954 at b00e9b0ac52d8440f0dd48fcab38cad35400ab70: all four workflows successful, 32 focused tests passed. Actual G48/G12 detached clearing and endpoint attribution: seven receipts, seven dispatches and seven receptions, conserved, no native market execution beforehand and unchanged genesis. Scene/depth/cross-platform hash execution intentionally skipped. Preserve the fine-first checkpoint.
+
+## Physical-side reconstruction
+Retain the selected coarse route and destination domain for each positive receipt, reusing already computed routes across commodities. In shared-demand preparation retain the existing two local directional tree labels per anchored domain for the physical audit. No new shortest-path search. Follow dispatch-to-anchor, selected coarse terrestrial passage/transit witnesses, and destination-anchor-to-reception legs. Check every coarse leg's direction, continuity and directional rate against its stored physical witness. This is an additive ground-only audit; reject any water/gateway leg rather than silently treating water as land. Do not publish or accept partial mixed routes.
+
+For each receipt separately, accumulate positive directional cargo on actual physical resource IDs. Cancel equal opposite flows on the same ground edge within that receipt only: the net flow is feasible for fungible cargo of the same item under this seller's ground admission. This avoids fictitious backtracking to a consumption anchor, including same-tile consumption. Do not cancel opposing actual flows of different receipts, commodities or owners. Check conservation of cargo at every site for each receipt. Record removed cargo-edge steps. Longer directed cycles and non-overlapping detours are not solved here.
+
+Aggregate retained edges by physical ID, with two directional load totals and their sum. Record site-level actual endpoint origin/destination quantities separately from incoming/outgoing edge totals. Compute reconstructed freight and toll at the frozen directional rates, then reconcile against gross and tax to obtain a candidate net value. Expose negative candidate returns rather than hiding planning-vs-reconstruction divergence. No toll beneficiary attribution, congestion repricing, treasury posting or canonical state update.
+
+## Regional evidence
+These are candidate physical ground flows, not an independently observed hierarchy of logistics hubs. Local endpoint activity is distinct from traffic through a tile; however the chosen coarse route, proportional quotas and retained representative trees can still induce artificial branching. Do not use this audit alone to redraw provinces. Use native reference flow evidence, route distortion checks and the eventual accepted multimodal settlement before learning regional catchments. A strong trunk corridor is not itself evidence of a common province. Keep strategic frequency as scale reference, and retain existing geography for now.
+
+## Qualification
+33 focused cases expected. New controlled case: a producer dispatches 100 cargo units, of which 40 are consumed at the same site. The forced anchor legs would include 100 outward and 40 back; cancel 40 each way, leaving 60 physically carried outward. Check directional load, per-site conservation, exact reconstructed charges and invalid evidence rejection. Extend the controlled cross-owner fixture and actual G48/G12 detached pipeline with resource and endpoint conservation. No local compile or measured benchmark. Retaining trees adds memory; following existing paths incurs work proportional to traversed slices, not a new pairwise route matrix.
+
+## Next gate
+Unify native aquatic and ground witnesses and shared resource accounting, then reconcile actual monetary receipts (including toll beneficiaries), evaluate negative-return candidates and generate reliable accepted consumption/flow history. Qualify full G96 cost including retained tree memory and compare regional hub candidates against reference flow. No border changes, activation or merge; checkpoint/suef-fine-first-functional-20261227 intact.
