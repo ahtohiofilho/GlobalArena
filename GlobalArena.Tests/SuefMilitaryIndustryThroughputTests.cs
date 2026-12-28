@@ -54,4 +54,30 @@ public sealed class SuefMilitaryIndustryThroughputTests
         Assert.Equal(plan.ToArray(),SuefMilitaryIndustry.PlanThroughput(Capacity(3),Definitions(),orders).ToArray());
         Assert.Throws<InvalidOperationException>(()=>SuefMilitaryIndustry.PlanThroughput(Capacity(1),Definitions(),orders));
     }
+
+    [Fact]
+    public void OperatingShortageRestrictsThroughputWithoutDestroyingCapital()
+    {
+        var stock=Capacity(100);
+        var budgets=stock.SelectMany(p=>p.Value.Select(c=>(Key:(p.Key,c.Node,c.Family),Value:c.SurvivingMoneyMicro)))
+            .ToDictionary(p=>p.Key,p=>p.Value);
+        var key=(A,Site,SuefIndustrialFamily.Infantry);
+        budgets[key]=SuefIndustrialOperatingCapacity.Scale(100,1,2);
+        var limited=Assert.Single(SuefMilitaryIndustry.PlanThroughput(stock,Definitions(),new[]{Order(1)},budgets));
+        Assert.Equal(new BigInteger(50),limited.Available);
+        budgets[key]=SuefIndustrialOperatingCapacity.Scale(100,0,1);
+        Assert.Throws<InvalidOperationException>(()=>SuefMilitaryIndustry.PlanThroughput(stock,Definitions(),new[]{Order(1)},budgets));
+        Assert.Equal(new BigInteger(100),stock[A].Single(c=>c.Node==Site&&c.Family==SuefIndustrialFamily.Infantry).SurvivingMoneyMicro);
+        budgets[key]=SuefIndustrialOperatingCapacity.Scale(100,1,1);
+        Assert.Equal(new BigInteger(100),Assert.Single(SuefMilitaryIndustry.PlanThroughput(stock,Definitions(),new[]{Order(1)},budgets)).Available);
+        // Material loss remains governed by the native root response.
+        var inertia=new SuefCapitalDegradationResponse.Inertia(1,4);
+        Assert.Equal(100UL,SuefCapitalDegradationResponse.Advance(100,
+            SuefCapitalDegradationResponse.FromFulfillment(1,1),inertia).SurvivingCapitalMicro);
+        var damaged=SuefCapitalDegradationResponse.Advance(100,
+            SuefCapitalDegradationResponse.FromFulfillment(0,1),inertia);
+        Assert.Equal(75UL,damaged.SurvivingCapitalMicro);
+        Assert.Equal(new BigInteger(75),SuefIndustrialOperatingCapacity.Scale(damaged.SurvivingCapitalMicro,1,1));
+        Console.WriteLine("GA_OPERATING_MAINTENANCE01_PASS reversible_operation=true irreversible_material_loss=true");
+    }
 }
