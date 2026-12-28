@@ -63,11 +63,18 @@ internal static class SuefRealizedMaintenance
         Dictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),Asset[]> contributions,
         IReadOnlyList<FoundationPhysicalEconomicAccountingLine> lines,
         IReadOnlyList<FoundationPhysicalCommodityDemandLine> demand)
+        =>ReadBucketsFromReceipts(contributions,lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro,
+            l.MarketPriceMicroPerWholeGood)),demand);
+
+    private static List<Bucket> ReadBucketsFromReceipts(
+        Dictionary<(CivilizationId,PhysicalTacticalTileId,CommodityId),Asset[]> contributions,
+        IEnumerable<(CivilizationId Buyer,PhysicalTacticalTileId BuyerTile,CommodityId Commodity,ulong GoodsMicro,ulong PriceMicro)> lines,
+        IReadOnlyList<FoundationPhysicalCommodityDemandLine> demand)
     {
         var receipts=lines.GroupBy(l=>(l.Buyer,l.BuyerTile,l.Commodity))
             .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,l)=>checked(sum+l.GoodsMicro)));
         var prices=lines.GroupBy(l=>(l.BuyerTile,l.Commodity)).ToDictionary(g=>g.Key,g=>
-            g.Select(l=>l.MarketPriceMicroPerWholeGood).Distinct().Single());
+            g.Select(l=>l.PriceMicro).Distinct().Single());
         var buckets=new List<Bucket>();
         foreach(var d in demand)
         {
@@ -85,8 +92,16 @@ internal static class SuefRealizedMaintenance
     }
 
     internal static Reading ReadRecomposed(SuefRecomposedEconomicClose verified)
+        =>ReadRecomposedFromReceipts(verified.Physical,verified.Economic.Ordinal,
+            verified.Economic.Result.Accounting.Lines.Select(l=>(l.Buyer,l.BuyerTile,l.Commodity,l.GoodsMicro,
+                l.MarketPriceMicroPerWholeGood)),verified.Electrical);
+
+    // Same asset provenance and rational shares for both economic backends.
+    // No fabricated seller/buyer pairs, no provincial maintenance average.
+    internal static Reading ReadRecomposedFromReceipts(SuefPhysicalCalendar physical,ulong ordinal,
+        IEnumerable<(CivilizationId Buyer,PhysicalTacticalTileId BuyerTile,CommodityId Commodity,ulong GoodsMicro,ulong PriceMicro)> receipts,
+        SuefElectricalTurn? grid)
     {
-        var physical=verified.Physical;
         var workers=physical.Calendar.Presence.WorkerDemandContributions??
             throw new InvalidOperationException("Missing worker demand provenance.");
         var installed=physical.InstalledDemand??
@@ -100,9 +115,9 @@ internal static class SuefRealizedMaintenance
                 .Select(a=>new Asset(a.Owner,a.Node,a.Item,null,null,null,null,a.DemandMicro,a.Family)))
             .Concat(physical.ElectricalFuelDemand).Concat(physical.ElectricalMaintenanceDemand)
             .GroupBy(a=>(a.Owner,a.Node,a.Item)).ToDictionary(g=>g.Key,g=>g.ToArray());
-        return new(verified.Economic.Ordinal,ReadBuckets(contributions,verified.Economic.Result.Accounting.Lines,
+        return new(ordinal,ReadBucketsFromReceipts(contributions,receipts,
             physical.Market.DemandByCivilization).AsReadOnly())
-        {IndustrialElectricityShares=ReadIndustrialElectricity(physical.IndustrialDemand,verified.Electrical).AsReadOnly()};
+        {IndustrialElectricityShares=ReadIndustrialElectricity(physical.IndustrialDemand,grid).AsReadOnly()};
     }
 
     private static List<Share> ReadIndustrialElectricity(SuefIndustrialMaintenancePolicy.Reading? demand,SuefElectricalTurn? grid)
