@@ -47,9 +47,8 @@ internal static class SuefRecomposedMaintenance
         if(maintenance.SourceCycle!=close.Economic.Ordinal)throw new ArgumentException("Foreign maintenance cycle.");
         var burdens=maintenance.Buckets.GroupBy(b=>b.Owner).ToDictionary(g=>g.Key,
             g=>g.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled));
-        // Add only actual delivered electrical purchases to the same
-        // monetary burden channel. They are not a second material basket
-        // or a claim against productive/logistic capital degradation.
+        // Operating electricity is still paid once in the existing
+        // monetary burden channel. It is not industrial capital upkeep.
         if(close.Electrical is { } electrical)
             foreach(var finance in electrical.Close.Finances)
                 burdens[finance.Owner]=burdens.GetValueOrDefault(finance.Owner)+finance.BurdenScaled;
@@ -58,6 +57,7 @@ internal static class SuefRecomposedMaintenance
             SuefSustainabilityPressure.EvaluateFinance(p.Key,ending.Treasury.IsInitialized?
                 ending.Treasury.Get(p.Key).CashScaled:BigInteger.Zero,p.Value,growth?.GetValueOrDefault(p.Key)??BigInteger.Zero,burdens.GetValueOrDefault(p.Key))).ToArray();
         return new(maintenance.SourceCycle,Array.AsReadOnly(SuefSustainabilityPressure.ReadMaterials(
-            maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue&&!s.Asset.ElectricalCapital.HasValue).Concat(maintenance.IndustrialElectricityShares))),Array.AsReadOnly(finances));
+            maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>!s.Asset.FuelGeneratorId.HasValue&&!s.Asset.ElectricalCapital.HasValue)
+                .Concat(maintenance.IndustrialElectricityShares.Where(s=>!s.Asset.Industry.HasValue)))),Array.AsReadOnly(finances));
     }
 }

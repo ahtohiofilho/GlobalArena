@@ -28,6 +28,19 @@ internal sealed partial class SuefRecomposedFirstPublication
     internal FoundationTileSpecializationState Specialization {get;}
     internal SuefRealizedMaintenance.Reading? Maintenance {get;}
     internal SuefSustainabilityPressure.Reading? Sustainability {get;}
+    internal IReadOnlyList<SuefIndustrialOperatingCapacity.Reading> ReadIndustrialOperatingCapacity(CivilizationId owner)
+        =>SuefIndustrialOperatingCapacity.Read(State,owner,_provider.IndustrialMaintenance,Maintenance);
+    // Planning only: the recomposed session has not activated unit purchases.
+    internal IReadOnlyList<SuefMilitaryIndustry.Throughput> PlanIndustrialOperatingThroughput(
+        IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> definitions,IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
+    {
+        var rows=orders.Select(o=>o.Owner).Distinct().ToDictionary(o=>o,ReadIndustrialOperatingCapacity);
+        var installed=rows.ToDictionary(p=>p.Key,p=>(IReadOnlyList<SuefMilitaryIndustryCapacity>)
+            p.Value.Select(x=>x.Installed).ToArray());
+        var available=rows.SelectMany(p=>p.Value.Select(x=>(Key:(p.Key,x.Installed.Node,x.Installed.Family),x.Available)))
+            .ToDictionary(p=>p.Key,p=>p.Available);
+        return SuefMilitaryIndustry.PlanThroughput(installed,definitions,orders,available);
+    }
     internal IReadOnlyList<SuefGrowthPurchaseReservation> GrowthReservations {get;}
     private readonly SuefPhysicalCalendarPolicy _time;
     private readonly SuefRecomposedCalendarProvider _provider;
@@ -288,6 +301,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                 w.Write(industry.Coefficients.Count);
                 foreach(var c in industry.Coefficients)
                 {w.Write((uint)c.Family);w.Write(c.Item.Value);w.Write(c.MicroGoodsPerWholeCapital);}
+                w.Write("GA-INDUSTRIAL-OPERATING-ELECTRICITY-V1");
                 provider.IndustrialEffects!.WriteIdentity(w);
                 var lossRows=industrialLoss??throw new InvalidOperationException("Missing industrial loss evidence.");
                 w.Write(lossRows.Count);

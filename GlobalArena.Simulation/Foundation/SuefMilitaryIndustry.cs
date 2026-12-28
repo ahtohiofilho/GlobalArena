@@ -40,11 +40,19 @@ internal static class SuefMilitaryIndustry
     internal static IReadOnlyList<Throughput> PlanThroughput(
         IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefMilitaryIndustryCapacity>> capacities,
         IReadOnlyDictionary<uint,SuefMilitaryUnitDefinition> definitions,
-        IReadOnlyList<SuefMilitaryPurchaseOrder> orders)
+        IReadOnlyList<SuefMilitaryPurchaseOrder> orders,
+        IReadOnlyDictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,SuefIndustrialFamily Family),BigInteger>? operating=null)
     {
         var available=capacities.SelectMany(p=>p.Value.Select(c=>
             (Key:(Owner:p.Key,c.Node,c.Family),c.SurvivingMoneyMicro)))
             .ToDictionary(p=>p.Key,p=>p.SurvivingMoneyMicro);
+        if(operating is not null)
+        {
+            if(operating.Count!=available.Count||available.Any(p=>!operating.TryGetValue(p.Key,out var amount)||
+                amount.Sign<0||amount>p.Value))
+                throw new ArgumentException("Operating budget must cover actual installed pools without exceeding stock.");
+            available=operating.ToDictionary(p=>p.Key,p=>p.Value);
+        }
         var committed=new Dictionary<(CivilizationId Owner,PhysicalTacticalTileId Node,SuefIndustrialFamily Family),BigInteger>();
         foreach(var order in orders)
         {

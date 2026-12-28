@@ -33,6 +33,10 @@ internal sealed class SuefIndustrialMaintenancePolicy
             (set.Overlaps(SuefIndustrialFamilies.Military)?SuefIndustrialFamilies.Military.All(set.Contains):true);
     }
     internal bool Supports(SuefIndustrialFamily family)=>_families.ContainsKey(family);
+    // In the recomposed economy the existing electricity coefficient is
+    // an operating claim. Cargo coefficients remain material upkeep.
+    internal bool RequiresOperatingElectricity(SuefIndustrialFamily family)
+        =>_families.TryGetValue(family,out var rows)&&rows.Any(r=>r.Item==FoundationElectricityCommodity.Item);
 
     // Project ONLY the real commissioned capital in the opening treasury.
     // Keep exact provenance by family, and floor after aggregation at each
