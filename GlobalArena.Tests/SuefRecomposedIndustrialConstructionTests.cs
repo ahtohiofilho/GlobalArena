@@ -555,6 +555,17 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var shares=maintenance.IndustrialElectricityShares;
         Assert.Equal(4,shares.Count);
         Assert.All(shares,s=>Assert.True(s.MaintainedNumerator>0&&s.UnmetNumerator>0));
+        var claims=provider.IndustrialMaintenance!.Project(current.State.Treasury).Contributions.Where(c=>c.DemandMicro>0UL).ToArray();
+        var attributed=maintenance.Buckets.SelectMany(b=>b.Shares).Where(s=>s.Asset.Industry.HasValue)
+            .Concat(shares).ToArray();
+        Assert.Equal(claims.Length,attributed.Length);
+        foreach(var claim in claims)
+        {
+            var receipt=Assert.Single(attributed,s=>s.Asset.Owner==claim.Owner&&s.Asset.Node==claim.Node&&
+                s.Asset.Industry==claim.Family&&s.Asset.Item==claim.Item);
+            Assert.Equal(claim.DemandMicro,receipt.Asset.DemandMicro);
+            Assert.Equal((BigInteger)claim.DemandMicro*receipt.Denominator,receipt.MaintainedNumerator+receipt.UnmetNumerator);
+        }
         var sustainability=operated.Consequences.Sustainability!;
         Assert.DoesNotContain(sustainability.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
         Assert.Equal(provider.IndustrialEffects!.Close(current.State,operated.State,sustainability.Materials),
