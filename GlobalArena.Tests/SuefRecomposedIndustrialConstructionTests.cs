@@ -1,5 +1,6 @@
 using System.Numerics;
 using GlobalArena.Runtime;
+using GlobalArena.Simulation;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
 
@@ -447,13 +448,14 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var replay=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand,grid);
         Assert.Equal(cycle,consequence.SourceCycle);
         Assert.Equal(consequence.CapitalTracking!.Entries.ToArray(),replay.CapitalTracking!.Entries.ToArray());
-        Assert.Equal(consequence.IndustrialLoss!.ToArray(),replay.IndustrialLoss!.ToArray());
+        var industrialLoss=consequence.IndustrialLoss??throw new InvalidOperationException("Expected actual industrial loss proposal.");
+        Assert.Equal(industrialLoss.ToArray(),replay.IndustrialLoss!.ToArray());
         Assert.Equal(consequence.Sustainability!.Finances.ToArray(),replay.Sustainability!.Finances.ToArray());
         Assert.Equal(consequence.Sustainability.Materials.ToArray(),replay.Sustainability.Materials.ToArray());
         Assert.Equal(accepted.Maintenance!.IndustrialElectricityShares.ToArray(),
             consequence.Consumption.Maintenance!.IndustrialElectricityShares.ToArray());
         Assert.DoesNotContain(consequence.Sustainability.Materials,m=>m.Asset.Industry.HasValue&&m.Item==FoundationElectricityCommodity.Item);
-        Assert.Equal(physical.Beginning.Treasury.SuefIndustrialProjects.Count,consequence.IndustrialLoss.Count);
+        Assert.Equal(physical.Beginning.Treasury.SuefIndustrialProjects.Count,industrialLoss.Count);
         Assert.Equal(close.GrossScaled-close.FreightScaled+grid.Close.Finances.Aggregate(BigInteger.Zero,(sum,f)=>sum+f.CreditScaled),
             consequence.Credits.Values.Aggregate(BigInteger.Zero,(sum,c)=>sum+c));
         foreach(var finance in consequence.Sustainability.Finances)
@@ -466,7 +468,7 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         }
         Assert.Equal(opening.Hash,new CanonicalWorldStateHasher().Compute(physical.Beginning));
         Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(accepted.State));
-        Console.WriteLine($"GA_PROVINCE_ECON07E8_INSTALLED physical={provider.World.Topology.Parameters.M} industrial={consequence.IndustrialLoss.Count} electrical={consequence.ElectricalLoss?.Count??0} power_shares={consequence.Consumption.Maintenance.IndustrialElectricityShares.Count} local_searches={graph.LocalSearches} coarse_searches={plan.CoarseSearches} status=qualified");
+        Console.WriteLine($"GA_PROVINCE_ECON07E8_INSTALLED physical={provider.World.Topology.Parameters.M} industrial={industrialLoss.Count} electrical={consequence.ElectricalLoss?.Count??0} power_shares={consequence.Consumption.Maintenance.IndustrialElectricityShares.Count} local_searches={graph.LocalSearches} coarse_searches={plan.CoarseSearches} status=qualified");
     }
 
     private static void VerifyMaintenance(SuefRecomposedFirstPublication opening,SuefRecomposedFirstPublication closed,
