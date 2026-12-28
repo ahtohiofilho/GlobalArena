@@ -1,0 +1,15 @@
+# PROVINCE-ECON-07E4 — Open competition, common final price
+
+## Baseline
+PR #1960 at 16ee71c525432ac79d2adc9c5877aff411a939c2: four successful workflows, 19/19 focused tests. All four G96/G12 populations achieved full sale and nonnegative reconstructed receipt net, using the opt-in local reservation. Median fine / bounded detached milliseconds: 100 = 19.826 / 24.607; 300 = 121.748 / 23.322; 600 = 346.697 / 48.168; 1000 = 459.637 / 105.255. At 1000, bounded allocated 89,799,456 bytes and made 304 local plus 70 coarse searches. This successful candidate is a control, not approval of geographic reservation.
+
+## User decision
+Free competition across all admitted sellers; no automatic local-producer protection. Any future protectionism is a player policy, not a numerical default. Reuse the original marginal waterfilling, destination price law and final common-price compensation where applicable. Levels 0/1 remain indispensable, level 2 desirable, 3+ incremental ROI.
+
+## Minimal experiment
+The shared compiler's bounded mode now defaults to an empty reservation set, using the same native safe capacity inversion, locked accepted caps, marginal threshold distributor and final price calculation. Geographic reservations remain explicitly selectable only to reproduce #1960. The old planetary-floor branch remains a historical control. The change does not modify cost estimates, topology, paths, admission rights, tax, endpoint quotas or financial gates. No blanket price subsidy, local price preference, hidden fallback or new fine search.
+
+This removes geographic preference, not all sequential allocation effects: source order and locked accepted capacities can still strand later suppliers or favor early ones. Do not call the method a simultaneous global equilibrium. If the unreserved run blocks, consider a geography-neutral feasibility repair based on admitted opportunities and costs, with measured ROI, rather than reinstate local protection by default. Preserve explicit unsold output and negative reconstructed return diagnostics. Per-producer cost attribution still requires qualification.
+
+## Tests and measurement
+Extend the matched benchmark with three interleaved unreserved/reserved measurements at each of 100/300/600/1000 workers, replay determinism, identical search counts, conservation, per-pool common final prices and actual financial gate. Keep the old diagnostic and bounded control for reproducibility. Report both timing/allocations and residual supply, negative reconstructed returns, interprovincial/foreign trade, delivery deviation, freight and net. A blocked case is not a qualified speedup. New controlled compiler test demonstrates that default bounded mode is identical to direct unreserved allocation, can admit an external seller into the same pool at the same final price as the local seller, and exposes the residual supply rather than forcing local preference. All figures remain detached cold ground-only with diagnostic freight divisor 10. No local compile or run before CI, no runtime activation, no borders or merge.
