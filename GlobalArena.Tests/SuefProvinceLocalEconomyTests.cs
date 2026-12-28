@@ -473,8 +473,18 @@ public sealed class SuefProvinceLocalEconomyTests
             graph.TransitQuotes,graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
         var cargo=new FoundationCommodityCargoConversionPolicy("GA_FLOW_TEST",
             new[]{new FoundationCommodityCargoConversion(Food,1_000_000UL)});
+        IReadOnlyList<SuefProvinceMarketQuote>? original=null;
         var result=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,
-            network,cargo,new Dictionary<CivilizationId,uint>{{A,0U}});
+            network,cargo,new Dictionary<CivilizationId,uint>{{A,0U}},q=>original=q);
+        var quote=Assert.Single(original!);
+        Assert.Equal(new System.Numerics.BigInteger(6),quote.PhysicalHalfMicro);
+        Assert.Equal(new System.Numerics.BigInteger(3),quote.TariffHalfMicro);
+        var netted=graph.ReadNettedLocalQuote(local,shared,quote);
+        Assert.Equal(new System.Numerics.BigInteger(2),netted.PhysicalHalfMicro);
+        Assert.Equal(new System.Numerics.BigInteger(2),netted.TariffHalfMicro);
+        // Exact proportional physical rate is 1.8 and tariff is 1.2.
+        // Integer ceiling is intentionally preserved, not free transport.
+        Assert.Equal(quote,Assert.Single(original!));
         var receipt=Assert.Single(result.Market.Receipts);
         Assert.Equal(100UL,receipt.GoodsMicro);
         Assert.Empty(Assert.Single(result.ReceiptRoutes).Route.Legs);
