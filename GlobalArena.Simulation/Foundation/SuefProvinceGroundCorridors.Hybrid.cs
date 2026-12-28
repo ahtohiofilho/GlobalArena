@@ -46,6 +46,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             sites.TryEconomicAnchor(d,out var t)?t:throw new InvalidOperationException("Missing economic source site."));
         var coarseOrigin=sourceTiles.ToDictionary(p=>p.Key,p=>coarse.DomainOf(p.Key.Owner,p.Value));
         var global=new Dictionary<SuefProvinceLocalDomainKey,IReadOnlyDictionary<SuefProvinceLocalDomainKey,SuefProvinceMixedRoute?>>();
+        using(FoundationTurnProfiler.Measure("province.hybrid_global_routes"))
         foreach(var group in sources.GroupBy(s=>coarseOrigin[s.Key.Domain]))
         {
             var targets=group.SelectMany(s=>buyers[(s.Key.Domain.Owner,s.Key.Commodity)]).Select(b=>b.Domain).Distinct().ToArray();
@@ -53,6 +54,8 @@ internal sealed partial class SuefProvinceGroundCorridors
         }
         var local=new Dictionary<SuefProvinceLocalDomainKey,Dictionary<PhysicalTacticalTileId,Label>>();
         var quotes=new List<SuefProvinceMarketQuote>();
+        var byOwner=sources.ToLookup(s=>s.Key.Domain.Owner);
+        using(FoundationTurnProfiler.Measure("province.hybrid_regional_quotes"))
         foreach(var seller in costs.OrderBy(c=>c.Owner.Value))
         {
             var outgoing=seller.Land.ToDictionary(t=>t,_=>new List<Arc>());
@@ -62,7 +65,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                 outgoing[edge.B].Add(new(edge.B,edge.A,edge.Edge,edge.BA,edge.Tariff,edge.ReferenceCargo,edge.InfrastructureOwner));
             }
             var province=seller.Land.ToDictionary(t=>t,t=>coarse.DomainOf(seller.Owner,t).Province);
-            foreach(var group in sources.Where(s=>s.Key.Domain.Owner==seller.Owner).GroupBy(s=>s.Key.Domain))
+            foreach(var group in byOwner[seller.Owner].GroupBy(s=>s.Key.Domain))
             {
                 var origin=sourceTiles[group.Key];var ring=rings[group.Key.Province];
                 var pending=group.SelectMany(s=>buyers[(seller.Owner,s.Key.Commodity)])
@@ -110,8 +113,11 @@ internal sealed partial class SuefProvinceGroundCorridors
         static bool PreferDirect(Label? direct,(BigInteger Physical,BigInteger Tariff)? other)
             =>direct is not null&&(other is null||direct.Cost<=other.Value.Physical+other.Value.Tariff);
         inspectQuotes?.Invoke(quotes.AsReadOnly());
-        var market=SuefProvinceMarketClearing.Clear(SourceCycle,sources,shared.Pools,quotes,cargo,taxes,
-            new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>(),protectZeroCostCapacity:true);
+        SuefProvinceMarketPlan market;
+        using(FoundationTurnProfiler.Measure("province.hybrid_clearing"))
+            market=SuefProvinceMarketClearing.Clear(SourceCycle,sources,shared.Pools,quotes,cargo,taxes,
+                new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>(),protectZeroCostCapacity:true);
+        using var materialize=FoundationTurnProfiler.Measure("province.hybrid_receipt_paths");
         int regional=0;
         var receipts=market.Receipts.Select(r=>
         {
