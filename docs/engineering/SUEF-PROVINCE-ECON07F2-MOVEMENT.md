@@ -11,3 +11,6 @@ Extend actual G48/G12 founder movement fixture: compare native and provincial fi
 
 ## Limits
 Only private civilian movement. No investment commands, purchased growth, electrical or industrial construction, military orders, naming/player projection integration or durable replay format. Full planetary gateway scalability remains open. No merge or local test run claimed. CI pending.
+
+## Initial CI outcome and correction
+Exact head afc126d24985d351624a1707192ceab0db486e4b: 3/4 workflow checks, 30/31 focused tests. The only failure was the expected ArgumentException in the new stale-origin test. Native scheduling processes a carried crossing first, then any new command at its actual departure time. The test had submitted a return from the pending destination to the origin, which is legal if the carried crossing finishes with time available. Replace that command with a repeated original departure from the old origin: it must be rejected whether the crossing remains pending or finishes. Add direct comparison of the next crossing and worker position with the native calendar, verify the accepted source hash after rejection and replay the valid continuation. No runtime or economic change. Include native calendar tests in focused CI. Corrected head remains pending qualification.
