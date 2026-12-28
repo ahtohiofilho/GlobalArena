@@ -448,6 +448,11 @@ public sealed class SuefRecomposedIndustrialConstructionTests
         var grid=accepted.Close.Electrical!;
         var consequence=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand,grid);
         var replay=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,close,provider,settlement.Demand,grid);
+        var oldTracking=SuefRecomposedMaintenance.Advance(physical,cycle,provider,consequence.Consumption.Maintenance);
+        var oldFinance=SuefRecomposedMaintenance.ReadFinance(physical,cycle,consequence.Credits,grid,consequence.Consumption.Maintenance!);
+        Assert.Equal(oldTracking!.Entries.ToArray(),consequence.CapitalTracking!.Entries.ToArray());
+        Assert.Equal(oldFinance.Materials.ToArray(),consequence.Sustainability!.Materials.ToArray());
+        Assert.Equal(oldFinance.Finances.ToArray(),consequence.Sustainability.Finances.ToArray());
         Assert.Equal(cycle,consequence.SourceCycle);
         Assert.Equal(consequence.CapitalTracking!.Entries.ToArray(),replay.CapitalTracking!.Entries.ToArray());
         var industrialLoss=consequence.IndustrialLoss??throw new InvalidOperationException("Expected actual industrial loss proposal.");
