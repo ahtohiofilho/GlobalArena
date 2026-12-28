@@ -17,7 +17,8 @@ internal static class SuefProvinceSharedMarket
         IEnumerable<SuefProvincePoolAccessQuote> poolAccess,
         SuefProvinceMixedNetwork network,FoundationCommodityCargoConversionPolicy cargo,
         IReadOnlyDictionary<CivilizationId,uint> taxes,
-        Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null,bool boundedCapacity=false)
+        Action<IReadOnlyList<SuefProvinceMarketQuote>>? inspectQuotes=null,bool boundedCapacity=false,
+        bool reserveLocal=false)
     {
         var sellers=supplyAccess.Where(q=>q.ProducedMicro>0UL).OrderBy(q=>q.Domain.Owner.Value)
             .ThenBy(q=>q.Domain.Province.Value).ThenBy(q=>q.Domain.Ordinal).ThenBy(q=>q.Commodity.Value).ToArray();
@@ -57,8 +58,18 @@ internal static class SuefProvinceSharedMarket
         // Optional detached diagnostic only; the production caller retains
         // no extra quote matrix. No fine identities or callbacks to routing.
         inspectQuotes?.Invoke(quotes.AsReadOnly());
-        var localFallbacks=boundedCapacity?quotes.Where(q=>destinations[(q.Target,q.Source.Domain.Owner)]==q.Source.Domain)
-            .Select(q=>(q.Source,q.Target)).ToHashSet():null;
+        if(reserveLocal&&!boundedCapacity)
+            throw new ArgumentException("Local reservation is only available as a bounded-control experiment.");
+        // Open competition is the default bounded candidate. The empty
+        // reservation set selects the same native capacity and waterfilling
+        // machinery, without privileging sellers in the receiving domain.
+        // The older geographic reservation is retained only as a control.
+        IReadOnlySet<(SuefProvinceSupplyKey Source,SuefProvincePricePoolKey Target)>? localFallbacks=null;
+        if(boundedCapacity)
+            localFallbacks=reserveLocal
+                ?quotes.Where(q=>destinations[(q.Target,q.Source.Domain.Owner)]==q.Source.Domain)
+                    .Select(q=>(q.Source,q.Target)).ToHashSet()
+                :new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
         var plan=SuefProvinceMarketClearing.Clear(cycle,
             sellers.Select(q=>new SuefProvinceMarketSupply(new(q.Domain,q.Commodity),q.ProducedMicro)),
             pools,quotes,cargo,taxes,localFallbacks);
