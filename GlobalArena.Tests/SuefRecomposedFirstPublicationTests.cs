@@ -211,7 +211,8 @@ public sealed class SuefRecomposedFirstPublicationTests
             Assert.Equal(publication.Finance.FreightScaled,freight);
         }
         Assert.Throws<ArgumentException>(()=>hybrid.ReadPlayer(new CivilizationId(999UL)));
-        var player=new SuefProvincePlayerSession(hybrid,worker.Owner);
+        ISuefCivilianPlayerSession player=new SuefProvincePlayerSession(hybrid,worker.Owner);
+        Assert.Equal(new SuefCivilianSessionCapabilities(false,false,false),player.Capabilities);
         var beforeView=player.Read();var beforeMap=player.Map(1L);
         Assert.Same(beforeView,player.Read());Assert.Same(beforeMap,player.Map(1L));
         var foreign=hybrid.State.Workers.Workers.First(w=>w.Owner!=worker.Owner);
@@ -222,6 +223,10 @@ public sealed class SuefRecomposedFirstPublicationTests
         var foreignMove=new SuefFounderStep(foreign.Owner,foreign.Id,foreign.TacticalTileId!.Value,origin);
         Assert.Throws<ArgumentException>(()=>player.Submit(hybrid.Hash,new[]{foreignMove}));
         Assert.Throws<ArgumentException>(()=>player.Submit(hybrid.Hash,new[]{new SuefFounderStep(worker.Owner,foreign.Id,origin,target)}));
+        Assert.Throws<NotSupportedException>(()=>player.ReviewGeography(1L));
+        Assert.Throws<NotSupportedException>(()=>player.ConversionChoices(worker.Id));
+        Assert.Throws<NotSupportedException>(()=>player.Submit(hybrid.Hash,Array.Empty<SuefFounderStep>(),
+            conversion:new SuefTileConversionNomination(origin,worker.Occupation.GetValueOrDefault(),worker.Commodity)));
         Assert.Same(beforeView,player.Read());Assert.Same(beforeMap,player.Map(1L));
         var afterView=player.Submit(hybrid.Hash,Array.Empty<SuefFounderStep>());
         Assert.Equal(nextHybrid.Hash,afterView.OpeningHash);

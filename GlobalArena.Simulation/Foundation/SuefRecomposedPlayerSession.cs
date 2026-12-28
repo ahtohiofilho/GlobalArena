@@ -5,7 +5,7 @@ namespace GlobalArena.Simulation.Foundation;
 
 // UI-neutral adapter. Do not expose the host, world, AI decisions,
 // hypothetical receipts or foreign balances to the presentation caller.
-internal sealed class SuefRecomposedPlayerSession
+internal sealed class SuefRecomposedPlayerSession : ISuefCivilianPlayerSession
 {
     private readonly SuefRecomposedCivilianHost _host;
     private SuefRecomposedPlayerView? _cached;
@@ -15,9 +15,10 @@ internal sealed class SuefRecomposedPlayerSession
     private long _mapCutoff;
     internal SuefRecomposedPlayerSession(SuefRecomposedCivilianHost host)
         =>_host=host??throw new ArgumentNullException(nameof(host));
-    internal CivilizationId Owner=>_host.Human;
+    public CivilizationId Owner=>_host.Human;
+    public SuefCivilianSessionCapabilities Capabilities {get;}=new(true,true,true);
 
-    internal SuefRecomposedPlayerView Read()
+    public SuefRecomposedPlayerView Read()
     {
         var current=_host.Current;
         if(_cached is null||_cached.OpeningHash!=current.Hash)
@@ -25,7 +26,7 @@ internal sealed class SuefRecomposedPlayerSession
         return _cached;
     }
 
-    internal SuefPlayerMap Map(long riverCutoffRaw)
+    public SuefPlayerMap Map(long riverCutoffRaw)
     {
         var current=_host.Current;
         if(_map is null||_mapOpening!=current.Hash||_mapCutoff!=riverCutoffRaw)
@@ -39,20 +40,20 @@ internal sealed class SuefRecomposedPlayerSession
     }
 
     // Diagnostic only; never replaces the normal map cache or read view.
-    internal SuefPlayerMap ReviewGeography(long riverCutoffRaw)
+    public SuefPlayerMap ReviewGeography(long riverCutoffRaw)
     {
         var current=_host.Current;
         _cartography??=current.CreatePlayerCartography();
         return _cartography.ReviewRecomposedGeography(current,Owner,riverCutoffRaw);
     }
 
-    internal SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
+    public SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerElectricalSite(Owner,worker);
 
-    internal IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerElectricalChoices(Owner,worker);
 
-    internal void ValidateElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
+    public void ValidateElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
         SuefPlayerElectricalChoice choice,ulong money)
     {
         var current=_host.Current;
@@ -60,7 +61,7 @@ internal sealed class SuefRecomposedPlayerSession
         _=current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
     }
 
-    internal SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
+    public SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expectedOpening,PhysicalWorkerId worker,
         SuefPlayerElectricalChoice choice,ulong money)
     {
         var current=_host.Current;
@@ -69,13 +70,13 @@ internal sealed class SuefRecomposedPlayerSession
         return Submit(expectedOpening,Array.Empty<SuefFounderStep>(),electricalFunding:batch.Funding,electricalWork:batch.Work);
     }
 
-    internal IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
+    public IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
         =>SuefMilitaryIndustry.Read(_host.Current.State.Treasury,Owner);
 
-    internal IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
         =>_host.Current.ReadPlayerMoveChoices(Owner,worker);
 
-    internal IReadOnlyList<SuefTileConversionNomination> ConversionChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<SuefTileConversionNomination> ConversionChoices(PhysicalWorkerId worker)
     {
         var current=_host.Current;
         var row=current.State.Workers.Workers.SingleOrDefault(w=>w.Owner==Owner&&w.Id==worker);
@@ -83,17 +84,17 @@ internal sealed class SuefRecomposedPlayerSession
         return Array.AsReadOnly(current.DiscoverConversionFinalists(Owner,0).Where(c=>c.Node==node).ToArray());
     }
 
-    internal IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
+    public IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
         =>_host.Current.PlayerConstructionChoices(Owner,worker);
 
-    internal void ValidateConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
+    public void ValidateConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
     {
         var current=_host.Current;
         if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
         _=current.PreparePlayerConstruction(Owner,intent);
     }
 
-    internal SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
+    public SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expectedOpening,SuefRecomposedConstructionIntent intent)
     {
         var current=_host.Current;
         if(expectedOpening!=current.Hash)throw new InvalidOperationException("Stale player opening.");
@@ -103,7 +104,7 @@ internal sealed class SuefRecomposedPlayerSession
 
     // Explicit one-turn batch rather than a second mutable draft ledger.
     // All authority remains at the host and verified native calendar.
-    internal SuefRecomposedPlayerView Submit(WorldStateHash expectedOpening,
+    public SuefRecomposedPlayerView Submit(WorldStateHash expectedOpening,
         IEnumerable<SuefFounderStep> moves,
         IReadOnlyList<SuefProductiveFundingOrder>? productiveFunding=null,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? productiveConstruction=null,
