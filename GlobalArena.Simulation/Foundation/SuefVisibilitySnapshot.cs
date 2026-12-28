@@ -48,8 +48,18 @@ internal sealed class SuefVisibilitySnapshot
         return BuildCore(state,world.Topology,accepted.Close.Economic,null);
     }
 
+    internal static SuefVisibilitySnapshot BuildProvincial(WorldState state,SuefPreparedFaultWorld world,
+        SuefProvinceGroundFlowAudit flow)
+    {
+        if(state.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world)||state.SuefExploration is null||
+            state.Revision!=flow.SourceCycle)
+            throw new InvalidOperationException("Visibility requires a matching provincial close.");
+        return BuildCore(state,world.Topology,null,null,flow.SellerFootprints);
+    }
+
     private static SuefVisibilitySnapshot BuildCore(WorldState state,StrategicTopology topology,
-        SuefEconomicCycle? previous,SuefMilitaryDetectionPolicy? detection)
+        SuefEconomicCycle? previous,SuefMilitaryDetectionPolicy? detection,
+        IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>? provincial=null)
     {
         var exploration=state.SuefExploration??throw new InvalidOperationException("Visibility requires accepted exploration.");
         var units=state.Civilizations.Civilizations.ToDictionary(c=>c,_=>new HashSet<PhysicalTacticalTileId>());
@@ -120,6 +130,9 @@ internal sealed class SuefVisibilitySnapshot
                 foreach(var link in sale.Route.Links)
                 { AddLocation(footprint,link.A); AddLocation(footprint,link.B); }
             }
+        if(provincial is not null)
+            foreach(var (owner,locations) in provincial)
+                foreach(var location in locations)AddLocation(trade[owner],location);
         static IReadOnlyList<PhysicalTacticalTileId> Ordered(IEnumerable<PhysicalTacticalTileId> nodes)=>
             Array.AsReadOnly(nodes.Distinct().OrderBy(n=>n.FineStrategicCellId.Value).ToArray());
         return new(units.ToDictionary(p=>p.Key,p=>new SuefOwnerVisibility(
