@@ -379,6 +379,30 @@ public sealed class SuefProvinceLocalEconomyTests
             if(q.ProducedMicro==0UL)Assert.True(q.SourcePhysicalWeighted.IsZero&&q.SourceTariffWeighted.IsZero);
             if(q.DemandMicro==0UL)Assert.True(q.SinkPhysicalWeighted.IsZero&&q.SinkTariffWeighted.IsZero);
         });
+        // A complete detached coarse clearing, BEFORE the native market
+        // is executed even once in this fixture. All inputs to Clear are
+        // aggregate quotes and opaque domain identifiers.
+        var network=SuefProvinceMixedNetwork.Compile(corridors.AnchorDomains,corridors.PassageQuotes,
+            corridors.TransitQuotes,corridors.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
+        var domestic=SuefProvinceDomesticMarket.Clear(1UL,corridors.AccessQuotes,network,config.Rules.Cycle.Cargo,
+            config.Rules.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints));
+        var plan=domestic.Market;
+        Assert.NotEmpty(plan.Receipts);
+        Assert.Equal(local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)),
+            plan.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)));
+        Assert.Equal(local.Gross.Rows.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)),
+            plan.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)));
+        ulong sold=plan.Receipts.Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro));
+        Assert.Equal(sold,plan.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.SoldMicro)));
+        Assert.Equal(sold,plan.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.ReceivedMicro)));
+        Assert.All(plan.Receipts,r=>
+        {
+            Assert.Equal(r.GrossScaled,r.FreightScaled+r.TollScaled+r.TaxScaled+r.NetScaled);
+            Assert.True(r.NetScaled>=0);
+        });
+        Assert.InRange(domestic.CoarseSearches,1,local.Domains.Count(d=>d.Quantities.Any(q=>q.ProducedMicro>0UL)));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
+        Console.WriteLine($"GA_PROVINCE_ECON07C1_PASS supplies={plan.Supply.Count} pools={plan.Prices.Count} searches={domestic.CoarseSearches} quotes={domestic.AdmittedQuotes} receipts={plan.Receipts.Count} sold={sold} unsold={plan.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.UnsoldMicro))} conserved=true no_native_market=true unchanged=true");
         var passageByKey=corridors.PassageQuotes.ToDictionary(q=>q.Key);
         Assert.Equal(corridors.Quotes.Count,passageByKey.Count);
         foreach(var q in corridors.Quotes)
