@@ -179,6 +179,7 @@ public sealed class SuefRecomposedFirstPublicationTests
             var presence=publication.ProvincePresence!;
             var chart=publication.CreatePlayerCartography();
             BigInteger gross=0,freight=0;
+            int segments=0;
             foreach(var owner in config.Roster.Civilizations)
             {
                 var read=publication.ReadPlayer(owner);
@@ -204,11 +205,27 @@ public sealed class SuefRecomposedFirstPublicationTests
                 }
                 var map=chart.ProjectProvincial(publication,owner,1L);
                 Assert.Equal(snapshot.Tiles.Select(t=>t.Tile).ToArray(),map.Tiles.Select(t=>t.State.Tile).ToArray());
-                Assert.Empty(map.TradeSegments); // overlay not yet wired
+                var scoped=publication.ReadPlayerTradeLoads(owner).ToDictionary(r=>r.Traversal,r=>r.CargoMicro);
+                var disclosed=snapshot.Tiles.Select(t=>t.Tile.FineStrategicCellId).ToHashSet();
+                bool Visible(FoundationMixedLocation location)=>location.Kind==FoundationMixedLocationKind.RiverEdge?
+                    world.Topology.Edges[checked((int)location.Ordinal-1)].IncidentCellIds.All(disclosed.Contains):
+                    disclosed.Contains(new StrategicCellId(location.Ordinal));
+                var expected=scoped.Where(p=>Visible(p.Key.A)&&Visible(p.Key.B)).ToArray();
+                Assert.Equal(expected.Length,map.TradeSegments.Count);
+                foreach(var segment in map.TradeSegments)
+                {
+                    var key=SuefTradeTraversal.Canonical(segment.A.Location,segment.B.Location,segment.Kind);
+                    Assert.Equal(new BigInteger(scoped[key]),segment.CargoMicro);
+                    Assert.True(Visible(key.A)&&Visible(key.B));
+                    Assert.True(segment.CargoMicro>0);
+                }
+                Assert.Equal(map.TradeSegments.ToArray(),chart.ProjectProvincial(publication,owner,1L).TradeSegments.ToArray());
+                segments+=map.TradeSegments.Count;
                 Assert.Equal(read.OpeningHash,new CanonicalWorldStateHasher().Compute(publication.State));
             }
             Assert.Equal(publication.Finance.GrossScaled,gross);
             Assert.Equal(publication.Finance.FreightScaled,freight);
+            Console.WriteLine($"GA_PROVINCE_PLAYER04_TRADE turn={publication.State.Revision} segments={segments} actual=true scoped=true replay=true");
         }
         Assert.Throws<ArgumentException>(()=>hybrid.ReadPlayer(new CivilizationId(999UL)));
         ISuefCivilianPlayerSession player=new SuefProvincePlayerSession(hybrid,worker.Owner);

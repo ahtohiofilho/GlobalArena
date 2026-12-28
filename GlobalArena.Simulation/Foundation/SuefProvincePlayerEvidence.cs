@@ -13,9 +13,13 @@ internal sealed class SuefProvincePlayerEvidence
     internal SuefProvincePresenceHistory? Presence {get;}
     internal SuefLearnedProvinceNames Learned {get;}
     private readonly Dictionary<CivilizationId,IReadOnlyList<SuefProvincialSale>> _sales;
+    private readonly IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>> _tradeLoads;
+    internal IReadOnlyList<SuefTradeLoad> TradeLoads(CivilizationId owner)
+        =>_tradeLoads.GetValueOrDefault(owner)??Array.Empty<SuefTradeLoad>();
     private SuefProvincePlayerEvidence(SuefVisibilitySnapshot visibility,SuefProvincePresenceHistory? presence,
-        SuefLearnedProvinceNames learned,Dictionary<CivilizationId,IReadOnlyList<SuefProvincialSale>> sales)
-    {Visibility=visibility;Presence=presence;Learned=learned;_sales=sales;}
+        SuefLearnedProvinceNames learned,Dictionary<CivilizationId,IReadOnlyList<SuefProvincialSale>> sales,
+        IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>> tradeLoads)
+    {Visibility=visibility;Presence=presence;Learned=learned;_sales=sales;_tradeLoads=tradeLoads;}
 
     internal IReadOnlyList<SuefProvincialSale> Sales(CivilizationId owner)
         =>_sales.GetValueOrDefault(owner)??Array.Empty<SuefProvincialSale>();
@@ -67,6 +71,6 @@ internal sealed class SuefProvincePlayerEvidence
                     r.GrossScaled!=r.FreightScaled+r.TollScaled+r.TaxScaled+r.NetScaled))
                     throw new InvalidOperationException("Invalid scoped provincial report.");
             }
-        return new(visibility,presence,learned,sales);
+        return new(visibility,presence,learned,sales,flow.SellerTradeLoads);
     }
 }

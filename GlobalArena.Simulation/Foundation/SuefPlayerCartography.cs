@@ -255,6 +255,22 @@ internal sealed class SuefPlayerCartography
         IReadOnlySet<StrategicCellId> disclosed,SuefEconomicCycle? close)
     {
         if(close is null) return Array.Empty<SuefMapTradeSegment>();
+        IEnumerable<SuefTradeLoad> Loads()
+        {
+            foreach(var sale in close.Result.Market.Sales.Where(s=>s.Seller==owner&&s.GoodsMicro>0UL))
+            {
+                var cargo=close.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
+                if(cargo==0UL)continue;
+                foreach(var link in sale.Route.Links)
+                    yield return new(SuefTradeTraversal.Canonical(link.A,link.B,link.Kind),cargo);
+            }
+        }
+        return ProjectTradeLoads(disclosed,Loads());
+    }
+
+    private IReadOnlyList<SuefMapTradeSegment> ProjectTradeLoads(IReadOnlySet<StrategicCellId> disclosed,
+        IEnumerable<SuefTradeLoad> contributions)
+    {
         var topology=_geography.Surface.Source.World.PhysicalTopology;
         var fine=_geography.PhysicalGeometry;
         var points=new Dictionary<FoundationMixedLocation,SuefMapTradePoint?>();
@@ -283,17 +299,12 @@ internal sealed class SuefPlayerCartography
             return point;
         }
         var loads=new Dictionary<(FoundationMixedLocation A,FoundationMixedLocation B,FoundationMixedFreightLinkKind Kind),BigInteger>();
-        foreach(var sale in close.Result.Market.Sales.Where(s=>s.Seller==owner&&s.GoodsMicro>0UL))
+        foreach(var row in contributions)
         {
-            var cargo=close.Policy.Cargo.CargoMicro(sale.Commodity,sale.GoodsMicro);
-            if(cargo==0UL) continue;
-            foreach(var link in sale.Route.Links)
-            {
-                if(Point(link.A) is null || Point(link.B) is null) continue;
-                bool ordered=(byte)link.A.Kind<(byte)link.B.Kind || (link.A.Kind==link.B.Kind&&link.A.Ordinal<link.B.Ordinal);
-                var key=ordered?(link.A,link.B,link.Kind):(link.B,link.A,link.Kind);
-                loads[key]=loads.GetValueOrDefault(key)+cargo;
-            }
+            var link=row.Traversal;
+            if(row.CargoMicro==0UL||Point(link.A) is null||Point(link.B) is null)continue;
+            var key=(link.A,link.B,link.Kind);
+            loads[key]=loads.GetValueOrDefault(key)+row.CargoMicro;
         }
         return Array.AsReadOnly(loads.OrderBy(p=>p.Key.A.Kind).ThenBy(p=>p.Key.A.Ordinal)
             .ThenBy(p=>p.Key.B.Kind).ThenBy(p=>p.Key.B.Ordinal).ThenBy(p=>p.Key.Kind)
@@ -376,15 +387,17 @@ internal sealed class SuefPlayerCartography
         return ProjectCore(accepted.ReadPlayer(owner).Snapshot,riverCutoffRaw,accepted.Close.Economic);
     }
 
-    // Physical cartography can consume the same scoped snapshot.
-    // Provincial trade-line geometry is not yet projected: never
-    // manufacture native bilateral sales to draw those lines.
+    // Only the accepted seller's retained physical traversal loads.
+    // No new route search, bilateral sale reconstruction or hidden bank.
     internal SuefPlayerMap ProjectProvincial(SuefProvinceStationaryPublication accepted,
         CivilizationId owner,long riverCutoffRaw)
     {
         if(_recomposed is null||accepted.State.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(_recomposed))
             throw new ArgumentException("Require accepted matching provincial geography.");
-        return ProjectCore(accepted.ReadPlayer(owner).Snapshot,riverCutoffRaw,null);
+        var snapshot=accepted.ReadPlayer(owner).Snapshot;
+        var disclosed=snapshot.Tiles.Select(t=>t.Tile.FineStrategicCellId).ToHashSet();
+        return ProjectCore(snapshot,riverCutoffRaw,null) with
+            {TradeSegments=ProjectTradeLoads(disclosed,accepted.ReadPlayerTradeLoads(owner))};
     }
 
     private IReadOnlyList<SuefMapReliefBank> Banks(StrategicCellId id)

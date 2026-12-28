@@ -32,6 +32,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         =>SuefRecomposedFirstPublication.ReadPlayerCore(State,Hash,_provider,owner,_player.Visibility.For(owner),
             _player.Presence,_player.Learned,Electrical,_=>_player.Sales(owner));
     internal SuefPlayerCartography CreatePlayerCartography()=>new(_provider.World);
+    internal IReadOnlyList<SuefTradeLoad> ReadPlayerTradeLoads(CivilizationId owner)
+        =>_player.TradeLoads(owner);
     internal IReadOnlyList<PhysicalTacticalTileId> ReadPlayerMoveChoices(CivilizationId owner,PhysicalWorkerId worker)
         =>SuefRecomposedFirstPublication.ReadPlayerMoveChoicesCore(_accepted,owner,worker);
     internal IReadOnlyList<SuefRecomposedConstructionChoice> PlayerConstructionChoices(CivilizationId owner,PhysicalWorkerId worker)

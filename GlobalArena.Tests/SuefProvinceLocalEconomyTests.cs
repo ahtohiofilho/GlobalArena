@@ -516,6 +516,12 @@ public sealed class SuefProvinceLocalEconomyTests
         var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,result.Market,cargo);
         var flow=graph.AuditGroundFlows(result,endpoints);
         Assert.Equal(new SuefProvinceGroundFlowEdge(edge,Tile(1),Tile(2),60UL,0UL),Assert.Single(flow.Edges));
+        var seller=Assert.Single(flow.SellerTradeLoads);
+        Assert.Equal(A,seller.Key);
+        Assert.Equal(new SuefTradeLoad(SuefTradeTraversal.Canonical(
+            FoundationMixedLocation.Ground(Tile(1).FineStrategicCellId),FoundationMixedLocation.Ground(Tile(2).FineStrategicCellId),
+            FoundationMixedFreightLinkKind.Ground),60UL),Assert.Single(seller.Value));
+        Assert.False(flow.SellerTradeLoads.ContainsKey(B)); // toll beneficiary is not seller
         Assert.Equal(new FoundationLogisticsResourceLoad(new(FoundationLogisticsResourceKind.GroundCrossing,1UL),60UL),
             Assert.Single(flow.Resources));
         Assert.Empty(flow.AquaticAudits);
