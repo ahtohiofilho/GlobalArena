@@ -524,6 +524,14 @@ public sealed class SuefProvinceEconomicBaselineTests
         Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.State));
     }
 
+    // Reuse the existing detached productive census in the new matched
+    // experiment without executing the older fine-first consolidation lab.
+    internal static PhysicalWorkerRuntimeRecord[] BuildMatchedCensus(SuefPreparedFaultWorld world,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,
+        IReadOnlyList<PhysicalWorkerRuntimeRecord> founders,int maximum,out int nonlocalPlacements)
+        =>BuildCensus(world,primary,regions,founders,maximum,out nonlocalPlacements)
+            .Select(e=>e.Worker).OrderBy(w=>w.Id.Value).ToArray();
+
     private static Entry[] BuildCensus(SuefPreparedFaultWorld world,SuefPrimaryProduction primary,
         IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,
         IReadOnlyList<PhysicalWorkerRuntimeRecord> founders,int maximum,out int nonlocalPlacements)
