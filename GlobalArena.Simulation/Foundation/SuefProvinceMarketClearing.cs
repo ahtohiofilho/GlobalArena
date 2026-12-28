@@ -39,7 +39,8 @@ internal static class SuefProvinceMarketClearing
     internal static SuefProvinceMarketPlan Clear(ulong cycle,IEnumerable<SuefProvinceMarketSupply> supplies,
         IEnumerable<SuefProvinceMarketDemand> demands,IEnumerable<SuefProvinceMarketQuote> quotes,
         FoundationCommodityCargoConversionPolicy cargo,IReadOnlyDictionary<CivilizationId,uint> taxes,
-        IReadOnlySet<(SuefProvinceSupplyKey Source,SuefProvincePricePoolKey Target)>? localFallbacks=null)
+        IReadOnlySet<(SuefProvinceSupplyKey Source,SuefProvincePricePoolKey Target)>? localFallbacks=null,
+        bool protectZeroCostCapacity=false)
     {
         if(cycle==0UL)throw new ArgumentOutOfRangeException(nameof(cycle));
         var sources=supplies.OrderBy(s=>s.Key.Domain.Owner.Value).ThenBy(s=>s.Key.Domain.Province.Value)
@@ -65,6 +66,8 @@ internal static class SuefProvinceMarketClearing
         // A non-null local fallback set selects bounded-capacity clearing.
         // The old global screen remains a control, not the target law.
         bool bounded=localFallbacks is not null;
+        if(protectZeroCostCapacity&&(!bounded||localFallbacks!.Count!=0))
+            throw new ArgumentException("Zero-cost feasibility guard requires open bounded clearing.");
         var caps=new Dictionary<(SuefProvinceSupplyKey,SuefProvincePricePoolKey),ulong>();
         var locked=new Dictionary<SuefProvincePricePoolKey,ulong>();
         var reserved=new Dictionary<SuefProvincePricePoolKey,ulong>();
@@ -80,12 +83,18 @@ internal static class SuefProvinceMarketClearing
                     (q.PhysicalHalfMicro+q.TariffHalfMicro),taxes[q.Source.Domain.Owner],2U));
             if(localFallbacks!.Any(p=>!caps.ContainsKey(p)||p.Source.Domain.Province!=p.Target.Province))
                 throw new ArgumentException("Local reservation requires an admitted same-domain offer.");
-            // Reserve a feasible internal outlet before outside sellers
-            // fill it. Positive local transport still has a finite cap.
-            // One fallback per source, deterministic and not a new sale.
+            // Historical geographic reservation remains a control only.
+            // The zero-cost guard instead follows native localRemaining:
+            // do not let a positive-cost sale lock a shared price pool
+            // below the pending production with a proven zero-cost outlet.
+            // Eligibility depends on the physical quote, not geography or
+            // owner. No destination assignment or preferred price is made.
+            // One zero-cost witness per source, released before clearing it.
             foreach(var source in sources)
             {
-                var choices=bySource[source.Key].Where(q=>localFallbacks!.Contains((q.Source,q.Target)))
+                var choices=bySource[source.Key].Where(q=>protectZeroCostCapacity?
+                        q.PhysicalHalfMicro.IsZero&&q.TariffHalfMicro.IsZero:
+                        localFallbacks!.Contains((q.Source,q.Target)))
                     .Select(q=>(Quote:q,Cap:caps[(q.Source,q.Target)],
                         Free:FoundationPhysicalMarginalMarketDistributor.RemainingSafeCapacity(
                             Math.Min(caps[(q.Source,q.Target)],Protected(q.Target)),0UL,reserved.GetValueOrDefault(q.Target))))
