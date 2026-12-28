@@ -379,9 +379,62 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.All(result.Market.Receipts.Where(s=>s.Target==restricted),s=>Assert.Equal(B,s.Source.Domain.Owner));
         Assert.Contains(result.Market.Receipts,s=>s.Target==restricted);
         Assert.Null(result.Market.Prices.Single(p=>p.Pool==isolated).PriceMicro);
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,result.Market,cargo);
+        Assert.Equal(150UL,endpoints.Dispatches.Aggregate(0UL,(sum,d)=>sum+d.GoodsMicro));
+        Assert.Equal(150UL,endpoints.Receptions.Aggregate(0UL,(sum,d)=>sum+d.GoodsMicro));
+        Assert.Contains(endpoints.Receptions,r=>r.Member.Buyer!=result.Market.Receipts[r.ReceiptOrdinal-1].Source.Domain.Owner);
+        Assert.DoesNotContain(endpoints.Receptions,r=>r.Member.Pool==isolated);
         var repeat= SuefProvinceSharedDemand.Prepare(SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,admissions.Reverse()));
         Assert.Equal(shared.Pools.ToArray(),repeat.Pools.ToArray());Assert.Equal(shared.Members.ToArray(),repeat.Members.ToArray());
         Console.WriteLine($"GA_PROVINCE_ECON07C2_SHARED_PASS pools={shared.Pools.Count} members={shared.Members.Count} searches={result.CoarseSearches} quotes={result.AdmittedQuotes} common_price=true foreign_admission=true isolated_unserved=true");
+    }
+
+    [Fact]
+    public void EndpointQuotasConserveRealLotsAndDemandWithoutCartesianShipmentPairs()
+    {
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t.FineStrategicCellId.Value switch
+            {1UL or 2UL=>1UL,4UL or 5UL=>2UL,_=>3UL});
+        var demands=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(4),A,Food,1,1UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(5),A,Food,1,2UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(6),A,Food,1,3UL)};
+        var lots=new[]{
+            new FoundationPhysicalSupplyLot(Tile(1),A,PhysicalWorkerOccupation.Agriculture,Food,1,4UL),
+            new FoundationPhysicalSupplyLot(Tile(2),A,PhysicalWorkerOccupation.Agriculture,Food,1,8UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demands,
+            demands.Select(d=>new FoundationPhysicalCommodityMarketDemand(d.Tile,d.Commodity,d.WorkerCount,d.DemandMicro)).ToArray(),
+            lots,new[]{Food},3,6UL,12UL);
+        var admission=Scope(A,new ulong[]{1,2,4,5,6},(1,2),(2,4),(4,5),(5,6));
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,new[]{admission});
+        var shared=SuefProvinceSharedDemand.Prepare(local);
+        var source=new SuefProvinceSupplyKey(local.DomainOf(A,Tile(1)),Food);
+        var cargo=new FoundationCommodityCargoConversionPolicy("GA_ENDPOINT_TEST",
+            new[]{new FoundationCommodityCargoConversion(Food,1_500_000UL)});
+        var plan=SuefProvinceMarketClearing.Clear(1UL,new[]{new SuefProvinceMarketSupply(source,12UL)},
+            shared.Pools,shared.Pools.Select(p=>new SuefProvinceMarketQuote(source,p.Key,0,0)),
+            cargo,new Dictionary<CivilizationId,uint>{{A,0U}});
+        Assert.Equal(2,plan.Receipts.Count);
+        Assert.All(plan.Receipts,r=>Assert.Equal(6UL,r.GoodsMicro));
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan,cargo);
+        Assert.Equal(3,endpoints.Dispatches.Count);
+        Assert.Equal(3,endpoints.Receptions.Count);
+        Assert.Equal(new ulong[]{4UL,8UL},endpoints.Dispatches.GroupBy(d=>d.Lot.Tile)
+            .OrderBy(g=>g.Key.FineStrategicCellId.Value).Select(g=>g.Aggregate(0UL,(sum,d)=>sum+d.GoodsMicro)).ToArray());
+        Assert.Equal(new ulong[]{2UL,4UL,6UL},endpoints.Receptions.OrderBy(d=>d.Member.Tile.FineStrategicCellId.Value)
+            .Select(d=>d.GoodsMicro).ToArray());
+        Assert.Equal(18UL,endpoints.Dispatches.Aggregate(0UL,(sum,d)=>sum+d.CargoMicro));
+        Assert.Equal(18UL,endpoints.Receptions.Aggregate(0UL,(sum,d)=>sum+d.CargoMicro));
+        Assert.All(endpoints.Receptions,d=>Assert.True(d.GoodsMicro>d.Member.DemandMicro));
+        Assert.Equal(plan.Receipts.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.GrossScaled),
+            endpoints.Receptions.Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.GrossScaled));
+        var repeat=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan,cargo);
+        Assert.Equal(endpoints.Dispatches.ToArray(),repeat.Dispatches.ToArray());
+        Assert.Equal(endpoints.Receptions.ToArray(),repeat.Receptions.ToArray());
+        Assert.Throws<ArgumentException>(()=>SuefProvinceLocalEndpoints.Prepare(local,shared,market,
+            plan with {SourceCycle=2UL},cargo));
+        Assert.Throws<ArgumentException>(()=>SuefProvinceLocalEndpoints.Prepare(local,shared,market,
+            plan with {Receipts=plan.Receipts.Select(r=>r with {GrossScaled=r.GrossScaled+1}).ToArray()},cargo));
+        Console.WriteLine($"GA_PROVINCE_ECON07D1_ENDPOINT_PASS dispatches={endpoints.Dispatches.Count} receptions={endpoints.Receptions.Count} receipts={plan.Receipts.Count} cargo=18 exact=true no_pairwise=true");
     }
 
     [Fact]
@@ -484,6 +537,13 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.All(sharedGround.PoolAccess,q=>Assert.Equal(shared.Pools.Single(p=>p.Key==q.Pool).DemandMicro,q.DemandMicro));
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07C2_PASS pools={shared.Pools.Count} members={shared.Members.Count} access_rows={sharedGround.PoolAccess.Count} local_searches={sharedGround.LocalSearches} coarse_searches={sharedPlan.CoarseSearches} receipts={sharedPlan.Market.Receipts.Count} conserved=true unchanged=true");
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,calendar.Market,sharedPlan.Market,config.Rules.Cycle.Cargo);
+        Assert.Equal(sharedPlan.Market.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.SoldMicro)),
+            endpoints.Dispatches.Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro)));
+        Assert.Equal(sharedPlan.Market.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.ReceivedMicro)),
+            endpoints.Receptions.Aggregate(0UL,(sum,r)=>checked(sum+r.GoodsMicro)));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
+        Console.WriteLine($"GA_PROVINCE_ECON07D1_PASS dispatches={endpoints.Dispatches.Count} receptions={endpoints.Receptions.Count} receipts={sharedPlan.Market.Receipts.Count} conserved=true no_native_market=true unchanged=true");
         var passageByKey=corridors.PassageQuotes.ToDictionary(q=>q.Key);
         Assert.Equal(corridors.Quotes.Count,passageByKey.Count);
         foreach(var q in corridors.Quotes)
