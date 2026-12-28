@@ -98,4 +98,20 @@ internal sealed class SuefExactAutonomyOpening
             exactInteriorPrice:Interior is null?null:InteriorPrice,
             exactSeaMeasure:UsesFractionalSea?MeasureSea:null,seaDistanceScale:SeaDistanceScale,
             trackRiverArrival:TracksRiverArrival);
+    // Detached provincial interface qualification: water and admitted
+    // terminal services only. Retain the native autonomy, directional
+    // rates, coastal stops and interior/shoreline continuity exactly.
+    // No change to CreateSearch or the active fine-first allocator.
+    internal FoundationDirectAutonomyRoutePreview CreateAquaticSearch()
+    {
+        var links=Graph.Links.Where(l=>l.Kind!=FoundationMixedFreightLinkKind.Ground).ToArray();
+        var nodes=links.SelectMany(l=>new[]{l.A,l.B})
+            .Concat(_stops.Values.SelectMany(s=>new[]{s.At,FoundationMixedLocation.Ground(s.Access.Land)}))
+            .Distinct().OrderBy(n=>n.Kind).ThenBy(n=>n.Ordinal).ToArray();
+        return new(nodes,links,_capabilities.Keys.ToHashSet(),true,SeaReference,Capability,
+            SeaQuote,_stops.Values,Interior is null?null:Allows,exactRate:Directed,
+            exactInteriorPrice:Interior is null?null:InteriorPrice,
+            exactSeaMeasure:UsesFractionalSea?MeasureSea:null,seaDistanceScale:SeaDistanceScale,
+            trackRiverArrival:TracksRiverArrival);
+    }
 }
