@@ -27,7 +27,7 @@ internal static class SuefProvinceLocalEndpoints
     // than visiting every producer/consumer for every receipt.
     private static void Split<T>(T[] sites,Func<T,ulong> weight,
         (SuefProvinceMarketReceipt Receipt,int Ordinal)[] receipts,ulong quantum,
-        Action<T,(SuefProvinceMarketReceipt Receipt,int Ordinal),ulong> emit)
+        Action<T,(SuefProvinceMarketReceipt Receipt,int Ordinal),ulong> emit,bool balanceReceipts)
     {
         ulong total=Sum(receipts,r=>r.Receipt.GoodsMicro);
         if(total==0UL)return;
@@ -53,6 +53,59 @@ internal static class SuefProvinceLocalEndpoints
                 amounts[i]=checked(amounts[i]+1UL);tail--;
             }
         if(tail!=0UL)throw new InvalidOperationException("Endpoint remainder not conserved.");
+        if(balanceReceipts&&receipts.Length>1&&sites.Length>1)
+        {
+            // Each quote describes the mean collection/distribution
+            // cost of the whole group. Streaming by tile ID can assign
+            // an entire expensive site to a small, thin-margin receipt.
+            // Apportion each receipt against the remaining exact group
+            // quotas, with deterministic largest-remainder rounding.
+            // Local site x receipt slices, never producer x buyer pairs.
+            ulong available=quanta;
+            var take=new ulong[sites.Length];
+            foreach(var row in receipts)
+            {
+                if(row.Receipt.GoodsMicro%quantum!=0UL)
+                    throw new InvalidOperationException("Invalid receipt quantum.");
+                ulong need=row.Receipt.GoodsMicro/quantum;
+                if(need>available||available==0)
+                    throw new InvalidOperationException("Receipt exceeds remaining endpoint quota.");
+                if(need==available)Array.Copy(amounts,take,amounts.Length);
+                else
+                {
+                    ulong allocated=0;
+                    for(int i=0;i<sites.Length;i++)
+                    {
+                        UInt128 product=(UInt128)need*amounts[i];
+                        take[i]=(ulong)(product/available);
+                        remainders[i]=(ulong)(product%available);
+                        allocated=checked(allocated+take[i]);
+                    }
+                    ulong left=need-allocated;
+                    if(left>0UL)
+                        foreach(int i in Enumerable.Range(0,sites.Length)
+                            .Where(i=>remainders[i]>0).OrderByDescending(i=>remainders[i]).ThenBy(i=>i))
+                        {
+                            if(left==0)break;
+                            take[i]=checked(take[i]+1);left--;
+                        }
+                    if(left!=0)throw new InvalidOperationException("Receipt remainder not conserved.");
+                }
+                ulong emitted=0;
+                for(int i=0;i<sites.Length;i++)
+                {
+                    if(take[i]>amounts[i])throw new InvalidOperationException("Endpoint quota exceeded.");
+                    if(take[i]==0)continue;
+                    emit(sites[i],row,checked(take[i]*quantum));
+                    amounts[i]-=take[i];emitted=checked(emitted+take[i]);
+                }
+                if(emitted!=need)throw new InvalidOperationException("Receipt quota not conserved.");
+                available-=need;
+            }
+            if(available!=0||amounts.Any(x=>x!=0))
+                throw new InvalidOperationException("Unassigned balanced endpoint quota.");
+            return;
+        }
         int at=0;
         foreach(var receipt in receipts)
         {
@@ -72,7 +125,7 @@ internal static class SuefProvinceLocalEndpoints
 
     internal static SuefProvinceEndpointPlan Prepare(SuefProvinceLocalEconomy local,
         SuefProvinceSharedDemand shared,FoundationPhysicalCommodityMarketInputs physical,
-        SuefProvinceMarketPlan plan,FoundationCommodityCargoConversionPolicy cargo)
+        SuefProvinceMarketPlan plan,FoundationCommodityCargoConversionPolicy cargo,bool balanceReceipts=false)
     {
         if(plan.SourceCycle!=local.Gross.SourceCycle||plan.SourceCycle!=shared.SourceCycle)
             throw new ArgumentException("Endpoint inputs must refer to the same opening.");
@@ -122,13 +175,13 @@ internal static class SuefProvinceLocalEndpoints
                 throw new ArgumentException("Physical lot cannot be represented in cargo quanta.");
             Split(lots,l=>l.CapacityMicroPerTurn,bySource[b.Source].ToArray(),quantum,(lot,row,goods)=>
                 dispatches.Add(new(row.Ordinal,lot,goods,cargo.CargoMicro(lot.Commodity,goods),
-                    new BigInteger(goods)*row.Receipt.PriceMicro*Basis)));
+                    new BigInteger(goods)*row.Receipt.PriceMicro*Basis)),balanceReceipts);
         }
         foreach(var p in plan.Prices)
         {
             Split(members[p.Pool],m=>m.DemandMicro,byPool[p.Pool].ToArray(),Quantum(p.Pool.Commodity),(member,row,goods)=>
                 receptions.Add(new(row.Ordinal,member,goods,cargo.CargoMicro(p.Pool.Commodity,goods),
-                    new BigInteger(goods)*row.Receipt.PriceMicro*Basis)));
+                    new BigInteger(goods)*row.Receipt.PriceMicro*Basis)),balanceReceipts);
         }
         var sent=dispatches.ToLookup(d=>d.ReceiptOrdinal);var received=receptions.ToLookup(d=>d.ReceiptOrdinal);
         foreach(var row in indexed)

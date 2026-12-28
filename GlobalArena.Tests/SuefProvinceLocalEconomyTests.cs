@@ -448,6 +448,19 @@ public sealed class SuefProvinceLocalEconomyTests
             plan with {SourceCycle=2UL},cargo));
         Assert.Throws<ArgumentException>(()=>SuefProvinceLocalEndpoints.Prepare(local,shared,market,
             plan with {Receipts=plan.Receipts.Select(r=>r with {GrossScaled=r.GrossScaled+1}).ToArray()},cargo));
+        var balanced=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan,cargo,balanceReceipts:true);
+        Assert.Equal(4,balanced.Dispatches.Count);
+        foreach(var ordinal in new[]{1,2})
+        {
+            var slices=balanced.Dispatches.Where(d=>d.ReceiptOrdinal==ordinal)
+                .OrderBy(d=>d.Lot.Tile.FineStrategicCellId.Value).ToArray();
+            Assert.Equal(new ulong[]{2UL,4UL},slices.Select(d=>d.GoodsMicro).ToArray());
+            Assert.Equal(9UL,slices.Aggregate(0UL,(sum,d)=>sum+d.CargoMicro));
+        }
+        Assert.Equal(endpoints.Receptions.ToArray(),balanced.Receptions.ToArray());
+        Assert.Equal(balanced.Dispatches.ToArray(),SuefProvinceLocalEndpoints.Prepare(
+            local,shared,market,plan,cargo,balanceReceipts:true).Dispatches.ToArray());
+        Console.WriteLine("GA_PROVINCE_ECON07E5_BALANCE_PASS exact_quanta=true group_totals=true receipt_mix=true");
         Console.WriteLine($"GA_PROVINCE_ECON07D1_ENDPOINT_PASS dispatches={endpoints.Dispatches.Count} receptions={endpoints.Receptions.Count} receipts={plan.Receipts.Count} cargo=18 exact=true no_pairwise=true");
     }
 
