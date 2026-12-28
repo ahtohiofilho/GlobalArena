@@ -39,7 +39,7 @@ internal sealed class SuefProvinceMixedNetwork
 
     internal static SuefProvinceMixedNetwork Compile(IEnumerable<SuefProvinceLocalDomainKey> domains,
         IEnumerable<SuefProvinceGroundPassageQuote> passages,IEnumerable<SuefProvinceGroundTransitQuote> transits,
-        IEnumerable<SuefProvinceGatewayAccessQuote> access,IEnumerable<SuefProvinceAquaticQuote> water)
+        IEnumerable<SuefProvinceGatewayAccessQuote> access,IEnumerable<SuefProvinceAquaticQuote> water,bool allowInternalCrossings=false)
     {
         var keys=domains.OrderBy(d=>d.Owner.Value).ThenBy(d=>d.Province.Value).ThenBy(d=>d.Ordinal).ToArray();
         if(keys.Distinct().Count()!=keys.Length||keys.Any(d=>!d.Owner.IsValid||!d.Province.IsValid||d.Ordinal<=0))
@@ -61,7 +61,7 @@ internal sealed class SuefProvinceMixedNetwork
         foreach(var p in ground.Values.OrderBy(p=>p.Key.From.Owner.Value).ThenBy(p=>p.Key.From.Province.Value)
             .ThenBy(p=>p.Key.From.Ordinal).ThenBy(p=>p.Key.To.Province.Value).ThenBy(p=>p.Key.To.Ordinal))
         {
-            if(p.Key.From.Province==p.Key.To.Province||p.Border.PhysicalHalfMicro<=0)
+            if(p.Key.From==p.Key.To||(!allowInternalCrossings&&p.Key.From.Province==p.Key.To.Province)||p.Border.PhysicalHalfMicro<=0)
                 throw new ArgumentException("Invalid terrestrial crossing.");
             Add(Anchor(p.Key.From),Arrival(p.Key),SuefProvinceMixedLegKind.GroundDeparture,
                 p.Departure.PhysicalHalfMicro+p.Border.PhysicalHalfMicro,p.Departure.TariffHalfMicro+p.Border.TariffHalfMicro);

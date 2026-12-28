@@ -159,7 +159,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                 }
                 else
                 {
-                    if(a.Province==b.Province)throw new ArgumentException("Quote joins previously disconnected local domains.");
+                    if(a.Province==b.Province&&!local.SiteRefined)throw new ArgumentException("Quote joins previously disconnected local domains.");
                     crossings.Add(ab);crossings.Add(ba);borders++;
                     Anchor(link.A);Anchor(link.B);
                     borderCounts[a]=checked(borderCounts.GetValueOrDefault(a)+1);
@@ -216,6 +216,13 @@ internal sealed partial class SuefProvinceGroundCorridors
                     if(comparison>0||(comparison==0&&tile.FineStrategicCellId.Value<old.FineStrategicCellId.Value))
                         anchors[key]=tile;
                 }
+            // Active-site refinement preserves the exact zero-distance
+            // outlet and forbids shifting an active anchor to a passive
+            // border or to another economic site.
+            if(local.SiteRefined)
+                foreach(var domain in domains)
+                    if(local.TryEconomicAnchor(domain.Key,out var site))
+                        anchors[domain.Key]=site;
             foreach(var (key,anchor) in anchors)selectedAnchors.Add(key,anchor);
             Dictionary<PhysicalTacticalTileId,Label> Search(PhysicalTacticalTileId anchor,bool reverse)
             {

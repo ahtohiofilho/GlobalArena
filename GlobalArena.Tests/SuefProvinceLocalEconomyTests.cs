@@ -841,4 +841,57 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Equal(accepted.Hash,new CanonicalWorldStateHasher().Compute(second.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07B4_PASS prior={history.SettledCycle} next={nextCorridors.SourceCycle} historical_domains={historical} local_searches={nextCorridors.LocalSearches} gross_reconciled=true pre_settlement=true unchanged=true");
     }
+
+    [Fact]
+    public void RefinedCatchmentsPreserveRealProvinceAndZeroDistanceOutletWithoutForcedSale()
+    {
+        StrategicCellId SameProvince(PhysicalTacticalTileId _)=>new(1UL);
+        var demands=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(1),A,Food,1,10UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),A,Food,1,90UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demands,
+            new[]{new FoundationPhysicalCommodityMarketDemand(Tile(1),Food,1,10UL),
+                new FoundationPhysicalCommodityMarketDemand(Tile(3),Food,1,90UL)},
+            new[]{new FoundationPhysicalSupplyLot(Tile(1),A,PhysicalWorkerOccupation.Agriculture,Food,1,100UL)},
+            new[]{Food},2,100UL,100UL);
+        var land=new[]{Tile(1),Tile(2),Tile(3)};
+        var links=new[]{
+            new SuefProvinceGroundCostLink(Tile(1),Tile(2),new(Physical,new StrategicEdgeId(1UL)),1UL,1UL,0UL,100UL),
+            new SuefProvinceGroundCostLink(Tile(2),Tile(3),new(Physical,new StrategicEdgeId(2UL)),1UL,1UL,0UL,100UL)};
+        var admission=Scope(A,new ulong[]{1,2,3},(1,2),(2,3));
+        var coarse=SuefProvinceLocalEconomy.Prepare(1UL,market,SameProvince,new[]{admission});
+        var refined=SuefProvinceLocalEconomy.Prepare(1UL,market,SameProvince,new[]{admission},true);
+        Assert.Equal(coarse.Gross.Rows.ToArray(),refined.Gross.Rows.ToArray());
+        Assert.Equal(2,refined.Domains.Count);
+        var a=refined.DomainOf(A,Tile(1));var b=refined.DomainOf(A,Tile(3));
+        Assert.NotEqual(a,b);Assert.Equal(a.Province,b.Province);
+        Assert.Equal(a,refined.DomainOf(A,Tile(2))); // deterministic tie
+        Assert.True(refined.TryEconomicAnchor(a,out var first));Assert.Equal(Tile(1),first);
+        Assert.True(refined.TryEconomicAnchor(b,out var last));Assert.Equal(Tile(3),last);
+        var reversed=admission with {Land=land.Reverse().ToArray(),Links=admission.Links.Reverse().ToArray()};
+        var replay=SuefProvinceLocalEconomy.Prepare(1UL,market,SameProvince,new[]{reversed},true);
+        Assert.Equal(refined.Domains.Select(d=>d.Key).ToArray(),replay.Domains.Select(d=>d.Key).ToArray());
+        foreach(var tile in land)Assert.Equal(refined.DomainOf(A,tile),replay.DomainOf(A,tile));
+        var shared=SuefProvinceSharedDemand.Prepare(refined);
+        Assert.Equal(2,shared.Pools.Count);
+        var graph=SuefProvinceGroundCorridors.Prepare(refined,new[]{new SuefProvinceGroundCostAdmission(A,land,links)},sharedDemand:shared);
+        Assert.Equal(Tile(1),graph.AnchorOf(a));Assert.Equal(Tile(3),graph.AnchorOf(b));
+        var network=SuefProvinceMixedNetwork.Compile(graph.AnchorDomains,graph.PassageQuotes,graph.TransitQuotes,
+            graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>(),allowInternalCrossings:true);
+        var cargo=new FoundationCommodityCargoConversionPolicy("GA_SITE_REFINE_TEST",new[]{new FoundationCommodityCargoConversion(Food,1_000_000UL)});
+        IReadOnlyList<SuefProvinceMarketQuote>? quotes=null;
+        var taxes=new Dictionary<CivilizationId,uint>{{A,0U}};
+        var plan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes,
+            q=>quotes=q,boundedCapacity:true,nettedLocalQuotes:graph.CompileNettedLocalQuotes(refined,shared),protectZeroCostCapacity:true);
+        var localPool=shared.Members.Single(m=>m.Tile==Tile(1)).Pool;
+        var remotePool=shared.Members.Single(m=>m.Tile==Tile(3)).Pool;
+        Assert.Equal(System.Numerics.BigInteger.Zero,quotes!.Single(q=>q.Target==localPool).PhysicalHalfMicro);
+        Assert.Equal(new System.Numerics.BigInteger(2),quotes!.Single(q=>q.Target==remotePool).PhysicalHalfMicro);
+        Assert.Equal(0UL,Assert.Single(plan.Market.Supply).UnsoldMicro);
+        Assert.True(plan.Market.Prices.Single(p=>p.Pool==remotePool).ReceivedMicro>0UL);
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(refined,shared,market,plan.Market,cargo,true);
+        var flow=graph.AuditGroundFlows(plan,endpoints);
+        var close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
+        Assert.Equal(close.GrossScaled-close.FreightScaled,close.Treasuries.Aggregate(System.Numerics.BigInteger.Zero,(sum,t)=>sum+t.TotalScaled));
+    }
 }

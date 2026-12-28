@@ -14,7 +14,7 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
     internal static SuefProvinceMixedPreparation Prepare(ulong cycle,
         FoundationPhysicalCommodityMarketInputs market,Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,
         SuefAquaticResourceScope.Shared.ExactOpening opening,long maximumWaterTargets,
-        SuefProvinceConsumptionHistory? history=null)
+        SuefProvinceConsumptionHistory? history=null,bool refineEconomicSites=false)
     {
         if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
         using var total=FoundationTurnProfiler.Measure("province.mixed_preparation.total");
@@ -37,7 +37,7 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
         }).ToArray();
         var local=SuefProvinceLocalEconomy.Prepare(cycle,market,provinceOf,costs.Select(c=>
             new SuefProvinceGroundAdmission(c.Owner,c.Land,Array.AsReadOnly(c.Links.Select(l=>
-                new SuefProvinceGroundConnection(l.A,l.B)).ToArray()))));
+                new SuefProvinceGroundConnection(l.A,l.B)).ToArray()))),refineEconomicSites);
         var shared=SuefProvinceSharedDemand.Prepare(local);
         SuefProvinceAquaticGateways aquatic;
         using(FoundationTurnProfiler.Measure("province.mixed_preparation.gateways"))
@@ -57,7 +57,7 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
         using(FoundationTurnProfiler.Measure("province.mixed_preparation.ground_corridors"))
             ground=SuefProvinceGroundCorridors.Prepare(local,costs,history:history,aquatic:aquatic,sharedDemand:shared);
         var network=SuefProvinceMixedNetwork.Compile(ground.AnchorDomains,ground.PassageQuotes,
-            ground.TransitQuotes,ground.GatewayAccess,batches.SelectMany(b=>b.Quotes));
+            ground.TransitQuotes,ground.GatewayAccess,batches.SelectMany(b=>b.Quotes),allowInternalCrossings:refineEconomicSites);
         if(batches.Sum(b=>(long)b.RequestedTargets)!=targets)
             throw new InvalidOperationException("Gateway qualification budget mismatch.");
         return new(local,shared,ground,aquatic,batches.AsReadOnly(),network,targets,batches.Sum(b=>b.Searches));
