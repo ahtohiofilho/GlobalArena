@@ -321,6 +321,70 @@ public sealed class SuefProvinceLocalEconomyTests
     }
 
     [Fact]
+    public void SharedMarketsUseActualSellerAdmissionWithoutDuplicatingForeignDemand()
+    {
+        StrategicCellId Partition(PhysicalTacticalTileId t)=>new(t.FineStrategicCellId.Value switch
+            {1UL=>1UL,6UL=>3UL,7UL=>4UL,_=>2UL});
+        var demand=new[]{
+            new FoundationPhysicalCommodityDemandLine(Tile(2),A,Food,1,30UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(3),B,Food,1,40UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(4),B,Food,1,20UL),
+            new FoundationPhysicalCommodityDemandLine(Tile(7),A,Food,1,10UL)};
+        var market=new FoundationPhysicalCommodityMarketInputs(demand,
+            demand.Select(d=>new FoundationPhysicalCommodityMarketDemand(d.Tile,d.Commodity,d.WorkerCount,d.DemandMicro)).ToArray(),
+            new[]{new FoundationPhysicalSupplyLot(Tile(1),A,PhysicalWorkerOccupation.Agriculture,Food,1,75UL),
+                new FoundationPhysicalSupplyLot(Tile(6),B,PhysicalWorkerOccupation.Agriculture,Food,1,75UL)},
+            new[]{Food},4,100UL,150UL);
+        SuefProvinceGroundCostLink Link(ulong x,ulong y,ulong edge,ulong xy,ulong yx)
+            =>new(Tile(x),Tile(y),new(Physical,new StrategicEdgeId(edge)),xy,yx,0UL,100UL);
+        var scopes=new[]{
+            new SuefProvinceGroundCostAdmission(A,new ulong[]{1,2,3,7}.Select(Tile).ToArray(),
+                new[]{Link(1,2,1,10,11),Link(2,3,2,2,3)}),
+            new SuefProvinceGroundCostAdmission(B,new ulong[]{2,3,4,6,7}.Select(Tile).ToArray(),
+                new[]{Link(2,3,2,2,3),Link(3,4,3,4,5),Link(4,6,4,10,11)})};
+        var admissions=scopes.Select(scope=>new SuefProvinceGroundAdmission(scope.Owner,scope.Land,
+            scope.Links.Select(l=>new SuefProvinceGroundConnection(l.A,l.B)).ToArray())).ToArray();
+        var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,admissions);
+        var shared=SuefProvinceSharedDemand.Prepare(local);
+        Assert.Equal(3,shared.Pools.Count);Assert.Equal(4,shared.Members.Count);
+        Assert.Equal(100UL,shared.Pools.Aggregate(0UL,(sum,p)=>sum+p.DemandMicro));
+        var common=shared.Pools.Single(p=>p.DemandMicro==70UL).Key;
+        var restricted=shared.Pools.Single(p=>p.DemandMicro==20UL).Key;
+        var isolated=shared.Pools.Single(p=>p.DemandMicro==10UL).Key;
+        Assert.Equal(new[]{A,B},shared.Members.Where(m=>m.Pool==common).Select(m=>m.Buyer).ToArray());
+        var graph=SuefProvinceGroundCorridors.Prepare(local,scopes,sharedDemand:shared);
+        var a=local.DomainOf(A,Tile(2));var b=local.DomainOf(B,Tile(3));
+        Assert.Equal(4,shared.AccessDomains); // two shared connected domains and both isolated views
+        Assert.Equal(new SuefProvincePoolAccessQuote(common,a,70UL,80,0),
+            graph.PoolAccess.Single(q=>q.Pool==common&&q.Domain==a));
+        Assert.Equal(new SuefProvincePoolAccessQuote(common,b,70UL,90,0),
+            graph.PoolAccess.Single(q=>q.Pool==common&&q.Domain==b));
+        Assert.DoesNotContain(graph.PoolAccess,q=>q.Pool==restricted&&q.Domain.Owner==A);
+        var foreignOnly=local.DomainOf(B,Tile(7));
+        Assert.Empty(local.Domains.Single(d=>d.Key==foreignOnly).Quantities);
+        Assert.Equal(Tile(7),graph.AnchorOf(foreignOnly));
+        Assert.Contains(graph.PoolAccess,q=>q.Pool==isolated&&q.Domain==foreignOnly);
+        var network=SuefProvinceMixedNetwork.Compile(graph.AnchorDomains,graph.PassageQuotes,graph.TransitQuotes,
+            graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
+        var cargo=new FoundationCommodityCargoConversionPolicy("GA_SHARED_TEST",new[]{new FoundationCommodityCargoConversion(Food,1_000_000UL)});
+        var taxes=new Dictionary<CivilizationId,uint>{{A,0U},{B,0U}};
+        var result=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes);
+        Assert.Equal(2,result.CoarseSearches);Assert.Equal(3,result.AdmittedQuotes);
+        Assert.Equal(150UL,result.Market.Receipts.Aggregate(0UL,(sum,s)=>sum+s.GoodsMicro));
+        var commonSales=result.Market.Receipts.Where(s=>s.Target==common).ToArray();
+        Assert.Equal(2,commonSales.Length);
+        Assert.Equal(commonSales[0].PriceMicro,commonSales[1].PriceMicro);
+        Assert.Contains(commonSales,s=>s.Source.Domain.Owner==A);
+        Assert.Contains(commonSales,s=>s.Source.Domain.Owner==B);
+        Assert.All(result.Market.Receipts.Where(s=>s.Target==restricted),s=>Assert.Equal(B,s.Source.Domain.Owner));
+        Assert.Contains(result.Market.Receipts,s=>s.Target==restricted);
+        Assert.Null(result.Market.Prices.Single(p=>p.Pool==isolated).PriceMicro);
+        var repeat= SuefProvinceSharedDemand.Prepare(SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,admissions.Reverse()));
+        Assert.Equal(shared.Pools.ToArray(),repeat.Pools.ToArray());Assert.Equal(shared.Members.ToArray(),repeat.Members.ToArray());
+        Console.WriteLine($"GA_PROVINCE_ECON07C2_SHARED_PASS pools={shared.Pools.Count} members={shared.Members.Count} searches={result.CoarseSearches} quotes={result.AdmittedQuotes} common_price=true foreign_admission=true isolated_unserved=true");
+    }
+
+    [Fact]
     public void ActualG48G12PhysicalCalendarPreparesLocalDomainsBeforeGlobalSettlement()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
@@ -403,6 +467,23 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.InRange(domestic.CoarseSearches,1,local.Domains.Count(d=>d.Quantities.Any(q=>q.ProducedMicro>0UL)));
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
         Console.WriteLine($"GA_PROVINCE_ECON07C1_PASS supplies={plan.Supply.Count} pools={plan.Prices.Count} searches={domestic.CoarseSearches} quotes={domestic.AdmittedQuotes} receipts={plan.Receipts.Count} sold={sold} unsold={plan.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.UnsoldMicro))} conserved=true no_native_market=true unchanged=true");
+        var shared= SuefProvinceSharedDemand.Prepare(local);
+        var sharedGround=SuefProvinceGroundCorridors.Prepare(local,logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),
+            sharedDemand:shared);
+        var sharedNetwork=SuefProvinceMixedNetwork.Compile(sharedGround.AnchorDomains,sharedGround.PassageQuotes,
+            sharedGround.TransitQuotes,sharedGround.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
+        var sharedPlan=SuefProvinceSharedMarket.Clear(1UL,sharedGround.AccessQuotes,shared.Pools,sharedGround.PoolAccess,
+            sharedNetwork,config.Rules.Cycle.Cargo,config.Rules.Settlement.TaxRates.ToDictionary(t=>t.Civilization,t=>t.GrossRevenueBasisPoints));
+        Assert.Equal(plan.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)),
+            sharedPlan.Market.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.DemandMicro)));
+        Assert.Equal(plan.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)),
+            sharedPlan.Market.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)));
+        Assert.NotEmpty(sharedPlan.Market.Receipts);
+        Assert.Equal(sharedPlan.Market.Supply.Aggregate(0UL,(sum,r)=>checked(sum+r.SoldMicro)),
+            sharedPlan.Market.Prices.Aggregate(0UL,(sum,r)=>checked(sum+r.ReceivedMicro)));
+        Assert.All(sharedGround.PoolAccess,q=>Assert.Equal(shared.Pools.Single(p=>p.Key==q.Pool).DemandMicro,q.DemandMicro));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(source.Current));
+        Console.WriteLine($"GA_PROVINCE_ECON07C2_PASS pools={shared.Pools.Count} members={shared.Members.Count} access_rows={sharedGround.PoolAccess.Count} local_searches={sharedGround.LocalSearches} coarse_searches={sharedPlan.CoarseSearches} receipts={sharedPlan.Market.Receipts.Count} conserved=true unchanged=true");
         var passageByKey=corridors.PassageQuotes.ToDictionary(q=>q.Key);
         Assert.Equal(corridors.Quotes.Count,passageByKey.Count);
         foreach(var q in corridors.Quotes)
