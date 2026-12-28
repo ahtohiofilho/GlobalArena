@@ -242,4 +242,88 @@ public sealed class SuefProvinceMarketClearingTests
             protectZeroCostCapacity:true));
         Console.WriteLine("GA_PROVINCE_ECON07F1_ZERO_CAPACITY_PASS nongeographic=true voluntary=true impossible_visible=true");
     }
+
+    [Fact]
+    public void StreamedCapacityMatchesEagerReferenceForAllClearingModes()
+    {
+        var rng=new Random(104729);
+        for(int sample=0;sample<32;sample++)
+        {
+            var sources=Enumerable.Range(1,8).Select(n=>new SuefProvinceMarketSupply(
+                new(Domain((ulong)n,n%2==0?A:B),n<=4?Food:Wood),2UL*(ulong)rng.Next(1,500_001))).ToArray();
+            var pools=Enumerable.Range(1,8).Select(n=>new SuefProvinceMarketDemand(
+                Pool((ulong)n,n<=4?Food:Wood),(ulong)rng.Next(1,1_000_001))).ToArray();
+            var quotes=sources.SelectMany(source=>pools.Where(p=>p.Key.Commodity==source.Key.Commodity)
+                .Where(p=>p.Key.Province==source.Key.Domain.Province||rng.Next(4)!=0)
+                .Select(p=>new SuefProvinceMarketQuote(source.Key,p.Key,
+                    p.Key.Province==source.Key.Domain.Province?BigInteger.Zero:
+                    (sample%8==0?BigInteger.One<<100:new BigInteger(rng.Next(0,2_000_001))),
+                    p.Key.Province==source.Key.Domain.Province?0:rng.Next(0,100_001)))).ToArray();
+            var taxes=Taxes();
+            if(sample%4==0)taxes[B]=10_000U;
+            var empty=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
+            var local=quotes.Where(q=>q.Source.Domain.Province==q.Target.Province).Select(q=>(q.Source,q.Target)).ToHashSet();
+            foreach(var mode in new[]{0,1,2,3})
+            {
+                IReadOnlySet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>? fallback=mode==0?null:mode==2?local:empty;
+                var expected=SuefProvinceMarketClearing.Clear(1UL,sources,pools,quotes,Cargo(),taxes,fallback,mode==3,eagerCapacityReference:true);
+                var actual=SuefProvinceMarketClearing.Clear(1UL,sources.Reverse(),pools.Reverse(),quotes.Reverse(),Cargo(),taxes,fallback,mode==3);
+                EqualMarket(expected,actual);
+            }
+        }
+    }
+
+    [Fact]
+    public void MeasureCapacityStreamingOnThousandSourceSparseAdmittedMarket()
+    {
+        // Pure commercial DTO stress, not an entire G96 turn. Twenty
+        // sellers' rights admit 50 sites each plus 50 neighboring sites.
+        // Every source has a zero-cost outlet and a mixture of viable and
+        // unaffordable routes. Do not change any law to improve timing.
+        const int count=1000,perOwner=50;
+        var sources=Enumerable.Range(1,count).Select(n=>new SuefProvinceMarketSupply(
+            new(Domain((ulong)n,new CivilizationId((ulong)((n-1)/perOwner+1))),Food),1_000_000UL)).ToArray();
+        var pools=Enumerable.Range(1,count).Select(n=>new SuefProvinceMarketDemand(Pool((ulong)n,Food),500_000UL+(ulong)n*1000UL)).ToArray();
+        var taxes=sources.Select(s=>s.Key.Domain.Owner).Distinct().ToDictionary(o=>o,o=>100U+(uint)o.Value);
+        var quotes=sources.SelectMany(s=>
+        {
+            int own=checked((int)s.Key.Domain.Owner.Value)-1;
+            int other=(own+1)%20;
+            return Enumerable.Range(own*perOwner,perOwner).Concat(Enumerable.Range(other*perOwner,perOwner))
+                .Select(i=>new SuefProvinceMarketQuote(s.Key,pools[i].Key,
+                    s.Key.Domain.Province==pools[i].Key.Province?0:100_000L+Math.Abs((long)s.Key.Domain.Province.Value-(i+1L))*20_000L,
+                    s.Key.Domain.Province==pools[i].Key.Province?0:10_000L));
+        }).ToArray();
+        Assert.Equal(100_000,quotes.Length);
+        var open=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
+        SuefProvinceMarketPlan Run(bool eager)=>SuefProvinceMarketClearing.Clear(1UL,sources,pools,quotes,Cargo(),taxes,open,true,eager);
+        EqualMarket(Run(true),Run(false));
+        var eagerSamples=new List<(long Us,long Bytes)>();var streamedSamples=new List<(long Us,long Bytes)>();
+        SuefProvinceMarketPlan Measure(bool eager,List<(long Us,long Bytes)> samples)
+        {
+            long start=System.Diagnostics.Stopwatch.GetTimestamp(),before=GC.GetAllocatedBytesForCurrentThread();
+            var result=Run(eager);
+            samples.Add(((long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds,
+                GC.GetAllocatedBytesForCurrentThread()-before));
+            return result;
+        }
+        for(int sample=0;sample<3;sample++)
+        {
+            SuefProvinceMarketPlan expected,actual;
+            if(sample%2==0){expected=Measure(true,eagerSamples);actual=Measure(false,streamedSamples);}
+            else{actual=Measure(false,streamedSamples);expected=Measure(true,eagerSamples);}
+            EqualMarket(expected,actual);
+            Assert.All(actual.Supply,s=>Assert.Equal(0UL,s.UnsoldMicro));
+        }
+        long Median(IEnumerable<long> values)=>values.OrderBy(x=>x).ElementAt(1);
+        Console.WriteLine($"GA_PROVINCE_ECON07G6_CAPACITY sources={count} quotes={quotes.Length} eager_us={Median(eagerSamples.Select(x=>x.Us))} streamed_us={Median(streamedSamples.Select(x=>x.Us))} eager_alloc={Median(eagerSamples.Select(x=>x.Bytes))} streamed_alloc={Median(streamedSamples.Select(x=>x.Bytes))} exact=true");
+    }
+
+    private static void EqualMarket(SuefProvinceMarketPlan expected,SuefProvinceMarketPlan actual)
+    {
+        Assert.Equal(expected.SourceCycle,actual.SourceCycle);
+        Assert.Equal(expected.Supply.ToArray(),actual.Supply.ToArray());
+        Assert.Equal(expected.Prices.ToArray(),actual.Prices.ToArray());
+        Assert.Equal(expected.Receipts.ToArray(),actual.Receipts.ToArray());
+    }
 }
