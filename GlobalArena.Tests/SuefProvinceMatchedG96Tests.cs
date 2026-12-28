@@ -113,7 +113,7 @@ public sealed class SuefProvinceMatchedG96Tests
                 return new(arm,loads,history);
             }
             CoarseResult Coarse()=>RunCoarse(null);
-            CoarseResult RunCoarse(FineResult? auditReference)
+            CoarseResult RunCoarse(FineResult? auditReference,bool bounded=false)
             {
                 var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,
                     logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
@@ -124,7 +124,7 @@ public sealed class SuefProvinceMatchedG96Tests
                     graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
                 IReadOnlyList<SuefProvinceMarketQuote>? quotes=null;
                 Action<IReadOnlyList<SuefProvinceMarketQuote>>? observe=auditReference is null?null:q=>quotes=q;
-                var plan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes,observe);
+                var plan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes,observe,bounded);
                 if(auditReference is not null)
                     SuefProvinceViabilityAudit.Read(population,local,shared,graph,plan.Market,quotes!,auditReference.Market,cargo,taxes);
                 var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan.Market,cargo);
@@ -202,6 +202,45 @@ public sealed class SuefProvinceMatchedG96Tests
             var candidateFreight=coarse.Flow.Receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.FreightScaled);
             var candidateNet=coarse.Flow.Receipts.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled);
             Console.WriteLine($"GA_PROVINCE_ECON07E1_SUMMARY workers={population} common_us={common.Us} common_alloc={common.Bytes} fine_median_us={Median(nativeTimes.Select(t=>t.Us))} coarse_median_us={Median(provincialTimes.Select(t=>t.Us))} fine_alloc={Median(nativeTimes.Select(t=>t.Bytes))} coarse_alloc={Median(provincialTimes.Select(t=>t.Bytes))} fine_searches={nativeSearches} local_searches={coarse.LocalSearches} coarse_searches={coarse.Plan.CoarseSearches} domains={coarse.Domains} ground_nodes={coarse.GroundNodes} coarse_nodes={coarse.CoarseNodes} coarse_arcs={coarse.CoarseArcs} lots={market.SupplyLots.Count} demand_rows={market.DemandByCivilization.Count} supply_groups={coarse.Plan.Market.Supply.Count} pools={coarse.Plan.Market.Prices.Count} fine_sales={fine.Market.Sales.Count} coarse_receipts={coarse.Plan.Market.Receipts.Count} produced={market.TotalActiveCapacityMicroPerTurn} unsold={unsold} negative={coarse.Flow.Receipts.Count(r=>r.NetScaled.Sign<0)} fine_foreign={foreignFine} coarse_foreign={foreignCoarse} fine_cross={crossFine} coarse_cross={crossCoarse} fine_edges={fine.Loads.Count} coarse_edges={coarseLoads.Count} edge_cargo_l1={edgeL1} delivery_l1={l1} fine_freight={fine.Market.FreightScaled} candidate_freight={candidateFreight} fine_net={fine.Market.NetScaled} candidate_net={candidateNet} status={coarse.Status}");
+            // New minimum-core candidate: same anchors, routes, costs
+            // and local settlement. Only admissibility/allocation differs.
+            CoarseResult Bounded()=>RunCoarse(null,true);
+            var bounded=Bounded();
+            var boundedTimes=new List<Measurement>();
+            for(int sample=0;sample<3;sample++)
+            {
+                // Balance execution order against the unchanged control.
+                if(sample%2==0){bounded=Measure(Bounded,boundedTimes);_=Coarse();}
+                else{_=Coarse();bounded=Measure(Bounded,boundedTimes);}
+                Console.WriteLine($"GA_PROVINCE_ECON07E3_SAMPLE workers={population} sample={sample+1} bounded_us={boundedTimes[^1].Us} bounded_alloc={boundedTimes[^1].Bytes} status={bounded.Status}");
+            }
+            var boundedRepeat=Bounded();
+            Assert.Equal(bounded.Plan.Market.Receipts.ToArray(),boundedRepeat.Plan.Market.Receipts.ToArray());
+            Assert.Equal(bounded.Plan.Market.Supply.ToArray(),boundedRepeat.Plan.Market.Supply.ToArray());
+            Assert.Equal(bounded.Flow.Edges.ToArray(),boundedRepeat.Flow.Edges.ToArray());
+            Assert.Equal(bounded.Flow.Receipts.ToArray(),boundedRepeat.Flow.Receipts.ToArray());
+            Assert.Equal(bounded.Status,boundedRepeat.Status);
+            var bm=bounded.Plan.Market;
+            ulong bSold=bm.Receipts.Aggregate(0UL,(sum,x)=>checked(sum+x.GoodsMicro));
+            ulong bUnsold=bm.Supply.Aggregate(0UL,(sum,x)=>checked(sum+x.UnsoldMicro));
+            Assert.Equal(market.TotalActiveCapacityMicroPerTurn,checked(bSold+bUnsold));
+            Assert.Equal(bSold,bm.Prices.Aggregate(0UL,(sum,x)=>checked(sum+x.ReceivedMicro)));
+            Assert.Equal(bSold,bounded.Endpoints.Receptions.Aggregate(0UL,(sum,x)=>checked(sum+x.GoodsMicro)));
+            Assert.All(bm.Receipts,x=>Assert.True(x.NetScaled.Sign>=0));
+            Assert.Equal(coarse.LocalSearches,bounded.LocalSearches);
+            Assert.Equal(coarse.Plan.CoarseSearches,bounded.Plan.CoarseSearches);
+            if(bounded.Close is {} bc)
+            {
+                Assert.Equal(0UL,bUnsold);
+                Assert.Equal(bc.GrossScaled,bc.FreightScaled+bc.Treasuries.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.TotalScaled));
+            }
+            var boundedDemand=bounded.Endpoints.Receptions.GroupBy(x=>(x.Member.Tile,x.Member.Buyer,x.Member.Pool.Commodity))
+                .ToDictionary(g=>g.Key,g=>g.Aggregate(0UL,(sum,x)=>checked(sum+x.GoodsMicro)));
+            var boundedL1=fine.Market.MarketTotals.Aggregate(BigInteger.Zero,(sum,x)=>sum+
+                BigInteger.Abs(new BigInteger(x.AllocatedGoodsMicro)-boundedDemand.GetValueOrDefault((x.Tile,x.Buyer,x.Commodity))));
+            var bFreight=bounded.Flow.Receipts.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.FreightScaled);
+            var bNet=bounded.Flow.Receipts.Aggregate(BigInteger.Zero,(sum,x)=>sum+x.NetScaled);
+            Console.WriteLine($"GA_PROVINCE_ECON07E3_SUMMARY workers={population} fine_median_us={Median(nativeTimes.Select(t=>t.Us))} control_median_us={Median(provincialTimes.Select(t=>t.Us))} bounded_median_us={Median(boundedTimes.Select(t=>t.Us))} bounded_alloc={Median(boundedTimes.Select(t=>t.Bytes))} local_searches={bounded.LocalSearches} coarse_searches={bounded.Plan.CoarseSearches} produced={market.TotalActiveCapacityMicroPerTurn} control_unsold={unsold} bounded_unsold={bUnsold} bounded_negative={bounded.Flow.Receipts.Count(x=>x.NetScaled.Sign<0)} bounded_receipts={bm.Receipts.Count} bounded_delivery_l1={boundedL1} bounded_freight={bFreight} bounded_net={bNet} status={bounded.Status}");
             Assert.Equal(hash,new CanonicalWorldStateHasher().Compute(source.Current));
             Assert.Empty(source.AcceptedSteps);
         }
