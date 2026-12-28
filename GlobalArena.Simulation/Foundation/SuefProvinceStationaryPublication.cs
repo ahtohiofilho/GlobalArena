@@ -26,6 +26,12 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal int MarketPools {get;}
     internal int CoarseSearches {get;}
     private readonly IReadOnlyDictionary<StrategicCellId,StrategicCellId> _regions;
+    private readonly SuefProvincePlayerEvidence _player;
+    internal SuefProvincePresenceHistory? ProvincePresence=>_player.Presence;
+    internal SuefRecomposedPlayerView ReadPlayer(CivilizationId owner)
+        =>SuefRecomposedFirstPublication.ReadPlayerCore(State,Hash,_provider,owner,_player.Visibility.For(owner),
+            _player.Presence,_player.Learned,Electrical,_=>_player.Sales(owner));
+    internal SuefPlayerCartography CreatePlayerCartography()=>new(_provider.World);
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
     internal FoundationTileSpecializationState Specialization {get;}
@@ -52,13 +58,14 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefAquaticResourceScope.Shared.Checkpoint history,ulong waterGoods,IReadOnlyList<SuefGrowthPurchaseReservation> growthReservations,
         FoundationElectricalInstallation? electricalInstallation,SuefElectricalTurn? electrical,bool refineEconomicSites,
         int marketDomains,int marketPools,int coarseSearches,
-        IReadOnlyDictionary<StrategicCellId,HashSet<StrategicCellId>>? regionalRings,int regionalSearches,int regionalReceipts)
+        IReadOnlyDictionary<StrategicCellId,HashSet<StrategicCellId>>? regionalRings,int regionalSearches,int regionalReceipts,SuefProvincePlayerEvidence player)
     {
         _accepted=accepted;_provider=provider;_time=time;_settlement=settlement;_policy=policy;_budget=budget;_regions=regions;
         Specialization=specialization;ClosedWork=work;Finance=finance;Consequences=consequences;History=history;WaterGoods=waterGoods;GrowthReservations=growthReservations;
         ElectricalInstallation=electricalInstallation;Electrical=electrical;_refineEconomicSites=refineEconomicSites;
         MarketDomains=marketDomains;MarketPools=marketPools;CoarseSearches=coarseSearches;
         _regionalRings=regionalRings;RegionalSearches=regionalSearches;RegionalReceipts=regionalReceipts;
+        _player=player;
         Hash=new CanonicalWorldStateHasher().Compute(State);
     }
 
@@ -265,7 +272,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         for(int i=0;i<plan.Market.Receipts.Count;i++)
             if(plan.ReceiptRoutes[i].Route.Legs.Any(l=>l.Kind==SuefProvinceMixedLegKind.Water))
                 waterGoods=checked(waterGoods+plan.Market.Receipts[i].GoodsMicro);
-        return new(accepted,provider,time,settlement,policy,budget,regions,specialization,work,finance,consequences,next,waterGoods,Array.AsReadOnly(reservations),physical.ElectricalInstallation,grid,refineEconomicSites,prepared.Ground.AnchorDomains.Count,shared.Pools.Count,plan.CoarseSearches,regionalRings,plan.RegionalSearches,plan.RegionalReceipts);
+        SuefProvincePlayerEvidence player;
+        using(FoundationTurnProfiler.Measure("province.player_evidence"))
+            player=SuefProvincePlayerEvidence.Read(provider.World,physical,state,plan.Market,flow,previous?._player);
+        return new(accepted,provider,time,settlement,policy,budget,regions,specialization,work,finance,consequences,next,waterGoods,Array.AsReadOnly(reservations),physical.ElectricalInstallation,grid,refineEconomicSites,prepared.Ground.AnchorDomains.Count,shared.Pools.Count,plan.CoarseSearches,regionalRings,plan.RegionalSearches,plan.RegionalReceipts,player);
     }
 
     // In-memory pilot evidence only, deliberately distinct from the fine

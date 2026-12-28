@@ -168,6 +168,50 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Equal(2UL,provincialContinued.State.HumanEfficiency!.SourceCycle);
         Assert.Equal(provincialContinued.Hash,new CanonicalWorldStateHasher().Compute(provincialContinued.Fork().Current));
         Assert.Equal(1UL,provincial.State.Revision);
+        // First owner-scoped UI read contract, using the hybrid close
+        // itself, not native sale projections or injected market data.
+        var hybrid=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,provincialPolicy,4096,
+            new[]{step},hybridRegional:true);
+        var nextHybrid=hybrid.Advance();
+        Assert.Equal(nextHybrid.Hash,hybrid.Advance().Hash);
+        foreach(var publication in new[]{hybrid,nextHybrid})
+        {
+            var presence=publication.ProvincePresence!;
+            var chart=publication.CreatePlayerCartography();
+            BigInteger gross=0,freight=0;
+            foreach(var owner in config.Roster.Civilizations)
+            {
+                var read=publication.ReadPlayer(owner);
+                var snapshot=read.Snapshot;
+                Assert.Equal(publication.Hash,read.OpeningHash);
+                Assert.Equal(owner,snapshot.Owner);
+                Assert.Equal(publication.State.Revision,snapshot.Turn);
+                Assert.Equal(publication.State.Treasury.Get(owner).CashScaled,snapshot.CashScaled);
+                Assert.Equal(publication.State.Workers.Workers.Where(w=>w.Owner==owner).Select(w=>w.Id).OrderBy(w=>w.Value).ToArray(),
+                    snapshot.Workers.Select(w=>w.Worker).ToArray());
+                var known=publication.State.SuefExploration!.KnownByWorkers(owner).ToHashSet();
+                Assert.True(known.SetEquals(snapshot.Tiles.Where(t=>t.KnownByScouts).Select(t=>t.Tile)));
+                var trade=snapshot.Tiles.Where(t=>t.CommercialVisible).Select(t=>presence.ProvinceOf(t.Tile)).ToHashSet();
+                Assert.All(snapshot.Tiles,t=>Assert.True(t.KnownByScouts||t.UnitVisible||t.CommercialVisible));
+                var ownGross=publication.Finance.Producers.Where(p=>p.Dispatch.Lot.Owner==owner)
+                    .Aggregate(BigInteger.Zero,(sum,p)=>sum+p.Dispatch.GrossScaled);
+                Assert.Equal(ownGross,snapshot.ProvincialSales.Aggregate(BigInteger.Zero,(sum,p)=>sum+p.GrossScaled));
+                foreach(var sale in snapshot.ProvincialSales)
+                {
+                    Assert.Contains(sale.Origin,trade);Assert.Contains(sale.Destination,trade);
+                    Assert.Equal(sale.GrossScaled,sale.NetScaled+sale.TaxScaled+sale.TollScaled+sale.FreightScaled);
+                    gross+=sale.GrossScaled;freight+=sale.FreightScaled;
+                }
+                var map=chart.ProjectProvincial(publication,owner,1L);
+                Assert.Equal(snapshot.Tiles.Select(t=>t.Tile).ToArray(),map.Tiles.Select(t=>t.State.Tile).ToArray());
+                Assert.Empty(map.TradeSegments); // overlay not yet wired
+                Assert.Equal(read.OpeningHash,new CanonicalWorldStateHasher().Compute(publication.State));
+            }
+            Assert.Equal(publication.Finance.GrossScaled,gross);
+            Assert.Equal(publication.Finance.FreightScaled,freight);
+        }
+        Assert.Throws<ArgumentException>(()=>hybrid.ReadPlayer(new CivilizationId(999UL)));
+        Console.WriteLine("GA_PROVINCE_PLAYER01 scoped=true actual_sales=true map=true replay=true");
         Console.WriteLine($"GA_PROVINCE_ECON07F2_MOVE completed_or_pending={provincial.State.EdgeTravels.Pending.Count} carried={provincialCarry.State.EdgeTravels.Pending.Count} next_pending={carriedNext.State.EdgeTravels.Pending.Count} replay=true own_state=true");
         Assert.Same(genesis,source.Current);
         Assert.False(source.Current.Treasury.IsInitialized);Assert.Empty(source.AcceptedSteps);

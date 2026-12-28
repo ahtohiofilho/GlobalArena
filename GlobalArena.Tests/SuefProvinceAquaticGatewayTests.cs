@@ -144,6 +144,10 @@ public sealed class SuefProvinceAquaticGatewayTests
         var flow=physicalGraph.AuditMixedFlows(plan,endpoints,gateways,new[]{batch,reverse},cargo.CargoUnitCode);
         SuefProvinceAuditEquivalence.Equal(flow,physicalGraph.AuditMixedFlows(plan,endpoints,gateways,new[]{batch,reverse},cargo.CargoUnitCode,freshScratchReference:true));
         var native=Assert.Single(flow.AquaticAudits);
+        var footprint=Assert.Single(flow.SellerFootprints);
+        Assert.Equal(owner,footprint.Key);
+        Assert.Equal(native.Deliveries.SelectMany(d=>d.Steps).SelectMany(s=>new[]{s.From,s.To})
+            .Distinct().OrderBy(t=>t.Kind).ThenBy(t=>t.Ordinal).ToArray(),footprint.Value.ToArray());
         Assert.Empty(flow.Edges);
         Assert.Equal(50UL,native.DeliveredCargoMicro);
         Assert.Equal(new SuefProvinceGroundFlowSite(Tile(left),50UL,0UL,0UL,50UL),
