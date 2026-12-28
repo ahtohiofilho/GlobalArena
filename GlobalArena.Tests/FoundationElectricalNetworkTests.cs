@@ -82,12 +82,19 @@ public sealed class FoundationElectricalNetworkTests
         var lines=Topology.Edges.Select(e=>new FoundationElectricalLine(Edge(e),A,10UL,1_000_000U)).ToArray();
         var x=new FoundationElectricalNetwork(Topology,new[]{A},lines);
         var y=new FoundationElectricalNetwork(Topology,new[]{A},lines.Reverse());
+        var tree=x.BuildRouteTree(A,chain.Source);
+        var limited=x.BuildRouteTree(A,chain.Source,l=>l.Edge!=chain.First,
+            new[]{chain.Middle,chain.Destination});
+        foreach(var target in new[]{chain.Middle,chain.Destination})
+            Assert.Equal(x.FindRoute(A,chain.Source,target,l=>l.Edge!=chain.First)!.Crossings.ToArray(),
+                limited.RouteTo(target)!.Crossings.ToArray());
         foreach(var cell in Topology.Cells)
         {
             var target=Tile(cell.Id);
             var first=x.FindRoute(A,chain.Source,target)!;
             var second=y.FindRoute(A,chain.Source,target)!;
             Assert.Equal(first.Crossings.ToArray(),second.Crossings.ToArray());
+            Assert.Equal(first.Crossings.ToArray(),tree.RouteTo(target)!.Crossings.ToArray());
             Assert.Equal(10UL,first.Quote(10UL).DeliveredMicro);
             Assert.Equal(first.Crossings.Count,first.Crossings.Select(c=>c.To).Distinct().Count());
         }
