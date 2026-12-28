@@ -223,6 +223,38 @@ public sealed class FoundationElectricalBalanceTests
         Assert.Throws<InvalidOperationException>(()=>FoundationElectricalBalancing.Dispatch(grid,supplies,demands,4,799));
         Assert.Throws<InvalidOperationException>(()=>FoundationElectricalBalancing.DispatchPairwiseReference(grid,supplies,demands,4,800));
         Console.WriteLine($"GA_ENERGY18_G96 generators=100 consumers=1000 lines=100 logical_pairs={optimized.PairChecks} actual_pairs={optimized.EvaluatedPairs} reference_searches={reference.RouteSearches} sparse_searches={optimized.RouteSearches} tree_reuses={optimized.TreeReuses} reference_us={referenceUs:F0} sparse_us={sparseUs:F0} reference_alloc={referenceAlloc} sparse_alloc={sparseAlloc} exact=true");
+
+        // Also qualify a connected urban/regional mesh. No savings
+        // from disconnected buyers in this arm: only multidestination BFS.
+        var patch=new HashSet<StrategicCellId>{topology.Cells[0].Id};
+        var queue=new Queue<StrategicCellId>();queue.Enqueue(topology.Cells[0].Id);
+        while(patch.Count<200&&queue.TryDequeue(out var node))
+            foreach(var adjacent in topology.Cells[checked((int)node.Value-1)].AdjacentCellIds)
+            {
+                if(patch.Add(adjacent))queue.Enqueue(adjacent);
+                if(patch.Count==200)break;
+            }
+        Assert.Equal(200,patch.Count);
+        var connected=patch.OrderBy(n=>n.Value).ToArray();
+        var mesh=new FoundationElectricalNetwork(topology,new[]{A,B},topology.Edges
+            .Where(e=>e.IncidentCellIds.All(patch.Contains))
+            .Select(e=>new FoundationElectricalLine(new(topology.Parameters,e.Id),A,1_000_000UL,999_000U)));
+        var meshSupply=connected.Take(20).Select(n=>new FoundationElectricalSupply(Site(A,Fine(n)),10_000UL)).ToArray();
+        var meshDemand=connected.Select(n=>new FoundationElectricalDemand(Site(B,Fine(n)),500UL)).ToArray();
+        _=FoundationElectricalBalancing.Dispatch(mesh,meshSupply,meshDemand,4,16_000);
+        before=GC.GetAllocatedBytesForCurrentThread();watch.Restart();
+        var fast=FoundationElectricalBalancing.Dispatch(mesh,meshSupply,meshDemand,4,16_000);
+        var fastUs=watch.Elapsed.TotalMicroseconds;
+        var fastAlloc=GC.GetAllocatedBytesForCurrentThread()-before;
+        _=FoundationElectricalBalancing.DispatchPairwiseReference(mesh,meshSupply,meshDemand,4,16_000);
+        before=GC.GetAllocatedBytesForCurrentThread();watch.Restart();
+        var slow=FoundationElectricalBalancing.DispatchPairwiseReference(mesh,meshSupply,meshDemand,4,16_000);
+        var slowUs=watch.Elapsed.TotalMicroseconds;
+        var slowAlloc=GC.GetAllocatedBytesForCurrentThread()-before;
+        EqualDispatch(slow,fast,new Dictionary<CivilizationId,uint>{{A,1000U},{B,0U}});
+        Assert.Equal(fast.PairChecks,fast.EvaluatedPairs);
+        Assert.True(fast.RouteSearches<slow.RouteSearches/100);
+        Console.WriteLine($"GA_ENERGY18_CONNECTED generators=20 consumers=200 lines={mesh.Lines.Count} pairs={fast.EvaluatedPairs} reference_searches={slow.RouteSearches} sparse_searches={fast.RouteSearches} tree_reuses={fast.TreeReuses} reference_us={slowUs:F0} sparse_us={fastUs:F0} reference_alloc={slowAlloc} sparse_alloc={fastAlloc} exact=true");
     }
 
     private static void EqualDispatch(FoundationElectricalBalance expected,FoundationElectricalBalance actual,
