@@ -491,6 +491,24 @@ public sealed class SuefProvinceMatchedG96Tests
             Assert.Empty(consequence.CapitalTracking.Entries);
             Assert.Null(consequence.IndustrialLoss);
             Assert.Null(consequence.ElectricalLoss);
+            // Identical receipts, independently projected as in G4, vs
+            // one validated material vector. No new clearing or routes.
+            var oldTimes=new List<Measurement>();var sharedTimes=new List<Measurement>();
+            var old=(Tracking:SuefRecomposedMaintenance.Advance(calendar,1UL,provider,consequence.Consumption.Maintenance),
+                Finance:SuefRecomposedMaintenance.ReadFinance(calendar,1UL,consequence.Credits,null,consequence.Consumption.Maintenance!));
+            for(int sample=0;sample<3;sample++)
+            {
+                old=Measure(()=>(Tracking:SuefRecomposedMaintenance.Advance(calendar,1UL,provider,consequence.Consumption.Maintenance),
+                    Finance:SuefRecomposedMaintenance.ReadFinance(calendar,1UL,consequence.Credits,null,consequence.Consumption.Maintenance!)),oldTimes);
+                var reused=Measure(()=>SuefRecomposedMaintenance.ReadFinanceAndAdvance(calendar,1UL,provider,
+                    consequence.Credits,null,consequence.Consumption.Maintenance),sharedTimes);
+                Assert.Equal(old.Tracking!.Entries.ToArray(),reused.Tracking!.Entries.ToArray());
+                Assert.Equal(old.Tracking.SourceCycle,reused.Tracking.SourceCycle);
+                Assert.Equal(old.Tracking.ResidualDenominator,reused.Tracking.ResidualDenominator);
+                Assert.Equal(old.Finance.Materials.ToArray(),reused.Sustainability!.Materials.ToArray());
+                Assert.Equal(old.Finance.Finances.ToArray(),reused.Sustainability.Finances.ToArray());
+            }
+            Console.WriteLine($"GA_PROVINCE_ECON07G5_MATERIAL workers={population} independent_us={Median(oldTimes.Select(t=>t.Us))} shared_us={Median(sharedTimes.Select(t=>t.Us))} independent_alloc={Median(oldTimes.Select(t=>t.Bytes))} shared_alloc={Median(sharedTimes.Select(t=>t.Bytes))} exact=true");
             var consequenceReplay=Consequences();
             Assert.Equal(consequence.Sustainability.Finances.ToArray(),consequenceReplay.Sustainability!.Finances.ToArray());
             Assert.Equal(consequence.Sustainability.Materials.ToArray(),consequenceReplay.Sustainability.Materials.ToArray());
