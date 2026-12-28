@@ -154,7 +154,7 @@ public sealed class SuefProvinceCoupledG96ScaleTests
                 .OrderBy(c=>c.Edge.FineStrategicEdgeId.Value).FirstOrDefault();
             funding.Add(new(owner,node,null,FoundationGeneratorFamily.Solar,solar.ReferenceCapitalMoneyMicro));
             work.Add(new(worker.Id,++generator,null));
-            if(crossing is not null&&budget>=GlobalArenaMoneyScale.FromMoneyMicro(checked(solar.ReferenceCapitalMoneyMicro+line.CapitalMoneyMicro)))
+            if(crossing.Edge.IsValid&&budget>=GlobalArenaMoneyScale.FromMoneyMicro(checked(solar.ReferenceCapitalMoneyMicro+line.CapitalMoneyMicro)))
             {
                 var builder=residents[crossing.A==node?crossing.B:crossing.A];
                 funding.Add(new(owner,null,crossing.Edge,null,line.CapitalMoneyMicro));
