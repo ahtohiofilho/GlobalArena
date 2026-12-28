@@ -226,7 +226,7 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Throws<NotSupportedException>(()=>player.ReviewGeography(1L));
         Assert.Throws<NotSupportedException>(()=>player.ConversionChoices(worker.Id));
         Assert.Throws<NotSupportedException>(()=>player.Submit(hybrid.Hash,Array.Empty<SuefFounderStep>(),
-            conversion:new SuefTileConversionNomination(origin,worker.Occupation,worker.Commodity)));
+            conversion:new SuefTileConversionNomination(origin,worker.Occupation.GetValueOrDefault(),worker.Commodity)));
         Assert.Same(beforeView,player.Read());Assert.Same(beforeMap,player.Map(1L));
         var afterView=player.Submit(hybrid.Hash,Array.Empty<SuefFounderStep>());
         Assert.Equal(nextHybrid.Hash,afterView.OpeningHash);
