@@ -104,6 +104,10 @@ public sealed class SuefProvinceCoupledG96ScaleTests
                 {
                     blocked++;
                     Console.WriteLine($"GA_PROVINCE_ECON07G1_TURN workers={workers.Length} cycle={cycle} turn_us={us} turn_alloc={bytes} status={status}");
+                    // Unprofiled matched diagnostic, not a fallback.
+                    if(cycle==1UL&&status.StartsWith("blocked:Provincial_close_blocked:_unsold_output.",StringComparison.Ordinal))
+                        SuefProvinceCoupledViabilityAudit.Read(source,provider,rules.Time,rules.Settlement,policy,regions,gatewayBudget);
+                    Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(source.Current));
                     break; // no fictitious accepted state after a blocked close
                 }
                 completed++;
