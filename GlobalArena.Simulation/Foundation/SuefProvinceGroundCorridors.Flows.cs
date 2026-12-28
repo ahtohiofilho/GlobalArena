@@ -78,17 +78,18 @@ internal sealed partial class SuefProvinceGroundCorridors
     // ground cargo with additive rates; not a rule for stateful water legs.
     // Never cancel different owners, goods or receipts against one another.
     internal SuefProvinceGroundFlowAudit AuditGroundFlows(SuefProvinceSharedMarketPlan shared,
-        SuefProvinceEndpointPlan endpoints,bool attributeCollection=false)
-        =>AuditFlows(shared,endpoints,null,null,null,attributeCollection);
+        SuefProvinceEndpointPlan endpoints,bool attributeCollection=false,bool freshScratchReference=false)
+        =>AuditFlows(shared,endpoints,null,null,null,attributeCollection,freshScratchReference);
 
     internal SuefProvinceGroundFlowAudit AuditMixedFlows(SuefProvinceSharedMarketPlan shared,
         SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways aquatic,
-        IEnumerable<SuefProvinceAquaticBatch> batches,string cargoUnitCode,bool attributeCollection=false)
-        =>AuditFlows(shared,endpoints,aquatic,batches,cargoUnitCode,attributeCollection);
+        IEnumerable<SuefProvinceAquaticBatch> batches,string cargoUnitCode,bool attributeCollection=false,
+        bool freshScratchReference=false)
+        =>AuditFlows(shared,endpoints,aquatic,batches,cargoUnitCode,attributeCollection,freshScratchReference);
 
     private SuefProvinceGroundFlowAudit AuditFlows(SuefProvinceSharedMarketPlan shared,
         SuefProvinceEndpointPlan endpoints,SuefProvinceAquaticGateways? aquatic,
-        IEnumerable<SuefProvinceAquaticBatch>? batches,string? cargoUnitCode,bool attributeCollection)
+        IEnumerable<SuefProvinceAquaticBatch>? batches,string? cargoUnitCode,bool attributeCollection,bool freshScratchReference)
     {
         var market=shared.Market;
         if(SourceCycle!=market.SourceCycle||SourceCycle!=endpoints.SourceCycle||
@@ -124,7 +125,15 @@ internal sealed partial class SuefProvinceGroundCorridors
         var received=endpoints.Receptions.ToLookup(d=>d.ReceiptOrdinal);
         var loads=new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>();
         var sites=new Dictionary<PhysicalTacticalTileId,(ulong Origin,ulong Destination,ulong In,ulong Out)>();
-        var audits=new List<SuefProvinceGroundFlowReceipt>();
+        var audits=new List<SuefProvinceGroundFlowReceipt>(market.Receipts.Count);
+        // Scratch belongs to this audit invocation only. Never publish
+        // it or share it across turns/threads. Reuse backing storage
+        // across receipts, but reset both maps BEFORE any contribution.
+        // Each receipt still cancels only its own opposing ground cargo.
+        var flowScratch=freshScratchReference?null:
+            new Dictionary<PhysicalTacticalEdgeId,(Arc? Forward,Arc? Reverse,ulong AB,ulong BA)>();
+        var balanceScratch=freshScratchReference?null:
+            new Dictionary<PhysicalTacticalTileId,BigInteger>();
         var collection=attributeCollection?new List<SuefProvinceCollectionCharge>():null;
         var tollOwners=new Dictionary<CivilizationId,BigInteger>();
         void CreditToll(CivilizationId owner,BigInteger amount)
@@ -147,8 +156,9 @@ internal sealed partial class SuefProvinceGroundCorridors
             if(source.Owner!=destination.Owner||destination.Province!=receipt.Target.Province)
                 throw new ArgumentException("Foreign or mismatched route witness.");
             var originTree=_settlementTrees[source];var targetTree=_settlementTrees[destination];
-            var flows=new Dictionary<PhysicalTacticalEdgeId,(Arc? Forward,Arc? Reverse,ulong AB,ulong BA)>();
-            var balance=new Dictionary<PhysicalTacticalTileId,BigInteger>();
+            var flows=flowScratch??new Dictionary<PhysicalTacticalEdgeId,(Arc? Forward,Arc? Reverse,ulong AB,ulong BA)>();
+            var balance=balanceScratch??new Dictionary<PhysicalTacticalTileId,BigInteger>();
+            flows.Clear();balance.Clear();
             void Balance(PhysicalTacticalTileId tile,BigInteger delta)
                 =>balance[tile]=balance.GetValueOrDefault(tile)+delta;
             void Add(Arc arc,ulong cargo)
