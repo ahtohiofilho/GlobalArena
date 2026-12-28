@@ -27,6 +27,11 @@ internal sealed record FoundationElectricalBalance(
     IReadOnlyList<FoundationElectricalDemandBalance> Demand,
     IReadOnlyList<FoundationElectricalLineBalance> Lines,int Rounds,long PairChecks)
 {
+    // PairChecks retains its original logical all-pairs count for
+    // canonical replay/digests. These diagnostics measure actual work.
+    internal long EvaluatedPairs {get;init;}
+    internal long RouteSearches {get;init;}
+    internal long TreeReuses {get;init;}
     internal BigInteger InjectedMicro=>Supply.Aggregate(BigInteger.Zero,(s,r)=>s+r.InjectedMicro);
     internal BigInteger DeliveredMicro=>Demand.Aggregate(BigInteger.Zero,(s,r)=>s+r.DeliveredMicro);
     internal BigInteger LossMicro=>Dispatch.Aggregate(BigInteger.Zero,(s,r)=>s+r.Transfer.LossMicro);
@@ -47,6 +52,18 @@ internal static class FoundationElectricalBalancing
     internal static FoundationElectricalBalance Dispatch(FoundationElectricalNetwork network,
         IEnumerable<FoundationElectricalSupply> supply,IEnumerable<FoundationElectricalDemand> demand,
         int maxRounds,long maxPairChecks)
+        =>DispatchCore(network,supply,demand,maxRounds,maxPairChecks,false);
+
+    // Matched qualification arm. Only the routing enumeration differs;
+    // the allocation, rounding and settlement algorithm is shared.
+    internal static FoundationElectricalBalance DispatchPairwiseReference(FoundationElectricalNetwork network,
+        IEnumerable<FoundationElectricalSupply> supply,IEnumerable<FoundationElectricalDemand> demand,
+        int maxRounds,long maxPairChecks)
+        =>DispatchCore(network,supply,demand,maxRounds,maxPairChecks,true);
+
+    private static FoundationElectricalBalance DispatchCore(FoundationElectricalNetwork network,
+        IEnumerable<FoundationElectricalSupply> supply,IEnumerable<FoundationElectricalDemand> demand,
+        int maxRounds,long maxPairChecks,bool pairwiseReference)
     {
         ArgumentNullException.ThrowIfNull(network);
         ArgumentNullException.ThrowIfNull(supply);
@@ -62,8 +79,47 @@ internal static class FoundationElectricalBalancing
         foreach(var row in demandRows)network.RequireEndpoint(row.Site.Owner,row.Site.Node);
         var sellers=supplyRows.OrderBy(r=>r.Site.Owner.Value).ThenBy(r=>r.Site.Node.FineStrategicCellId.Value).ToArray();
         var buyers=demandRows.OrderBy(r=>r.Site.Owner.Value).ThenBy(r=>r.Site.Node.FineStrategicCellId.Value).ToArray();
-        if((BigInteger)sellers.Count(r=>r.AvailableMicro>0UL)*buyers.Count(r=>r.RequestedMicro>0UL)*maxRounds>maxPairChecks)
-            throw new InvalidOperationException("Electrical dispatch pair-check budget exceeded.");
+        // The graph is undirected for each operator's permitted lines.
+        // Share a candidate list across generators in the same actual
+        // component. An isolated node can still serve its local demand.
+        var positiveBuyers=Enumerable.Range(0,buyers.Length).Where(j=>buyers[j].RequestedMicro>0UL).ToArray();
+        var buyersByNode=positiveBuyers.ToLookup(j=>buyers[j].Site.Node);
+        var components=new Dictionary<(CivilizationId,PhysicalTacticalTileId),int[]>();
+        var admitted=Enumerable.Repeat(Array.Empty<int>(),sellers.Length).ToArray();
+        var trees=new Dictionary<int,FoundationElectricalNetwork.RouteTree>();
+        // Cache only bounded predecessor storage, never truncate routing
+        // or allocation because a tree does not fit the cache.
+        const int cacheEdgeBudget=65_536;
+        int cachedEdges=0;
+        long routeSearches=0,treeReuses=0,evaluatedPairs=0;
+        void Cache(int i,FoundationElectricalNetwork.RouteTree tree)
+        {
+            if(tree.EdgeCount>cacheEdgeBudget-cachedEdges)return;
+            trees.Add(i,tree);cachedEdges+=tree.EdgeCount;
+        }
+        BigInteger pairBound=BigInteger.Zero;
+        for(int i=0;i<sellers.Length;i++)
+        {
+            if(sellers[i].AvailableMicro==0UL||positiveBuyers.Length==0)continue;
+            var site=sellers[i].Site;
+            if(pairwiseReference)admitted[i]=positiveBuyers;
+            else
+            {
+                if(!components.TryGetValue((site.Owner,site.Node),out var candidates))
+                {
+                    var tree=network.BuildRouteTree(site.Owner,site.Node);
+                    routeSearches++;
+                    var nodes=tree.Nodes.ToArray();
+                    candidates=nodes.SelectMany(n=>buyersByNode[n]).OrderBy(j=>j).ToArray();
+                    foreach(var node in nodes)components.Add((site.Owner,node),candidates);
+                    if(candidates.Length>0)Cache(i,tree);
+                }
+                admitted[i]=candidates;
+            }
+            pairBound+=admitted[i].Length;
+            if(pairBound*maxRounds>maxPairChecks)
+                throw new InvalidOperationException("Electrical dispatch pair-check budget exceeded.");
+        }
         var leftSupply=sellers.Select(r=>r.AvailableMicro).ToArray();
         var leftDemand=buyers.Select(r=>r.RequestedMicro).ToArray();
         var leftLines=network.Lines.ToDictionary(l=>l.Edge,l=>l.CapacityMicroPerTurn);
@@ -77,17 +133,37 @@ internal static class FoundationElectricalBalancing
             var supplyClaims=new BigInteger[sellers.Length];
             var demandClaims=new BigInteger[buyers.Length];
             var lineClaims=new Dictionary<PhysicalTacticalEdgeId,BigInteger>();
+            // Preserve the legacy logical count without enumerating
+            // disconnected pairs; it is included in the canonical digest.
+            pairChecks=checked(pairChecks+(long)leftSupply.Count(q=>q>0UL)*leftDemand.Count(q=>q>0UL));
             for(int i=0;i<sellers.Length;i++)
             {
-                if(leftSupply[i]==0UL)continue;
-                for(int j=0;j<buyers.Length;j++)
+                if(leftSupply[i]==0UL||admitted[i].Length==0)continue;
+                var seller=sellers[i].Site;
+                FoundationElectricalNetwork.RouteTree? tree=null;
+                if(!pairwiseReference)
+                {
+                    if(!admitted[i].Any(j=>leftDemand[j]>0UL))continue;
+                    if(trees.TryGetValue(i,out tree))treeReuses++;
+                    else
+                    {
+                        tree=network.BuildRouteTree(seller.Owner,seller.Node,l=>leftLines[l.Edge]>0UL,
+                            admitted[i].Where(j=>leftDemand[j]>0UL).Select(j=>buyers[j].Site.Node));
+                        routeSearches++;
+                        Cache(i,tree);
+                    }
+                }
+                foreach(int j in admitted[i])
                 {
                     if(leftDemand[j]==0UL)continue;
-                    pairChecks++;
-                    var seller=sellers[i].Site;var buyer=buyers[j].Site;
-                    // Explicit offer/request inputs admit the trade pair.
-                    // Seller operates the route; foreign-line rights still apply.
-                    var route=network.FindRoute(seller.Owner,seller.Node,buyer.Node,l=>leftLines[l.Edge]>0UL);
+                    evaluatedPairs++;
+                    var buyer=buyers[j].Site;
+                    // Same seller/operator-specific canonical minimum-hop
+                    // witness and exact Fit; no geographical aggregation.
+                    if(pairwiseReference)routeSearches++;
+                    var route=pairwiseReference?
+                        network.FindRoute(seller.Owner,seller.Node,buyer.Node,l=>leftLines[l.Edge]>0UL):
+                        tree!.RouteTo(buyer.Node);
                     if(route is null)continue;
                     var quote=Fit(route,leftSupply[i],leftDemand[j],e=>leftLines[e]);
                     if(quote is null)continue;
@@ -115,6 +191,7 @@ internal static class FoundationElectricalBalancing
             // No arbitrary priority on the last indivisible micro-unit.
             // If floor quotas make no progress, report the remaining gap.
             if(batch.Count==0)break;
+            bool saturated=false;
             foreach(var p in batch)
             {
                 var q=p.Quote;
@@ -124,15 +201,21 @@ internal static class FoundationElectricalBalancing
                 {
                     var edge=leg.Crossing.Line.Edge;
                     leftLines[edge]=checked(leftLines[edge]-leg.InputMicro);
+                    saturated|=leftLines[edge]==0UL;
                 }
                 dispatch.Add(new(sellers[p.Seller].Site,buyers[p.Buyer].Site,q));
             }
+            // Within a close, adjacency can only shrink when a line
+            // saturates. Positive capacity changes do not alter BFS.
+            // Rebuild trees on saturation; never reuse across rights,
+            // construction, degradation or turn boundaries.
+            if(saturated){trees.Clear();cachedEdges=0;}
         }
         var result=new FoundationElectricalBalance(Array.AsReadOnly(dispatch.ToArray()),
             Array.AsReadOnly(sellers.Select((r,i)=>new FoundationElectricalSupplyBalance(r,r.AvailableMicro-leftSupply[i])).ToArray()),
             Array.AsReadOnly(buyers.Select((r,i)=>new FoundationElectricalDemandBalance(r,r.RequestedMicro-leftDemand[i])).ToArray()),
             Array.AsReadOnly(network.Lines.Select(l=>new FoundationElectricalLineBalance(l,l.CapacityMicroPerTurn-leftLines[l.Edge])).ToArray()),
-            rounds,pairChecks);
+            rounds,pairChecks){EvaluatedPairs=evaluatedPairs,RouteSearches=routeSearches,TreeReuses=treeReuses};
         if(result.InjectedMicro!=result.DeliveredMicro+result.LossMicro)
             throw new InvalidOperationException("Electrical dispatch does not conserve energy.");
         return result;
