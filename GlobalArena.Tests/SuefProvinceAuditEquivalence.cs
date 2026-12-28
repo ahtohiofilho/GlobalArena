@@ -12,6 +12,10 @@ internal static class SuefProvinceAuditEquivalence
         Assert.Equal(expected.Receipts.ToArray(),actual.Receipts.ToArray());
         Assert.Equal(expected.Resources.ToArray(),actual.Resources.ToArray());
         Assert.Equal(expected.OwnerTolls.ToArray(),actual.OwnerTolls.ToArray());
+        Assert.Equal(expected.SellerFootprints.Keys.OrderBy(o=>o.Value).ToArray(),
+            actual.SellerFootprints.Keys.OrderBy(o=>o.Value).ToArray());
+        foreach(var (owner,locations) in expected.SellerFootprints)
+            Assert.Equal(locations.ToArray(),actual.SellerFootprints[owner].ToArray());
         Assert.Equal(expected.CollectionCharges is null,actual.CollectionCharges is null);
         if(expected.CollectionCharges is not null)
             Assert.Equal(expected.CollectionCharges.ToArray(),actual.CollectionCharges!.ToArray());
