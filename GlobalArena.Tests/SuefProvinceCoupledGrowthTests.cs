@@ -113,6 +113,41 @@ public sealed class SuefProvinceCoupledGrowthTests
         Assert.Null(rules.Growth.QuoteBatchWithinBudget(next.State.PurchasedDemography.Get(owner),1UL,4*unit-1));
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.Fork().Current));
+        // Three actual residents after earned births. Conversion must
+        // change the whole site, not just the selected worker.
+        var converter=new SuefProvincePlayerSession(next,owner);
+        var conversionBefore=converter.Read();
+        var conversionMap=converter.Map(1L);
+        var people=next.State.Workers.Workers.Where(w=>w.Owner==owner).ToArray();
+        Assert.Equal(3,people.Length);
+        var choice=converter.ConversionChoices(worker.Id).First();
+        var orders=next.PrepareCollectiveConversion(owner,choice);
+        Assert.Equal(3,orders.Length);
+        Assert.All(people,p=>Assert.Contains(choice,converter.ConversionChoices(p.Id)));
+        var foreignResident=next.State.Workers.Workers.First(w=>w.Owner!=owner);
+        Assert.Empty(converter.ConversionChoices(foreignResident.Id));
+        Assert.Throws<ArgumentException>(()=>converter.Submit(next.Hash,Array.Empty<SuefFounderStep>(),
+            conversion:choice with {Node=foreignResident.TacticalTileId!.Value}));
+        Assert.Throws<ArgumentException>(()=>next.Advance(occupationOrders:orders.Take(1).ToArray()));
+        Assert.Throws<ArgumentException>(()=>converter.Submit(next.Hash,Array.Empty<SuefFounderStep>(),
+            purchases:1UL,conversion:choice));
+        Assert.Same(conversionBefore,converter.Read());
+        Assert.Same(conversionMap,converter.Map(1L));
+        var converted=next.Advance(occupationOrders:orders);
+        Assert.Equal(converted.Hash,next.Advance(occupationOrders:orders.Reverse().ToArray()).Hash);
+        var view=converter.Submit(next.Hash,Array.Empty<SuefFounderStep>(),conversion:choice);
+        Assert.Equal(converted.Hash,view.OpeningHash);
+        Assert.Equal(choice.Commodity,converted.Specialization.Read(choice.Node)!.Item);
+        Assert.All(view.Snapshot.Workers,w=>Assert.Equal(choice.Commodity,w.Commodity));
+        Assert.Equal(conversionBefore.Snapshot.Workers.Select(w=>w.DisplayName).ToArray(),
+            view.Snapshot.Workers.Select(w=>w.DisplayName).ToArray());
+        Assert.Equal(oldCount+2,converted.Consequences.Consumption.Nutrition!.Records.Count);
+        Assert.Throws<InvalidOperationException>(()=>converter.Submit(next.Hash,Array.Empty<SuefFounderStep>(),conversion:choice));
+        Assert.Same(view,converter.Read());
+        Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.State));
+        Assert.Equal(converted.Hash,converted.Advance().State.Revision==converted.State.Revision+1UL?
+            new CanonicalWorldStateHasher().Compute(converted.State):throw new InvalidOperationException("Invalid continuation."));
+        Console.WriteLine($"GA_PROVINCE_PLAYER03_COLLECTIVE workers={orders.Length} item={choice.Commodity.Value} exact=true foreign_rejected=true partial_rejected=true");
         Assert.Same(source.Genesis,source.Current);
         Console.WriteLine($"GA_PROVINCE_ECON07F4_GROWTH funded={reservation.MoneyMicro} births={children.Length} revision={bought.State.Revision} next={next.State.Revision} own_cash=true replay=true split_equivalent=true");
     }
