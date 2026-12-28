@@ -17,6 +17,7 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
         SuefProvinceConsumptionHistory? history=null)
     {
         if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
+        using var total=FoundationTurnProfiler.Measure("province.mixed_preparation.total");
         var costs=opening.Sellers.OrderBy(p=>p.Key.Value).Select(p=>
         {
             var exact=p.Value;var graph=exact.Graph;
@@ -38,18 +39,23 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
             new SuefProvinceGroundAdmission(c.Owner,c.Land,Array.AsReadOnly(c.Links.Select(l=>
                 new SuefProvinceGroundConnection(l.A,l.B)).ToArray()))));
         var shared=SuefProvinceSharedDemand.Prepare(local);
-        var aquatic=SuefProvinceAquaticGateways.Prepare(local,opening.Sellers);
+        SuefProvinceAquaticGateways aquatic;
+        using(FoundationTurnProfiler.Measure("province.mixed_preparation.gateways"))
+            aquatic=SuefProvinceAquaticGateways.Prepare(local,opening.Sellers);
         var groups=aquatic.Gateways.GroupBy(g=>g.Key.Domain.Owner).Select(g=>g.Select(x=>x.Key).ToArray()).ToArray();
         long targets=groups.Aggregate(0L,(sum,g)=>checked(sum+(long)g.Length*(g.Length-1)));
         // The initial lab enumerates only representative gateway pairs.
         // Do not silently drop routes or grant new rights at the limit.
         if(targets>maximumWaterTargets)
-            throw new InvalidOperationException("Provincial aquatic qualification exceeds explicit gateway target budget.");
+            throw new InvalidOperationException($"Provincial aquatic qualification exceeds explicit gateway target budget. requested={targets} budget={maximumWaterTargets} gateways={aquatic.Gateways.Count}");
         var batches=new List<SuefProvinceAquaticBatch>();
-        foreach(var group in groups)
-            foreach(var source in group)
-                if(group.Length>1)batches.Add(aquatic.Qualify(source,group.Where(t=>t!=source)));
-        var ground=SuefProvinceGroundCorridors.Prepare(local,costs,history:history,aquatic:aquatic,sharedDemand:shared);
+        using(FoundationTurnProfiler.Measure("province.mixed_preparation.water_routes"))
+            foreach(var group in groups)
+                foreach(var source in group)
+                    if(group.Length>1)batches.Add(aquatic.Qualify(source,group.Where(t=>t!=source)));
+        SuefProvinceGroundCorridors ground;
+        using(FoundationTurnProfiler.Measure("province.mixed_preparation.ground_corridors"))
+            ground=SuefProvinceGroundCorridors.Prepare(local,costs,history:history,aquatic:aquatic,sharedDemand:shared);
         var network=SuefProvinceMixedNetwork.Compile(ground.AnchorDomains,ground.PassageQuotes,
             ground.TransitQuotes,ground.GatewayAccess,batches.SelectMany(b=>b.Quotes));
         if(batches.Sum(b=>(long)b.RequestedTargets)!=targets)
