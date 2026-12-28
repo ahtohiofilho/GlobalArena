@@ -56,6 +56,15 @@ public sealed class SuefProvinceCoupledGrowthTests
 
         var baseline=opening.Advance();
         var bought=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,2UL)});
+        var player=new SuefProvincePlayerSession(opening,owner);
+        var priorView=player.Read();
+        Assert.True(priorView.CanPurchaseWorker);
+        Assert.Equal(unit,priorView.NextWorkerPriceMoneyMicro!.Value);
+        Assert.Throws<InvalidOperationException>(()=>player.Submit(opening.Hash,Array.Empty<SuefFounderStep>(),purchases:ulong.MaxValue));
+        Assert.Same(priorView,player.Read());
+        var purchased=player.Submit(opening.Hash,Array.Empty<SuefFounderStep>(),purchases:2UL);
+        Assert.Equal(bought.Hash,purchased.OpeningHash);
+        Assert.Equal(priorView.Snapshot.Workers.Count+2,purchased.Snapshot.Workers.Count);
         var split=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL),new SuefGrowthPurchaseOrder(owner,1UL)});
         Assert.Equal(bought.Hash,split.Hash);
         var reservation=Assert.Single(bought.GrowthReservations);
