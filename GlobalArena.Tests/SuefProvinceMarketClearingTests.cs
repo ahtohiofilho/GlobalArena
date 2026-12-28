@@ -76,6 +76,65 @@ public sealed class SuefProvinceMarketClearingTests
     }
 
     [Fact]
+    public void BoundedCapacityProtectsFeasibleLocalOutletWithoutForcingLocalCommerce()
+    {
+        var a=new SuefProvinceSupplyKey(Domain(1,A),Food);
+        var b=new SuefProvinceSupplyKey(Domain(2,B),Food);
+        var p=Pool(1,Food);var q=Pool(2,Food);
+        var sources=new[]{new SuefProvinceMarketSupply(a,1_000_000UL),new SuefProvinceMarketSupply(b,1_000_000UL)};
+        var demands=new[]{new SuefProvinceMarketDemand(p,250_000UL),new SuefProvinceMarketDemand(q,1_000_000UL)};
+        // B's rate and tax imply a minimum viable price of exactly 1e6
+        // and a total destination capacity of 1e6 goods.
+        var quotes=new[]{new SuefProvinceMarketQuote(a,p,0,0),new SuefProvinceMarketQuote(a,q,0,0),
+            new SuefProvinceMarketQuote(b,q,900_000,0)};
+        var none=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
+        var local=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>{(a,p),(b,q)};
+        var control=SuefProvinceMarketClearing.Clear(1UL,sources,demands,quotes,Cargo(),Taxes());
+        Assert.Equal(1_000_000UL,control.Supply.Single(s=>s.Source==b).UnsoldMicro);
+        var unprotected=SuefProvinceMarketClearing.Clear(1UL,sources,demands,quotes,Cargo(),Taxes(),none);
+        Assert.True(unprotected.Supply.Single(s=>s.Source==b).UnsoldMicro>0UL);
+        var result=SuefProvinceMarketClearing.Clear(1UL,sources,demands,quotes,Cargo(),Taxes(),local);
+        Assert.All(result.Supply,s=>Assert.Equal(0UL,s.UnsoldMicro));
+        Assert.Equal(p,result.Receipts.Single(s=>s.Source==a).Target);
+        Assert.Equal(q,result.Receipts.Single(s=>s.Source==b).Target);
+        Assert.Equal(BigInteger.Zero,result.Receipts.Single(s=>s.Source==b).NetScaled);
+        var repeat=SuefProvinceMarketClearing.Clear(1UL,sources.Reverse(),demands.Reverse(),quotes.Reverse(),Cargo(),Taxes(),local);
+        Assert.Equal(result.Receipts.ToArray(),repeat.Receipts.ToArray());
+        // A reservation does not require its source to sell locally:
+        // both quotes are zero cost, but the other market has all the
+        // larger demand and is selected for the bulk of this source.
+        var optional=SuefProvinceMarketClearing.Clear(1UL,new[]{sources[0]},demands,
+            quotes.Where(x=>x.Source==a),Cargo(),Taxes(),
+            new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>{(a,p)});
+        Assert.True(optional.Receipts.Single(s=>s.Target==q).GoodsMicro>
+            optional.Receipts.Single(s=>s.Target==p).GoodsMicro);
+        Console.WriteLine("GA_PROVINCE_ECON07E3_RESERVE_PASS full_sale=true voluntary=true");
+    }
+
+    [Fact]
+    public void BoundedCapacityLocksAcceptedCostAndExposesUnavoidableResidual()
+    {
+        var a=new SuefProvinceSupplyKey(Domain(1,A),Food);
+        var b=new SuefProvinceSupplyKey(Domain(2,B),Food);
+        var p=Pool(3,Food);
+        var sources=new[]{new SuefProvinceMarketSupply(a,1_000_000UL),new SuefProvinceMarketSupply(b,1_000_000UL)};
+        var demand=new[]{new SuefProvinceMarketDemand(p,1_000_000UL)};
+        var quotes=new[]{new SuefProvinceMarketQuote(a,p,1_000_000,0),new SuefProvinceMarketQuote(b,p,0,0)};
+        var bounded=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
+        var result=SuefProvinceMarketClearing.Clear(1UL,sources,demand,quotes,Cargo(),Taxes(),bounded);
+        var sale=Assert.Single(result.Receipts);
+        Assert.Equal(a,sale.Source);Assert.Equal(1_000_000UL,sale.GoodsMicro);Assert.Equal(BigInteger.Zero,sale.NetScaled);
+        Assert.Equal(1_000_000UL,result.Supply.Single(s=>s.Source==b).UnsoldMicro);
+        var partial=SuefProvinceMarketClearing.Clear(1UL,new[]{sources[0] with {ProducedMicro=2_000_000UL}},
+            demand,new[]{quotes[0]},Cargo(),Taxes(),bounded);
+        Assert.Equal(1_000_000UL,Assert.Single(partial.Receipts).GoodsMicro);
+        Assert.Equal(1_000_000UL,Assert.Single(partial.Supply).UnsoldMicro);
+        Assert.Throws<ArgumentException>(()=>SuefProvinceMarketClearing.Clear(1UL,sources,demand,quotes,Cargo(),Taxes(),
+            new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>{(a,p)}));
+        Console.WriteLine("GA_PROVINCE_ECON07E3_CAP_PASS locked=true partial_visible=true");
+    }
+
+    [Fact]
     public void DomesticCompilerRoutesOncePerProductiveDomainAcrossCommodities()
     {
         var a=Domain(1,A);var b=Domain(2,A);var c=Domain(3,B);
