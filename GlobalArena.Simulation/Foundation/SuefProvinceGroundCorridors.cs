@@ -65,6 +65,7 @@ internal sealed partial class SuefProvinceGroundCorridors
     internal IReadOnlyList<SuefProvinceGatewayAccessQuote> GatewayAccess {get;}
     internal IReadOnlyList<SuefProvinceLocalDomainKey> AnchorDomains {get;}
     private readonly Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> _gatewayPaths;
+    private readonly Dictionary<SuefProvinceLocalDomainKey,Trees> _settlementTrees;
     internal int LocalSearches {get;}
     internal int PhysicalBorderLinks {get;}
     private SuefProvinceGroundCorridors(ulong cycle,SuefProvinceGroundCorridorQuote[] quotes,
@@ -73,10 +74,10 @@ internal sealed partial class SuefProvinceGroundCorridors
         SuefProvinceGroundAccessQuote[] access,
         Dictionary<SuefProvinceGroundCorridorKey,Passage> passages,
         Dictionary<SuefProvinceAquaticGatewayKey,(Arc[] Departure,Arc[] Arrival)> gatewayPaths,
-        SuefProvincePoolAccessQuote[] poolAccess)
+        SuefProvincePoolAccessQuote[] poolAccess,Dictionary<SuefProvinceLocalDomainKey,Trees> settlementTrees)
     {
         SourceCycle=cycle;Quotes=Array.AsReadOnly(quotes);AccessQuotes=Array.AsReadOnly(access);_witnesses=witnesses;
-        PoolAccess=Array.AsReadOnly(poolAccess);
+        PoolAccess=Array.AsReadOnly(poolAccess);_settlementTrees=settlementTrees;
         LocalSearches=searches;PhysicalBorderLinks=borders;_anchors=anchors;
         _passages=passages;_gatewayPaths=gatewayPaths;
         AnchorDomains=Array.AsReadOnly(anchors.Keys.OrderBy(k=>k.Owner.Value).ThenBy(k=>k.Province.Value).ThenBy(k=>k.Ordinal).ToArray());
@@ -111,6 +112,7 @@ internal sealed partial class SuefProvinceGroundCorridors
         var quotes=new List<SuefProvinceGroundCorridorQuote>();
         var access=new List<SuefProvinceGroundAccessQuote>();
         var poolAccess=new List<SuefProvincePoolAccessQuote>();
+        var settlementTrees=new Dictionary<SuefProvinceLocalDomainKey,Trees>();
         var witnesses=new Dictionary<SuefProvinceGroundCorridorKey,Arc[]>();
         var selectedAnchors=new Dictionary<SuefProvinceLocalDomainKey,PhysicalTacticalTileId>();
         var passages=new Dictionary<SuefProvinceGroundCorridorKey,Passage>();
@@ -242,7 +244,10 @@ internal sealed partial class SuefProvinceGroundCorridors
                 var count=domainSizes[key];
                 if(forward.Count!=count||reverse.Count!=count)
                     throw new InvalidOperationException("Local representative cannot reach its admitted domain.");
-                trees.Add(key,new(anchor,forward,reverse));searches+=2;
+                var tree=new Trees(anchor,forward,reverse);
+                trees.Add(key,tree);searches+=2;
+                // Retain these existing labels only for shared-market settlement.
+                if(sharedDemand is not null)settlementTrees.Add(key,tree);
                 if(sharedDemand is not null)
                     foreach(var group in sharedDemand.SitesFor(key).GroupBy(site=>site.Pool))
                     {
@@ -330,7 +335,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             .ThenBy(q=>q.Pool.Ordinal).ThenBy(q=>q.Pool.Commodity.Value).ToArray();
         if(sharedDemand is not null&&poolOrdered.Select(q=>q.Domain).Distinct().Count()!=sharedDemand.AccessDomains)
             throw new InvalidOperationException("Shared demand access incomplete.");
-        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages,gatewayPaths,poolOrdered);
+        return new(local.Gross.SourceCycle,ordered,witnesses,searches,borders,selectedAnchors,accessOrdered,passages,gatewayPaths,poolOrdered,settlementTrees);
     }
 
     // Physical-side audit only: every use of an overlapping corridor,
