@@ -55,14 +55,22 @@ public static class FoundationPhysicalMarginalMarketDistributor
     internal const ulong Micro = 1_000_000UL;
     internal static readonly BigInteger ScoreScale = new(Micro);
 
-    internal interface IMarginalBuyer
+    // The marginal arithmetic needs quantities, not geography. Preserve
+    // the existing physical buyer contract as an adapter to this interface.
+    internal interface IQuantityBuyer
     {
-        FoundationPhysicalCommodityDemandLine Demand { get; }
+        ulong DemandMicro { get; }
         BigInteger BaseQuoteScaled { get; }
         BigInteger CostScaled { get; }
         ulong PreviousGoodsMicro { get; }
         ulong CargoQuantum { get; }
         ulong MaximumAdditionalGoodsMicro { get; }
+    }
+
+    internal interface IMarginalBuyer : IQuantityBuyer
+    {
+        FoundationPhysicalCommodityDemandLine Demand { get; }
+        ulong IQuantityBuyer.DemandMicro => Demand.DemandMicro;
     }
 
     internal sealed record Buyer(
@@ -122,14 +130,14 @@ public static class FoundationPhysicalMarginalMarketDistributor
     /// Squaring the strictly-positive side removes all floats/square roots.
     /// </summary>
     private static ulong AtThreshold(
-        IMarginalBuyer buyer, BigInteger lambda, ulong supplyQuanta)
+        IQuantityBuyer buyer, BigInteger lambda, ulong supplyQuanta)
     {
         var right = lambda + buyer.CostScaled;
         ulong limit = Math.Min(supplyQuanta, buyer.MaximumAdditionalGoodsMicro / buyer.CargoQuantum);
         if (right <= 0)
             return limit;
         BigInteger numerator = buyer.BaseQuoteScaled *
-            buyer.BaseQuoteScaled * buyer.Demand.DemandMicro;
+            buyer.BaseQuoteScaled * buyer.DemandMicro;
         BigInteger maximumGoodsMicro = numerator / (right * right);
         var availableGoodsMicro = maximumGoodsMicro -
             buyer.PreviousGoodsMicro;
@@ -152,9 +160,9 @@ public static class FoundationPhysicalMarginalMarketDistributor
         private readonly long _fixedCost;
         private readonly bool _fixed;
 
-        internal PreparedThreshold(IMarginalBuyer buyer,ulong supplyQuanta)
+        internal PreparedThreshold(IQuantityBuyer buyer,ulong supplyQuanta)
         {
-            _numerator=buyer.BaseQuoteScaled*buyer.BaseQuoteScaled*buyer.Demand.DemandMicro;
+            _numerator=buyer.BaseQuoteScaled*buyer.BaseQuoteScaled*buyer.DemandMicro;
             _cost=buyer.CostScaled;
             _previous=buyer.PreviousGoodsMicro;
             _quantum=buyer.CargoQuantum;
@@ -189,19 +197,19 @@ public static class FoundationPhysicalMarginalMarketDistributor
     }
 
     internal static ulong[] DistributeOneLot(
-        IReadOnlyList<IMarginalBuyer> buyers, ulong quantityMicro,
+        IReadOnlyList<IQuantityBuyer> buyers, ulong quantityMicro,
         IReadOnlyList<ulong>? incumbentQuanta = null) =>
         DistributeOneLotCore(buyers,quantityMicro,incumbentQuanta,false);
 
     // Reference path for differential tests: original threshold expression
     // and exact same bracket, caps, tie-breaking and conservation checks.
     internal static ulong[] DistributeOneLotReference(
-        IReadOnlyList<IMarginalBuyer> buyers,ulong quantityMicro,
+        IReadOnlyList<IQuantityBuyer> buyers,ulong quantityMicro,
         IReadOnlyList<ulong>? incumbentQuanta=null) =>
         DistributeOneLotCore(buyers,quantityMicro,incumbentQuanta,true);
 
     private static ulong[] DistributeOneLotCore(
-        IReadOnlyList<IMarginalBuyer> buyers,ulong quantityMicro,
+        IReadOnlyList<IQuantityBuyer> buyers,ulong quantityMicro,
         IReadOnlyList<ulong>? incumbentQuanta,bool reference)
     {
         if (buyers.Count == 0)
@@ -233,7 +241,7 @@ public static class FoundationPhysicalMarginalMarketDistributor
         foreach (var buyer in buyers)
         {
             BigInteger high = buyer.BaseQuoteScaled *
-                (new BigInteger(buyer.Demand.DemandMicro) + BigInteger.One);
+                (new BigInteger(buyer.DemandMicro) + BigInteger.One);
             if (high > maxScaledQuoteDemand)
                 maxScaledQuoteDemand = high;
             if (buyer.CostScaled > maxCost)
