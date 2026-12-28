@@ -81,8 +81,15 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
         if(!beginning.Civilizations.Civilizations.ToHashSet().SetEquals(taxes.Keys))
             throw new ArgumentException("Incomplete tax roster.");
+        var netted=prepared.Ground.CompileNettedLocalQuotes(prepared.Local,prepared.Shared);
         var plan=SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,prepared.Shared.Pools,
-            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true);
+            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true,nettedLocalQuotes:netted);
+        if(plan.Market.Supply.Any(b=>b.UnsoldMicro>0UL))
+        {
+            var detail=string.Join("; ",plan.Market.Supply.Where(b=>b.UnsoldMicro>0UL)
+                .Select(b=>$"owner={b.Source.Domain.Owner.Value} province={b.Source.Domain.Province.Value} domain={b.Source.Domain.Ordinal} item={b.Source.Commodity.Value} produced={b.ProducedMicro} unsold={b.UnsoldMicro}"));
+            throw new InvalidOperationException($"Provincial close blocked: unsold output. cycle={cycle}; {detail}");
+        }
         var endpoints=SuefProvinceLocalEndpoints.Prepare(prepared.Local,prepared.Shared,physical.Market,plan.Market,policy.Cargo,true);
         var flow=prepared.Ground.AuditMixedFlows(plan,endpoints,prepared.Aquatic,prepared.Batches,policy.Cargo.CargoUnitCode);
         var finance=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
@@ -126,7 +133,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
         void Money(BigInteger n){var b=n.ToByteArray();w.Write(b.Length);w.Write(b);}
-        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V1");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V2-NETTED");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
         w.Write(market.SourceCycle);w.Write(policy.Cargo.CargoUnitCode);w.Write(policy.ExperimentalShorelineMarket);
         w.Write(policy.ReferenceAutonomyHalfEdges);w.Write((uint)policy.AutonomyLaw);w.Write(policy.PenaltyMicro);
         w.Write(policy.CongestionRelaxation);w.Write(policy.LearningRelaxation);
