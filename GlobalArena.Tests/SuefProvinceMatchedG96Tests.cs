@@ -112,7 +112,8 @@ public sealed class SuefProvinceMatchedG96Tests
                     arm.Sales.Select(s=>new SuefProvinceConsumedValue(s.Buyer,s.Destination,s.GrossScaled)));
                 return new(arm,loads,history);
             }
-            CoarseResult Coarse()
+            CoarseResult Coarse()=>RunCoarse(null);
+            CoarseResult RunCoarse(FineResult? auditReference)
             {
                 var local=SuefProvinceLocalEconomy.Prepare(1UL,market,Partition,
                     logistics.Land.Values.Select(SuefProvinceGroundAdmission.From));
@@ -121,7 +122,11 @@ public sealed class SuefProvinceMatchedG96Tests
                     logistics.Land.Values.Select(SuefProvinceGroundCostAdmission.From),sharedDemand:shared);
                 var network=SuefProvinceMixedNetwork.Compile(graph.AnchorDomains,graph.PassageQuotes,graph.TransitQuotes,
                     graph.GatewayAccess,Array.Empty<SuefProvinceAquaticQuote>());
-                var plan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes);
+                IReadOnlyList<SuefProvinceMarketQuote>? quotes=null;
+                Action<IReadOnlyList<SuefProvinceMarketQuote>>? observe=auditReference is null?null:q=>quotes=q;
+                var plan=SuefProvinceSharedMarket.Clear(1UL,graph.AccessQuotes,shared.Pools,graph.PoolAccess,network,cargo,taxes,observe);
+                if(auditReference is not null)
+                    SuefProvinceViabilityAudit.Read(population,local,shared,graph,plan.Market,quotes!,auditReference.Market,cargo,taxes);
                 var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan.Market,cargo);
                 var flow=graph.AuditGroundFlows(plan,endpoints);
                 SuefProvinceFinancialClose? close=null;string status="qualified";
@@ -173,7 +178,7 @@ public sealed class SuefProvinceMatchedG96Tests
                 var replay=Fine();nativeSearches=work.Searches;
                 Assert.Equal(fine.Market.MarketTotals.ToArray(),replay.Market.MarketTotals.ToArray());
             }
-            var repeat=Coarse();
+            var repeat=RunCoarse(fine);
             Assert.Equal(coarse.Plan.Market.Receipts.ToArray(),repeat.Plan.Market.Receipts.ToArray());
             Assert.Equal(coarse.Flow.Edges.ToArray(),repeat.Flow.Edges.ToArray());
             Assert.Equal(coarse.Flow.Receipts.ToArray(),repeat.Flow.Receipts.ToArray());
