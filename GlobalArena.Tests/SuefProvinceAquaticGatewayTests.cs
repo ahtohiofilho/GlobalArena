@@ -142,6 +142,7 @@ public sealed class SuefProvinceAquaticGatewayTests
         Assert.Throws<ArgumentException>(()=>physicalGraph.AuditMixedFlows(plan,endpoints,gateways,
             Array.Empty<SuefProvinceAquaticBatch>(),cargo.CargoUnitCode));
         var flow=physicalGraph.AuditMixedFlows(plan,endpoints,gateways,new[]{batch,reverse},cargo.CargoUnitCode);
+        SuefProvinceAuditEquivalence.Equal(flow,physicalGraph.AuditMixedFlows(plan,endpoints,gateways,new[]{batch,reverse},cargo.CargoUnitCode,freshScratchReference:true));
         var native=Assert.Single(flow.AquaticAudits);
         Assert.Empty(flow.Edges);
         Assert.Equal(50UL,native.DeliveredCargoMicro);
