@@ -4,12 +4,29 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-// An untimed physical-side counterfactual, not an admissible price offer.
+// Physical-side proportional netting of internal planning quotes.
+// Actual integer endpoint flows remain the settlement authority.
 // Net the existing collection/distribution trees for an entire source
 // and pool under proportional endpoint quotas. No worker-pair matrix,
 // new route search, or assumption that transport within a province is free.
 internal sealed partial class SuefProvinceGroundCorridors
 {
+    // Uniformly compile every same-domain source/pool quote before the
+    // outer market runs. No geographical preference or selective rescue.
+    internal IReadOnlyList<SuefProvinceMarketQuote> CompileNettedLocalQuotes(
+        SuefProvinceLocalEconomy local,SuefProvinceSharedDemand shared)
+    {
+        static BigInteger Mean(BigInteger weighted,ulong quantity)=>(weighted+quantity-1)/quantity;
+        var sinks=PoolAccess.ToLookup(q=>(q.Domain,q.Pool.Commodity));
+        var quotes=new List<SuefProvinceMarketQuote>();
+        foreach(var source in AccessQuotes.Where(q=>q.ProducedMicro>0UL))
+            foreach(var sink in sinks[(source.Domain,source.Commodity)])
+                quotes.Add(ReadNettedLocalQuote(local,shared,new(new(source.Domain,source.Commodity),sink.Pool,
+                    Mean(source.SourcePhysicalWeighted,source.ProducedMicro)+Mean(sink.SinkPhysicalWeighted,sink.DemandMicro),
+                    Mean(source.SourceTariffWeighted,source.ProducedMicro)+Mean(sink.SinkTariffWeighted,sink.DemandMicro))));
+        return quotes.AsReadOnly();
+    }
+
     internal SuefProvinceMarketQuote ReadNettedLocalQuote(SuefProvinceLocalEconomy local,
         SuefProvinceSharedDemand shared,SuefProvinceMarketQuote original)
     {
