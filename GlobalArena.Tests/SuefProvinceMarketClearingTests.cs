@@ -135,6 +135,48 @@ public sealed class SuefProvinceMarketClearingTests
     }
 
     [Fact]
+    public void SharedBoundedCompilerDefaultsToOpenCompetitionAndCompensatesAtCommonPrice()
+    {
+        var a=Domain(1,A);var remote=Domain(2,A);var b=Domain(2,B);
+        var key=new SuefProvinceGroundCorridorKey(a,remote);
+        var zero=new SuefProvinceGroundLegQuote(0,0,null);
+        var network=SuefProvinceMixedNetwork.Compile(new[]{a,remote,b},
+            new[]{new SuefProvinceGroundPassageQuote(key,zero,zero,zero)},
+            Array.Empty<SuefProvinceGroundTransitQuote>(),Array.Empty<SuefProvinceGatewayAccessQuote>(),
+            Array.Empty<SuefProvinceAquaticQuote>());
+        var p=Pool(1,Food);var q=Pool(2,Food);
+        var supply=new[]{
+            new SuefProvinceGroundAccessQuote(a,Food,1_000_000UL,0,0,0,0,0),
+            new SuefProvinceGroundAccessQuote(b,Food,1_000_000UL,0,900_000_000_000L,0,0,0)};
+        var demand=new[]{new SuefProvinceMarketDemand(p,250_000UL),new SuefProvinceMarketDemand(q,1_000_000UL)};
+        var access=new[]{new SuefProvincePoolAccessQuote(p,a,250_000UL,0,0),
+            new SuefProvincePoolAccessQuote(q,remote,1_000_000UL,0,0),
+            new SuefProvincePoolAccessQuote(q,b,1_000_000UL,0,0)};
+        IReadOnlyList<SuefProvinceMarketQuote>? quotes=null;
+        var open=SuefProvinceSharedMarket.Clear(1UL,supply,demand,access,network,Cargo(),Taxes(),
+            inspectQuotes:x=>quotes=x,boundedCapacity:true);
+        var direct=SuefProvinceMarketClearing.Clear(1UL,supply.Select(x=>new SuefProvinceMarketSupply(
+            new(x.Domain,x.Commodity),x.ProducedMicro)),demand,quotes!,Cargo(),Taxes(),
+            new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>());
+        Assert.Equal(direct.Receipts.ToArray(),open.Market.Receipts.ToArray());
+        Assert.Equal(direct.Supply.ToArray(),open.Market.Supply.ToArray());
+        var reserved=SuefProvinceSharedMarket.Clear(1UL,supply,demand,access,network,Cargo(),Taxes(),
+            boundedCapacity:true,reserveLocal:true);
+        Assert.All(reserved.Market.Supply,x=>Assert.Equal(0UL,x.UnsoldMicro));
+        Assert.True(open.Market.Supply.Single(x=>x.Source.Domain==b).UnsoldMicro>0UL);
+        Assert.True(open.Market.Receipts.Single(x=>x.Source.Domain==a&&x.Target==q).GoodsMicro>0UL);
+        var common=open.Market.Receipts.Where(x=>x.Target==q).ToArray();
+        Assert.Equal(2,common.Length);
+        Assert.All(common,x=>Assert.Equal(1_000_000UL,x.PriceMicro));
+        Assert.All(open.Market.Receipts,x=>Assert.Equal(x.GrossScaled,
+            x.FreightScaled+x.TollScaled+x.TaxScaled+x.NetScaled));
+        Assert.Equal(open.CoarseSearches,reserved.CoarseSearches);
+        Assert.Throws<ArgumentException>(()=>SuefProvinceSharedMarket.Clear(1UL,supply,demand,access,
+            network,Cargo(),Taxes(),reserveLocal:true));
+        Console.WriteLine("GA_PROVINCE_ECON07E4_OPEN_PASS no_local_preference=true common_price=true residual_visible=true");
+    }
+
+    [Fact]
     public void DomesticCompilerRoutesOncePerProductiveDomainAcrossCommodities()
     {
         var a=Domain(1,A);var b=Domain(2,A);var c=Domain(3,B);
