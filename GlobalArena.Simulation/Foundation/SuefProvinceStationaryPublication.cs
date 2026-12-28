@@ -55,6 +55,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
         SuefEconomicCyclePolicy policy,long maximumWaterTargets,IEnumerable<SuefFounderStep>? commands=null)
     {
+        using var total=FoundationTurnProfiler.Measure("province.genesis_publication");
         if(genesis.Current.Revision!=0UL||!policy.ExactCivilianMarket||
             !ReferenceEquals(policy.Cargo,settlement.Cargo)||maximumWaterTargets<0)
             throw new ArgumentException("Require exact civilian genesis and bound cargo policy.");
@@ -92,6 +93,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding,IReadOnlyList<SuefElectricalWorkOrder>? electricalWork,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork)
     {
+        using var total=FoundationTurnProfiler.Measure("province.coupled_turn");
         var beginning=source.Current;
         ulong cycle=checked(beginning.Revision+1UL);
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
@@ -105,8 +107,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
         if(provider.PurchasedGrowth is null&&(purchases.Length!=0||beginning.PurchasedDemography.IsInitialized))
             throw new InvalidOperationException("Purchased growth is not enabled.");
-        var physical=SuefPhysicalCalendar.EvaluateRecomposed(source,commands.ToArray(),time,settlement.Demand,provider,previous,
-            funding,workOrders,roads,roadWork,electricalFunding:energyFunding,electricalWork:energyWork,industrialFunding:factories,industrialWork:factoryWork);
+        SuefPhysicalCalendar physical;
+        using(FoundationTurnProfiler.Measure("province.calendar"))
+            physical=SuefPhysicalCalendar.EvaluateRecomposed(source,commands.ToArray(),time,settlement.Demand,provider,previous,
+                funding,workOrders,roads,roadWork,electricalFunding:energyFunding,electricalWork:energyWork,industrialFunding:factories,industrialWork:factoryWork);
         // Plan against earned opening cash AFTER other funding has been
         // authorized by the native calendar. Current sales cannot finance
         // births and newborns cannot participate in this closing market.
@@ -137,32 +141,55 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefElectricalTurn? grid=null;
         if(provider.ElectricalOperation)
         {
+            using var energyPhase=FoundationTurnProfiler.Measure("province.electricity");
             grid=SuefElectricalTurn.EvaluateRecomposed(physical,provider,previous?.Electrical,taxes,
                 previous?.Consequences.Consumption.Maintenance);
             if(provider.ElectricalProductivityBonusMicro is { } bonus)
                 physical.ApplyElectricalProductivity(grid,bonus);
         }
-        var capture=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
-        var scope=policy.ExperimentalShorelineMarket?capture.Shared.ForShorelineShadow():capture.Shared;
-        scope.RequireCyclePolicy(policy);
-        var prior=previous is null?null:scope.Restore(previous.History);
-        var opening=scope.FreezeExact(capture.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,prior,policy.PenaltyMicro);
-        var prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,t=>regions[t.FineStrategicCellId],
-            opening,budget,previous?.Finance.Consumption);
-        var netted=prepared.Ground.CompileNettedLocalQuotes(prepared.Local,prepared.Shared);
-        var plan=SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,prepared.Shared.Pools,
-            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true,nettedLocalQuotes:netted,protectZeroCostCapacity:true);
+        SuefAquaticResourceScope.Shared scope;
+        SuefAquaticResourceScope.Shared.ExactOpening opening;
+        using(FoundationTurnProfiler.Measure("province.logistics_opening"))
+        {
+            var capture=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
+            scope=policy.ExperimentalShorelineMarket?capture.Shared.ForShorelineShadow():capture.Shared;
+            scope.RequireCyclePolicy(policy);
+            var prior=previous is null?null:scope.Restore(previous.History);
+            opening=scope.FreezeExact(capture.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,prior,policy.PenaltyMicro);
+        }
+        SuefProvinceMixedPreparation prepared;
+        using(FoundationTurnProfiler.Measure("province.mixed_preparation"))
+            prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,t=>regions[t.FineStrategicCellId],
+                opening,budget,previous?.Finance.Consumption);
+        IReadOnlyList<SuefProvinceMarketQuote> netted;
+        using(FoundationTurnProfiler.Measure("province.internal_quotes"))
+            netted=prepared.Ground.CompileNettedLocalQuotes(prepared.Local,prepared.Shared);
+        SuefProvinceSharedMarketPlan plan;
+        using(FoundationTurnProfiler.Measure("province.market"))
+            plan=SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,prepared.Shared.Pools,
+                prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true,nettedLocalQuotes:netted,protectZeroCostCapacity:true);
         if(plan.Market.Supply.Any(b=>b.UnsoldMicro>0UL))
         {
             var detail=string.Join("; ",plan.Market.Supply.Where(b=>b.UnsoldMicro>0UL)
                 .Select(b=>$"owner={b.Source.Domain.Owner.Value} province={b.Source.Domain.Province.Value} domain={b.Source.Domain.Ordinal} item={b.Source.Commodity.Value} produced={b.ProducedMicro} unsold={b.UnsoldMicro}"));
             throw new InvalidOperationException($"Provincial close blocked: unsold output. cycle={cycle}; {detail}");
         }
-        var endpoints=SuefProvinceLocalEndpoints.Prepare(prepared.Local,prepared.Shared,physical.Market,plan.Market,policy.Cargo,true);
-        var flow=prepared.Ground.AuditMixedFlows(plan,endpoints,prepared.Aquatic,prepared.Batches,policy.Cargo.CargoUnitCode);
-        var finance=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
-        var consequences=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,finance,provider,settlement.Demand,grid,growthDebits);
-        var next=scope.NextProvincial(opening,flow,finance,policy.CongestionRelaxation,policy.LearningRelaxation).CaptureCheckpoint();
+        SuefProvinceEndpointPlan endpoints;
+        using(FoundationTurnProfiler.Measure("province.endpoints"))
+            endpoints=SuefProvinceLocalEndpoints.Prepare(prepared.Local,prepared.Shared,physical.Market,plan.Market,policy.Cargo,true);
+        SuefProvinceGroundFlowAudit flow;
+        using(FoundationTurnProfiler.Measure("province.physical_audit"))
+            flow=prepared.Ground.AuditMixedFlows(plan,endpoints,prepared.Aquatic,prepared.Batches,policy.Cargo.CargoUnitCode);
+        SuefProvinceFinancialClose finance;
+        using(FoundationTurnProfiler.Measure("province.finance"))
+            finance=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
+        SuefProvinceConsequenceReading consequences;
+        using(FoundationTurnProfiler.Measure("province.consequences"))
+            consequences=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,finance,provider,settlement.Demand,grid,growthDebits);
+        SuefAquaticResourceScope.Shared.Checkpoint next;
+        using(FoundationTurnProfiler.Measure("province.history"))
+            next=scope.NextProvincial(opening,flow,finance,policy.CongestionRelaxation,policy.LearningRelaxation).CaptureCheckpoint();
+        using var publicationPhase=FoundationTurnProfiler.Measure("province.verified_publication");
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(previous?.Specialization??
             FoundationTileSpecializationState.FromFounders(provider.Binding.SuefPhysicalParameters!.Value,beginning.Workers.Workers),physical);
         if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
