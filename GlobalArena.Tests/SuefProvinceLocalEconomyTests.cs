@@ -481,6 +481,9 @@ public sealed class SuefProvinceLocalEconomyTests
         var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,result.Market,cargo);
         var flow=graph.AuditGroundFlows(result,endpoints);
         Assert.Equal(new SuefProvinceGroundFlowEdge(edge,Tile(1),Tile(2),60UL,0UL),Assert.Single(flow.Edges));
+        Assert.Equal(new FoundationLogisticsResourceLoad(new(FoundationLogisticsResourceKind.GroundCrossing,1UL),60UL),
+            Assert.Single(flow.Resources));
+        Assert.Empty(flow.AquaticAudits);
         Assert.Equal(new SuefProvinceGroundFlowSite(Tile(1),100UL,40UL,0UL,60UL),flow.Sites[0]);
         Assert.Equal(new SuefProvinceGroundFlowSite(Tile(2),0UL,60UL,60UL,0UL),flow.Sites[1]);
         var audit=Assert.Single(flow.Receipts);

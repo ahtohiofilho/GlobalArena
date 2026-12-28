@@ -123,6 +123,50 @@ public sealed class SuefProvinceAquaticGatewayTests
         if(sea)Assert.Equal(mixed.Legs.ToArray(),best.Legs.ToArray());
         Assert.Equal(new[]{SuefProvinceMixedLegKind.ToGateway,SuefProvinceMixedLegKind.Water,SuefProvinceMixedLegKind.FromGateway},
             mixed.Legs.Select(l=>l.Kind).ToArray());
+        // Actual physical water route -> coarse clearing -> local endpoint
+        // attribution -> exact replay and shared resource loads, no re-search.
+        var shared=SuefProvinceSharedDemand.Prepare(local);
+        var physicalGraph=SuefProvinceGroundCorridors.Prepare(local,
+            new[]{SuefProvinceGroundCostAdmission.From(ground.Land)},aquatic:gateways,sharedDemand:shared);
+        var clearingNetwork=SuefProvinceMixedNetwork.Compile(physicalGraph.AnchorDomains,
+            Array.Empty<SuefProvinceGroundPassageQuote>(),Array.Empty<SuefProvinceGroundTransitQuote>(),
+            physicalGraph.GatewayAccess,batch.Quotes.Concat(reverse.Quotes));
+        var cargo=new FoundationCommodityCargoConversionPolicy("GA_WATER_FLOW_TEST",
+            new[]{new FoundationCommodityCargoConversion(item,1_000_000UL)});
+        var plan=SuefProvinceSharedMarket.Clear(1UL,physicalGraph.AccessQuotes,shared.Pools,physicalGraph.PoolAccess,
+            clearingNetwork,cargo,new Dictionary<CivilizationId,uint>{{owner,0U}});
+        var sale=Assert.Single(plan.Market.Receipts);
+        Assert.Equal(50UL,sale.GoodsMicro);Assert.Equal(50UL,sale.CargoMicro);
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(local,shared,market,plan.Market,cargo);
+        Assert.Throws<ArgumentException>(()=>physicalGraph.AuditGroundFlows(plan,endpoints));
+        Assert.Throws<ArgumentException>(()=>physicalGraph.AuditMixedFlows(plan,endpoints,gateways,
+            Array.Empty<SuefProvinceAquaticBatch>(),cargo.CargoUnitCode));
+        var flow=physicalGraph.AuditMixedFlows(plan,endpoints,gateways,new[]{batch,reverse},cargo.CargoUnitCode);
+        var native=Assert.Single(flow.AquaticAudits);
+        Assert.Empty(flow.Edges);
+        Assert.Equal(50UL,native.DeliveredCargoMicro);
+        Assert.Equal(new SuefProvinceGroundFlowSite(Tile(left),50UL,0UL,0UL,50UL),
+            flow.Sites.Single(s=>s.Tile==Tile(left)));
+        Assert.Equal(new SuefProvinceGroundFlowSite(Tile(right),0UL,50UL,50UL,0UL),
+            flow.Sites.Single(s=>s.Tile==Tile(right)));
+        Assert.Equal(sale.FreightScaled,Assert.Single(flow.Receipts).FreightScaled);
+        Assert.Equal(sale.TollScaled,Assert.Single(flow.Receipts).TollScaled);
+        Assert.Equal(sale.NetScaled,Assert.Single(flow.Receipts).NetScaled);
+        Assert.Contains(flow.Resources,x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
+            x.Resource.Primary==left.Value&&x.Resource.Secondary==waterLeft.Value&&x.CargoMicro==50UL);
+        Assert.Contains(flow.Resources,x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
+            x.Resource.Primary==right.Value&&x.Resource.Secondary==waterRight.Value&&x.CargoMicro==50UL);
+        Assert.All(flow.Resources,x=>Assert.True(x.CargoMicro>0UL));
+        var back=Assert.Single(reverse.Quotes);
+        var both=gateways.AuditUses(new[]{batch,reverse},new[]{
+            new SuefProvinceWaterUse(1UL,a,b,item,50UL,quote.PhysicalHalfMicro,quote.TariffHalfMicro),
+            new SuefProvinceWaterUse(2UL,b,a,item,30UL,back.PhysicalHalfMicro,back.TariffHalfMicro)},cargo.CargoUnitCode);
+        Assert.Equal(2,both.Voyages.Count);
+        Assert.Equal(80UL,both.Resources.Single(x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
+            x.Resource.Primary==left.Value&&x.Resource.Secondary==waterLeft.Value).CargoMicro);
+        Assert.Equal(80UL,both.Resources.Single(x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
+            x.Resource.Primary==right.Value&&x.Resource.Secondary==waterRight.Value).CargoMicro);
+        Console.WriteLine($"GA_PROVINCE_ECON07D3_WATER_PASS sea={sea} receipts={flow.Receipts.Count} resources={flow.Resources.Count} cargo=50 native_replay=true opposing_loads=80 no_new_search=true");
         Console.WriteLine($"GA_PROVINCE_ECON07B8_WATER_PASS sea={sea} nodes={network.Nodes} arcs={network.Legs.Count} exact_water_cost=true");
         var noPorts=Scope(false).FreezeExactOpening(ground.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw);
         var unavailable=SuefProvinceAquaticGateways.Prepare(local,
