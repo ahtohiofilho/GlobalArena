@@ -163,4 +163,56 @@ internal sealed class FoundationElectricalNetwork
         }
         return null;
     }
+
+    // One ordered BFS for all reachable destinations of a seller.
+    // The predecessor of each node is exactly the predecessor selected
+    // by FindRoute's independent early-exit BFS. Rights are operator
+    // specific; a foreign grant never creates an additional line.
+    internal sealed class RouteTree
+    {
+        private readonly PhysicalTacticalTileId _source;
+        private readonly Dictionary<PhysicalTacticalTileId,FoundationElectricalCrossing> _predecessor;
+        internal RouteTree(PhysicalTacticalTileId source,
+            Dictionary<PhysicalTacticalTileId,FoundationElectricalCrossing> predecessor)
+        {_source=source;_predecessor=predecessor;}
+        internal int EdgeCount=>_predecessor.Count;
+        internal IEnumerable<PhysicalTacticalTileId> Nodes=>_predecessor.Keys.Append(_source);
+        internal FoundationElectricalRoute? RouteTo(PhysicalTacticalTileId destination)
+        {
+            if(destination!=_source&&!_predecessor.ContainsKey(destination))return null;
+            var route=new List<FoundationElectricalCrossing>();
+            for(var cursor=destination;cursor!=_source;)
+            {
+                var crossing=_predecessor[cursor];
+                route.Add(crossing);cursor=crossing.From;
+            }
+            route.Reverse();
+            return new(_source,destination,route);
+        }
+    }
+
+    internal RouteTree BuildRouteTree(CivilizationId actor,PhysicalTacticalTileId source,
+        Func<FoundationElectricalLine,bool>? available=null,IEnumerable<PhysicalTacticalTileId>? targets=null)
+    {
+        RequireEndpoint(actor,source);
+        var remaining=targets?.ToHashSet();
+        remaining?.Remove(source);
+        var predecessor=new Dictionary<PhysicalTacticalTileId,FoundationElectricalCrossing>();
+        if(remaining is {Count:0})return new(source,predecessor);
+        var queue=new Queue<PhysicalTacticalTileId>();queue.Enqueue(source);
+        while(queue.TryDequeue(out var node))
+        {
+            if(!_adjacent.TryGetValue(node,out var next))continue;
+            foreach(var crossing in next)
+            {
+                if(crossing.To==source||!CanOperate(actor,crossing.Line)||
+                    (available is not null&&!available(crossing.Line))||
+                    !predecessor.TryAdd(crossing.To,crossing))continue;
+                remaining?.Remove(crossing.To);
+                if(remaining is {Count:0})return new(source,predecessor);
+                queue.Enqueue(crossing.To);
+            }
+        }
+        return new(source,predecessor);
+    }
 }
