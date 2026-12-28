@@ -23,7 +23,7 @@ internal sealed record SuefProvinceGroundAccessQuote(SuefProvinceLocalDomainKey 
 // Physical-side inputs. The reference load is a congestion scale, NOT a
 // hard capacity. No new transport law or tariff is introduced.
 internal sealed record SuefProvinceGroundCostLink(PhysicalTacticalTileId A,PhysicalTacticalTileId B,
-    PhysicalTacticalEdgeId Edge,ulong AB,ulong BA,ulong Tariff,ulong ReferenceCargo);
+    PhysicalTacticalEdgeId Edge,ulong AB,ulong BA,ulong Tariff,ulong ReferenceCargo,CivilizationId? InfrastructureOwner=null);
 internal sealed record SuefProvinceGroundCostAdmission(CivilizationId Owner,
     IReadOnlyList<PhysicalTacticalTileId> Land,IReadOnlyList<SuefProvinceGroundCostLink> Links)
 {
@@ -33,7 +33,7 @@ internal sealed record SuefProvinceGroundCostAdmission(CivilizationId Owner,
         return new(land.Seller,land.KnownLand,Array.AsReadOnly(land.MixedGroundLinks.Select(l=>
             new SuefProvinceGroundCostLink(nodes[l.A.Ordinal],nodes[l.B.Ordinal],
                 l.InventoryEdge??throw new InvalidOperationException("Ground quote lacks its resource identity."),
-                l.AtoBHalfMicro,l.BtoAHalfMicro,l.SellerTariffHalfMicro,l.ReferenceCargoMicro)).ToArray()));
+                l.AtoBHalfMicro,l.BtoAHalfMicro,l.SellerTariffHalfMicro,l.ReferenceCargoMicro,l.InfrastructureOwner)).ToArray()));
     }
 }
 
@@ -47,7 +47,7 @@ internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBor
 internal sealed partial class SuefProvinceGroundCorridors
 {
     private sealed record Arc(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
-        PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference);
+        PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference,CivilizationId? InfrastructureOwner);
     private sealed record Label(BigInteger Physical,BigInteger Tariff,Arc? Step)
     {
         internal BigInteger Cost=>Physical+Tariff;
@@ -149,8 +149,8 @@ internal sealed partial class SuefProvinceGroundCorridors
                     !pairs.Add(link.A.FineStrategicCellId.Value<link.B.FineStrategicCellId.Value?(link.A,link.B):(link.B,link.A)))
                     throw new ArgumentException("Invalid or duplicate admitted ground quote.");
                 var a=nodes[link.A];var b=nodes[link.B];
-                var ab=new Arc(link.A,link.B,link.Edge,link.AB,link.Tariff,link.ReferenceCargo);
-                var ba=new Arc(link.B,link.A,link.Edge,link.BA,link.Tariff,link.ReferenceCargo);
+                var ab=new Arc(link.A,link.B,link.Edge,link.AB,link.Tariff,link.ReferenceCargo,link.InfrastructureOwner);
+                var ba=new Arc(link.B,link.A,link.Edge,link.BA,link.Tariff,link.ReferenceCargo,link.InfrastructureOwner);
                 if(a==b)
                 {
                     outgoing[ab.From].Add(ab);incoming[ab.To].Add(ab);

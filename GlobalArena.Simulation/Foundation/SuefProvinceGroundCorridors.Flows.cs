@@ -21,6 +21,7 @@ internal sealed record SuefProvinceGroundFlowAudit(ulong SourceCycle,
 {
     internal IReadOnlyList<FoundationMixedRouteAuditResult> AquaticAudits {get;init;}=Array.Empty<FoundationMixedRouteAuditResult>();
     internal IReadOnlyList<FoundationLogisticsResourceLoad> Resources {get;init;}=Array.Empty<FoundationLogisticsResourceLoad>();
+    internal IReadOnlyList<FoundationMixedOwnerToll> OwnerTolls {get;init;}=Array.Empty<FoundationMixedOwnerToll>();
 }
 
 internal sealed partial class SuefProvinceGroundCorridors
@@ -119,6 +120,11 @@ internal sealed partial class SuefProvinceGroundCorridors
         var loads=new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>();
         var sites=new Dictionary<PhysicalTacticalTileId,(ulong Origin,ulong Destination,ulong In,ulong Out)>();
         var audits=new List<SuefProvinceGroundFlowReceipt>();
+        var tollOwners=new Dictionary<CivilizationId,BigInteger>();
+        void CreditToll(CivilizationId owner,BigInteger amount)
+            =>tollOwners[owner]=tollOwners.GetValueOrDefault(owner)+amount;
+        if(water is not null)
+            foreach(var row in water.Sellers.SelectMany(a=>a.OwnerTolls))CreditToll(row.Owner,row.IncomeScaled);
         void Site(PhysicalTacticalTileId tile,ulong origin=0,ulong destination=0,ulong incoming=0,ulong outgoing=0)
         {
             var s=sites.GetValueOrDefault(tile);
@@ -247,7 +253,12 @@ internal sealed partial class SuefProvinceGroundCorridors
                     Balance(step.From,-new BigInteger(cargo));Balance(step.To,cargo);
                     Site(step.From,outgoing:cargo);Site(step.To,incoming:cargo);
                     freight+=new BigInteger(cargo)*step.Rate*5000;
-                    toll+=new BigInteger(cargo)*step.Tariff*5000;
+                    var charge=new BigInteger(cargo)*step.Tariff*5000;
+                    toll+=charge;
+                    // Unassigned or self-tolls remain visible in the audit,
+                    // but cannot pass the financial reconciliation gate.
+                    if(charge.Sign>0&&step.InfrastructureOwner is { } owner&&owner.IsValid&&owner!=source.Owner)
+                        CreditToll(owner,charge);
                 }
                 if(ab>0)Account(flow.Forward!,ab);
                 if(ba>0)Account(flow.Reverse!,ba);
@@ -275,6 +286,8 @@ internal sealed partial class SuefProvinceGroundCorridors
             audits.AsReadOnly())
         {
             AquaticAudits=water?.Sellers??Array.Empty<FoundationMixedRouteAuditResult>(),
+            OwnerTolls=Array.AsReadOnly(tollOwners.OrderBy(p=>p.Key.Value)
+                .Select(p=>new FoundationMixedOwnerToll(p.Key,p.Value)).ToArray()),
             Resources=Array.AsReadOnly(resources.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary)
                 .Select(p=>new FoundationLogisticsResourceLoad(p.Key,p.Value)).ToArray())
         };

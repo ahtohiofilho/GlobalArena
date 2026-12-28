@@ -152,6 +152,12 @@ public sealed class SuefProvinceAquaticGatewayTests
         Assert.Equal(sale.FreightScaled,Assert.Single(flow.Receipts).FreightScaled);
         Assert.Equal(sale.TollScaled,Assert.Single(flow.Receipts).TollScaled);
         Assert.Equal(sale.NetScaled,Assert.Single(flow.Receipts).NetScaled);
+        var close=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,
+            new Dictionary<CivilizationId,uint>{{owner,0U}});
+        Assert.Equal(sale.NetScaled,Assert.Single(close.Producers).NetScaled);
+        Assert.Equal(sale.GrossScaled,close.Consumption.ValueAt(owner,Tile(right)));
+        Assert.Equal(sale.GrossScaled-sale.FreightScaled,Assert.Single(close.Treasuries).TotalScaled);
+        Console.WriteLine($"GA_PROVINCE_ECON07D4_WATER_PASS sea={sea} gross={close.GrossScaled} freight={close.FreightScaled} reconciled=true");
         Assert.Contains(flow.Resources,x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
             x.Resource.Primary==left.Value&&x.Resource.Secondary==waterLeft.Value&&x.CargoMicro==50UL);
         Assert.Contains(flow.Resources,x=>x.Resource.Kind==FoundationLogisticsResourceKind.MaritimeAccess&&
