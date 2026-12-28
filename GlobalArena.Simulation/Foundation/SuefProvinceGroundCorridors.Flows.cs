@@ -140,7 +140,10 @@ internal sealed partial class SuefProvinceGroundCorridors
         for(int i=0;i<market.Receipts.Count;i++)
         {
             int ordinal=i+1;var receipt=market.Receipts[i];var route=shared.ReceiptRoutes[i];
-            var source=receipt.Source.Domain;var destination=route.Destination;
+            var source=route.PhysicalSource??receipt.Source.Domain;var destination=route.Destination;
+            if(source.Owner!=receipt.Source.Domain.Owner||source.Province!=receipt.Source.Domain.Province||
+                route.DirectGround is not null&&(attributeCollection||route.Route.Legs.Count!=0))
+                throw new ArgumentException("Invalid hybrid settlement witness.");
             if(source.Owner!=destination.Owner||destination.Province!=receipt.Target.Province)
                 throw new ArgumentException("Foreign or mismatched route witness.");
             var originTree=_settlementTrees[source];var targetTree=_settlementTrees[destination];
@@ -165,6 +168,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                 }
             }
             ulong dispatchCargo=0,receptionCargo=0;
+            PhysicalTacticalTileId? directOrigin=null,directTarget=null;
             foreach(var d in sent[ordinal])
             {
                 if(d.Lot.Owner!=source.Owner||d.Lot.Commodity!=receipt.Source.Commodity||
@@ -172,6 +176,11 @@ internal sealed partial class SuefProvinceGroundCorridors
                     throw new ArgumentException("Unadmitted dispatch site.");
                 dispatchCargo=checked(dispatchCargo+d.CargoMicro);
                 Site(d.Lot.Tile,origin:d.CargoMicro);Balance(d.Lot.Tile,d.CargoMicro);
+                if(route.DirectGround is not null)
+                {
+                    if(directOrigin is { } priorOrigin&&priorOrigin!=d.Lot.Tile)throw new ArgumentException("Regional quote requires one physical source.");
+                    directOrigin=d.Lot.Tile;continue;
+                }
                 var cursor=d.Lot.Tile;
                 while(cursor!=originTree.Anchor)
                 {
@@ -185,6 +194,11 @@ internal sealed partial class SuefProvinceGroundCorridors
                     throw new ArgumentException("Unadmitted reception site.");
                 receptionCargo=checked(receptionCargo+d.CargoMicro);
                 Site(d.Member.Tile,destination:d.CargoMicro);Balance(d.Member.Tile,-new BigInteger(d.CargoMicro));
+                if(route.DirectGround is not null)
+                {
+                    if(directTarget is { } priorTarget&&priorTarget!=d.Member.Tile)throw new ArgumentException("Regional quote requires one physical destination.");
+                    directTarget=d.Member.Tile;continue;
+                }
                 var cursor=d.Member.Tile;
                 while(cursor!=targetTree.Anchor)
                 {
@@ -239,9 +253,21 @@ internal sealed partial class SuefProvinceGroundCorridors
                     throw new InvalidOperationException("Coarse leg rate mismatch.");
                 coarsePhysical+=physical;coarseTariff+=tariff;node=leg.To;
             }
-            if(node!=new SuefProvinceMixedNode(destination)||at!=targetTree.Anchor||
-                coarsePhysical!=route.Route.PhysicalHalfMicro||coarseTariff!=route.Route.TariffHalfMicro)
+            if(route.DirectGround is { } regionalPath)
+            {
+                var cursor=directOrigin??throw new InvalidOperationException("Missing regional source.");
+                foreach(var step in regionalPath)
+                {
+                    if(step.From!=cursor)throw new InvalidOperationException("Disconnected regional witness.");
+                    Add(new Arc(step.From,step.To,step.Edge,step.Rate,step.Tariff,step.Reference,step.InfrastructureOwner),receipt.CargoMicro);
+                    coarsePhysical+=step.Rate;coarseTariff+=step.Tariff;cursor=step.To;
+                }
+                if(cursor!=directTarget)throw new InvalidOperationException("Regional witness does not reach actual destination.");
+            }
+            else if(node!=new SuefProvinceMixedNode(destination)||at!=targetTree.Anchor)
                 throw new InvalidOperationException("Ground witness does not reach the intended destination.");
+            if(coarsePhysical!=route.Route.PhysicalHalfMicro||coarseTariff!=route.Route.TariffHalfMicro)
+                throw new InvalidOperationException("Route witness rate mismatch.");
             BigInteger freight=waterFreight,toll=waterToll,removed=0;
             foreach(var (edge,flow) in flows)
             {

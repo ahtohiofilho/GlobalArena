@@ -11,6 +11,8 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
     SuefProvinceAquaticGateways Aquatic,IReadOnlyList<SuefProvinceAquaticBatch> Batches,
     SuefProvinceMixedNetwork Network,long RequestedWaterTargets,int WaterSearches)
 {
+    internal IReadOnlyList<SuefProvinceGroundCostAdmission> Costs {get;init;}=Array.Empty<SuefProvinceGroundCostAdmission>();
+
     internal static SuefProvinceMixedPreparation Prepare(ulong cycle,
         FoundationPhysicalCommodityMarketInputs market,Func<PhysicalTacticalTileId,StrategicCellId> provinceOf,
         SuefAquaticResourceScope.Shared.ExactOpening opening,long maximumWaterTargets,
@@ -60,6 +62,6 @@ internal sealed record SuefProvinceMixedPreparation(SuefProvinceLocalEconomy Loc
             ground.TransitQuotes,ground.GatewayAccess,batches.SelectMany(b=>b.Quotes),allowInternalCrossings:refineEconomicSites);
         if(batches.Sum(b=>(long)b.RequestedTargets)!=targets)
             throw new InvalidOperationException("Gateway qualification budget mismatch.");
-        return new(local,shared,ground,aquatic,batches.AsReadOnly(),network,targets,batches.Sum(b=>b.Searches));
+        return new(local,shared,ground,aquatic,batches.AsReadOnly(),network,targets,batches.Sum(b=>b.Searches)){Costs=Array.AsReadOnly(costs)};
     }
 }
