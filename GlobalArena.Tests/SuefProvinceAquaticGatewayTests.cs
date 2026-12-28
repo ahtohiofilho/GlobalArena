@@ -108,10 +108,19 @@ public sealed class SuefProvinceAquaticGatewayTests
         }
         var network=SuefProvinceMixedNetwork.Compile(groundGraph.AnchorDomains,groundGraph.PassageQuotes,
             groundGraph.TransitQuotes,groundGraph.GatewayAccess,batch.Quotes.Concat(reverse.Quotes));
-        var mixed=network.FindRoutes(a.Domain,new[]{b.Domain})[b.Domain];
+        var best=network.FindRoutes(a.Domain,new[]{b.Domain})[b.Domain];
+        Assert.NotNull(best);
+        Assert.True(best.PhysicalHalfMicro+best.TariffHalfMicro<=quote.PhysicalHalfMicro+quote.TariffHalfMicro);
+        // The lake's shores may also have a direct ground connection.
+        // Isolate the qualified water alternative when checking its exact cost.
+        var waterNetwork=SuefProvinceMixedNetwork.Compile(groundGraph.AnchorDomains,
+            Array.Empty<SuefProvinceGroundPassageQuote>(),Array.Empty<SuefProvinceGroundTransitQuote>(),
+            groundGraph.GatewayAccess,batch.Quotes.Concat(reverse.Quotes));
+        var mixed=waterNetwork.FindRoutes(a.Domain,new[]{b.Domain})[b.Domain];
         Assert.NotNull(mixed);
         Assert.Equal(quote.PhysicalHalfMicro,mixed.PhysicalHalfMicro);
         Assert.Equal(quote.TariffHalfMicro,mixed.TariffHalfMicro);
+        if(sea)Assert.Equal(mixed.Legs.ToArray(),best.Legs.ToArray());
         Assert.Equal(new[]{SuefProvinceMixedLegKind.ToGateway,SuefProvinceMixedLegKind.Water,SuefProvinceMixedLegKind.FromGateway},
             mixed.Legs.Select(l=>l.Kind).ToArray());
         Console.WriteLine($"GA_PROVINCE_ECON07B8_WATER_PASS sea={sea} nodes={network.Nodes} arcs={network.Legs.Count} exact_water_cost=true");
