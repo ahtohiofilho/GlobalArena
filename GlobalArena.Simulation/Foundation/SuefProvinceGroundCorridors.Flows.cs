@@ -29,6 +29,9 @@ internal sealed record SuefProvinceGroundFlowAudit(ulong SourceCycle,
     internal IReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>> SellerFootprints {get;init;}=
         new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>(
             new Dictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>());
+    internal IReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>> SellerTradeLoads {get;init;}=
+        new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>>(
+            new Dictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>>());
     internal IReadOnlyList<FoundationMixedOwnerToll> OwnerTolls {get;init;}=Array.Empty<FoundationMixedOwnerToll>();
 }
 
@@ -140,6 +143,7 @@ internal sealed partial class SuefProvinceGroundCorridors
         var collection=attributeCollection?new List<SuefProvinceCollectionCharge>():null;
         var tollOwners=new Dictionary<CivilizationId,BigInteger>();
         var footprints=new Dictionary<CivilizationId,HashSet<FoundationMixedLocation>>();
+        var sellerLoads=new Dictionary<CivilizationId,Dictionary<SuefTradeTraversal,ulong>>();
         void CreditToll(CivilizationId owner,BigInteger amount)
             =>tollOwners[owner]=tollOwners.GetValueOrDefault(owner)+amount;
         if(water is not null)
@@ -161,6 +165,13 @@ internal sealed partial class SuefProvinceGroundCorridors
                 throw new ArgumentException("Foreign or mismatched route witness.");
             if(!footprints.TryGetValue(source.Owner,out var footprint))
                 footprints.Add(source.Owner,footprint=new());
+            if(!sellerLoads.TryGetValue(source.Owner,out var ownLoads))
+                sellerLoads.Add(source.Owner,ownLoads=new());
+            void Trade(FoundationMixedLocation a,FoundationMixedLocation b,FoundationMixedFreightLinkKind kind,ulong cargo)
+            {
+                var key=SuefTradeTraversal.Canonical(a,b,kind);
+                ownLoads[key]=checked(ownLoads.GetValueOrDefault(key)+cargo);
+            }
             void Mark(PhysicalTacticalTileId tile)=>footprint.Add(FoundationMixedLocation.Ground(tile.FineStrategicCellId));
             var originTree=_settlementTrees[source];var targetTree=_settlementTrees[destination];
             var flows=flowScratch??new Dictionary<PhysicalTacticalEdgeId,(Arc? Forward,Arc? Reverse,ulong AB,ulong BA)>();
@@ -244,6 +255,7 @@ internal sealed partial class SuefProvinceGroundCorridors
                     foreach(var step in voyage.Steps)
                     {
                         footprint.Add(step.From);footprint.Add(step.To);
+                        Trade(step.From,step.To,step.Kind,receipt.CargoMicro);
                         if(step.From.Kind==FoundationMixedLocationKind.GroundTile)
                         {
                             var tile=new PhysicalTacticalTileId(from.FineGoldbergParameters,new StrategicCellId(step.From.Ordinal));
@@ -301,6 +313,8 @@ internal sealed partial class SuefProvinceGroundCorridors
                 void Account(Arc step,ulong cargo)
                 {
                     Mark(step.From);Mark(step.To);
+                    Trade(FoundationMixedLocation.Ground(step.From.FineStrategicCellId),
+                        FoundationMixedLocation.Ground(step.To.FineStrategicCellId),FoundationMixedFreightLinkKind.Ground,cargo);
                     Balance(step.From,-new BigInteger(cargo));Balance(step.To,cargo);
                     Site(step.From,outgoing:cargo);Site(step.To,incoming:cargo);
                     freight+=new BigInteger(cargo)*step.Rate*5000;
@@ -373,6 +387,11 @@ internal sealed partial class SuefProvinceGroundCorridors
             SellerFootprints=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<FoundationMixedLocation>>(
                 footprints.ToDictionary(p=>p.Key,p=>(IReadOnlyList<FoundationMixedLocation>)Array.AsReadOnly(
                     p.Value.OrderBy(t=>t.Kind).ThenBy(t=>t.Ordinal).ToArray()))),
+            SellerTradeLoads=new System.Collections.ObjectModel.ReadOnlyDictionary<CivilizationId,IReadOnlyList<SuefTradeLoad>>(
+                sellerLoads.ToDictionary(p=>p.Key,p=>(IReadOnlyList<SuefTradeLoad>)Array.AsReadOnly(
+                    p.Value.OrderBy(t=>t.Key.A.Kind).ThenBy(t=>t.Key.A.Ordinal)
+                        .ThenBy(t=>t.Key.B.Kind).ThenBy(t=>t.Key.B.Ordinal).ThenBy(t=>t.Key.Kind)
+                        .Select(t=>new SuefTradeLoad(t.Key,t.Value)).ToArray()))),
             AquaticAudits=water?.Sellers??Array.Empty<FoundationMixedRouteAuditResult>(),
             OwnerTolls=Array.AsReadOnly(tollOwners.OrderBy(p=>p.Key.Value)
                 .Select(p=>new FoundationMixedOwnerToll(p.Key,p.Value)).ToArray()),

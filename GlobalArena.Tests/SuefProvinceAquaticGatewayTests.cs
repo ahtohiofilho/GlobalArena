@@ -149,6 +149,14 @@ public sealed class SuefProvinceAquaticGatewayTests
         Assert.Equal(native.Deliveries.SelectMany(d=>d.Steps).SelectMany(s=>new[]{s.From,s.To})
             .Distinct().OrderBy(t=>t.Kind).ThenBy(t=>t.Ordinal).ToArray(),footprint.Value.ToArray());
         Assert.Empty(flow.Edges);
+        var seller=Assert.Single(flow.SellerTradeLoads);
+        Assert.Equal(owner,seller.Key);
+        var expectedLoads=native.Deliveries.SelectMany(d=>d.Steps.Select(s=>
+            SuefTradeTraversal.Canonical(s.From,s.To,s.Kind)))
+            .GroupBy(k=>k).ToDictionary(g=>g.Key,g=>checked((ulong)g.Count()*50UL));
+        Assert.NotEmpty(expectedLoads);
+        Assert.Equal(expectedLoads.Count,seller.Value.Count);
+        Assert.All(seller.Value,row=>Assert.Equal(expectedLoads[row.Traversal],row.CargoMicro));
         Assert.Equal(50UL,native.DeliveredCargoMicro);
         Assert.Equal(new SuefProvinceGroundFlowSite(Tile(left),50UL,0UL,0UL,50UL),
             flow.Sites.Single(s=>s.Tile==Tile(left)));
