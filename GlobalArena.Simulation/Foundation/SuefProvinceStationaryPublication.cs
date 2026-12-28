@@ -1,0 +1,161 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// First coupled private pilot. No imported receipts, no native market
+// execution and no live session mutation. Stationary civilian commands
+// only; unsupported capabilities are rejected rather than silently lost.
+internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysicalPrior
+{
+    private readonly Session _accepted;
+    private readonly SuefRecomposedCalendarProvider _provider;
+    private readonly SuefPhysicalCalendarPolicy _time;
+    private readonly FoundationAuthoritativeEconomicSettlementPolicy _settlement;
+    private readonly SuefEconomicCyclePolicy _policy;
+    private readonly long _budget;
+    private readonly IReadOnlyDictionary<StrategicCellId,StrategicCellId> _regions;
+    internal WorldState State=>_accepted.Current;
+    internal WorldStateHash Hash {get;}
+    internal FoundationTileSpecializationState Specialization {get;}
+    internal IReadOnlyList<FoundationPriorNodeWork> ClosedWork {get;}
+    internal SuefProvinceFinancialClose Finance {get;}
+    internal SuefProvinceConsequenceReading Consequences {get;}
+    internal SuefAquaticResourceScope.Shared.Checkpoint History {get;}
+    internal ulong WaterGoods {get;}
+    WorldState ISuefRecomposedPhysicalPrior.State=>State;
+    FoundationTileSpecializationState ISuefRecomposedPhysicalPrior.Specialization=>Specialization;
+    FoundationElectricalInstallation? ISuefRecomposedPhysicalPrior.ElectricalInstallation=>null;
+    IReadOnlyList<FoundationPriorNodeWork> ISuefRecomposedPhysicalPrior.ClosedWork=>ClosedWork;
+    private SuefProvinceStationaryPublication(Session accepted,SuefRecomposedCalendarProvider provider,
+        SuefPhysicalCalendarPolicy time,FoundationAuthoritativeEconomicSettlementPolicy settlement,
+        SuefEconomicCyclePolicy policy,long budget,IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,
+        FoundationTileSpecializationState specialization,IReadOnlyList<FoundationPriorNodeWork> work,
+        SuefProvinceFinancialClose finance,SuefProvinceConsequenceReading consequences,
+        SuefAquaticResourceScope.Shared.Checkpoint history,ulong waterGoods)
+    {
+        _accepted=accepted;_provider=provider;_time=time;_settlement=settlement;_policy=policy;_budget=budget;_regions=regions;
+        Specialization=specialization;ClosedWork=work;Finance=finance;Consequences=consequences;History=history;WaterGoods=waterGoods;
+        Hash=new CanonicalWorldStateHasher().Compute(State);
+    }
+
+    internal static SuefProvinceStationaryPublication Publish(Session genesis,SuefPhysicalCalendarPolicy time,
+        SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
+        SuefEconomicCyclePolicy policy,long maximumWaterTargets)
+    {
+        if(genesis.Current.Revision!=0UL||provider.PurchasedGrowth is not null||provider.ElectricalConstruction is not null||
+            provider.IndustrialConstructionRate is not null||!policy.ExactCivilianMarket||
+            !ReferenceEquals(policy.Cargo,settlement.Cargo)||maximumWaterTargets<0)
+            throw new ArgumentException("Require stationary civilian genesis without growth or electrical/industrial construction.");
+        policy.RequireValid();
+        var regions=new Dictionary<StrategicCellId,StrategicCellId>();
+        foreach(var board in provider.World.Donor.Boards.OrderBy(p=>p.Key.Value))
+            foreach(var tile in board.Value)regions.TryAdd(tile,board.Key);
+        if(regions.Count!=provider.World.Topology.Cells.Count)
+            throw new InvalidOperationException("Incomplete physical province partition.");
+        return Run(genesis,time,provider,settlement,policy,maximumWaterTargets,regions,null);
+    }
+
+    internal SuefProvinceStationaryPublication Advance()
+        =>Run(_accepted.Fork(),_time,_provider,_settlement,_policy,_budget,_regions,this);
+
+    private static SuefProvinceStationaryPublication Run(Session source,SuefPhysicalCalendarPolicy time,
+        SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
+        SuefEconomicCyclePolicy policy,long budget,IReadOnlyDictionary<StrategicCellId,StrategicCellId> regions,
+        SuefProvinceStationaryPublication? previous)
+    {
+        var beginning=source.Current;
+        ulong cycle=checked(beginning.Revision+1UL);
+        var physical=SuefPhysicalCalendar.EvaluateRecomposed(source,Array.Empty<SuefFounderStep>(),time,settlement.Demand,provider,previous);
+        var capture=physical.CaptureRecomposedSettlementLogistics(provider.Logistics,previous);
+        var scope=policy.ExperimentalShorelineMarket?capture.Shared.ForShorelineShadow():capture.Shared;
+        scope.RequireCyclePolicy(policy);
+        var prior=previous is null?null:scope.Restore(previous.History);
+        var opening=scope.FreezeExact(capture.Land,policy.ReferenceAutonomyHalfEdges,policy.AutonomyLaw,prior,policy.PenaltyMicro);
+        var prepared=SuefProvinceMixedPreparation.Prepare(cycle,physical.Market,t=>regions[t.FineStrategicCellId],
+            opening,budget,previous?.Finance.Consumption);
+        var taxes=settlement.TaxRates.ToDictionary(r=>r.Civilization,r=>r.GrossRevenueBasisPoints);
+        if(!beginning.Civilizations.Civilizations.ToHashSet().SetEquals(taxes.Keys))
+            throw new ArgumentException("Incomplete tax roster.");
+        var plan=SuefProvinceSharedMarket.Clear(cycle,prepared.Ground.AccessQuotes,prepared.Shared.Pools,
+            prepared.Ground.PoolAccess,prepared.Network,policy.Cargo,taxes,boundedCapacity:true);
+        var endpoints=SuefProvinceLocalEndpoints.Prepare(prepared.Local,prepared.Shared,physical.Market,plan.Market,policy.Cargo,true);
+        var flow=prepared.Ground.AuditMixedFlows(plan,endpoints,prepared.Aquatic,prepared.Batches,policy.Cargo.CargoUnitCode);
+        var finance=SuefProvinceFinancialSettlement.Close(plan.Market,endpoints,flow,taxes);
+        var consequences=SuefProvinceConsequences.Read(physical,plan.Market,endpoints,finance,provider,settlement.Demand);
+        var next=scope.NextProvincial(opening,flow,finance,policy.CongestionRelaxation,policy.LearningRelaxation).CaptureCheckpoint();
+        var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(previous?.Specialization??
+            FoundationTileSpecializationState.FromFounders(provider.Binding.SuefPhysicalParameters!.Value,beginning.Workers.Workers),physical);
+        var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
+        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy);
+        var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
+            physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking);
+        if(consequences.Consumption.Nutrition is {} nutrition)state=state.RecordAuditedHumanEfficiency(cycle,nutrition.Records);
+        if(provider.SettleMaintenance)
+        {
+            var sustainability=consequences.Sustainability??throw new InvalidOperationException("Missing maintenance.");
+            state=state.PublishVerifiedSuefMaintenance(sustainability.Finances.ToDictionary(r=>r.Owner,r=>r.BurdenScaled));
+        }
+        foreach(var credit in consequences.Credits)
+        {
+            var priorCash=previous?.State.Treasury.Get(credit.Key).CashScaled??BigInteger.Zero;
+            var burden=provider.SettleMaintenance?consequences.Sustainability!.Finances.Single(r=>r.Owner==credit.Key).BurdenScaled:BigInteger.Zero;
+            if(state.Treasury.Get(credit.Key).CashScaled!=priorCash+credit.Value-burden)
+                throw new InvalidOperationException("Provincial published cash does not reconcile.");
+        }
+        var accepted=physical.ForkPublished(state);
+        if(!ReferenceEquals(source.Current,beginning))throw new InvalidOperationException("Source changed during private publication.");
+        ulong waterGoods=0;
+        for(int i=0;i<plan.Market.Receipts.Count;i++)
+            if(plan.ReceiptRoutes[i].Route.Legs.Any(l=>l.Kind==SuefProvinceMixedLegKind.Water))
+                waterGoods=checked(waterGoods+plan.Market.Receipts[i].GoodsMicro);
+        return new(accepted,provider,time,settlement,policy,budget,regions,specialization,work,finance,consequences,next,waterGoods);
+    }
+
+    // In-memory pilot evidence only, deliberately distinct from the fine
+    // replay archive. Bind actual receipts, retained load and memory, not
+    // a fabricated producer-to-consumer matrix.
+    private static string Digest(SuefPhysicalCalendar physical,SuefProvinceMarketPlan market,
+        SuefProvinceEndpointPlan endpoints,SuefProvinceGroundFlowAudit flow,SuefProvinceConsequenceReading consequences,
+        SuefAquaticResourceScope.Shared.Checkpoint history,SuefEconomicCyclePolicy policy)
+    {
+        using var stream=new MemoryStream();
+        using var w=new BinaryWriter(stream,Encoding.UTF8,true);
+        void Money(BigInteger n){var b=n.ToByteArray();w.Write(b.Length);w.Write(b);}
+        w.Write("GA-PROVINCE-STATIONARY-PRIVATE-V1");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
+        w.Write(market.SourceCycle);w.Write(policy.Cargo.CargoUnitCode);w.Write(policy.ExperimentalShorelineMarket);
+        w.Write(policy.ReferenceAutonomyHalfEdges);w.Write((uint)policy.AutonomyLaw);w.Write(policy.PenaltyMicro);
+        w.Write(policy.CongestionRelaxation);w.Write(policy.LearningRelaxation);
+        w.Write(market.Receipts.Count);
+        for(int i=0;i<market.Receipts.Count;i++)
+        {
+            var r=market.Receipts[i];var a=flow.Receipts[i];
+            w.Write(r.Source.Domain.Owner.Value);w.Write(r.Source.Domain.Province.Value);w.Write(r.Source.Domain.Ordinal);
+            w.Write(r.Source.Commodity.Value);w.Write(r.Target.Province.Value);w.Write(r.Target.Ordinal);
+            w.Write(r.GoodsMicro);w.Write(r.CargoMicro);w.Write(r.PriceMicro);Money(r.GrossScaled);Money(r.TaxScaled);
+            Money(a.FreightScaled);Money(a.TollScaled);Money(a.NetScaled);
+        }
+        w.Write(endpoints.Dispatches.Count);
+        foreach(var d in endpoints.Dispatches)
+        {w.Write(d.ReceiptOrdinal);w.Write(d.Lot.Tile.FineStrategicCellId.Value);w.Write(d.GoodsMicro);w.Write(d.CargoMicro);}
+        w.Write(endpoints.Receptions.Count);
+        foreach(var d in endpoints.Receptions)
+        {w.Write(d.ReceiptOrdinal);w.Write(d.Member.Buyer.Value);w.Write(d.Member.Tile.FineStrategicCellId.Value);w.Write(d.GoodsMicro);w.Write(d.CargoMicro);}
+        w.Write(flow.Resources.Count);
+        foreach(var r in flow.Resources)
+        {w.Write((byte)r.Resource.Kind);w.Write(r.Resource.Primary);w.Write(r.Resource.Secondary);w.Write(r.CargoMicro);}
+        var surcharges=history.ReadExactSurcharges();w.Write(surcharges.Count);
+        foreach(var r in surcharges.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary))
+        {w.Write((byte)r.Key.Kind);w.Write(r.Key.Primary);w.Write(r.Key.Secondary);Money(r.Value.Forward.Exact);Money(r.Value.Reverse.Exact);}
+        var residuals=history.ReadResiduals();w.Write(residuals.Count);
+        foreach(var r in residuals.OrderBy(p=>p.Key.Kind).ThenBy(p=>p.Key.Primary).ThenBy(p=>p.Key.Secondary))
+        {w.Write((byte)r.Key.Kind);w.Write(r.Key.Primary);w.Write(r.Key.Secondary);w.Write(r.Value);w.Write(history.References[r.Key]);}
+        w.Write(consequences.Credits.Count);
+        foreach(var r in consequences.Credits.OrderBy(p=>p.Key.Value)){w.Write(r.Key.Value);Money(r.Value);}
+        w.Flush();return Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+    }
+}
