@@ -201,4 +201,45 @@ public sealed class SuefProvinceMarketClearingTests
         Assert.Null(result.Market.Prices.Single(p=>p.Pool.Province==c.Province).PriceMicro);
         Console.WriteLine($"GA_PROVINCE_ECON07C1_SYNTHETIC_PASS searches={result.CoarseSearches} quotes={result.AdmittedQuotes} sales={result.Market.Receipts.Count} scalar_market=true");
     }
+
+    [Fact]
+    public void ZeroCostFeasibilityGuardPreventsEarlierCostlySaleFromBlockingPendingSupply()
+    {
+        var a=new SuefProvinceSupplyKey(Domain(1,A),Food);
+        var b=new SuefProvinceSupplyKey(Domain(2,B),Food);
+        // Neither outlet has the same province as either producer.
+        // Feasibility is based only on rates, not geographic identity.
+        var p=Pool(3,Food);var q=Pool(4,Food);
+        var supply=new[]{new SuefProvinceMarketSupply(a,1_000_000UL),
+            new SuefProvinceMarketSupply(b,1_000_000UL)};
+        var demand=new[]{new SuefProvinceMarketDemand(p,1_000_000UL),
+            new SuefProvinceMarketDemand(q,10_000UL)};
+        var quotes=new[]{new SuefProvinceMarketQuote(a,p,1_000_000,0),
+            new SuefProvinceMarketQuote(a,q,0,0),new SuefProvinceMarketQuote(b,p,0,0)};
+        var open=new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>();
+        var original=SuefProvinceMarketClearing.Clear(1UL,supply,demand,quotes,Cargo(),Taxes(),open);
+        Assert.True(original.Supply.Single(s=>s.Source==b).UnsoldMicro>0UL);
+        var guarded=SuefProvinceMarketClearing.Clear(1UL,supply,demand,quotes,Cargo(),Taxes(),open,protectZeroCostCapacity:true);
+        Assert.All(guarded.Supply,s=>Assert.Equal(0UL,s.UnsoldMicro));
+        Assert.Equal(q,guarded.Receipts.Single(r=>r.Source==a).Target);
+        Assert.Equal(p,guarded.Receipts.Single(r=>r.Source==b).Target);
+        Assert.All(guarded.Receipts,r=>Assert.Equal(r.GrossScaled,r.FreightScaled+r.TollScaled+r.TaxScaled+r.NetScaled));
+        var replay=SuefProvinceMarketClearing.Clear(1UL,supply.Reverse(),demand.Reverse(),quotes.Reverse(),Cargo(),Taxes(),open,protectZeroCostCapacity:true);
+        Assert.Equal(guarded.Receipts.ToArray(),replay.Receipts.ToArray());
+        // No forced allocation: even a reserved zero-cost outlet can
+        // remain unused if the source has a more attractive alternative.
+        var voluntary=SuefProvinceMarketClearing.Clear(1UL,new[]{supply[0]},
+            new[]{new SuefProvinceMarketDemand(p,1UL),new SuefProvinceMarketDemand(q,1_000_000UL)},
+            new[]{new SuefProvinceMarketQuote(a,p,0,0),new SuefProvinceMarketQuote(a,q,0,0)},
+            Cargo(),Taxes(),open,protectZeroCostCapacity:true);
+        Assert.True(voluntary.Receipts.Single(r=>r.Target==q).GoodsMicro>voluntary.Receipts.Where(r=>r.Target==p).Sum(r=>(decimal)r.GoodsMicro));
+        // No imaginary outlet when joint full sale is impossible.
+        var impossible=SuefProvinceMarketClearing.Clear(1UL,supply,demand.Where(d=>d.Key==p),
+            quotes.Where(r=>r.Target==p),Cargo(),Taxes(),open,protectZeroCostCapacity:true);
+        Assert.Equal(1_000_000UL,impossible.Supply.Single(s=>s.Source==a).UnsoldMicro);
+        Assert.Equal(0UL,impossible.Supply.Single(s=>s.Source==b).UnsoldMicro);
+        Assert.Throws<ArgumentException>(()=>SuefProvinceMarketClearing.Clear(1UL,supply,demand,quotes,Cargo(),Taxes(),
+            protectZeroCostCapacity:true));
+        Console.WriteLine("GA_PROVINCE_ECON07F1_ZERO_CAPACITY_PASS nongeographic=true voluntary=true impossible_visible=true");
+    }
 }
