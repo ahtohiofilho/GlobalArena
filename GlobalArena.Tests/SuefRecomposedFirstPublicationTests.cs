@@ -128,6 +128,38 @@ public sealed class SuefRecomposedFirstPublicationTests
             Assert.Equal(expected,continued.LearnedProvinceNames.For(owner).ToArray());
         }
         Assert.NotEqual(first.Hash,carry.Hash);
+        // Provincial pilot uses the same actual physical commands, not
+        // a native market result. Compare only first calendar motion
+        // (same genesis), then continue from its own accepted states.
+        var provincialPolicy=rules.Cycle with {ExactCivilianMarket=true};
+        SuefProvinceStationaryPublication Provincial(SuefPhysicalCalendarPolicy clock)=>
+            SuefProvinceStationaryPublication.Publish(source,clock,provider,rules.Settlement,provincialPolicy,4096,new[]{step});
+        var provincial=Provincial(time);
+        Assert.Equal(first.State.Workers.Workers.ToArray(),provincial.State.Workers.Workers.ToArray());
+        Assert.Equal(first.State.EdgeTravels.Pending.ToArray(),provincial.State.EdgeTravels.Pending.ToArray());
+        Assert.Equal(provincial.Hash,Provincial(time).Hash);
+        Assert.Equal(first.Fork().Knowledge(worker.Owner).KnownTiles.ToArray(),
+            provincial.Fork().Knowledge(worker.Owner).KnownTiles.ToArray());
+        var provincialCarry=Provincial(time with {EffortUnitsPerTurn=1U});
+        Assert.Equal(carry.State.EdgeTravels.Pending.ToArray(),provincialCarry.State.EdgeTravels.Pending.ToArray());
+        Assert.Equal(origin,provincialCarry.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId);
+        Assert.Equal(genesis.SuefExploration!.KnownByWorkers(worker.Owner).ToArray(),
+            provincialCarry.State.SuefExploration!.KnownByWorkers(worker.Owner).ToArray());
+        var carriedNext=provincialCarry.Advance();
+        Assert.Equal(carriedNext.Hash,provincialCarry.Advance().Hash);
+        Assert.Equal(2UL,carriedNext.State.Revision);
+        Assert.Equal(2UL,carriedNext.State.HumanEfficiency!.SourceCycle);
+        Assert.Equal(1UL,provincialCarry.State.Revision);
+        // A stale origin cannot be used to initiate a new movement.
+        var stale=step with {Origin=target,Target=origin};
+        Assert.Throws<ArgumentException>(()=>provincialCarry.Advance(new[]{stale}));
+        var provincialContinued=provincial.Advance();
+        Assert.Equal(provincialContinued.Hash,provincial.Advance().Hash);
+        Assert.Equal(2UL,provincialContinued.State.Revision);
+        Assert.Equal(2UL,provincialContinued.State.HumanEfficiency!.SourceCycle);
+        Assert.Equal(provincialContinued.Hash,new CanonicalWorldStateHasher().Compute(provincialContinued.Fork().Current));
+        Assert.Equal(1UL,provincial.State.Revision);
+        Console.WriteLine($"GA_PROVINCE_ECON07F2_MOVE completed_or_pending={provincial.State.EdgeTravels.Pending.Count} carried={provincialCarry.State.EdgeTravels.Pending.Count} next_pending={carriedNext.State.EdgeTravels.Pending.Count} replay=true own_state=true");
         Assert.Same(genesis,source.Current);
         Assert.False(source.Current.Treasury.IsInitialized);Assert.Empty(source.AcceptedSteps);
         Console.WriteLine($"GA_FAULT_PUBLICATION revision={first.State.Revision} credits={first.Close.Economic.Result.Market.TreasuryCreditScaled} diets={first.Nutrition.Records.Count} carried={carry.State.EdgeTravels.Pending.Count}");
