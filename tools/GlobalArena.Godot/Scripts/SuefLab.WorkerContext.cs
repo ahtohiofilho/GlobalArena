@@ -177,7 +177,13 @@ public partial class SuefLab
                 throw new InvalidOperationException("Context draft not queued.");
         }
         var worker=_state.Workers.Single();
+        if(worker.Activity!=PhysicalWorkerActivity.Other||worker.Occupation!=PhysicalWorkerOccupation.Unassigned)
+            throw new InvalidOperationException("Founder must start without an ordinary productive assignment.");
         var point=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
+        if(_playerRelief is null||_playerRelief.CropTileCount!=0||_playerRelief.CropPatchCount!=0||
+            _playerRelief.CropCardCount!=0)
+            throw new InvalidOperationException("Uncapitalized genesis must not display crops.");
+        GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=point});
         if(!_workerContextDialog.Visible)throw new InvalidOperationException("Map context did not open worker window.");
         Queue(SuefWorkerContextAction.Cultivate);
