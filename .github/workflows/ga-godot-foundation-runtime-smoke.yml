@@ -1226,6 +1226,35 @@ jobs:
           grep -q 'GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2' "$log"
           grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_PROVINCE_CIVILIAN: '1'
+          GA_SUEF_WORKER_CONTEXT: '1'
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+          GA_SUEF_NAMING_G96: '1'
+          GA_SUEF_NAMING_G12: '1'
+          GA_SUEF_MANUAL_CIVS: '7'
+          GA_SUEF_FOUNDER_STYLE: Seeded
+          GA_SUEF_MILITARY_SEED: '920218352'
+          GA_SUEF_MORPHOLOGY_MODEL: GeologicalHistory
+          GA_SUEF_RELIEF_PROFILE: E
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-economy-g96.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=920218352 physical=96 regional=12 global=100 compact=false fault=100 compressed=true' "$log"
+          grep -q 'GA_PROVINCE_GODOT_READY revision=0 physical=96 regional=12 hybrid=true' "$log"
+          grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
+          for revision in 1 2 3; do
+            grep -Eq "GA_ECON_PERF_TOTAL kind=turn revision=$revision us=[0-9]+ alloc=[0-9]+" "$log"
+          done
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash
@@ -1341,6 +1370,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-province-civilian.log
             ${{ runner.temp }}/ga-godot/suef-worker-context.log
+            ${{ runner.temp }}/ga-godot/suef-economy-g96.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
             ${{ runner.temp }}/ga-godot/suef-visual-framing.log
