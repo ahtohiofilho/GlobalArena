@@ -59,6 +59,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         foreach(var site in PlayerConstructionChoices(owner,worker).Where(s=>s.Edge.HasValue&&!s.Bank.HasValue&&!s.Coastal))
         {
             var edge=site.Edge!.Value;
+            if(!_provider.World.Topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds
+                .All(n=>_provider.World.SurfaceAt(n)==FoundationFineSurfaceKind.Land))continue;
             if(site.ProjectId.HasValue)
             {
                 result.Add(new(worker,SuefWorkerContextAction.ContinueRoad,default,PhysicalWorkerOccupation.Unassigned,
