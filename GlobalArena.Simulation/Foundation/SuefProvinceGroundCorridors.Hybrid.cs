@@ -2,6 +2,8 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
+using Arc = GlobalArena.Simulation.Foundation.SuefProvinceDirectGroundStep;
+
 namespace GlobalArena.Simulation.Foundation;
 
 internal sealed partial class SuefProvinceGroundCorridors
@@ -132,7 +134,7 @@ internal sealed partial class SuefProvinceGroundCorridors
             while(cursor!=sourceTiles[source])
             {
                 var step=labels[cursor].Step??throw new InvalidOperationException("Missing regional witness.");
-                path.Add(new(step.From,step.To,step.Edge,step.Rate,step.Tariff,step.Reference,step.InfrastructureOwner));
+                path.Add(step);
                 cursor=step.From;
             }
             path.Reverse();regional++;

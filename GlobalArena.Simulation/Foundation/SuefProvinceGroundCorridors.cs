@@ -2,6 +2,8 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
+using Arc = GlobalArena.Simulation.Foundation.SuefProvinceDirectGroundStep;
+
 namespace GlobalArena.Simulation.Foundation;
 
 // Detached ground-only prototype. The external graph receives these
@@ -46,8 +48,8 @@ internal enum SuefProvinceGroundAnchorPolicy { HighestReferenceDemand, LowestBor
 // costs. They are planning signals, not guaranteed marginal tariffs.
 internal sealed partial class SuefProvinceGroundCorridors
 {
-    private sealed record Arc(PhysicalTacticalTileId From,PhysicalTacticalTileId To,
-        PhysicalTacticalEdgeId Edge,ulong Rate,ulong Tariff,ulong Reference,CivilizationId? InfrastructureOwner);
+    // Regional paths and coarse trees use the same immutable directed
+    // physical witness. No copy is needed when a receipt retains a step.
     private sealed record Label(BigInteger Physical,BigInteger Tariff,Arc? Step)
     {
         internal BigInteger Cost=>Physical+Tariff;
