@@ -12,6 +12,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool NaturalCollectionCandidate {get;}
     internal bool WildConstructionCollection {get;}
     internal bool WildTravelCollection {get;}
+    internal bool ExplicitProductionAdmission {get;}
     internal bool PassiveExploration {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
@@ -44,7 +45,7 @@ internal sealed class SuefRecomposedCalendarProvider
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
         IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
-        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false)
+        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false)
     {
         if(passiveExploration&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Passive exploration requires the civilian labor genesis candidate.");
@@ -55,6 +56,9 @@ internal sealed class SuefRecomposedCalendarProvider
         if(wildTravelCollection&&!naturalCollectionCandidate)
             throw new ArgumentException("Wild travel collection requires the natural collection candidate.");
         WildTravelCollection=wildTravelCollection;
+        if(explicitProductionAdmission&&(!naturalCollectionCandidate||enableGrowth))
+            throw new ArgumentException("Explicit production admission qualification requires natural collection and no purchased growth.");
+        ExplicitProductionAdmission=explicitProductionAdmission;
         if(groundLadder is not null&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Ground ladder requires explicit labor genesis candidate.");
         GroundLadder=groundLadder;
