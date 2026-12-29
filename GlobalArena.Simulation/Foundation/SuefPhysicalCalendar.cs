@@ -507,6 +507,14 @@ internal sealed class SuefPhysicalCalendar
         var workers=beginning.Workers.Workers.ToDictionary(w=>w.Id);
         var cursor=workers.Keys.ToDictionary(id=>id,_=>0U);
         var timeline=new List<FoundationPersistentWorkerSlice>();
+        var capitalizedTiles=recomposed?.NaturalCollectionCandidate==true?
+            SuefProductiveInfrastructureAdmission.CapitalizedTiles(beginning):null;
+        bool wildTravel=recomposed?.WildTravelCollection==true;
+        var travelCollection=wildTravel?new HashSet<(PhysicalWorkerId Worker,uint Start)>():null;
+        // Explicit candidate only qualifies individual adjacent commands.
+        // Persistent multi-destination orders are a separate policy gate.
+        if(wildTravel&&steps.GroupBy(s=>s.Worker).Any(g=>g.Count()>1))
+            throw new ArgumentException("Wild travel collection qualification accepts one adjacent command per worker per close.");
         // Commands are ordered within each worker, not across workers.
         // Scheduling has no effect on other workers' individual budgets.
         var commandsByWorker=workers.Keys.ToDictionary(id=>id,_=>new Queue<SuefFounderStep>());
@@ -549,13 +557,28 @@ internal sealed class SuefPhysicalCalendar
                 ulong duration=pending?.OriginalDurationMicro ?? (recomposed is null?
                     policy.DurationMicro(quote,fundingProvider):policy.DurationPhysicalMicro(recomposed.GroundEffort(quote.Edge)));
                 ulong remaining=pending?.RemainingMicro ?? duration;
-                uint spent=checked((uint)Math.Min(remaining,(ulong)(whole-action.Start)));
+                uint start=action.Start;
+                // The existing physical ledger attributes an unfinished edge
+                // to its departure tile until verified arrival. Use that same
+                // tile, including carried crossings, for collection time.
+                if(wildTravel&&!capitalizedTiles!.Contains(step.Origin))
+                {
+                    uint collectionTime=(whole-start)/2U;
+                    if(collectionTime>0U)
+                    {
+                        travelCollection!.Add((step.Worker,start));
+                        timeline.Add(new(step.Worker,step.Origin,start,collectionTime,
+                            PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned,null));
+                        start=checked(start+collectionTime);
+                    }
+                }
+                uint spent=checked((uint)Math.Min(remaining,(ulong)(whole-start)));
                 if (spent==0U) throw new InvalidOperationException("Scheduled crossing has no time.");
-                uint finish=checked(action.Start+spent);
-                events.Add(new(action.Start,step,SuefCalendarMotionKind.DepartOrContinue));
+                uint finish=checked(start+spent);
+                events.Add(new(start,step,SuefCalendarMotionKind.DepartOrContinue));
                 // The private fork is changed at arrival or end-of-turn
                 // carry only. There is no premature discovery during transit.
-                queue.Enqueue((step,duration,action.Start,true),(finish,0,step.Worker.Value));
+                queue.Enqueue((step,duration,start,true),(finish,0,step.Worker.Value));
             }
             else
             {
@@ -576,8 +599,6 @@ internal sealed class SuefPhysicalCalendar
         // physical movement or an earlier market (none exists in this turn).
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
-        var capitalizedTiles=recomposed?.NaturalCollectionCandidate==true?
-            SuefProductiveInfrastructureAdmission.CapitalizedTiles(beginning):null;
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline,
             recomposed?.WildConstructionCollection==true?capitalizedTiles:null);
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
@@ -684,12 +705,12 @@ internal sealed class SuefPhysicalCalendar
         if(declaredDiplomacy is not null)fork.ApplyVerifiedMilitaryHostility(declaredDiplomacy);
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
         var collection=collectors is null?null: SuefNaturalFoodCollection.ReadClassified(
-            beginning,boundPrimary!,fork.Current.Workers.Workers.ToDictionary(w=>w.Id),ordered,collectors);
+            beginning,boundPrimary!,fork.Current.Workers.Workers.ToDictionary(w=>w.Id),ordered,collectors,travelCollection);
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:boundPrimary,
             territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity,
             tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null,
-            naturalCollection:collection);
+            naturalCollection:collection,allowTravelCollection:wildTravel);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

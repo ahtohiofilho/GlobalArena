@@ -23,26 +23,43 @@ internal static class SuefNaturalFoodCollection
         return checked((ulong)((BigInteger)natural*duration*efficiency/(2*(BigInteger)U*U)));
     }
 
-    // Explicit candidate calendar has already classified collectors as
-    // Other, without ordinary specialization. Only the final residual is
-    // admitted; time, construction identity and natural quote are verified.
+    // Legacy residual qualification remains the default. Travel collection
+    // supplies additional explicitly classified time intervals, never
+    // a second time budget. Each witness identifies one physical slice.
     internal static IReadOnlyList<SuefNaturalFoodCollectionReading> ReadClassified(WorldState opening,
         SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
-        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlySet<PhysicalWorkerId> collectors)
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlySet<PhysicalWorkerId> collectors,
+        IReadOnlySet<(PhysicalWorkerId Worker,uint Start)>? travelCollection=null)
+    {
+        var keys=collectors.Select(id=>(Worker:id,Start:timeline.Last(s=>s.Worker==id).StartMicro)).ToHashSet();
+        if(travelCollection is not null)keys.UnionWith(travelCollection);
+        return ReadIntervals(opening,primary,people,timeline,keys,travelCollection is not null);
+    }
+
+    internal static IReadOnlyList<SuefNaturalFoodCollectionReading> ReadIntervals(WorldState opening,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,
+        IReadOnlySet<(PhysicalWorkerId Worker,uint Start)> keys,bool allowTravelCollection)
     {
         if(opening.WorldBinding!=primary.Binding)throw new ArgumentException("Foreign collection geography.");
         var rows=new List<SuefNaturalFoodCollectionReading>();
-        foreach(var id in collectors.OrderBy(w=>w.Value))
+        var slices=timeline.ToDictionary(s=>(s.Worker,s.StartMicro));
+        var producing=timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing).Select(s=>s.Node).ToHashSet();
+        var capitalized=allowTravelCollection?SuefProductiveInfrastructureAdmission.CapitalizedTiles(opening):null;
+        foreach(var key in keys.OrderBy(k=>k.Worker.Value).ThenBy(k=>k.Start))
         {
-            var slice=timeline.Last(s=>s.Worker==id);
-            if(slice.Activity!=PhysicalWorkerActivity.Other||slice.DurationMicro==0U||
-                (ulong)slice.StartMicro+slice.DurationMicro!=U||slice.ProjectId.HasValue||
+            if(!slices.TryGetValue(key,out var slice)||slice.Activity!=PhysicalWorkerActivity.Other||slice.DurationMicro==0U||
+                (ulong)slice.StartMicro+slice.DurationMicro>U||slice.ProjectId.HasValue||
                 slice.ProductiveProjectId.HasValue||slice.ElectricalGeneratorId.HasValue||
                 slice.ElectricalLineEdge.HasValue||slice.IndustrialProjectId.HasValue||slice.Crop.HasValue||slice.Mineral.HasValue)
-                throw new InvalidOperationException("Collection requires classified residual civilian time.");
-            if(timeline.Any(s=>s.Node==slice.Node&&s.Activity==PhysicalWorkerActivity.Producing))
-                throw new InvalidOperationException("Collection cannot coexist with ordinary work on the same tile.");
-            var row=ReadSlice(opening,primary,people[id],slice);
+                throw new InvalidOperationException("Collection requires classified civilian time.");
+            uint end=checked(slice.StartMicro+slice.DurationMicro);
+            if(end!=U&&(!allowTravelCollection||!slices.TryGetValue((slice.Worker,end),out var departure)||
+                departure.Activity!=PhysicalWorkerActivity.Traveling||departure.Node!=slice.Node))
+                throw new InvalidOperationException("Nonterminal collection requires an immediately following physical traversal.");
+            if(producing.Contains(slice.Node)||capitalized?.Contains(slice.Node)==true)
+                throw new InvalidOperationException("Collection cannot coexist with installed capital or ordinary work on the same tile.");
+            var row=ReadSlice(opening,primary,people[slice.Worker],slice);
             if(row is not null)rows.Add(row);
         }
         return rows.AsReadOnly();
