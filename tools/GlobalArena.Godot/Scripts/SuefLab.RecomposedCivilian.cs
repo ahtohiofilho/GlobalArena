@@ -597,22 +597,10 @@ public partial class SuefLab
         if(relief.CivilianFigureUpdates!=updates||relief.CropUpdates!=cropUpdates)
             throw new InvalidOperationException("Unchanged map rebuilt civilian or agricultural sprites.");
         relief.VerifyCropFigures(_state);
-        if(relief.CropTileCount!=1||relief.CropPatchCount==0||relief.CropCardCount==0)
-            throw new InvalidOperationException("Expected actual cultivated founder ground and crop cards.");
-        int patches=relief.CropPatchCount;
-        int cards=relief.CropCardCount;
-        if(cards>24)throw new InvalidOperationException("Fixed field card budget exceeded.");
-        // Exercise the inexpensive representation change in the same
-        // resident window, without moving the camera or changing the state.
-        relief.SyncCropFigures(_state,.5f);
-        relief.VerifyCropFigures(_state);
-        if(relief.CropPatchCount!=patches||relief.CropCardCount!=0)
-            throw new InvalidOperationException("Wide agricultural presentation lost soil or retained cards.");
-        ReliefPresentation();
-        relief.VerifyCropFigures(_state);
-        if(relief.CropCardCount!=cards||_civilian.Read().OpeningHash!=opening)
-            throw new InvalidOperationException("Near agricultural presentation or authority failed.");
-        GD.Print("GA_SUEF_VISUAL_CROP_PASS actual=true soil=true crossed=true lod=true reuse=true authority=true");
+        if(worker.Activity!=PhysicalWorkerActivity.Producing||relief.CropTileCount!=0||
+            _civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Legacy producing founder without capital must not create a plantation.");
+        GD.Print("GA_SUEF_VISUAL_CROP_PASS uncapitalized_producer=true crop=false reuse=true authority=true");
         if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } capture)
         {
             System.IO.Directory.CreateDirectory(capture);

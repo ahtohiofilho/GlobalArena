@@ -214,7 +214,7 @@ internal sealed class SuefRecomposedCalendarProvider
         return ladder.QuoteNext(stock.ActivatedCapitalMoneyMicro,stock.PendingCapitalMoneyMicro);
     }
 
-    private static CommodityId PaidPrimaryItem(FoundationProductiveTarget target)
+    internal static CommodityId PaidPrimaryItem(FoundationProductiveTarget target)
         =>target.Activity switch
         {
             FoundationProductiveActivity.Forestry=>new CommodityId(1U),

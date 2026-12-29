@@ -31,6 +31,18 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal SuefRecomposedPlayerView ReadPlayer(CivilizationId owner)
         =>SuefRecomposedFirstPublication.ReadPlayerCore(State,Hash,_provider,owner,_player.Visibility.For(owner),
             _player.Presence,_player.Learned,Electrical,_=>_player.Sales(owner));
+    // Only called for disclosed, surviving sites. Pending increments and
+    // wear never change the commissioned structural tier.
+    internal int? ReadProductiveLevel(FoundationProductiveTarget target)
+    {
+        var ladder=target.Activity==FoundationProductiveActivity.Agriculture?_provider.AgriculturalLadder:
+            _provider.PaidPrimaryLadders.GetValueOrDefault(SuefRecomposedCalendarProvider.PaidPrimaryItem(target));
+        if(ladder is null)return null;
+        ulong nominal=State.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro;
+        for(int i=0;i<ladder.Levels.Count;i++)
+            if(ladder.Levels[i]==nominal)return i+1;
+        return null;
+    }
     internal SuefPlayerCartography CreatePlayerCartography()=>new(_provider.World);
     internal IReadOnlyList<SuefTradeLoad> ReadPlayerTradeLoads(CivilizationId owner)
         =>_player.TradeLoads(owner);
