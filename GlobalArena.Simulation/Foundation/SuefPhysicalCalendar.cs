@@ -583,6 +583,7 @@ internal sealed class SuefPhysicalCalendar
         // worker-turn. Resolve all arrivals together, never by worker ID.
         // Explicit idle lasts this close; temporary work retains priority.
         HashSet<PhysicalWorkerId>? collectors=recomposed?.NaturalCollectionCandidate==true?new():null;
+        var capitalizedTiles=collectors is null?null:SuefProductiveInfrastructureAdmission.CapitalizedTiles(beginning);
         if(tileProductivity)
         {
             if(tileSpecialization is null)
@@ -619,7 +620,10 @@ internal sealed class SuefPhysicalCalendar
                         {
                             if(w.Activity==PhysicalWorkerActivity.Producing)
                                 fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
-                            if(installedChoice is null&&cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
+                            // No fallback for a capitalized tile even when
+                            // none of its present workers can operate the asset.
+                            if(installedChoice is null&&!capitalizedTiles!.Contains(group.Key)&&
+                                cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
                                 collectors.Add(w.Id);
                         }
                     }
