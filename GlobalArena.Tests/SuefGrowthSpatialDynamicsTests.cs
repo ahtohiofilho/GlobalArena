@@ -51,6 +51,14 @@ public sealed class SuefGrowthSpatialDynamicsTests
         var before=opening.Hash;
         var bought=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,2UL)});
         var baseline=opening.Advance();
+        var pair=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        Assert.Equal(baseline.Finance.GrossScaled,pair.Finance.GrossScaled);
+        Assert.Equal(baseline.Finance.FreightScaled,pair.Finance.FreightScaled);
+        Assert.Equal(baseline.State.Treasury.Get(owner).CashScaled-debit,pair.State.Treasury.Get(owner).CashScaled);
+        Assert.Equal(debit,pair.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled);
+        Assert.Equal(pair.Hash,opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)}).Hash);
+        var second=Assert.Single(pair.State.Workers.Workers,w=>w.Owner==owner&&w.Id!=parent.Id);
+        Assert.Equal(node,second.TacticalTileId!.Value);
         Assert.Equal(baseline.Finance.GrossScaled,bought.Finance.GrossScaled);
         Assert.Equal(baseline.Finance.FreightScaled,bought.Finance.FreightScaled);
         Assert.Equal(baseline.State.Treasury.Get(owner).CashScaled-3*debit,bought.State.Treasury.Get(owner).CashScaled);
@@ -88,14 +96,18 @@ public sealed class SuefGrowthSpatialDynamicsTests
             SuefCapitalRead.Productive(state,state.ProductiveInfrastructure.Read(target));
         ulong Age(WorldState state,PhysicalTacticalTileId tile)=>state.SuefExploration!.Passive!.Clocks
             .FirstOrDefault(c=>c.Origin.Owner==owner&&c.Origin.Tile==tile)?.AgeMicro??0UL;
-        Console.WriteLine($"GA_ECON_GROWTH03_SETUP seed={seed} owner={owner.Value} birth_close={bought.State.Revision} paid={3*unit} home={node.FineStrategicCellId.Value} away={away.FineStrategicCellId.Value} travel={destination.Travel} away_natural={destination.Natural} home_stock={Stock(bought.State,homeTarget)}");
+        Console.WriteLine($"GA_ECON_GROWTH05_SETUP seed={seed} owner={owner.Value} birth_close={bought.State.Revision} paid={3*unit} home={node.FineStrategicCellId.Value} away={away.FineStrategicCellId.Value} travel={destination.Travel} away_natural={destination.Natural} home_stock={Stock(bought.State,homeTarget)}");
         foreach(var scenario in new[]{(Label:"no_growth",Start:baseline),(Label:"concentrated",Start:bought),
-            (Label:"expand",Start:bought),(Label:"capital_only",Start:capitalStart),(Label:"concentrated_capital",Start:bought)})
+            (Label:"expand",Start:bought),(Label:"capital_only",Start:capitalStart),(Label:"concentrated_capital",Start:bought),
+            (Label:"pair",Start:pair),(Label:"pair_capital",Start:pair)})
         {
             var current=scenario.Start;
-            bool invest=scenario.Label is "capital_only" or "concentrated_capital";
+            bool invest=scenario.Label is "capital_only" or "concentrated_capital" or "pair_capital";
+            var builder=scenario.Label=="pair_capital"?second.Id:parent.Id;
+            BigInteger founderIntake=0,secondIntake=0;
+            int constructionCloses=0,founderFoodDuringConstruction=0;
             BigInteger cumulativeGoods=0,cumulativeIntake=0,cumulativeBurden=0;
-            for(int step=1;step<=8;step++)
+            for(int step=1;step<=16;step++)
             {
                 var moves=scenario.Label=="expand"&&step==1?new[]{move}:Array.Empty<SuefFounderStep>();
                 var cultivation=scenario.Label=="expand"&&step==2?new[]{migrant.Id}:Array.Empty<PhysicalWorkerId>();
@@ -107,7 +119,7 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     var pending=current.State.ProductiveInfrastructure.Projects.Where(p=>p.Target==homeTarget&&!p.IsActivated).ToArray();
                     Assert.InRange(pending.Length,0,1);
                     if(pending.Length==1)
-                        construction=new[]{new FoundationProductiveWorkerAssignment(parent.Id,pending[0].Id)};
+                        construction=new[]{new FoundationProductiveWorkerAssignment(builder,pending[0].Id)};
                     else if(oldHome.ActivatedCapitalMoneyMicro<ladder.Levels[2])
                     {
                         var quote=provider.QuoteAgriculturalUpgrade(current.State,owner,homeTarget)!;
@@ -119,7 +131,7 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     rules.Settlement.Demand,provider,current,productiveFunding:funding,productiveConstruction:construction,laborCultivation:cultivation);
                 var next=current.Advance(moves,productiveFunding:funding,productiveConstruction:construction,laborCultivation:cultivation);
                 Assert.Equal(current.State.Revision+1UL,next.State.Revision);
-                if(step is 1 or 2 or 3 or 8||funding.Length>0||construction.Length>0)
+                if(step is 1 or 2 or 3 or 8 or 16||funding.Length>0||construction.Length>0)
                     Assert.Equal(next.Hash,current.Advance(moves,productiveFunding:funding,productiveConstruction:construction,laborCultivation:cultivation).Hash);
                 var newHome=next.State.ProductiveInfrastructure.Read(homeTarget);
                 var paidNow=funding.Aggregate(0UL,(sum,o)=>checked(sum+o.MoneyMicro));
@@ -146,6 +158,9 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     var worked=physical.Timeline.Where(t=>t.ProductiveProjectId==prior.Id)
                         .Aggregate(0UL,(sum,t)=>checked(sum+t.DurationMicro));
                     Assert.True(worked>0);
+                    // Native full-residual construction, no voluntary cap.
+                    Assert.Equal(Math.Min(prior.RemainingWorkMicro,u),worked);
+                    Assert.All(physical.Timeline.Where(t=>t.ProductiveProjectId==prior.Id),t=>Assert.Equal(builder,t.Worker));
                     Assert.Equal(built.CompletedWorkMicro-prior.CompletedWorkMicro,worked);
                     Assert.Equal(oldHome.ActivatedCapitalMoneyMicro+(built.IsActivated?prior.FundedMoneyMicro:0UL),newHome.ActivatedCapitalMoneyMicro);
                     Assert.Equal(built.IsActivated?0UL:prior.FundedMoneyMicro,newHome.PendingCapitalMoneyMicro);
@@ -193,7 +208,7 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     BigInteger denominator=(a*scale*scale+r*n*n)*scale*scale*scale*scale;
                     BigInteger q=group.Aggregate(BigInteger.Zero,(sum,row)=>sum+row.ProducedMicro);
                     Assert.True(q*q*denominator<=numerator&&(q+1)*(q+1)*denominator>numerator);
-                    Console.WriteLine($"GA_ECON_GROWTH03_TILE case={scenario.Label} turn={next.State.Revision} tile={group.Key.FineStrategicCellId.Value} item={item.Value} effort={n} work={work} natural={input.Natural} stock={input.Surviving} reference={input.Reference} output={q}");
+                    Console.WriteLine($"GA_ECON_GROWTH05_TILE case={scenario.Label} turn={next.State.Revision} tile={group.Key.FineStrategicCellId.Value} item={item.Value} effort={n} work={work} natural={input.Natural} stock={input.Surviving} reference={input.Reference} output={q}");
                 }
                 var nutrition=next.Consequences.Consumption.Nutrition!;
                 var ownerIds=people.Values.Where(w=>w.Owner==owner).Select(w=>w.Id).ToHashSet();
@@ -203,6 +218,21 @@ public sealed class SuefGrowthSpatialDynamicsTests
                 Assert.Equal(allProduction.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)),checked(goods+collected));
                 ulong intake=nutrition.Intake.Where(r=>ownerIds.Contains(r.Worker)&&r.Commodity.Value is >=3U and <=8U)
                     .Aggregate(0UL,(sum,r)=>checked(sum+r.ConsumedMicro));
+                ulong Food(PhysicalWorkerId worker)=>nutrition.Intake.Where(r=>r.Worker==worker&&r.Commodity.Value is >=3U and <=8U)
+                    .Aggregate(0UL,(sum,r)=>checked(sum+r.ConsumedMicro));
+                founderIntake+=Food(parent.Id);
+                if(scenario.Label is "pair" or "pair_capital")secondIntake+=Food(second.Id);
+                if(construction.Length>0)
+                {
+                    constructionCloses++;
+                    if(scenario.Label=="pair_capital")
+                    {
+                        Assert.DoesNotContain(physical.Timeline,t=>t.Worker==parent.Id&&t.ProductiveProjectId.HasValue);
+                        if(physical.Timeline.Any(t=>t.Worker==parent.Id&&t.Activity==PhysicalWorkerActivity.Producing))
+                            founderFoodDuringConstruction++;
+                        Console.WriteLine($"GA_ECON_GROWTH05_PAIR_WORK turn={next.State.Revision} founder_food={Food(parent.Id)} builder_food={Food(second.Id)} founder_h={nutrition.Records.Single(r=>r.Worker==parent.Id).EfficiencyMicro} builder_h={nutrition.Records.Single(r=>r.Worker==second.Id).EfficiencyMicro} founder_output={allProduction.Where(r=>r.Worker==parent.Id).Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro))}");
+                    }
+                }
                 var burden=next.Consequences.Sustainability!.Finances.Single(r=>r.Owner==owner).BurdenScaled;
                 cumulativeGoods+=goods+collected;cumulativeIntake+=intake;cumulativeBurden+=burden;
                 Assert.Equal(Age(current.State,node)+u,Age(next.State,node));
@@ -230,12 +260,20 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     Assert.Equal(BigInteger.Zero,next.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
                 }
                 else Assert.Equal(0UL,Age(next.State,away));
-                Console.WriteLine($"GA_ECON_GROWTH03_CLOSE case={scenario.Label} turn={next.State.Revision} workers={ownerIds.Count} goods={goods} collected={collected} intake={intake} h_sum={h.Aggregate(BigInteger.Zero,(sum,v)=>sum+v)} h_zero={h.Count(v=>v.IsZero)} home_stock={Stock(next.State,homeTarget)} away_stock={Stock(next.State,awayTarget)} home_age={Age(next.State,node)} away_age={Age(next.State,away)} cash={next.State.Treasury.Get(owner).CashScaled} burden={burden} capital_nominal={newHome.ActivatedCapitalMoneyMicro} capital_pending={newHome.PendingCapitalMoneyMicro} investment={cumulativePaid} funding_now={paidNow} construction_orders={construction.Length}");
+                Console.WriteLine($"GA_ECON_GROWTH05_CLOSE case={scenario.Label} turn={next.State.Revision} workers={ownerIds.Count} goods={goods} collected={collected} intake={intake} h_sum={h.Aggregate(BigInteger.Zero,(sum,v)=>sum+v)} h_zero={h.Count(v=>v.IsZero)} home_stock={Stock(next.State,homeTarget)} away_stock={Stock(next.State,awayTarget)} home_age={Age(next.State,node)} away_age={Age(next.State,away)} cash={next.State.Treasury.Get(owner).CashScaled} burden={burden} capital_nominal={newHome.ActivatedCapitalMoneyMicro} capital_pending={newHome.PendingCapitalMoneyMicro} investment={cumulativePaid} funding_now={paidNow} construction_orders={construction.Length}");
+                if(step==8)Console.WriteLine($"GA_ECON_GROWTH05_MIDPOINT case={scenario.Label} turn={next.State.Revision} goods={cumulativeGoods} intake={cumulativeIntake} cash={next.State.Treasury.Get(owner).CashScaled} investment={cumulativePaid}");
                 current=next;
             }
             var finalHome=current.State.ProductiveInfrastructure.Read(homeTarget);
-            if(invest)Assert.True(finalHome.ActivatedCapitalMoneyMicro>=ladder.Levels[1]);
-            Console.WriteLine($"GA_ECON_GROWTH03_SUMMARY case={scenario.Label} turn={current.State.Revision} goods={cumulativeGoods} intake={cumulativeIntake} burden={cumulativeBurden} cash={current.State.Treasury.Get(owner).CashScaled} capital_nominal={finalHome.ActivatedCapitalMoneyMicro} capital_surviving={Stock(current.State,homeTarget)} capital_pending={finalHome.PendingCapitalMoneyMicro} investment={current.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled} demographics={current.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled} replay=true");
+            // Previously witnessed strategies still must commission. The
+            // new pair may fail affordability/survival: report, do not rescue.
+            if(invest&&scenario.Label!="pair_capital")Assert.True(finalHome.ActivatedCapitalMoneyMicro>=ladder.Levels[1]);
+            if(scenario.Label is "pair" or "pair_capital")
+            {
+                Assert.Equal(2,current.State.Workers.Workers.Count(w=>w.Owner==owner));
+                Assert.Equal(debit,current.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled);
+            }
+            Console.WriteLine($"GA_ECON_GROWTH05_SUMMARY case={scenario.Label} turn={current.State.Revision} goods={cumulativeGoods} intake={cumulativeIntake} burden={cumulativeBurden} cash={current.State.Treasury.Get(owner).CashScaled} capital_nominal={finalHome.ActivatedCapitalMoneyMicro} capital_surviving={Stock(current.State,homeTarget)} capital_pending={finalHome.PendingCapitalMoneyMicro} investment={current.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled} demographics={current.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled} founder_food={founderIntake} second_food={secondIntake} construction_closes={constructionCloses} founder_producing_during_construction={founderFoodDuringConstruction} replay=true");
         }
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Same(genesis,source.Current);Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(genesis));
