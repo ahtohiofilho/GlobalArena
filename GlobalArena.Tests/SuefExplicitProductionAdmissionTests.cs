@@ -21,8 +21,18 @@ public sealed class SuefExplicitProductionAdmissionTests
         var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration).PrepareConservedLakes();
         var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
         var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
-        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var legacy=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition,unassignedFounders:true);
         var genesis=source.Current;
+        Assert.All(legacy.Current.Workers.Workers,w=>Assert.Equal(PhysicalWorkerActivity.Producing,w.Activity));
+        Assert.All(genesis.Workers.Workers,w=>
+        {
+            Assert.Equal(PhysicalWorkerActivity.Other,w.Activity);
+            Assert.Equal(PhysicalWorkerOccupation.Unassigned,w.Occupation);
+            var previous=legacy.Current.Workers.Workers.Single(p=>p.Id==w.Id);
+            Assert.Equal(previous.TacticalTileId,w.TacticalTileId);
+            Assert.Equal(previous.Owner,w.Owner);
+        });
         var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,naturalCollectionCandidate:true,
             laborCultivation:new(u,u/2),agriculturalLadder:SuefBasicStructuralCalibration.Ladder(4),
             passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true);
@@ -57,6 +67,8 @@ public sealed class SuefExplicitProductionAdmissionTests
         Assert.Empty(view0.Snapshot.OwnCapital);
         Assert.Empty(view0.Snapshot.ProvincialSales);
         Assert.Single(view0.Snapshot.Workers);
+        Assert.Equal(PhysicalWorkerActivity.Other,view0.Snapshot.Workers.Single().Activity);
+        Assert.Equal(PhysicalWorkerOccupation.Unassigned,view0.Snapshot.Workers.Single().Occupation);
         var map0=zero.Map(1_000_000L);
         Assert.Equal(0UL,map0.Turn);Assert.Empty(map0.TradeSegments);Assert.Empty(map0.ProductiveAssets);
         Assert.Same(map0,zero.Map(1_000_000L));
