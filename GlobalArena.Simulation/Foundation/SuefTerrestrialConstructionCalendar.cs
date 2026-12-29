@@ -13,7 +13,8 @@ namespace GlobalArena.Simulation.Foundation;
 internal static class SuefTerrestrialConstructionCalendar
 {
     internal static void Apply(Session fork,IReadOnlyList<FoundationConstructionWorkerAssignment> assignments,
-        Dictionary<PhysicalWorkerId,uint> cursor,List<FoundationPersistentWorkerSlice> timeline)
+        Dictionary<PhysicalWorkerId,uint> cursor,List<FoundationPersistentWorkerSlice> timeline,
+        IReadOnlySet<PhysicalTacticalTileId>? capitalizedTiles=null)
     {
         if(assignments.Count==0) return;
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
@@ -35,8 +36,13 @@ internal static class SuefTerrestrialConstructionCalendar
         {
             var project=projects[group.Key];
             var team=group.Select(a=>a.Worker).OrderBy(w=>w.Value).ToArray();
+            // Each builder's own bank/site determines the collection
+            // budget. Mixed wild and capitalized teams share the same
+            // deterministic native allocator, without a second market.
+            var ends=capitalizedTiles is null?null:team.ToDictionary(id=>id,id=>
+                capitalizedTiles.Contains(people[id].TacticalTileId!.Value)?whole:cursor[id]+(whole-cursor[id])/2U);
             var (spent,total)=Allocate(team,cursor,new FoundationConstructionProgress(project.FundedMoneyMicro,
-                project.RequiredWorkMicro,project.CompletedWorkMicro));
+                project.RequiredWorkMicro,project.CompletedWorkMicro),ends);
             var starts=team.ToDictionary(w=>w,w=>cursor[w]);
             if(total>0UL) fork.RecordVerifiedTerrestrialWork(project.Id,total);
             foreach(var id in team)
