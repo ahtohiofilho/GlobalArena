@@ -581,22 +581,22 @@ internal sealed class SuefPhysicalCalendar
                     // Keep an admitted historical activity first. Otherwise
                     // rank installed alternatives using only admitted labor.
                     // Collection and ordinary output never coexist on a tile.
-                    var choice=SuefInstalledOrdinarySelection.Choose(beginning,primary,demand,group.Key,
+                    var installedChoice=SuefInstalledOrdinarySelection.Choose(beginning,primary,demand,group.Key,
                         people,candidates.Select(w=>new SuefTileAvailableLabor(w,whole-cursor[w.Id])).ToArray(),
                         installedByNode[group.Key],tileSpecialization.Read(group.Key));
                     foreach(var w in people)
                     {
-                        if(choice is not null&&cursor[w.Id]<whole&&
-                            SuefProductiveInfrastructureAdmission.Allows(beginning,primary,w.Owner,group.Key,choice.Occupation,choice.Item))
+                        if(installedChoice is not null&&cursor[w.Id]<whole&&
+                            SuefProductiveInfrastructureAdmission.Allows(beginning,primary,w.Owner,group.Key,installedChoice.Occupation,installedChoice.Item))
                         {
-                            if(w.Activity!=PhysicalWorkerActivity.Producing||w.Occupation!=choice.Occupation||w.Commodity!=choice.Item)
-                                fork.ApplyVerifiedLocalOccupation(w.Owner,w.Id,group.Key,choice.Occupation,choice.Item);
+                            if(w.Activity!=PhysicalWorkerActivity.Producing||w.Occupation!=installedChoice.Occupation||w.Commodity!=installedChoice.Item)
+                                fork.ApplyVerifiedLocalOccupation(w.Owner,w.Id,group.Key,installedChoice.Occupation,installedChoice.Item);
                         }
                         else
                         {
                             if(w.Activity==PhysicalWorkerActivity.Producing)
                                 fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
-                            if(choice is null&&cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
+                            if(installedChoice is null&&cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
                                 collectors.Add(w.Id);
                         }
                     }
