@@ -100,9 +100,9 @@ public partial class SuefLab
 
     private async System.Threading.Tasks.Task RunWorkerContextSmoke()
     {
-        if(_state.Turn!=1UL||_state.OwnProductiveProjects.Count!=0||_state.Workers.Count!=1||
-            _civilianInspector.Visible)
-            throw new InvalidOperationException("Expected collecting provincial opening without capital.");
+        if(_state.Turn!=0UL||_state.OwnProductiveProjects.Count!=0||_state.Workers.Count!=1||
+            _civilianInspector.Visible||_state.CashScaled!=0||_civilianView.CanPurchaseWorker||_map.Turn!=0UL)
+            throw new InvalidOperationException("Expected genuine revision-zero provincial opening without capital or cash.");
         var opening=_civilianView.OpeningHash;
         var cash=_state.CashScaled;
         void Open()
@@ -132,7 +132,7 @@ public partial class SuefLab
             throw new InvalidOperationException("Cancel changed authority.");
         Open();Queue(SuefWorkerContextAction.Cultivate);
         _advance.EmitSignal(Button.SignalName.Pressed);
-        if(_state.Turn!=2UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
+        if(_state.Turn!=1UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
             _civilian.Read().OpeningHash==opening)
             throw new InvalidOperationException("Cultivation did not commission through contextual order.");
         var built=_civilian.Read().OpeningHash;
@@ -140,8 +140,9 @@ public partial class SuefLab
         if(_civilian.Read().OpeningHash!=built)
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
-        if(_state.Turn!=3UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
+        if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Explicit production did not reach worker.");
+        GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();
