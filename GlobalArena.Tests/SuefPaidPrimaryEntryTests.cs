@@ -38,6 +38,7 @@ public sealed class SuefPaidPrimaryEntryTests
         Assert.Equal(2,provider.PaidPrimaryLadders.Count);
         var time=rules.Time with {PhysicalGroundEffort=true};
         var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        Assert.Empty(SuefProductiveInfrastructureAdmission.CapitalizedTiles(genesis));
         var ids=genesis.Workers.Workers.Select(w=>w.Id).ToArray();
         var occupied=genesis.Workers.Workers.Select(w=>w.TacticalTileId!.Value).ToHashSet();
         var choices=genesis.Workers.Workers.SelectMany(w=>
@@ -53,6 +54,7 @@ public sealed class SuefPaidPrimaryEntryTests
         Assert.NotEmpty(choices);
         var opening=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:ids);
+        Assert.Equal(ids.Length,SuefProductiveInfrastructureAdmission.CapitalizedTiles(opening.State).Count);
         ulong money=paid.Levels[0];
         var debit=GlobalArenaMoneyScale.FromMoneyMicro(money);
         // Require twice the initial fee in actual savings before the
@@ -72,6 +74,8 @@ public sealed class SuefPaidPrimaryEntryTests
         Assert.Equal(pending.Hash,opening.Advance(new[]{step},productiveFunding:new[]{order}).Hash);
         var project=Assert.Single(pending.State.ProductiveInfrastructure.Projects,p=>p.Target==target);
         Assert.False(project.IsActivated);Assert.Equal(money,project.FundedMoneyMicro);Assert.Equal(0UL,project.LaborCapitalMoneyMicro);
+        Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(pending.State));
+        Assert.Contains(worker.TacticalTileId!.Value,SuefProductiveInfrastructureAdmission.CapitalizedTiles(pending.State));
         Assert.Equal(debit,pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         Assert.Null(pending.Specialization.Read(site.Node));
         Assert.Null(provider.QuotePaidPrimaryUpgrade(pending.State,owner,target));
@@ -82,9 +86,12 @@ public sealed class SuefPaidPrimaryEntryTests
         Assert.Equal(project.RequiredWorkMicro,(ulong)Assert.Single(work.Timeline,s=>s.ProductiveProjectId==project.Id).DurationMicro);
         Assert.DoesNotContain(work.Timeline,s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Producing);
         Assert.Contains(work.NaturalCollection,r=>r.Worker==worker.Id);
+        Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(work.Beginning));
         var built=pending.Advance(productiveConstruction:new[]{assignment});
         Assert.Equal(built.Hash,pending.Advance(productiveConstruction:new[]{assignment}).Hash);
         Assert.True(Assert.Single(built.State.ProductiveInfrastructure.Projects,p=>p.Target==target).IsActivated);
+        Assert.Contains(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(built.State));
+        Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(pending.State));
         Assert.Null(built.Specialization.Read(site.Node));
         var foreign=built.State.Civilizations.Civilizations.First(o=>o!=owner);
         Assert.Null(provider.QuotePaidPrimaryUpgrade(built.State,foreign,target));
