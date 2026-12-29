@@ -1193,6 +1193,11 @@ jobs:
           calls, us, allocated = map(int, rows[0])
           assert calls > 0 and allocated <= 65536 * calls, rows
           print(f"GA_ECON_PERF01B_GODOT calls={calls} us={us} alloc={allocated} bounded=true")
+          rows = re.findall(r"^GA_ECON_PERF_PHASE kind=turn revision=2 phase=province\.player\.construction_choices calls=(\d+) us=(\d+) alloc=(\d+)", log, re.M)
+          assert len(rows) == 1, rows
+          calls, us, allocated = map(int, rows[0])
+          assert calls > 0 and allocated <= 524288 * calls, rows
+          print(f"GA_ECON_PERF01C_GODOT calls={calls} us={us} alloc={allocated} bounded=true")
           PY
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns

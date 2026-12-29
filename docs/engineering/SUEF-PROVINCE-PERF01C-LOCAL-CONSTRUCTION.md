@@ -1,0 +1,7 @@
+# ECON-PERF-01C — Local construction admission
+
+Base #1990 2b475b11b7b9486a34bdc1b77243114ee77fc7e5: 5/5 checks, 18/18 focused tests, 12/12 hashes per OS. Actual G48 move advisory fell from 30,346,632 to 3,024 allocated bytes and 45,578 to 21 us. However total callback remained 35,660,016 B (previous 35,578,312 B): construction choices now allocate 30,436,648 B. The same lazy planetary land index was moved to the next caller, not eliminated from the callback. No overall improvement established yet.
+
+Replace the single-edge terrestrial construction admission with the exact local predicate of the prepared land topology: land endpoints, owner knowledge of both endpoints and all incident vertex cells, optional exact worker endpoint. Preserve existing river bank, coastal water, scope, funding, work and ownership checks. Do not use individual scout knowledge for construction. No full-index changes or cache. All other KnownLand consumers unchanged.
+
+Compare actual local admission with old prepared-index reference for known and unknown adjacent sites, both banks, missing/actual/alternate worker endpoint, land and coast, before and after movement on cold forks. Allocation guard 64 KiB per site on small fixture, 512 KiB per construction-choice query in real G48 Godot; prior move bound retained. No wall time gate. Native/provincial kernel and hash regressions. Full G96 scale ladder still pending. No balance changes, activation or merge.
