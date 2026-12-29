@@ -36,11 +36,11 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
                 p.Edge==edge&&!p.SuefRiverBank.HasValue&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
             if(pending is not null)orders[choice.Worker]=pending.Id;
         }
+        if(orders.Count==0)return orders;
         var projects=next.State.Constructions.Projects.Where(p=>!p.IsActivated&&!p.IsComplete&&p.Investor==Owner)
             .ToDictionary(p=>p.Id);
         var workers=next.State.Workers.Workers.Where(w=>w.Owner==Owner&&w.Activity is PhysicalWorkerActivity.Other or PhysicalWorkerActivity.Producing)
             .ToDictionary(w=>w.Id);
-        if(orders.Count==0)return orders;
         var fork=next.Fork();
         return orders.Where(p=>projects.TryGetValue(p.Value,out var project)&&workers.TryGetValue(p.Key,out var worker)&&
             worker.TacticalTileId is { } node&&!next.State.EdgeTravels.Pending.Any(t=>t.Worker==p.Key)&&
@@ -64,6 +64,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
                 p.Target==choice.Target&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
             if(pending is not null)orders[choice.Worker]=pending.Id;
         }
+        if(orders.Count==0)return orders;
         var projects=next.State.ProductiveInfrastructure.Projects.Where(p=>!p.IsActivated&&!p.IsComplete&&p.Investor==Owner)
             .ToDictionary(p=>p.Id);
         var workers=next.State.Workers.Workers.Where(w=>w.Owner==Owner&&w.Activity is PhysicalWorkerActivity.Other or PhysicalWorkerActivity.Producing)
