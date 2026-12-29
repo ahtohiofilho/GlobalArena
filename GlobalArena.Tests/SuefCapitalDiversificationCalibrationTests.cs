@@ -70,6 +70,9 @@ public sealed class SuefCapitalDiversificationCalibrationTests
                 hybridRegional:true,laborCultivation:ids);
             var reserved=new Dictionary<CommodityId,ulong>();
             var operated=new Dictionary<CommodityId,ulong>();
+            var firstEligible=new Dictionary<CommodityId,ulong>();
+            var maxDecisionCash=new Dictionary<CommodityId,BigInteger>();
+            var priorEfficiency=people.ToDictionary(w=>w.Id,_=>new BigInteger(u));
             var cumulative=new Dictionary<CommodityId,BigInteger>();
             BigInteger totalWork=0,totalBurden=0,totalFreight=0;
             for(ulong turn=1;turn<=horizon;turn++)
@@ -89,6 +92,24 @@ public sealed class SuefCapitalDiversificationCalibrationTests
                     var project=current.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Target==site.Target);
                     ulong sold=current.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==site.Worker.Owner&&r.Dispatch.Lot.Commodity==site.Item)
                         .Aggregate(0UL,(sum,r)=>checked(sum+r.Dispatch.GoodsMicro));
+                    var account=current.State.Treasury.Get(site.Worker.Owner);
+                    // Record actual decision-window cash independently of the
+                    // funding loop. No post-hoc substitution of the founder.
+                    if(project is null&&turn<horizon)
+                    {
+                        if(!maxDecisionCash.TryGetValue(site.Item,out var maximum)||account.CashScaled>maximum)
+                            maxDecisionCash[site.Item]=account.CashScaled;
+                        if(account.CashScaled>=2*debit)firstEligible.TryAdd(site.Item,turn);
+                    }
+                    var efficiency=nutrition.Records.Single(r=>r.Worker==site.Worker.Id).EfficiencyMicro;
+                    ulong foodIntake=nutrition.Intake.Where(r=>r.Worker==site.Worker.Id&&r.Commodity.Value>=3U&&r.Commodity.Value<=8U)
+                        .Aggregate(0UL,(sum,r)=>checked(sum+r.ConsumedMicro));
+                    if(foodIntake==0UL)Assert.Equal(BigInteger.Zero,efficiency);
+                    if(priorEfficiency[site.Worker.Id].IsZero)Assert.Equal(0UL,sold);
+                    if(turn==horizon||project is not null&&(!reserved.ContainsKey(site.Item)||
+                        efficiency.IsZero!=priorEfficiency[site.Worker.Id].IsZero||sold>0UL))
+                        Console.WriteLine($"GA_ECON_CAPITAL05A_SITE seed={seed} case={scenario.Label} turn={turn} item={site.Item.Value} owner={site.Worker.Owner.Value} cash={account.CashScaled} threshold={2*debit} food_intake={foodIntake} h_open={priorEfficiency[site.Worker.Id]} h_close={efficiency} sold={sold} activated={project?.IsActivated}");
+                    priorEfficiency[site.Worker.Id]=efficiency;
                     if(sold>0UL)
                     {
                         Assert.NotNull(project);Assert.True(project!.IsActivated);
@@ -163,11 +184,27 @@ public sealed class SuefCapitalDiversificationCalibrationTests
             }
             Assert.Equal(current.Hash,new CanonicalWorldStateHasher().Compute(current.State));
             if(!scenario.Enabled){Assert.Empty(reserved);Assert.Empty(operated);}
+            else foreach(var site in sites)
+            {
+                // Every affordable entry within the decision window must
+                // be reserved at the next close; every censored entry must
+                // be explained by insufficient cash under the stated rule.
+                ulong eligible=firstEligible.GetValueOrDefault(site.Item);
+                ulong actual=reserved.GetValueOrDefault(site.Item);
+                Assert.Equal(eligible==0UL?0UL:eligible+1UL,actual);
+                if(actual==0UL)
+                {
+                    Assert.True(maxDecisionCash[site.Item]<2*debit);
+                    Assert.False(operated.ContainsKey(site.Item));
+                }
+                Console.WriteLine($"GA_ECON_CAPITAL05A_ENTRY seed={seed} case={scenario.Label} item={site.Item.Value} owner={site.Worker.Owner.Value} eligible_close={eligible} reserved={actual} max_decision_cash={maxDecisionCash[site.Item]} threshold={2*debit}");
+            }
             Console.WriteLine($"GA_ECON_CAPITAL05A_SUMMARY seed={seed} case={scenario.Label} horizon={horizon} wood_reserved={reserved.GetValueOrDefault(new CommodityId(1U))} stone_reserved={reserved.GetValueOrDefault(new CommodityId(2U))} wood_operated={operated.GetValueOrDefault(new CommodityId(1U))} stone_operated={operated.GetValueOrDefault(new CommodityId(2U))} wood_total={cumulative.GetValueOrDefault(new CommodityId(1U))} stone_total={cumulative.GetValueOrDefault(new CommodityId(2U))} work={totalWork} burden_scaled={totalBurden} freight_scaled={totalFreight} replay=true");
         }
-        // Require actual diversification evidence somewhere in the sweep,
-        // not viability of every price or survival of every worker.
-        Assert.Contains(new CommodityId(1U),observed);Assert.Contains(new CommodityId(2U),observed);
+        // Require actual diversification evidence, not a successful entry
+        // for every selected founder. The separate paid-primary regression
+        // still requires both wood and stone to enter and produce.
+        Assert.Contains(new CommodityId(2U),observed);
         Assert.Same(genesis,source.Current);Assert.Empty(genesis.ProductiveInfrastructure.Projects);
     }
 }
