@@ -200,6 +200,55 @@ public partial class SuefLab
             throw new InvalidOperationException("Explicit production did not reach worker.");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
+        // Earn the purchase from actual production, without changing
+        // the scenario's cash, prices or founding population.
+        for(int t=0;t<40&&!_civilianView.CanPurchaseWorker;t++)
+        {
+            ulong prior=_state.Turn;
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=prior+1UL)throw new InvalidOperationException("Savings close failed.");
+        }
+        if(!_civilianView.CanPurchaseWorker)throw new InvalidOperationException("Founder did not earn a worker within the fixture budget.");
+        ulong buyTurn=_state.Turn;
+        ToggleRecomposedInspector();
+        _buy.EmitSignal(Button.SignalName.Pressed);
+        if(_civilianPurchase!=1UL)throw new InvalidOperationException("Purchase draft not queued.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        ToggleRecomposedInspector();
+        if(_state.Turn!=buyTurn+1UL||_state.Workers.Count!=2||HasRecomposedDraft)
+            throw new InvalidOperationException("Earned purchase did not publish.");
+        var parent=_state.Workers.Single(w=>w.Worker==worker.Worker);
+        var child=_state.Workers.Single(w=>w.Worker!=worker.Worker);
+        void SelectWorker(PhysicalWorkerId id)
+        {
+            int index=Enumerable.Range(0,_state.Workers.Count).Single(i=>_state.Workers[i].Worker==id);
+            _workers.Select(index);
+            _workers.EmitSignal(OptionButton.SignalName.ItemSelected,(long)index);
+            if(!_actorSelected||_selected!=id)throw new InvalidOperationException("Worker selection failed.");
+        }
+        var batchOpening=_civilian.Read().OpeningHash;
+        var batchCash=_state.CashScaled;
+        ulong batchTurn=_state.Turn;
+        SelectWorker(parent.Worker);Open();Queue(SuefWorkerContextAction.Produce);
+        SelectWorker(child.Worker);
+        var destination=_civilian.MoveChoices(child.Worker).First();
+        Execute(()=>QueueRecomposedMove(destination));
+        if(_contextDrafts.Count!=1||_contextMoves.Count!=1||_state.PendingMoves.Count!=1)
+            throw new InvalidOperationException("Independent drafts did not coexist.");
+        Open();
+        _workerContextRemove.EmitSignal(Button.SignalName.Pressed);
+        if(_contextDrafts.Count!=1||_contextMoves.Count!=0||_state.PendingMoves.Count!=0)
+            throw new InvalidOperationException("Individual cancellation discarded another worker's order.");
+        Execute(()=>QueueRecomposedMove(destination));
+        if(_civilian.Read().OpeningHash!=batchOpening||_state.CashScaled!=batchCash||_state.Turn!=batchTurn)
+            throw new InvalidOperationException("Multiple drafts modified accepted authority.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        var moved=_state.Workers.Single(w=>w.Worker==child.Worker);
+        if(_state.Turn!=batchTurn+1UL||HasRecomposedDraft||_civilian.Read().OpeningHash==batchOpening||
+            _state.Workers.Single(w=>w.Worker==parent.Worker).Activity!=PhysicalWorkerActivity.Producing||
+            (moved.Tile!=destination&&moved.TravelDestination!=destination))
+            throw new InvalidOperationException("Mixed production and movement did not publish together.");
+        GD.Print("GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true");
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();
     }
