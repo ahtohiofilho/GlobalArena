@@ -26,6 +26,11 @@ public sealed class SuefRecomposedProductiveCapitalTests
         var worker=first.State.Workers.Workers.OrderByDescending(w=>first.State.Treasury.Get(w.Owner).CashScaled).First();
         var node=worker.TacticalTileId!.Value;var owner=worker.Owner;
         var target=FoundationTerritorialProductionPolicy.Target(node,worker.Occupation!.Value,worker.Commodity);
+        bool Allows(WorldState state,CivilizationId title,PhysicalTacticalTileId tile,PhysicalWorkerOccupation occupation,CommodityId item)
+            =>SuefProductiveInfrastructureAdmission.Allows(state,provider.Primary,title,tile,occupation,item);
+        bool OwnAllows(WorldState state)=>Allows(state,owner,node,worker.Occupation.Value,worker.Commodity);
+        Assert.False(OwnAllows(source.Current));
+        Assert.False(OwnAllows(first.State));
         var rate=rules.Logistics.ConstructionMoneyMicroPerWholeWork!.Value;
         ulong affordable=checked((ulong)(first.State.Treasury.Get(owner).CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro));
         ulong funded=Math.Min(rate/2UL,affordable);
@@ -37,6 +42,7 @@ public sealed class SuefRecomposedProductiveCapitalTests
         Assert.Equal(funded,project.FundedMoneyMicro);
         Assert.Equal(FoundationConstructionWorkPolicy.RequiredWorkMicro(funded,rate),project.RequiredWorkMicro);
         Assert.Equal(0UL,provider.Primary.TileProductivityInputs(pending.State,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
+        Assert.False(OwnAllows(pending.State));
         Assert.Equal(first.State.Treasury.Get(owner).CashScaled+pending.Close.Credits[owner]-GlobalArenaMoneyScale.FromMoneyMicro(funded),
             pending.State.Treasury.Get(owner).CashScaled);
         var assignment=new FoundationProductiveWorkerAssignment(worker.Id,project.Id);
@@ -50,12 +56,31 @@ public sealed class SuefRecomposedProductiveCapitalTests
         Assert.Equal(worker.Id,slice.Worker);
         Assert.Equal(0UL,provider.Primary.TileProductivityInputs(built.Close.Physical.Beginning,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
         Assert.Equal(funded,provider.Primary.TileProductivityInputs(built.State,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
+        Assert.False(OwnAllows(built.Close.Physical.Beginning)); // no retroactive ordinary production
+        Assert.True(OwnAllows(built.State));
+        var foreign=config.Roster.Civilizations.First(o=>o!=owner);
+        Assert.False(Allows(built.State,foreign,node,worker.Occupation.Value,worker.Commodity));
+        Assert.False(Allows(built.State,owner,node,PhysicalWorkerOccupation.Forestry,provider.Primary.Wood));
+        Assert.False(Allows(built.State,owner,node,PhysicalWorkerOccupation.Mining,provider.Primary.Stone));
         Assert.Equal(pending.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled,
             built.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         var operating=built.Advance(empty);
         var expected=SuefTileProductivityProjection.Project(built.State,provider.Primary,
             operating.Close.Physical.ProductionWorkers.ToDictionary(w=>w.Id),operating.Close.Physical.Timeline);
         Assert.Equal(expected,operating.Close.Physical.Calendar.Production.ToArray());
+        var people=operating.Close.Physical.ProductionWorkers.ToDictionary(w=>w.Id);
+        var ownTimeline=operating.Close.Physical.Timeline.Where(s=>s.Worker==worker.Id).ToArray();
+        Assert.Contains(ownTimeline,s=>s.Activity==PhysicalWorkerActivity.Producing);
+        Assert.Throws<InvalidOperationException>(()=>SuefTileProductivityProjection.ProjectInstalled(
+            pending.State,provider.Primary,people,ownTimeline));
+        var installed= SuefTileProductivityProjection.ProjectInstalled(built.State,provider.Primary,people,ownTimeline);
+        Assert.Equal(expected.Where(s=>s.Worker==worker.Id).ToArray(),installed);
+        // Other founders have no installed asset; legacy control can still
+        // produce, but the explicit installed-only witness must reject.
+        Assert.Throws<InvalidOperationException>(()=>SuefTileProductivityProjection.ProjectInstalled(
+            built.State,provider.Primary,people,operating.Close.Physical.Timeline));
+        Assert.Equal(expected,SuefTileProductivityProjection.Project(built.State,provider.Primary,people,operating.Close.Physical.Timeline));
+        Console.WriteLine("GA_ECON_CAPITAL02A_ADMISSION natural=false pending=false same_close=false commissioned=true foreign=false incompatible=false legacy_parity=true");
         Assert.Equal(operating.Hash,new CanonicalWorldStateHasher().Compute(operating.Fork().Current));
         Assert.Throws<InvalidOperationException>(()=>first.Advance(empty,new[]{order with {MoneyMicro=affordable+1UL}}));
         Assert.Throws<InvalidOperationException>(()=>built.Advance(empty,productiveConstruction:new[]{assignment}));
