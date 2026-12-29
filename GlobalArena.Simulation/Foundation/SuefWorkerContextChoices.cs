@@ -31,7 +31,7 @@ internal static class SuefWorkerContextChoices
         var residents=opening.Workers.Workers.Where(w=>w.TacticalTileId==node).ToArray();
         var selection=specialization.Read(node);
         bool ownSite=residents.All(w=>w.Owner==owner);
-        var cash=opening.Treasury.Get(owner).CashScaled;
+        var cash=opening.Treasury.HasClosedEconomicCycle?opening.Treasury.Get(owner).CashScaled:System.Numerics.BigInteger.Zero;
 
         // The crop alternatives share the agricultural capital pool.
         // Prefer the established crop, otherwise the best natural crop.
