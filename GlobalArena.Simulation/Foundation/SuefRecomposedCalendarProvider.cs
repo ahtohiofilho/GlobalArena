@@ -12,6 +12,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool NaturalCollectionCandidate {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
+    internal FoundationCapitalInvestmentLadder? GroundLadder {get;}
     internal IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder> PaidPrimaryLadders {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
@@ -38,8 +39,12 @@ internal sealed class SuefRecomposedCalendarProvider
         uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null,
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
-        IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null)
+        IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
+        FoundationCapitalInvestmentLadder? groundLadder=null)
     {
+        if(groundLadder is not null&&(!naturalCollectionCandidate||laborCultivation is null))
+            throw new ArgumentException("Ground ladder requires explicit labor genesis candidate.");
+        GroundLadder=groundLadder;
         if(paidPrimaryLadders is {Count:>0}&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Paid primary ladders require explicit labor genesis candidate.");
         var paid=(paidPrimaryLadders??new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>())
@@ -118,6 +123,34 @@ internal sealed class SuefRecomposedCalendarProvider
         =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
             Logistics.HasNavigableRiverBank):null;
 
+    // Ground crossing only. A coastal terminal or river bank is a
+    // different asset; neither inherits a terrestrial price schedule.
+    private bool IsGroundCrossing(PhysicalTacticalEdgeId edge)
+        =>edge.IsValid&&edge.FineGoldbergParameters==_world.Topology.Parameters&&
+            edge.FineStrategicEdgeId.Value<=(ulong)_world.Topology.Edges.Count&&
+            _world.Topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds
+                .All(c=>_world.SurfaceAt(c)==FoundationFineSurfaceKind.Land);
+
+    internal FoundationCapitalUpgradeQuote? QuoteGroundUpgrade(WorldState opening,
+        CivilizationId owner,PhysicalTacticalEdgeId edge)
+    {
+        var ladder=GroundLadder??throw new InvalidOperationException("No bound ground ladder.");
+        if(opening.WorldBinding!=Binding||!owner.IsValid||!opening.Civilizations.Civilizations.Contains(owner)||
+            !IsGroundCrossing(edge)||!Logistics.HasFinanceableEdge(edge))
+            throw new ArgumentException("Require bound financeable ground crossing.");
+        ulong activated=0UL,pending=0UL;
+        // This read is only for explicit quotes/funding, not each edge
+        // in the freight graph. Reuse canonical construction history.
+        foreach(var project in opening.Constructions.Projects)
+        {
+            if(project.Edge!=edge||project.SuefRiverBank.HasValue)continue;
+            if(project.Investor!=owner)return null;
+            if(project.IsActivated)activated=checked(activated+project.FundedMoneyMicro);
+            else pending=checked(pending+project.FundedMoneyMicro);
+        }
+        return ladder.QuoteNext(activated,pending);
+    }
+
     internal void ReserveEdge(WorldState.SuefGenesisExploration fork,SuefEdgeFundingOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -133,6 +166,12 @@ internal sealed class SuefRecomposedCalendarProvider
         }
         else if(!Logistics.HasFinanceableEdge(order.Edge))
             throw new InvalidOperationException("Funding requires a real financeable crossing.");
+        if(GroundLadder is not null&&!order.RiverBank.HasValue&&IsGroundCrossing(order.Edge))
+        {
+            var next=QuoteGroundUpgrade(fork.Current,order.Investor,order.Edge);
+            if(next is null||next.AdditionalMoneyMicro!=order.MoneyMicro)
+                throw new InvalidOperationException("Ground funding must match the next exact structural increment.");
+        }
         fork.ReserveVerifiedEdgeConstruction(order.Investor,order.Edge,order.MoneyMicro,
             FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate),order.RiverBank);
     }
