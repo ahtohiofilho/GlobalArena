@@ -324,6 +324,11 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         w.Write(physical.Calendar.Presence.ScheduleDigest);
         // Append a versioned witness only to the explicit candidate; the
         // historical digest byte stream remains exactly unchanged.
+        if(provider.GroundLadder is { } groundLadder)
+        {
+            w.Write("GA-SUEF-GROUND-LADDER-V1");w.Write(groundLadder.Levels.Count);
+            foreach(var level in groundLadder.Levels)w.Write(level);
+        }
         if(provider.PaidPrimaryLadders.Count!=0)
         {
             w.Write("GA-SUEF-PAID-PRIMARY-LADDERS-V1");w.Write(provider.PaidPrimaryLadders.Count);
