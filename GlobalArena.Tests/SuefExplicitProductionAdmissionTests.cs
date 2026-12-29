@@ -42,6 +42,56 @@ public sealed class SuefExplicitProductionAdmissionTests
         }).OrderBy(c=>c.Worker.Id.Value).ThenBy(c=>c.Away.FineStrategicCellId.Value).ToArray();
         Assert.NotEmpty(choices);
         var site=choices[0];var worker=site.Worker;var owner=worker.Owner;
+
+        // Actual turn zero: no fabricated previous market, no automatic
+        // close, and no grant. Branch first actions from identical genesis.
+        var initialHash=new CanonicalWorldStateHasher().Compute(genesis);
+        SuefProvincePlayerSession OpenGenesis()=>new(source,time,provider,rules.Settlement,policy,4096,owner);
+        var zero=OpenGenesis();
+        var view0=zero.Read();
+        Assert.Equal(0UL,view0.Snapshot.Turn);
+        Assert.Equal(initialHash,view0.OpeningHash);
+        Assert.Equal(BigInteger.Zero,view0.Snapshot.CashScaled);
+        Assert.False(view0.CanPurchaseWorker);
+        Assert.Empty(view0.Snapshot.OwnProductiveProjects);
+        Assert.Empty(view0.Snapshot.OwnCapital);
+        Assert.Empty(view0.Snapshot.ProvincialSales);
+        Assert.Single(view0.Snapshot.Workers);
+        var map0=zero.Map(1_000_000L);
+        Assert.Equal(0UL,map0.Turn);Assert.Empty(map0.TradeSegments);Assert.Empty(map0.ProductiveAssets);
+        Assert.Same(map0,zero.Map(1_000_000L));
+        Assert.Contains(site.Away,zero.MoveChoices(worker.Id));
+        var cultivation=Assert.Single(zero.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
+        Assert.True(cultivation.Affordable);Assert.Equal(0UL,cultivation.MoneyMicro);
+        Assert.DoesNotContain(zero.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+        zero.ValidateWorkerContext(initialHash,cultivation);
+        Assert.Throws<InvalidOperationException>(()=>zero.Submit(initialHash,Array.Empty<SuefFounderStep>(),purchases:1UL));
+        Assert.Throws<ArgumentException>(()=>zero.SubmitWorkerContext(initialHash,cultivation with {MoneyMicro=1UL}));
+        Assert.Same(view0,zero.Read());Assert.Same(map0,zero.Map(1_000_000L));
+        var cultivated=zero.SubmitWorkerContext(initialHash,cultivation);
+        var directCultivated=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:new[]{worker.Id});
+        Assert.Equal(directCultivated.Hash,cultivated.OpeningHash);
+        Assert.Equal(1UL,cultivated.Snapshot.Turn);
+        Assert.True(Assert.Single(cultivated.Snapshot.OwnProductiveProjects).IsActivated);
+        Assert.Throws<InvalidOperationException>(()=>zero.SubmitWorkerContext(initialHash,cultivation));
+        var idleZero=OpenGenesis();
+        var idleFirst=idleZero.Submit(initialHash,Array.Empty<SuefFounderStep>());
+        Assert.Equal(1UL,idleFirst.Snapshot.Turn);
+        Assert.Empty(idleFirst.Snapshot.OwnProductiveProjects);
+        Assert.Equal(SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            hybridRegional:true).Hash,idleFirst.OpeningHash);
+        var moveZero=OpenGenesis();
+        var firstMove=new SuefFounderStep(owner,worker.Id,site.Home,site.Away);
+        var movedFirst=moveZero.Submit(initialHash,new[]{firstMove});
+        Assert.Equal(site.Away,Assert.Single(movedFirst.Snapshot.Workers).Tile);
+        Assert.Equal(1UL,movedFirst.Snapshot.Turn);
+        Assert.Equal(SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            new[]{firstMove},hybridRegional:true).Hash,movedFirst.OpeningHash);
+        Assert.Same(genesis,source.Current);
+        Assert.Equal(initialHash,new CanonicalWorldStateHasher().Compute(genesis));
+        Console.WriteLine($"GA_ECON_GROWTH15_GENESIS seed={seed} owner={owner.Value} initial=0 cultivation=1 collection=1 movement=1 replay=true");
+
         var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:genesis.Workers.Workers.Select(w=>w.Id).ToArray());
         // A separate genuine collecting opening exercises the HUD's

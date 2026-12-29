@@ -78,9 +78,8 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             var (genesis,contextProvider,contextCycle)=configuration.PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
                 calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,false,false,null,reliefAmplitudePercent,
                 compactMicroRelief,faultAmplitudePercent,compressHighRelief,workerContext:true);
-            var accepted=SuefProvinceStationaryPublication.Publish(genesis,configuration.Rules.Time,contextProvider,
-                configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,hybridRegional:true);
-            return new SuefProvincePlayerSession(accepted,Human);
+            return new SuefProvincePlayerSession(genesis,configuration.Rules.Time,contextProvider,
+                configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,Human);
         }
         if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
@@ -135,7 +134,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
                 reference.DemandPerProducingWorkerMicro,reference.MaxRounds,reference.MaxPairChecks,true);
         }
         // Same experimental four-tier, half-turn first cultivation as
-        // the qualified kernel fixtures. Opening is collection only.
+        // the qualified kernel fixtures. First close awaits player input.
         var ladder=workerContext?SuefBasicStructuralCalibration.Ladder(4):null;
         var provider=workerContext?
             new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,

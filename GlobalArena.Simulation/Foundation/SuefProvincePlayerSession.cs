@@ -8,7 +8,15 @@ namespace GlobalArena.Simulation.Foundation;
 // The caller sees only its scoped view; Current belongs to this boundary.
 internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
 {
-    private SuefProvinceStationaryPublication _current;
+    private SuefProvinceStationaryPublication _current=null!;
+    // A real revision-zero opening has no previous market, finance or
+    // congestion receipt. Keep the native genesis until the first close.
+    private sealed record GenesisOpening(WorldState.SuefGenesisExploration Source,
+        SuefPhysicalCalendarPolicy Time,SuefRecomposedCalendarProvider Provider,
+        FoundationAuthoritativeEconomicSettlementPolicy Settlement,SuefEconomicCyclePolicy Policy,
+        long Budget,WorldStateHash Hash);
+    private GenesisOpening? _genesis;
+    private WorldStateHash OpeningHash=>_genesis?.Hash??_current.Hash;
     private SuefRecomposedPlayerView? _cached;
     private SuefPlayerCartography? _cartography;
     private SuefPlayerMap? _map;
@@ -24,19 +32,58 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         _current=opening;Owner=owner;
     }
 
+    internal SuefProvincePlayerSession(WorldState.SuefGenesisExploration source,
+        SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
+        FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
+        long budget,CivilizationId owner)
+    {
+        if(source.Current.Revision!=0UL||source.Current.WorldBinding!=provider.Binding||
+            !source.Current.Civilizations.Civilizations.Contains(owner)||!provider.ExplicitProductionAdmission||
+            !policy.ExactCivilianMarket||budget<0)
+            throw new ArgumentException("Require bound explicit civilian genesis.");
+        Owner=owner;
+        _genesis=new(source,time,provider,settlement,policy,budget,new CanonicalWorldStateHasher().Compute(source.Current));
+    }
+
+    private SuefRecomposedPlayerView ReadGenesis(GenesisOpening genesis)
+    {
+        var state=genesis.Source.Current;
+        var world=genesis.Provider.World;
+        var visibility=SuefVisibilitySnapshot.BuildRecomposedGenesis(state,world).For(Owner);
+        var presence=SuefProvincePresenceHistory.Begin(world,state);
+        var learned=presence is null?SuefLearnedProvinceNames.Empty:
+            SuefLearnedProvinceNames.Empty.Observe(presence.Assignment,
+                visibility.KnownByScouts.Concat(visibility.Visible).Distinct().Select(t=>(Owner,presence.ProvinceOf(t))));
+        return SuefRecomposedFirstPublication.ReadPlayerCore(state,genesis.Hash,genesis.Provider,Owner,visibility,
+            presence,learned,null,_=>Array.Empty<SuefProvincialSale>());
+    }
+
+    private SuefRecomposedPlayerView PublishGenesis(GenesisOpening genesis,IReadOnlyList<SuefFounderStep> moves,
+        IReadOnlyList<PhysicalWorkerId>? cultivate=null)
+    {
+        var next=SuefProvinceStationaryPublication.Publish(genesis.Source,genesis.Time,genesis.Provider,
+            genesis.Settlement,genesis.Policy,genesis.Budget,moves,hybridRegional:true,laborCultivation:cultivate);
+        if(!ReferenceEquals(_genesis,genesis)||next.State.Revision!=1UL)
+            throw new InvalidOperationException("Require exactly the first accepted close.");
+        var view=next.ReadPlayer(Owner);
+        _current=next;_genesis=null;_cached=view;_map=null;
+        return view;
+    }
+
     public SuefRecomposedPlayerView Read()
     {
         using var phase=FoundationTurnProfiler.Measure("province.player.read");
-        return _cached??= _current.ReadPlayer(Owner);
+        return _cached??= _genesis is { } genesis?ReadGenesis(genesis):_current.ReadPlayer(Owner);
     }
     public SuefPlayerMap Map(long riverCutoffRaw)
     {
         using var phase=FoundationTurnProfiler.Measure("province.player.map");
-        if(_map is null||_mapOpening!=_current.Hash||_mapCutoff!=riverCutoffRaw)
+        if(_map is null||_mapOpening!=OpeningHash||_mapCutoff!=riverCutoffRaw)
         {
-            _cartography??=_current.CreatePlayerCartography();
-            _map=_cartography.ProjectProvincial(_current,Owner,riverCutoffRaw);
-            _mapOpening=_current.Hash;
+            _cartography??=_genesis is { } g?new SuefPlayerCartography(g.Provider.World):_current.CreatePlayerCartography();
+            _map=_genesis is not null?_cartography.Project(Read().Snapshot,riverCutoffRaw):
+                _cartography.ProjectProvincial(_current,Owner,riverCutoffRaw);
+            _mapOpening=OpeningHash;
             _mapCutoff=riverCutoffRaw;
         }
         return _map;
@@ -51,16 +98,17 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
 
     private void RequireOpening(WorldStateHash expected)
     {
-        if(expected!=_current.Hash)throw new InvalidOperationException("Stale provincial player opening.");
+        if(expected!=OpeningHash)throw new InvalidOperationException("Stale provincial player opening.");
     }
 
     public IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
     {
         using var phase=FoundationTurnProfiler.Measure("province.player.move_choices");
-        return _current.ReadPlayerMoveChoices(Owner,worker);
+        return _genesis is { } g?SuefRecomposedFirstPublication.ReadPlayerMoveChoicesCore(g.Source,Owner,worker):_current.ReadPlayerMoveChoices(Owner,worker);
     }
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(PhysicalWorkerId worker)
-        =>_current.WorkerContextChoices(Owner,worker);
+        =>_genesis is { } g?SuefWorkerContextChoices.Read(g.Source.Current,g.Provider,
+            g.Provider.OpeningSpecialization(g.Source.Current),Owner,worker):_current.WorkerContextChoices(Owner,worker);
 
     internal void ValidateWorkerContext(WorldStateHash expected,SuefWorkerContextChoice choice)
     {
@@ -73,6 +121,12 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     internal SuefRecomposedPlayerView SubmitWorkerContext(WorldStateHash expected,SuefWorkerContextChoice choice)
     {
         ValidateWorkerContext(expected,choice);
+        if(_genesis is { } genesis)
+        {
+            if(choice.Action!=SuefWorkerContextAction.Cultivate)
+                throw new InvalidOperationException("Only labor cultivation is available before the first close.");
+            return PublishGenesis(genesis,Array.Empty<SuefFounderStep>(),new[]{choice.Worker});
+        }
         var opening=_current;
         var next=opening.AdvanceWorkerContext(Owner,choice);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
@@ -85,23 +139,25 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     public IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
     {
         using var phase=FoundationTurnProfiler.Measure("province.player.construction_choices");
-        return _current.PlayerConstructionChoices(Owner,worker);
+        return _genesis is not null?Array.Empty<SuefRecomposedConstructionChoice>():_current.PlayerConstructionChoices(Owner,worker);
     }
     public SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
-        =>_current.ReadPlayerElectricalSite(Owner,worker);
+        =>_genesis is not null?null:_current.ReadPlayerElectricalSite(Owner,worker);
     public IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
-        =>_current.ReadPlayerElectricalChoices(Owner,worker);
+        =>_genesis is not null?Array.Empty<SuefPlayerElectricalChoice>():_current.ReadPlayerElectricalChoices(Owner,worker);
     public IReadOnlyList<SuefMilitaryIndustryCapacity> MilitaryIndustryCapacity()
-        =>SuefMilitaryIndustry.Read(_current.State.Treasury,Owner);
+        =>SuefMilitaryIndustry.Read((_genesis?.Source.Current??_current.State).Treasury,Owner);
 
     public void ValidateConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
     {
         RequireOpening(expected);
+        if(_genesis is not null)throw new InvalidOperationException("Paid construction requires an accepted economic close.");
         _=_current.PreparePlayerConstruction(Owner,intent);
     }
     public SuefRecomposedPlayerView SubmitConstruction(WorldStateHash expected,SuefRecomposedConstructionIntent intent)
     {
         RequireOpening(expected);
+        if(_genesis is not null)throw new InvalidOperationException("Paid construction requires an accepted economic close.");
         var batch=_current.PreparePlayerConstruction(Owner,intent);
         return Submit(expected,Array.Empty<SuefFounderStep>(),batch.Productive,batch.Work,batch.Edges,batch.EdgeWork);
     }
@@ -109,12 +165,14 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         SuefPlayerElectricalChoice choice,ulong money)
     {
         RequireOpening(expected);
+        if(_genesis is not null)throw new InvalidOperationException("Paid construction requires an accepted economic close.");
         _=_current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
     }
     public SuefRecomposedPlayerView SubmitElectricalConstruction(WorldStateHash expected,PhysicalWorkerId worker,
         SuefPlayerElectricalChoice choice,ulong money)
     {
         RequireOpening(expected);
+        if(_genesis is not null)throw new InvalidOperationException("Paid construction requires an accepted economic close.");
         var batch=_current.PreparePlayerElectricalConstruction(Owner,worker,choice,money);
         return Submit(expected,Array.Empty<SuefFounderStep>(),electricalFunding:batch.Funding,electricalWork:batch.Work);
     }
@@ -148,13 +206,20 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
         var factories=industrialFunding?.ToArray()??Array.Empty<SuefIndustrialFundingOrder>();
         var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
-        var own=opening.State.Workers.Workers.Where(w=>w.Owner==Owner).Select(w=>w.Id).ToHashSet();
+        var own=(_genesis?.Source.Current??opening.State).Workers.Workers.Where(w=>w.Owner==Owner).Select(w=>w.Id).ToHashSet();
         if(steps.Any(s=>s.Owner!=Owner||!own.Contains(s.Worker))||
             funding.Any(o=>o is null||o.Investor!=Owner)||roads.Any(o=>o is null||o.Investor!=Owner)||
             work.Any(o=>o is null||!own.Contains(o.Worker))||roadWork.Any(o=>o is null||!own.Contains(o.Worker))||
             energy.Any(o=>o is null||o.Owner!=Owner)||energyWork.Any(o=>o is null||!own.Contains(o.Worker))||
             factories.Any(o=>o is null||o.Owner!=Owner)||factoryWork.Any(o=>o is null||!own.Contains(o.Worker)))
             throw new ArgumentException("Only own orders and workers may enter the provincial player boundary.");
+        if(_genesis is { } genesis)
+        {
+            if(purchases!=0UL||funding.Length!=0||work.Length!=0||roads.Length!=0||roadWork.Length!=0||
+                energy.Length!=0||energyWork.Length!=0||factories.Length!=0||factoryWork.Length!=0)
+                throw new InvalidOperationException("Genesis permits movement, collection or labor cultivation only.");
+            return PublishGenesis(genesis,steps);
+        }
         var next=opening.Advance(steps,funding,work,roads,roadWork,
             purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))

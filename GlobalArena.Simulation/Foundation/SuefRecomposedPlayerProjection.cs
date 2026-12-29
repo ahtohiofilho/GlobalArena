@@ -63,7 +63,7 @@ internal sealed partial class SuefRecomposedFirstPublication
                     h.ReadProductionEfficiency(w,state.Treasury.LastSettledEconomicCycleOrdinal):null
             };
         }).ToArray();
-        var cash=state.Treasury.Get(owner).CashScaled;
+        var cash=state.Treasury.HasClosedEconomicCycle?state.Treasury.Get(owner).CashScaled:BigInteger.Zero;
         var snapshot=new SuefPlayerSnapshot(owner,state.Revision,cash,Array.AsReadOnly(tiles),
             Array.AsReadOnly(workers),Array.Empty<SuefFounderStep>())
         {
