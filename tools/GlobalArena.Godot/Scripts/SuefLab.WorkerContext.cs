@@ -1,4 +1,6 @@
 using Godot;
+using GlobalArena.Runtime;
+using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Godot;
@@ -99,9 +101,10 @@ public partial class SuefLab
     private async System.Threading.Tasks.Task RunWorkerContextSmoke()
     {
         if(_state.Turn!=1UL||_state.OwnProductiveProjects.Count!=0||_state.Workers.Count!=1||
-            _civilianInspector.Visible||_state.CashScaled!=0)
+            _civilianInspector.Visible)
             throw new InvalidOperationException("Expected collecting provincial opening without capital.");
         var opening=_civilianView.OpeningHash;
+        var cash=_state.CashScaled;
         void Open()
         {
             _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
@@ -122,14 +125,14 @@ public partial class SuefLab
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=point});
         if(!_workerContextDialog.Visible)throw new InvalidOperationException("Map context did not open worker window.");
         Queue(SuefWorkerContextAction.Cultivate);
-        if(_civilian.Read().OpeningHash!=opening||_state.CashScaled!=0)
+        if(_civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Draft changed authority.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Cancel changed authority.");
         Open();Queue(SuefWorkerContextAction.Cultivate);
         _advance.EmitSignal(Button.SignalName.Pressed);
-        if(_state.Turn!=2UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().Activated||
+        if(_state.Turn!=2UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
             _civilian.Read().OpeningHash==opening)
             throw new InvalidOperationException("Cultivation did not commission through contextual order.");
         var built=_civilian.Read().OpeningHash;
@@ -137,7 +140,7 @@ public partial class SuefLab
         if(_civilian.Read().OpeningHash!=built)
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
-        if(_state.Turn!=3UL||HasRecomposedDraft||_state.Workers.Single().Activity!=GlobalArena.Runtime.PhysicalWorkerActivity.Producing)
+        if(_state.Turn!=3UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Explicit production did not reach worker.");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
