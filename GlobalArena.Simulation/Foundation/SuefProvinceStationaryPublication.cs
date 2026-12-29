@@ -81,44 +81,79 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal SuefProvinceStationaryPublication AdvanceWorkerContext(CivilizationId owner,SuefWorkerContextChoice choice,
         IReadOnlyList<FoundationProductiveWorkerAssignment>? continuing=null,
         IReadOnlyList<FoundationConstructionWorkerAssignment>? continuingRoads=null)
+        =>AdvanceWorkerContexts(owner,new[]{choice},continuing,continuingRoads);
+
+    // Compose all new intents against ONE accepted opening. The private
+    // reservation fork predicts the native project IDs and verifies joint
+    // funding, never publishes a partial turn or executes a second market.
+    internal SuefProvinceStationaryPublication AdvanceWorkerContexts(CivilizationId owner,
+        IReadOnlyList<SuefWorkerContextChoice> choices,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? continuing=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? continuingRoads=null,
+        IReadOnlyList<SuefFounderStep>? moves=null,ulong purchases=0UL)
     {
-        ArgumentNullException.ThrowIfNull(choice);
-        if(!WorkerContextChoices(owner,choice.Worker).Contains(choice)||!choice.Affordable)
-            throw new ArgumentException("Require a current affordable owned worker context choice.");
-        var carried=continuing?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
-        if(carried.Any(a=>a.Worker==choice.Worker||!State.Workers.Workers.Any(w=>w.Id==a.Worker&&w.Owner==owner)))
-            throw new ArgumentException("Require disjoint owned continuing work.");
-        var roads=continuingRoads?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
-        if(roads.Any(a=>a.Worker==choice.Worker||!State.Workers.Workers.Any(w=>w.Id==a.Worker&&w.Owner==owner)))
-            throw new ArgumentException("Require disjoint owned continuing road work.");
-        switch(choice.Action)
+        ArgumentNullException.ThrowIfNull(choices);
+        var intents=choices.ToArray();
+        var steps=moves?.ToArray()??Array.Empty<SuefFounderStep>();
+        var work=continuing?.ToList()??new List<FoundationProductiveWorkerAssignment>();
+        var roadWork=continuingRoads?.ToList()??new List<FoundationConstructionWorkerAssignment>();
+        var own=State.Workers.Workers.Where(w=>w.Owner==owner).Select(w=>w.Id).ToHashSet();
+        if(intents.Any(c=>c is null||!own.Contains(c.Worker)||!c.Affordable||
+            !WorkerContextChoices(owner,c.Worker).Contains(c))||
+            steps.Any(s=>s.Owner!=owner||!own.Contains(s.Worker))||
+            work.Any(a=>a is null||!own.Contains(a.Worker))||roadWork.Any(a=>a is null||!own.Contains(a.Worker)))
+            throw new ArgumentException("Require current affordable owned worker orders.");
+        var actors=intents.Select(c=>c.Worker).Concat(steps.Select(s=>s.Worker))
+            .Concat(work.Select(a=>a.Worker)).Concat(roadWork.Select(a=>a.Worker)).ToArray();
+        if(actors.Distinct().Count()!=actors.Length)
+            throw new ArgumentException("Require one explicit or carried intent per worker.");
+        // A new project has one funding order. Cooperation on already
+        // reserved projects uses the existing Continue choices.
+        var newTiles=intents.Where(c=>c.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)
+            .Select(c=>c.Target.Node).ToArray();
+        var newRoads=intents.Where(c=>c.Action==SuefWorkerContextAction.BuildRoad).Select(c=>c.RoadEdge).ToArray();
+        if(newTiles.Distinct().Count()!=newTiles.Length||newRoads.Distinct().Count()!=newRoads.Length)
+            throw new ArgumentException("Require a single new project per site in a batch.");
+        var edgeFunding=new List<SuefEdgeFundingOrder>();
+        var productiveFunding=new List<SuefProductiveFundingOrder>();
+        var cultivation=new List<PhysicalWorkerId>();
+        var occupations=new List<SuefLocalOccupationOrder>();
+        Session? reservation=null;
+        // Same reservation order as the native calendar (edges first).
+        foreach(var choice in intents.Where(c=>c.Action==SuefWorkerContextAction.BuildRoad))
         {
-            case SuefWorkerContextAction.ContinueRoad:
-                return Advance(productiveConstruction:carried,
-                    edgeConstruction:roads.Append(new FoundationConstructionWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray());
-            case SuefWorkerContextAction.BuildRoad:
-                var edgeOrder=new SuefEdgeFundingOrder(owner,choice.RoadEdge!.Value,choice.MoneyMicro);
-                var edgeFork=Fork();
-                _provider.ReserveEdge(edgeFork,edgeOrder);
-                var edgeProject=edgeFork.Current.Constructions.Projects.Max(p=>p.Id);
-                return Advance(productiveConstruction:carried,edgeFunding:new[]{edgeOrder},
-                    edgeConstruction:roads.Append(new FoundationConstructionWorkerAssignment(choice.Worker,edgeProject)).ToArray());
-            case SuefWorkerContextAction.Cultivate:
-                return Advance(laborCultivation:new[]{choice.Worker},productiveConstruction:carried,edgeConstruction:roads);
-            case SuefWorkerContextAction.Produce:
-                return Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,choice.Worker,
-                    choice.Target.Node,choice.Occupation,choice.Commodity)},productiveConstruction:carried,edgeConstruction:roads);
-            case SuefWorkerContextAction.ContinueConstruction:
-                return Advance(productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray(),edgeConstruction:roads);
-            case SuefWorkerContextAction.Upgrade:
-                var order=new SuefProductiveFundingOrder(owner,choice.Target,choice.MoneyMicro);
-                var fork=Fork();
-                _provider.ReserveProductive(fork,order);
-                var project=fork.Current.ProductiveInfrastructure.Projects.Max(p=>p.Id);
-                return Advance(productiveFunding:new[]{order},
-                    productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,project)).ToArray(),edgeConstruction:roads);
-            default:throw new ArgumentOutOfRangeException(nameof(choice));
+            reservation??=Fork();
+            var order=new SuefEdgeFundingOrder(owner,choice.RoadEdge!.Value,choice.MoneyMicro);
+            _provider.ReserveEdge(reservation,order);
+            edgeFunding.Add(order);
+            roadWork.Add(new(choice.Worker,reservation.Current.Constructions.Projects.Max(p=>p.Id)));
         }
+        foreach(var choice in intents)
+        {
+            switch(choice.Action)
+            {
+                case SuefWorkerContextAction.BuildRoad:break;
+                case SuefWorkerContextAction.ContinueRoad:
+                    roadWork.Add(new(choice.Worker,choice.ProjectId!.Value));break;
+                case SuefWorkerContextAction.Cultivate:
+                    cultivation.Add(choice.Worker);break;
+                case SuefWorkerContextAction.Produce:
+                    occupations.Add(new(owner,choice.Worker,choice.Target.Node,choice.Occupation,choice.Commodity));break;
+                case SuefWorkerContextAction.ContinueConstruction:
+                    work.Add(new(choice.Worker,choice.ProjectId!.Value));break;
+                case SuefWorkerContextAction.Upgrade:
+                    reservation??=Fork();
+                    var order=new SuefProductiveFundingOrder(owner,choice.Target,choice.MoneyMicro);
+                    _provider.ReserveProductive(reservation,order);
+                    productiveFunding.Add(order);
+                    work.Add(new(choice.Worker,reservation.Current.ProductiveInfrastructure.Projects.Max(p=>p.Id)));
+                    break;
+                default:throw new ArgumentOutOfRangeException(nameof(choices));
+            }
+        }
+        return Advance(steps,productiveFunding,work,edgeFunding,roadWork,
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(owner,purchases)},
+            laborCultivation:cultivation,occupationOrders:occupations);
     }
 
     internal WorldState State=>_accepted.Current;
