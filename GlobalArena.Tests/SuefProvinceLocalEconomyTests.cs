@@ -961,6 +961,24 @@ public sealed class SuefProvinceLocalEconomyTests
         Assert.Equal(close.GrossScaled-close.FreightScaled,close.Treasuries.Aggregate(System.Numerics.BigInteger.Zero,(sum,t)=>sum+t.TotalScaled));
         Assert.Equal(plan.Market.Receipts.ToArray(),graph.ClearHybrid(coarse,fine,shared,costs,network,rings,cargo,taxes).Market.Receipts.ToArray());
         SuefProvinceAuditEquivalence.Equal(flow,graph.AuditGroundFlows(plan,endpoints,freshScratchReference:true));
+        // Same prepared paths and exact receipts, alternating the old
+        // materialization reference and the compact accumulator.
+        long referenceBytes=0,actualBytes=0;
+        for(int i=0;i<20;i++)
+        {
+            SuefProvinceGroundFlowAudit Measure(bool reference)
+            {
+                long before=GC.GetAllocatedBytesForCurrentThread();
+                var result=graph.AuditGroundFlows(plan,endpoints,freshScratchReference:reference);
+                long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+                if(reference)referenceBytes+=bytes;else actualBytes+=bytes;
+                return result;
+            }
+            var a=Measure(i%2==0);var b=Measure(i%2!=0);
+            SuefProvinceAuditEquivalence.Equal(a,b);
+            SuefProvinceAuditEquivalence.Equal(flow,a);
+        }
+        Console.WriteLine($"GA_ECON_PERF03B_FLOW repeats=20 reference_alloc={referenceBytes} actual_alloc={actualBytes} parity=true");
         Console.WriteLine($"GA_PROVINCE_ECON07G4_HYBRID global={plan.CoarseSearches} regional={plan.RegionalSearches} regional_receipts={plan.RegionalReceipts} one_market=true");
     }
 }

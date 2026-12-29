@@ -2,6 +2,8 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
+using Arc = GlobalArena.Simulation.Foundation.SuefProvinceDirectGroundStep;
+
 namespace GlobalArena.Simulation.Foundation;
 
 // Detached feasible ground flow, not the accepted canonical trade history.
@@ -129,7 +131,11 @@ internal sealed partial class SuefProvinceGroundCorridors
         var water=waterUses.Count==0?null:aquatic!.AuditUses(batches!,waterUses,cargoUnitCode!);
         var sent=endpoints.Dispatches.ToLookup(d=>d.ReceiptOrdinal);
         var received=endpoints.Receptions.ToLookup(d=>d.ReceiptOrdinal);
-        var loads=new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>();
+        // Aggregate in value storage and materialize immutable published
+        // rows once per edge. Keep the old replacement path in the existing
+        // diagnostic reference, not in ordinary turn execution.
+        var loads=new Dictionary<PhysicalTacticalEdgeId,(PhysicalTacticalTileId Low,PhysicalTacticalTileId High,ulong AB,ulong BA)>();
+        var referenceLoads=freshScratchReference?new Dictionary<PhysicalTacticalEdgeId,SuefProvinceGroundFlowEdge>():null;
         var sites=new Dictionary<PhysicalTacticalTileId,(ulong Origin,ulong Destination,ulong In,ulong Out)>();
         var audits=new List<SuefProvinceGroundFlowReceipt>(market.Receipts.Count);
         // Scratch belongs to this audit invocation only. Never publish
@@ -289,7 +295,8 @@ internal sealed partial class SuefProvinceGroundCorridors
                 foreach(var step in regionalPath)
                 {
                     if(step.From!=cursor)throw new InvalidOperationException("Disconnected regional witness.");
-                    Add(new Arc(step.From,step.To,step.Edge,step.Rate,step.Tariff,step.Reference,step.InfrastructureOwner),receipt.CargoMicro);
+                    // Existing diagnostic reference retains the old copy.
+                    Add(freshScratchReference?step with {}:step,receipt.CargoMicro);
                     coarsePhysical+=step.Rate;coarseTariff+=step.Tariff;cursor=step.To;
                 }
                 if(cursor!=directTarget)throw new InvalidOperationException("Regional witness does not reach actual destination.");
@@ -327,12 +334,24 @@ internal sealed partial class SuefProvinceGroundCorridors
                 }
                 if(ab>0)Account(flow.Forward!,ab);
                 if(ba>0)Account(flow.Reverse!,ba);
-                if(loads.TryGetValue(edge,out var prior))
+                if(referenceLoads is not null)
                 {
-                    if(prior.Low!=low||prior.High!=high)throw new InvalidOperationException("Conflicting shared resource identity.");
-                    ab=checked(ab+prior.LowToHighCargo);ba=checked(ba+prior.HighToLowCargo);
+                    if(referenceLoads.TryGetValue(edge,out var prior))
+                    {
+                        if(prior.Low!=low||prior.High!=high)throw new InvalidOperationException("Conflicting shared resource identity.");
+                        ab=checked(ab+prior.LowToHighCargo);ba=checked(ba+prior.HighToLowCargo);
+                    }
+                    referenceLoads[edge]=new(edge,low,high,ab,ba);
                 }
-                loads[edge]=new(edge,low,high,ab,ba);
+                else
+                {
+                    if(loads.TryGetValue(edge,out var prior))
+                    {
+                        if(prior.Low!=low||prior.High!=high)throw new InvalidOperationException("Conflicting shared resource identity.");
+                        ab=checked(ab+prior.AB);ba=checked(ba+prior.BA);
+                    }
+                    loads[edge]=(low,high,ab,ba);
+                }
             }
             if(balance.Values.Any(v=>!v.IsZero))
                 throw new InvalidOperationException("Ground flow does not conserve cargo at every site.");
@@ -373,12 +392,15 @@ internal sealed partial class SuefProvinceGroundCorridors
             // market's estimated rates. No actual money is posted here.
             audits.Add(new(ordinal,freight,toll,receipt.GrossScaled-receipt.TaxScaled-freight-toll,removed));
         }
-        var resources=loads.Values.ToDictionary(e=>new FoundationLogisticsResourceKey(
+        var edgeRows=(referenceLoads is not null?referenceLoads.Values.AsEnumerable():
+            loads.Select(p=>new SuefProvinceGroundFlowEdge(p.Key,p.Value.Low,p.Value.High,p.Value.AB,p.Value.BA)))
+            .OrderBy(e=>e.Edge.FineStrategicEdgeId.Value).ToArray();
+        var resources=edgeRows.ToDictionary(e=>new FoundationLogisticsResourceKey(
             FoundationLogisticsResourceKind.GroundCrossing,e.Edge.FineStrategicEdgeId.Value),e=>e.TotalCargo);
         if(water is not null)
             foreach(var row in water.Resources)
                 resources[row.Resource]=checked(resources.GetValueOrDefault(row.Resource)+row.CargoMicro);
-        return new(SourceCycle,Array.AsReadOnly(loads.Values.OrderBy(e=>e.Edge.FineStrategicEdgeId.Value).ToArray()),
+        return new(SourceCycle,Array.AsReadOnly(edgeRows),
             Array.AsReadOnly(sites.OrderBy(p=>p.Key.FineStrategicCellId.Value)
                 .Select(p=>new SuefProvinceGroundFlowSite(p.Key,p.Value.Origin,p.Value.Destination,p.Value.In,p.Value.Out)).ToArray()),
             audits.AsReadOnly())

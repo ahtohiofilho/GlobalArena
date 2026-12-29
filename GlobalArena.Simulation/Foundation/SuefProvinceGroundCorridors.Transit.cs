@@ -2,6 +2,8 @@ using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
+using Arc = GlobalArena.Simulation.Foundation.SuefProvinceDirectGroundStep;
+
 namespace GlobalArena.Simulation.Foundation;
 
 // The outer graph can use nonnegative segmented rates instead of treating
