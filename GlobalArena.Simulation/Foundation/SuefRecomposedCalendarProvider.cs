@@ -12,6 +12,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool NaturalCollectionCandidate {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
+    internal IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder> PaidPrimaryLadders {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
     private readonly ulong? _constructionRate;
@@ -36,8 +37,17 @@ internal sealed class SuefRecomposedCalendarProvider
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
         uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null,
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
-        FoundationCapitalInvestmentLadder? agriculturalLadder=null)
+        FoundationCapitalInvestmentLadder? agriculturalLadder=null,
+        IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null)
     {
+        if(paidPrimaryLadders is {Count:>0}&&(!naturalCollectionCandidate||laborCultivation is null))
+            throw new ArgumentException("Paid primary ladders require explicit labor genesis candidate.");
+        var paid=(paidPrimaryLadders??new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>())
+            .ToDictionary(p=>p.Key,p=>p.Value);
+        if(paid.Any(p=>p.Value is null||p.Key.Value!=1U&&p.Key.Value!=2U&&
+            !FoundationMineralCommodityCatalog.TryGetMineral(p.Key,out _)))
+            throw new ArgumentException("Paid primary ladder must identify wood, stone or one typed mineral.");
+        PaidPrimaryLadders=new System.Collections.ObjectModel.ReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>(paid);
         if(agriculturalLadder is not null&&(laborCultivation is null||
             agriculturalLadder.Levels[0]!=laborCultivation.NominalCapitalMicro))
             throw new ArgumentException("Agricultural ladder must start at the explicit labor cultivation level.");
@@ -92,6 +102,8 @@ internal sealed class SuefRecomposedCalendarProvider
         Primary=consumers.CreatePrimaryProduction();
         using(SuefPreparationProfiler.Measure("calendar.logistics"))
         Logistics=consumers.CreateLogisticsOpening(_ground);
+        if(PaidPrimaryLadders.Keys.Any(c=>FoundationMineralCommodityCatalog.TryGetMineral(c,out _)&&Primary.Minerals is null))
+            throw new ArgumentException("Mineral ladder requires bound mineral production.");
         if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
     }
@@ -141,6 +153,29 @@ internal sealed class SuefRecomposedCalendarProvider
         return ladder.QuoteNext(stock.ActivatedCapitalMoneyMicro,stock.PendingCapitalMoneyMicro);
     }
 
+    private static CommodityId PaidPrimaryItem(FoundationProductiveTarget target)
+        =>target.Activity switch
+        {
+            FoundationProductiveActivity.Forestry=>new CommodityId(1U),
+            FoundationProductiveActivity.Mining when target.Mineral is { } mineral=>FoundationMineralCommodityCatalog.CommodityFor(mineral),
+            FoundationProductiveActivity.Mining=>new CommodityId(2U),
+            _=>default
+        };
+
+    // The same discrete quote as agriculture, but the first level of
+    // these families is paid. No labor-only installation for nonfood.
+    internal FoundationCapitalUpgradeQuote? QuotePaidPrimaryUpgrade(WorldState opening,
+        CivilizationId owner,FoundationProductiveTarget target)
+    {
+        if(opening.WorldBinding!=Binding||!owner.IsValid||!opening.Civilizations.Civilizations.Contains(owner)||
+            !target.IsValid||!PaidPrimaryLadders.TryGetValue(PaidPrimaryItem(target),out var ladder)||!Primary.SupportsTarget(target))
+            throw new ArgumentException("Require bound configured paid primary target.");
+        if(!opening.ProductiveInfrastructure.IsInitialized)return ladder.QuoteNext(0UL);
+        var stock=opening.ProductiveInfrastructure.Read(target);
+        if(stock.ReservedOwner.HasValue&&stock.ReservedOwner!=owner)return null;
+        return ladder.QuoteNext(stock.ActivatedCapitalMoneyMicro,stock.PendingCapitalMoneyMicro);
+    }
+
     internal void ReserveProductive(WorldState.SuefGenesisExploration fork,SuefProductiveFundingOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
@@ -149,6 +184,12 @@ internal sealed class SuefRecomposedCalendarProvider
             var next=QuoteAgriculturalUpgrade(fork.Current,order.Investor,order.Target);
             if(next is null||next.AdditionalMoneyMicro!=order.MoneyMicro)
                 throw new InvalidOperationException("Agricultural funding must match the next exact commissioned structural increment.");
+        }
+        if(PaidPrimaryLadders.ContainsKey(PaidPrimaryItem(order.Target)))
+        {
+            var next=QuotePaidPrimaryUpgrade(fork.Current,order.Investor,order.Target);
+            if(next is null||next.AdditionalMoneyMicro!=order.MoneyMicro)
+                throw new InvalidOperationException("Paid primary funding must match the next exact structural increment.");
         }
         SuefBoundNaturalLogistics.ReserveBoundProductive(fork,order,Binding,Primary,_constructionRate);
     }
