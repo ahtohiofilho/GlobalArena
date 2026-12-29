@@ -9,6 +9,7 @@ internal sealed class SuefRecomposedCalendarProvider
 {
     private readonly SuefRecomposedGroundCoastProvider _ground;
     internal SuefPrimaryProduction Primary {get;}
+    internal bool NaturalCollectionCandidate {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
     private readonly ulong? _constructionRate;
@@ -31,8 +32,12 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefRecomposedCalendarProvider(SuefPreparedFaultConsumers consumers,bool enableMaintenance=false,bool enableGrowth=false,
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
-        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null)
+        uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null,
+        bool naturalCollectionCandidate=false)
     {
+        if(naturalCollectionCandidate&&(electricalConstruction is not null||electricalOperation||industrialConstructionRate.HasValue||enableGrowth))
+            throw new ArgumentException("Collection candidate is restricted to civilian qualification without purchased growth or energy.");
+        NaturalCollectionCandidate=naturalCollectionCandidate;
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
             throw new ArgumentException("Recomposed electrical construction requires explicit natural manual references.");
@@ -80,6 +85,11 @@ internal sealed class SuefRecomposedCalendarProvider
         if(Primary.Binding!=Binding||Logistics.Binding!=Binding)
             throw new InvalidOperationException("Recomposed production and travel bindings disagree.");
     }
+    // A collecting founder does not establish a permanent specialization.
+    internal FoundationTileSpecializationState OpeningSpecialization(WorldState opening)
+        =>NaturalCollectionCandidate?new(Binding.SuefPhysicalParameters!.Value,Array.Empty<FoundationTileSpecialization>()):
+            FoundationTileSpecializationState.FromFounders(Binding.SuefPhysicalParameters!.Value,opening.Workers.Workers);
+
     internal ulong? ConstructionRate=>_constructionRate;
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
     internal SuefInstalledDemand.Reading? ReadInstalled(WorldState opening)

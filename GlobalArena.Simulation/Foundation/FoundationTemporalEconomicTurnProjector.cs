@@ -146,8 +146,11 @@ public static class FoundationTemporalEconomicTurnProjector
         FoundationMineralProductionPolicy? minerals = null, bool allowAutomaticMinerals = false,
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
         SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,bool tileProductivity=false,
-        IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord>? tileProductionPeople=null)
+        IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord>? tileProductionPeople=null,
+        IReadOnlyList<SuefNaturalFoodCollectionReading>? naturalCollection=null)
     {
+        if(naturalCollection is not null&&!tileProductivity)
+            throw new ArgumentException("Collection requires installed tile productivity candidate.");
         if(tileProductivity&&(suefProduction is null||territorial is not null))
             throw new ArgumentException("Tile productivity replaces the weighted territorial law.");
         if(territorial is not null && suefProduction is null)
@@ -225,8 +228,20 @@ public static class FoundationTemporalEconomicTurnProjector
             s.Activity, s.Occupation)).ToArray();
         var presence = FoundationPhysicalPresenceDemographicProjector.Project(start, schedule, demandPolicy, retainWorkerDemand: retainWorkerDemand);
         if(tileProductivity)
-            return new FoundationTemporalEconomicTurnInputs(presence,schedule,
-                SuefTileProductivityProjection.Project(start,suefProduction!,tileProductionPeople??people,timeline));
+        {
+            var census=tileProductionPeople??people;
+            if(naturalCollection is null)return new FoundationTemporalEconomicTurnInputs(presence,schedule,
+                SuefTileProductivityProjection.Project(start,suefProduction!,census,timeline));
+            var ordinary=SuefTileProductivityProjection.ProjectInstalled(start,suefProduction!,census,timeline);
+            var verified=SuefNaturalFoodCollection.ReadClassified(start,suefProduction!,census,timeline,
+                naturalCollection.Select(r=>r.Worker).ToHashSet());
+            if(!verified.SequenceEqual(naturalCollection))
+                throw new InvalidOperationException("Collection supply differs from actual classified time.");
+            var productionWithCollection=ordinary.Concat(verified.Select(r=>new FoundationTemporalPhysicalProduction(
+                r.Worker,r.Owner,r.Node,r.Commodity,r.DurationMicro,r.CollectedMicro,PhysicalWorkerOccupation.Agriculture)))
+                .OrderBy(r=>r.Worker.Value).ThenBy(r=>r.Node.FineStrategicCellId.Value).ToArray();
+            return new FoundationTemporalEconomicTurnInputs(presence,schedule,productionWithCollection);
+        }
         var production = timeline.Where(s => s.Activity == PhysicalWorkerActivity.Producing)
             .GroupBy(s => (s.Worker, s.Node, SliceOccupation: s.Occupation, s.Crop, s.Mineral))
             .OrderBy(g => g.Key.Worker.Value).ThenBy(g => g.Key.Node.FineStrategicCellId.Value)

@@ -102,6 +102,8 @@ internal sealed partial class SuefRecomposedFirstPublication : ISuefRecomposedPh
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
     {
+        if(provider.NaturalCollectionCandidate)
+            throw new ArgumentException("Collection candidate is qualified only by provincial publication.");
         var funding=productiveFunding?.ToArray()??Array.Empty<SuefProductiveFundingOrder>();
         var work=productiveConstruction?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
         var roads=edgeFunding?.ToArray()??Array.Empty<SuefEdgeFundingOrder>();

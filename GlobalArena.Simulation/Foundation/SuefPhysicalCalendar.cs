@@ -67,6 +67,7 @@ internal sealed class SuefPhysicalCalendar
     internal WorldStateHash After { get; }
     internal IReadOnlyList<SuefFounderStep> Commands { get; }
     internal IReadOnlyList<FoundationPersistentWorkerSlice> Timeline { get; }
+    internal IReadOnlyList<SuefNaturalFoodCollectionReading> NaturalCollection {get;private init;}=Array.Empty<SuefNaturalFoodCollectionReading>();
     // Exact census used by the economic projector, after admitted time-zero
     // occupation orders and before motion/construction. Not closing workers.
     internal IReadOnlyList<PhysicalWorkerRuntimeRecord> ProductionWorkers {get;private init;}=Array.Empty<PhysicalWorkerRuntimeRecord>();
@@ -196,8 +197,9 @@ internal sealed class SuefPhysicalCalendar
         if((session.Current.Revision==0UL)!=(previous is null)||
             (previous is not null&&!ReferenceEquals(previous.State,session.Current)))
             throw new ArgumentException("Calendar requires exact prior civilian publication.");
-        var specialization=previous?.Specialization??FoundationTileSpecializationState.FromFounders(
-            provider.Binding.SuefPhysicalParameters!.Value,session.Current.Workers.Workers);
+        var specialization=previous?.Specialization??provider.OpeningSpecialization(session.Current);
+        if(provider.NaturalCollectionCandidate&&occupationOrders is {Count:>0})
+            throw new ArgumentException("Explicit occupation conversion not qualified for collection candidate.");
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
@@ -557,6 +559,7 @@ internal sealed class SuefPhysicalCalendar
         // Ordinary assignment consumes only the available remainder of a
         // worker-turn. Resolve all arrivals together, never by worker ID.
         // Explicit idle lasts this close; temporary work retains priority.
+        HashSet<PhysicalWorkerId>? collectors=recomposed?.NaturalCollectionCandidate==true?new():null;
         if(tileProductivity)
         {
             if(tileSpecialization is null)
@@ -573,6 +576,32 @@ internal sealed class SuefPhysicalCalendar
             {
                 var people=group.ToArray();
                 var candidates=people.Where(w=>!explicitIdle.Contains(w.Id)&&cursor[w.Id]<whole).ToArray();
+                if(collectors is not null)
+                {
+                    // Keep an admitted historical activity first. Otherwise
+                    // rank installed alternatives using only admitted labor.
+                    // Collection and ordinary output never coexist on a tile.
+                    var choice=SuefInstalledOrdinarySelection.Choose(beginning,primary,demand,group.Key,
+                        people,candidates.Select(w=>new SuefTileAvailableLabor(w,whole-cursor[w.Id])).ToArray(),
+                        installedByNode[group.Key],tileSpecialization.Read(group.Key));
+                    foreach(var w in people)
+                    {
+                        if(choice is not null&&cursor[w.Id]<whole&&
+                            SuefProductiveInfrastructureAdmission.Allows(beginning,primary,w.Owner,group.Key,choice.Occupation,choice.Item))
+                        {
+                            if(w.Activity!=PhysicalWorkerActivity.Producing||w.Occupation!=choice.Occupation||w.Commodity!=choice.Item)
+                                fork.ApplyVerifiedLocalOccupation(w.Owner,w.Id,group.Key,choice.Occupation,choice.Item);
+                        }
+                        else
+                        {
+                            if(w.Activity==PhysicalWorkerActivity.Producing)
+                                fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
+                            if(choice is null&&cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
+                                collectors.Add(w.Id);
+                        }
+                    }
+                    continue;
+                }
                 var running=people.Where(w=>w.Activity==PhysicalWorkerActivity.Producing&&!arrived.Contains(w.Id)&&
                     !explicitWorkers.Contains(w.Id)).Select(w=>new FoundationTileSpecialization(group.Key,w.Occupation!.Value,w.Commodity))
                     .Distinct().ToArray();
@@ -625,13 +654,16 @@ internal sealed class SuefPhysicalCalendar
         }
         if(declaredDiplomacy is not null)fork.ApplyVerifiedMilitaryHostility(declaredDiplomacy);
         var ordered=timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray();
+        var collection=collectors is null?null: SuefNaturalFoodCollection.ReadClassified(
+            beginning,boundPrimary!,fork.Current.Workers.Workers.ToDictionary(w=>w.Id),ordered,collectors);
         var calendar=FoundationTemporalEconomicTurnProjector.ProjectPersistent(productionOpening,ordered,demand,
             retainWorkerDemand:installedReading is not null,suefProduction:boundPrimary,
             territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity,
-            tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null);
+            tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null,
+            naturalCollection:collection);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");
-        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {ProductionWorkers=tileProductivity?fork.Current.Workers.Workers:productionOpening.Workers.Workers,ElectricalInstallation=electrical,IndustrialDemand=industrialReading,ElectricalFuelDemand=fuel,ElectricalMaintenanceDemand=electricalMaintenance,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryNauticalTraversals=nauticalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryNauticalTraversal>)Array.Empty<SuefMilitaryNauticalTraversal>(),MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
+        return new(beginning,fork,steps,ordered,events.ToArray(),calendar,market,installedReading) {NaturalCollection=collection??Array.Empty<SuefNaturalFoodCollectionReading>(),ProductionWorkers=tileProductivity?fork.Current.Workers.Workers:productionOpening.Workers.Workers,ElectricalInstallation=electrical,IndustrialDemand=industrialReading,ElectricalFuelDemand=fuel,ElectricalMaintenanceDemand=electricalMaintenance,MilitaryDemand=militaryDemand,UnreachableMilitaryDemand=unreachable,MilitaryLastLeg=lastLeg,MilitarySupplyOpening=militaryAquaticOpening,MilitaryContacts=militaryContacts,MilitaryNauticalTraversals=nauticalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryNauticalTraversal>)Array.Empty<SuefMilitaryNauticalTraversal>(),MilitaryCoastalTraversals=coastalTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryCoastalTraversal>)Array.Empty<SuefMilitaryCoastalTraversal>(),MilitaryGroundTraversals=groundTraversals?.AsReadOnly()??(IReadOnlyList<SuefMilitaryGroundTraversal>)Array.Empty<SuefMilitaryGroundTraversal>(),DeferredMilitaryAdvances=deferredAdvances,DeferredGroundTraversals=Array.AsReadOnly(deferredGround.OrderBy(t=>t.Unit.Value).ToArray()),MilitaryExploration=fundingProvider?.MilitaryUnits?.MilitaryExploration==true,PersistentConquest=fundingProvider?.MilitaryUnits?.PersistentConquest==true,CaptureWorkers=fundingProvider?.MilitaryUnits?.CaptureWorkers==true,CaptureIndustry=fundingProvider?.MilitaryUnits?.CaptureIndustry==true,CaptureProductive=fundingProvider?.MilitaryUnits?.CaptureProductive==true,CaptureGenerators=fundingProvider?.MilitaryUnits?.CaptureGenerators==true,CaptureEdges=fundingProvider?.MilitaryUnits?.CaptureEdges==true,TerritorialTitles=fundingProvider?.MilitaryUnits?.TerritorialTitles==true};
     }
 }

@@ -248,7 +248,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
             next=scope.NextProvincial(opening,flow,finance,policy.CongestionRelaxation,policy.LearningRelaxation).CaptureCheckpoint();
         using var publicationPhase=FoundationTurnProfiler.Measure("province.verified_publication");
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(previous?.Specialization??
-            FoundationTileSpecializationState.FromFounders(provider.Binding.SuefPhysicalParameters!.Value,beginning.Workers.Workers),physical);
+            provider.OpeningSpecialization(beginning),physical);
         if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
             throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
@@ -319,6 +319,18 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         w.Write(hybridRegional?"GA-PROVINCE-PRIVATE-V10-HYBRID-REGIONAL":refineEconomicSites?"GA-PROVINCE-PRIVATE-V9-SITE-REFINEMENT":"GA-PROVINCE-PRIVATE-V8-INDUSTRY");w.Write(physical.Before.ToString());w.Write(physical.After.ToString());
         w.Write(time.EffortUnitsPerTurn);w.Write(time.PhysicalGroundEffort);
         w.Write(physical.Calendar.Presence.ScheduleDigest);
+        // Append a versioned witness only to the explicit candidate; the
+        // historical digest byte stream remains exactly unchanged.
+        if(provider.NaturalCollectionCandidate)
+        {
+            w.Write("GA-SUEF-NATURAL-COLLECTION-V1");w.Write(physical.NaturalCollection.Count);
+            foreach(var row in physical.NaturalCollection)
+            {
+                w.Write(row.Worker.Value);w.Write(row.Owner.Value);w.Write(row.Node.FineStrategicCellId.Value);
+                w.Write(row.Commodity.Value);w.Write(row.StartMicro);w.Write(row.DurationMicro);
+                w.Write(row.NaturalWholeTurnOutputMicro);Money(row.EfficiencyMicro);w.Write(row.CollectedMicro);
+            }
+        }
         w.Write(physical.Commands.Count);
         foreach(var step in physical.Commands)
         {w.Write(step.Owner.Value);w.Write(step.Worker.Value);w.Write(step.Origin.FineStrategicCellId.Value);w.Write(step.Target.FineStrategicCellId.Value);}
