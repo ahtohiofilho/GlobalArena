@@ -74,7 +74,7 @@ public sealed class SuefSettledGroundCapitalAuditTests
             control=trial;step=move;edge=choice.Edge;traversal=key;break;
         }
         Assert.NotNull(control);Assert.NotNull(step);
-        var selected=step!;
+        var selected=step??throw new InvalidOperationException("No receipt-backed control movement selected.");
         var naturalClose=control!;
         var order=new SuefEdgeFundingOrder(owner,edge,money);
         var pending=opening.Advance(edgeFunding:new[]{order});
