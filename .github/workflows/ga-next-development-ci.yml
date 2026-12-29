@@ -518,6 +518,35 @@ jobs:
               if len(workload) != expected:
                   print('Telemetry coverage differs; inspect the selected test results.')
           PY
+      - name: Report civilian hybrid G96 scale evidence
+        if: always() && contains(env.GA_TEST_FILTER, 'SuefProvinceCivilianG96ScaleTests')
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'ga-focused' / 'focused.trx'
+          root = ET.parse(path).getroot()
+          rows = set()
+          for element in root.iter():
+              if element.tag.rsplit('}', 1)[-1] in ('StdOut', 'StdErr'):
+                  rows.update(line.strip() for line in (element.text or '').splitlines() if line.strip().startswith('GA_ECON_PERF02_'))
+          for row in sorted(rows):
+              print(row)
+          expected = {(n, c) for n in (20, 100, 300, 600, 1000) for c in (1, 2, 3)}
+          def fields(row):
+              return dict(part.split('=', 1) for part in row.split()[1:])
+          for kind in ('TURN', 'PLAYER', 'ACCEPT'):
+              selected = [fields(row) for row in rows if row.startswith('GA_ECON_PERF02_' + kind + ' ')]
+              keys = {(int(row['workers']), int(row['cycle'])) for row in selected}
+              if len(selected) != 15 or keys != expected:
+                  raise SystemExit(f'ECON-PERF-02 incomplete {kind}: {keys}')
+              if kind == 'TURN' and any(row['status'] != 'qualified' for row in selected):
+                  raise SystemExit('ECON-PERF-02 blocked close')
+              if kind == 'ACCEPT' and any(row['replay'] != 'true' or row['finance'] != 'true' for row in selected):
+                  raise SystemExit('ECON-PERF-02 unqualified replay or finance')
+          if 'GA_ECON_PERF02_SUMMARY attempted=15 qualified=15 blocked=0 no_fallback=true' not in rows:
+              raise SystemExit('ECON-PERF-02 missing qualified summary')
+          PY
       - name: Upload volcanic geography review
         if: always() && contains(env.GA_TEST_FILTER, 'FoundationPlanetaryVolcanismTests')
         uses: actions/upload-artifact@v4
