@@ -1177,6 +1177,14 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_PROVINCE_GODOT_READY revision=1 physical=48 regional=12 hybrid=true' "$log"
           grep -q 'GA_PROVINCE_GODOT_PASS scoped=true unsupported=true draft=true cancel=true map=true close=true' "$log"
+          grep -Eq '^GA_ECON_PERF_TOTAL kind=startup revision=1 us=[1-9][0-9]* alloc=[1-9][0-9]*' "$log"
+          grep -Eq '^GA_ECON_PERF_TOTAL kind=turn revision=2 us=[1-9][0-9]* alloc=[1-9][0-9]*' "$log"
+          for phase in startup.morphology startup.founders province.genesis_publication; do
+            grep -Fq "GA_ECON_PERF_PHASE kind=startup revision=1 phase=$phase calls=" "$log"
+          done
+          for phase in province.canonical_hash province.digest province.coupled_turn province.player.next_view viewer.refresh viewer.refresh.map viewer.selection; do
+            grep -Fq "GA_ECON_PERF_PHASE kind=turn revision=2 phase=$phase calls=" "$log"
+          done
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'

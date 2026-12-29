@@ -288,12 +288,6 @@ public partial class SuefLab
                     _canvas.DrawString(font,r.Center+new Vector2(radius+2,4),label,HorizontalAlignment.Left,-1,12,Colors.White);
                 }
             }
-            if((selected||hover||_atlasZoom>=1.8f)&&row.Name is { } name)
-            {
-                var pos=r.Center+new Vector2(5,-9);
-                _canvas.DrawStringOutline(font,pos,name,HorizontalAlignment.Left,-1,12,4,Colors.Black);
-                _canvas.DrawString(font,pos,name,HorizontalAlignment.Left,-1,12,Colors.White);
-            }
         }
         if(_strategicTheme==3)DrawProvincialFlows(view);
         // F8 alone permits exact initial founder diagnostics. Their point
@@ -309,6 +303,19 @@ public partial class SuefLab
                     _canvas.DrawStringOutline(font,pos+offset,label,HorizontalAlignment.Left,-1,16,5,Colors.Black);
                     _canvas.DrawString(font,pos+offset,label,HorizontalAlignment.Left,-1,16,Colors.White);
                 }
+        // Names overlay all province fills, arrows and founder markers.
+        void DrawName(ProvinceView r)
+        {
+            if(r.Row.Name is not { } name)return;
+            var pos=r.Center+new Vector2(5,-9);
+            _canvas.DrawStringOutline(font,pos,name,HorizontalAlignment.Left,-1,12,4,Colors.Black);
+            _canvas.DrawString(font,pos,name,HorizontalAlignment.Left,-1,12,Colors.White);
+        }
+        foreach(var r in view.Provinces)
+            if(r.Row.Region.Id!=_strategicSelected&&
+                (r.Row.Region.Id==_strategicHover||_atlasZoom>=1.8f))DrawName(r);
+        foreach(var r in view.Provinces)
+            if(r.Row.Region.Id==_strategicSelected)DrawName(r);
         DrawViewCompass();
     }
 
