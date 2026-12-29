@@ -59,6 +59,29 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         using var phase=FoundationTurnProfiler.Measure("province.player.move_choices");
         return _current.ReadPlayerMoveChoices(Owner,worker);
     }
+    internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(PhysicalWorkerId worker)
+        =>_current.WorkerContextChoices(Owner,worker);
+
+    internal void ValidateWorkerContext(WorldStateHash expected,SuefWorkerContextChoice choice)
+    {
+        RequireOpening(expected);
+        ArgumentNullException.ThrowIfNull(choice);
+        if(!choice.Affordable||!WorkerContextChoices(choice.Worker).Contains(choice))
+            throw new ArgumentException("Require current affordable owned worker context choice.");
+    }
+
+    internal SuefRecomposedPlayerView SubmitWorkerContext(WorldStateHash expected,SuefWorkerContextChoice choice)
+    {
+        ValidateWorkerContext(expected,choice);
+        var opening=_current;
+        var next=opening.AdvanceWorkerContext(Owner,choice);
+        if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
+            throw new InvalidOperationException("Require exactly one accepted contextual worker close.");
+        var view=next.ReadPlayer(Owner);
+        _current=next;_cached=view;_map=null;
+        return view;
+    }
+
     public IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
     {
         using var phase=FoundationTurnProfiler.Measure("province.player.construction_choices");
