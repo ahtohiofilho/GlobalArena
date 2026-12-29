@@ -576,14 +576,16 @@ internal sealed class SuefPhysicalCalendar
         // physical movement or an earlier market (none exists in this turn).
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
-        SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline);
+        var capitalizedTiles=recomposed?.NaturalCollectionCandidate==true?
+            SuefProductiveInfrastructureAdmission.CapitalizedTiles(beginning):null;
+        SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline,
+            recomposed?.WildConstructionCollection==true?capitalizedTiles:null);
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
         SuefIndustrialConstructionCalendar.Work(fork,factoryWork,cursor,timeline);
         // Ordinary assignment consumes only the available remainder of a
         // worker-turn. Resolve all arrivals together, never by worker ID.
         // Explicit idle lasts this close; temporary work retains priority.
         HashSet<PhysicalWorkerId>? collectors=recomposed?.NaturalCollectionCandidate==true?new():null;
-        var capitalizedTiles=collectors is null?null:SuefProductiveInfrastructureAdmission.CapitalizedTiles(beginning);
         if(tileProductivity)
         {
             if(tileSpecialization is null)

@@ -331,6 +331,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         // Append a versioned witness only to the explicit candidate; the
         // historical digest byte stream remains exactly unchanged.
         if(provider.PassiveExploration)w.Write("GA-SUEF-PASSIVE-EXPLORATION-V1");
+        if(provider.WildConstructionCollection)w.Write("GA-SUEF-WILD-CONSTRUCTION-HALF-RESIDUAL-V1");
         if(provider.GroundCapitalReferenceMoneyMicro is { } groundReference)
         {
             w.Write("GA-SUEF-GROUND-TECHNICAL-REFERENCE-V1");w.Write(groundReference);

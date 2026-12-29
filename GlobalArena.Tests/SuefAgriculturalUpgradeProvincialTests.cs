@@ -28,7 +28,7 @@ public sealed class SuefAgriculturalUpgradeProvincialTests
         var ladder=rb.CreateLadder(2,4,1,2);
         ulong firstTier=ladder.Levels[0],secondTier=ladder.Levels[1],increment=secondTier-firstTier;
         var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,naturalCollectionCandidate:true,
-            laborCultivation:new(firstTier,u/2),agriculturalLadder:ladder);
+            laborCultivation:new(firstTier,u/2),agriculturalLadder:ladder,wildConstructionCollection:true);
         var time=rules.Time with {PhysicalGroundEffort=true};
         var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
         var opening=source.Current;
@@ -85,6 +85,8 @@ public sealed class SuefAgriculturalUpgradeProvincialTests
             rules.Settlement.Demand,provider,pending,productiveConstruction:new[]{assignment});
         var slice=Assert.Single(physical.Timeline,s=>s.ProductiveProjectId==project.Id);
         Assert.Equal(project.RequiredWorkMicro,(ulong)slice.DurationMicro);
+        Assert.Contains(target.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(physical.Beginning));
+        Assert.DoesNotContain(physical.NaturalCollection,r=>r.Worker==worker.Id);
         Assert.Equal(firstTier,physical.Beginning.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
         Assert.Equal(secondTier,physical.Ending.ProductiveInfrastructure.Read(target).ActivatedCapitalMoneyMicro);
         var built=pending.Advance(productiveConstruction:new[]{assignment});

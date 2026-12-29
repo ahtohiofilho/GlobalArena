@@ -9,9 +9,11 @@ namespace GlobalArena.Tests;
 public sealed class SuefPaidPrimaryEntryTests
 {
     [Theory]
-    [InlineData(1U)]
-    [InlineData(2U)]
-    public void EarnedMoneyAndActualWorkEstablishNonAgriculturalSpecialization(uint commodity)
+    [InlineData(1U,false)]
+    [InlineData(2U,false)]
+    [InlineData(1U,true)]
+    [InlineData(2U,true)]
+    public void EarnedMoneyAndActualWorkEstablishNonAgriculturalSpecialization(uint commodity,bool wildConstruction)
     {
         const ulong u=1_000_000UL,seed=104729UL;
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
@@ -33,7 +35,8 @@ public sealed class SuefPaidPrimaryEntryTests
         var activity=commodity==1U?FoundationProductiveActivity.Forestry:FoundationProductiveActivity.Mining;
         var catalog=new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>{{new CommodityId(1U),paid},{new CommodityId(2U),paid}};
         var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,naturalCollectionCandidate:true,
-            laborCultivation:new(agricultural.Levels[0],u/2),agriculturalLadder:agricultural,paidPrimaryLadders:catalog);
+            laborCultivation:new(agricultural.Levels[0],u/2),agriculturalLadder:agricultural,paidPrimaryLadders:catalog,
+            wildConstructionCollection:wildConstruction);
         catalog.Clear(); // provider owns an immutable snapshot
         Assert.Equal(2,provider.PaidPrimaryLadders.Count);
         var time=rules.Time with {PhysicalGroundEffort=true};
@@ -81,14 +84,37 @@ public sealed class SuefPaidPrimaryEntryTests
         Assert.Null(provider.QuotePaidPrimaryUpgrade(pending.State,owner,target));
         Assert.Throws<InvalidOperationException>(()=>pending.Advance(productiveFunding:new[]{order}));
         var assignment=new FoundationProductiveWorkerAssignment(worker.Id,project.Id);
-        var work=SuefPhysicalCalendar.EvaluateRecomposed(pending.Fork(),Array.Empty<SuefFounderStep>(),time,
-            rules.Settlement.Demand,provider,pending,productiveConstruction:new[]{assignment});
-        Assert.Equal(project.RequiredWorkMicro,(ulong)Assert.Single(work.Timeline,s=>s.ProductiveProjectId==project.Id).DurationMicro);
-        Assert.DoesNotContain(work.Timeline,s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Producing);
-        Assert.Contains(work.NaturalCollection,r=>r.Worker==worker.Id);
-        Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(work.Beginning));
-        var built=pending.Advance(productiveConstruction:new[]{assignment});
-        Assert.Equal(built.Hash,pending.Advance(productiveConstruction:new[]{assignment}).Hash);
+        var built=pending;
+        ulong totalWorked=0UL;int workCloses=0;
+        do
+        {
+            Assert.True(++workCloses<=10);
+            var work=SuefPhysicalCalendar.EvaluateRecomposed(built.Fork(),Array.Empty<SuefFounderStep>(),time,
+                rules.Settlement.Demand,provider,built,productiveConstruction:new[]{assignment});
+            ulong available=wildConstruction?u/2:u;
+            ulong expected=Math.Min(project.RequiredWorkMicro-totalWorked,available);
+            Assert.Equal(expected,(ulong)Assert.Single(work.Timeline,s=>s.ProductiveProjectId==project.Id).DurationMicro);
+            Assert.DoesNotContain(work.Timeline,s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Producing);
+            var collected=Assert.Single(work.NaturalCollection,r=>r.Worker==worker.Id);
+            Assert.Equal(expected,(ulong)collected.StartMicro);
+            Assert.Equal(u-expected,(ulong)collected.DurationMicro);
+            Assert.Equal(SuefNaturalFoodCollection.Quantity(collected.NaturalWholeTurnOutputMicro,collected.DurationMicro,collected.EfficiencyMicro),collected.CollectedMicro);
+            Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(work.Beginning));
+            var next=built.Advance(productiveConstruction:new[]{assignment});
+            Assert.Equal(next.Hash,built.Advance(productiveConstruction:new[]{assignment}).Hash);
+            Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.State));
+            Assert.Equal(debit,next.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            totalWorked+=expected;
+            var progress=Assert.Single(next.State.ProductiveInfrastructure.Projects,p=>p.Target==target);
+            Assert.Equal(totalWorked,progress.CompletedWorkMicro);
+            Assert.Equal(totalWorked==project.RequiredWorkMicro,progress.IsActivated);
+            if(!progress.IsActivated)
+                Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(next.State));
+            Console.WriteLine($"GA_ECON_GROWTH07_WORK item={commodity} wild_policy={wildConstruction} turn={next.State.Revision} work={expected} collected_time={collected.DurationMicro} collected={collected.CollectedMicro} activated={progress.IsActivated}");
+            built=next;
+        }while(totalWorked<project.RequiredWorkMicro);
+        Assert.Equal((int)((project.RequiredWorkMicro+(wildConstruction?u/2:u)-1)/(wildConstruction?u/2:u)),workCloses);
+        if(wildConstruction)Assert.True(workCloses>1);
         Assert.True(Assert.Single(built.State.ProductiveInfrastructure.Projects,p=>p.Target==target).IsActivated);
         Assert.Contains(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(built.State));
         Assert.DoesNotContain(site.Node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(pending.State));
@@ -100,7 +126,8 @@ public sealed class SuefPaidPrimaryEntryTests
             rules.Settlement.Demand,provider,built);
         Assert.DoesNotContain(physical.NaturalCollection,r=>r.Worker==worker.Id);
         var goods=Assert.Single(physical.Calendar.Production,r=>r.Worker==worker.Id);
-        Assert.Equal(item,goods.Commodity);Assert.True(goods.ProducedMicro>0UL);
+        Assert.Equal(item,goods.Commodity);
+        if(!wildConstruction)Assert.True(goods.ProducedMicro>0UL);
         var operated=built.Advance();
         Assert.Equal(operated.Hash,built.Advance().Hash);
         Assert.Equal(item,operated.Specialization.Read(site.Node)!.Item);
@@ -109,6 +136,6 @@ public sealed class SuefPaidPrimaryEntryTests
             operated.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
         Assert.Equal(operated.Hash,new CanonicalWorldStateHasher().Compute(operated.State));
         Assert.Same(genesis,source.Current);
-        Console.WriteLine($"GA_ECON_CAPITAL04C seed={seed} item={commodity} reserve_turn={pending.State.Revision} operated_turn={operated.State.Revision} paid={money} work={project.RequiredWorkMicro} natural={site.Natural} output={goods.ProducedMicro} surviving={SuefCapitalRead.Productive(operated.State,operated.State.ProductiveInfrastructure.Read(target))} replay=true");
+        Console.WriteLine($"GA_ECON_CAPITAL04C seed={seed} item={commodity} wild_policy={wildConstruction} work_closes={workCloses} reserve_turn={pending.State.Revision} operated_turn={operated.State.Revision} paid={money} work={project.RequiredWorkMicro} natural={site.Natural} output={goods.ProducedMicro} surviving={SuefCapitalRead.Productive(operated.State,operated.State.ProductiveInfrastructure.Read(target))} replay=true");
     }
 }
