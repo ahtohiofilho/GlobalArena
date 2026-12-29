@@ -242,6 +242,95 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.DoesNotContain(wild,SuefProductiveInfrastructureAdmission.CapitalizedTiles(directCompleted.State));
             Console.WriteLine($"GA_ECON_GROWTH17_ROAD owner={owner.Value} edge={edge.FineStrategicEdgeId.Value} paid={u} capitalized_closes=1 wild_closes=2 first_work={pendingRoad.CompletedWorkMicro} completed={directCompleted.State.Revision} replay=true");
 
+            // Purchase just one worker from the same earned opening.
+            // Keep the founder on the farm while the child moves to the
+            // known wild bank. No synthetic cash, population or projects.
+            var pair=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+            var builder=pair.State.Workers.Workers.Single(w=>w.Owner==owner&&w.Id!=parent.Id);
+            var pairOpening=pair.Advance(new[]{new SuefFounderStep(owner,builder.Id,node,wild)});
+            Assert.Equal(wild,pairOpening.State.Workers.Workers.Single(w=>w.Id==builder.Id).TacticalTileId!.Value);
+            Assert.Equal(PhysicalWorkerActivity.Producing,pairOpening.State.Workers.Workers.Single(w=>w.Id==parent.Id).Activity);
+            Assert.True(pairOpening.State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(2*u));
+
+            // Reproduce the accepted road assignment in separate sessions
+            // so the exact same pending project admits alternative orders.
+            SuefProvincePlayerSession StartPairRoad()
+            {
+                var host=new SuefProvincePlayerSession(pairOpening,owner);
+                var choice=Assert.Single(host.WorkerContextChoices(builder.Id),c=>
+                    c.Action==SuefWorkerContextAction.BuildRoad&&c.RoadEdge==edge);
+                Assert.True(choice.Affordable);
+                host.SubmitWorkerContext(pairOpening.Hash,choice);
+                return host;
+            }
+            var parallelHost=StartPairRoad();
+            var parallelPending=parallelHost.Read();
+            var sharedRoad=Assert.Single(parallelPending.Snapshot.OwnGroundProjects);
+            Assert.Equal(u/2,sharedRoad.CompletedWorkMicro);
+            Assert.Equal(sharedRoad.Id,parallelHost.ActiveRoadOrder(builder.Id));
+            Assert.Null(parallelHost.ActiveRoadOrder(parent.Id));
+            var sharedWork=new FoundationConstructionWorkerAssignment(builder.Id,sharedRoad.Id);
+            var directPairPending=pairOpening.Advance(edgeFunding:new[]{roadFunding},edgeConstruction:new[]{sharedWork});
+            Assert.Equal(directPairPending.Hash,parallelPending.OpeningHash);
+            var farmUpgrade=Assert.Single(parallelHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.Upgrade&&c.Target.Activity==FoundationProductiveActivity.Agriculture);
+            Assert.True(farmUpgrade.Affordable);
+            Assert.Equal(u,farmUpgrade.MoneyMicro);
+            var farmFunding=new SuefProductiveFundingOrder(owner,farmUpgrade.Target,farmUpgrade.MoneyMicro);
+            var farmProjectId=checked(directPairPending.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+            var farmWork=new FoundationProductiveWorkerAssignment(parent.Id,farmProjectId);
+            var parallelPhysical=SuefPhysicalCalendar.EvaluateRecomposed(directPairPending.Fork(),Array.Empty<SuefFounderStep>(),
+                time,rules.Settlement.Demand,provider,directPairPending,
+                productiveFunding:new[]{farmFunding},productiveConstruction:new[]{farmWork},edgeConstruction:new[]{sharedWork});
+            Assert.Equal(u,(ulong)Assert.Single(parallelPhysical.Timeline,s=>s.Worker==parent.Id&&s.ProductiveProjectId==farmProjectId).DurationMicro);
+            Assert.Equal(u/2,(ulong)Assert.Single(parallelPhysical.Timeline,s=>s.Worker==builder.Id&&s.ProjectId==sharedRoad.Id).DurationMicro);
+            Assert.Equal(u/2,(ulong)Assert.Single(parallelPhysical.NaturalCollection,r=>r.Worker==builder.Id).DurationMicro);
+            Assert.DoesNotContain(parallelPhysical.NaturalCollection,r=>r.Worker==parent.Id);
+            Assert.DoesNotContain(parallelPhysical.Timeline,s=>(s.Worker==parent.Id||s.Worker==builder.Id)&&s.Activity==PhysicalWorkerActivity.Producing);
+            // A rejected new order cannot discard the child's accepted assignment.
+            Assert.Throws<ArgumentException>(()=>parallelHost.SubmitWorkerContext(parallelPending.OpeningHash,farmUpgrade with {MoneyMicro=u-1}));
+            Assert.Same(parallelPending,parallelHost.Read());
+            Assert.Equal(sharedRoad.Id,parallelHost.ActiveRoadOrder(builder.Id));
+            var parallel=parallelHost.SubmitWorkerContext(parallelPending.OpeningHash,farmUpgrade);
+            var directParallel=directPairPending.Advance(productiveFunding:new[]{farmFunding},
+                productiveConstruction:new[]{farmWork},edgeConstruction:new[]{sharedWork});
+            Assert.Equal(directParallel.Hash,parallel.OpeningHash);
+            Assert.True(Assert.Single(parallel.Snapshot.OwnGroundProjects).IsActivated);
+            Assert.True(Assert.Single(parallel.Snapshot.OwnProductiveProjects,p=>p.Id==farmProjectId).IsActivated);
+            Assert.Null(parallelHost.ActiveRoadOrder(builder.Id));
+            Assert.Null(parallelHost.ActiveProductiveOrder(parent.Id));
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(2*u),directParallel.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            Assert.Equal(directParallel.Finance.GrossScaled,directParallel.Finance.FreightScaled+
+                directParallel.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+
+            // Alternative: cooperate on the same road from opposite banks.
+            // Only the remaining 0.5 worker-turn can be spent in total.
+            var teamHost=StartPairRoad();
+            Assert.Equal(parallelPending.OpeningHash,teamHost.Read().OpeningHash);
+            var join=Assert.Single(teamHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.ContinueRoad&&c.RoadEdge==edge);
+            Assert.Equal(0UL,join.MoneyMicro);Assert.Equal(u/2,join.WorkMicro);
+            var joinWork=new FoundationConstructionWorkerAssignment(parent.Id,sharedRoad.Id);
+            var teamWork=new[]{sharedWork,joinWork};
+            var teamPhysical=SuefPhysicalCalendar.EvaluateRecomposed(directPairPending.Fork(),Array.Empty<SuefFounderStep>(),
+                time,rules.Settlement.Demand,provider,directPairPending,edgeConstruction:teamWork);
+            foreach(var member in new[]{parent.Id,builder.Id})
+            {
+                Assert.Equal(u/4,(ulong)Assert.Single(teamPhysical.Timeline,s=>s.Worker==member&&s.ProjectId==sharedRoad.Id).DurationMicro);
+                Assert.Equal(u,teamPhysical.Timeline.Where(s=>s.Worker==member).Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+            }
+            Assert.Equal(3*u/4,(ulong)Assert.Single(teamPhysical.NaturalCollection,r=>r.Worker==builder.Id).DurationMicro);
+            Assert.DoesNotContain(teamPhysical.NaturalCollection,r=>r.Worker==parent.Id);
+            var team=teamHost.SubmitWorkerContext(parallelPending.OpeningHash,join);
+            var directTeam=directPairPending.Advance(edgeConstruction:teamWork);
+            Assert.Equal(directTeam.Hash,team.OpeningHash);
+            Assert.Equal(directTeam.Hash,directPairPending.Advance(edgeConstruction:teamWork.Reverse().ToArray()).Hash);
+            Assert.True(Assert.Single(team.Snapshot.OwnGroundProjects).IsActivated);
+            Assert.Null(teamHost.ActiveRoadOrder(parent.Id));
+            Assert.Null(teamHost.ActiveRoadOrder(builder.Id));
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directTeam.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            Console.WriteLine($"GA_ECON_GROWTH18_CONCURRENT owner={owner.Value} road_worker={builder.Id.Value} farm_worker={parent.Id.Value} road_work={u/2} farm_work={u} paid={2*u} cooperative_each={u/4} cooperative_paid={u} replay=true");
+
             Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
             Assert.Equal(assigned.Hash,new CanonicalWorldStateHasher().Compute(assigned.State));
             Assert.Equal(PhysicalWorkerActivity.Producing,assigned.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
