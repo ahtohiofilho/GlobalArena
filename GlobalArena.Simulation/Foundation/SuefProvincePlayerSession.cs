@@ -19,6 +19,34 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     // Session-local persistent command intent. Every close still submits
     // concrete native work; the canonical project remains the authority.
     private Dictionary<PhysicalWorkerId,ulong> _productiveOrders=new();
+    private Dictionary<PhysicalWorkerId,ulong> _roadOrders=new();
+    internal ulong? ActiveRoadOrder(PhysicalWorkerId worker)
+        =>_roadOrders.TryGetValue(worker,out var project)?project:null;
+    private FoundationConstructionWorkerAssignment[] ContinuingRoads(IReadOnlySet<PhysicalWorkerId> replaced)
+        =>_roadOrders.Where(p=>!replaced.Contains(p.Key)).OrderBy(p=>p.Key.Value)
+            .Select(p=>new FoundationConstructionWorkerAssignment(p.Key,p.Value)).ToArray();
+
+    private Dictionary<PhysicalWorkerId,ulong> RemainingRoadOrders(SuefProvinceStationaryPublication next,
+        IReadOnlySet<PhysicalWorkerId> replaced,SuefWorkerContextChoice? newChoice=null)
+    {
+        var orders=_roadOrders.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+        if(newChoice is {RoadEdge:{ } edge} choice)
+        {
+            var pending=next.State.Constructions.Projects.SingleOrDefault(p=>
+                p.Edge==edge&&!p.SuefRiverBank.HasValue&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
+            if(pending is not null)orders[choice.Worker]=pending.Id;
+        }
+        var projects=next.State.Constructions.Projects.Where(p=>!p.IsActivated&&!p.IsComplete&&p.Investor==Owner)
+            .ToDictionary(p=>p.Id);
+        var workers=next.State.Workers.Workers.Where(w=>w.Owner==Owner&&w.Activity is PhysicalWorkerActivity.Other or PhysicalWorkerActivity.Producing)
+            .ToDictionary(w=>w.Id);
+        if(orders.Count==0)return orders;
+        var fork=next.Fork();
+        return orders.Where(p=>projects.TryGetValue(p.Value,out var project)&&workers.TryGetValue(p.Key,out var worker)&&
+            worker.TacticalTileId is { } node&&!next.State.EdgeTravels.Pending.Any(t=>t.Worker==p.Key)&&
+            fork.IsKnownConstructionSite(Owner,project.Edge,node,project.SuefRiverBank))
+            .ToDictionary(p=>p.Key,p=>p.Value);
+    }
     internal ulong? ActiveProductiveOrder(PhysicalWorkerId worker)
         =>_productiveOrders.TryGetValue(worker,out var project)?project:null;
 
@@ -30,7 +58,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         IReadOnlySet<PhysicalWorkerId> replaced,SuefWorkerContextChoice? newChoice=null)
     {
         var orders=_productiveOrders.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
-        if(newChoice is { } choice&&choice.Action!=SuefWorkerContextAction.Produce)
+        if(newChoice is {RoadEdge:null} choice&&choice.Action!=SuefWorkerContextAction.Produce)
         {
             var pending=next.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>
                 p.Target==choice.Target&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
@@ -158,12 +186,13 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         }
         var opening=_current;
         var replaced=new HashSet<PhysicalWorkerId>{choice.Worker};
-        var next=opening.AdvanceWorkerContext(Owner,choice,Continuing(replaced));
+        var next=opening.AdvanceWorkerContext(Owner,choice,Continuing(replaced),ContinuingRoads(replaced));
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted contextual worker close.");
         var view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,replaced,choice);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;
+        var roadOrders=RemainingRoadOrders(next,replaced,choice);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;
         return view;
     }
 
@@ -258,14 +287,16 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             .Concat(roadWork.Select(a=>a.Worker)).Concat(energyWork.Select(a=>a.Worker))
             .Concat(factoryWork.Select(a=>a.Worker)).ToHashSet();
         var combined=work.Concat(Continuing(replaced)).ToArray();
-        var next=opening.Advance(steps,funding,combined,roads,roadWork,
+        var combinedRoads=roadWork.Concat(ContinuingRoads(replaced)).ToArray();
+        var next=opening.Advance(steps,funding,combined,roads,combinedRoads,
             purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted next provincial close.");
         SuefRecomposedPlayerView view;
         using(FoundationTurnProfiler.Measure("province.player.next_view"))view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,replaced);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;
+        var roadOrders=RemainingRoadOrders(next,replaced);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;
         return view;
     }
 }

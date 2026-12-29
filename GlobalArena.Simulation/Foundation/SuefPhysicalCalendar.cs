@@ -603,14 +603,16 @@ internal sealed class SuefPhysicalCalendar
         // market captures the finished stock, never retroactively reprices
         // physical movement or an earlier market (none exists in this turn).
         SuefTerrestrialConstructionCalendar.Apply(fork,construction ??
-            Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
+            Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline,
+            recomposed?.WildConstructionCollection==true?capitalizedTiles:null);
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline,
             recomposed?.WildConstructionCollection==true?capitalizedTiles:null);
         // In the explicit candidate a construction order replaces the old
         // producing intent. Completing the project is not a production order.
-        if(recomposed?.ExplicitProductionAdmission==true&&productiveWork.Count!=0)
+        if(recomposed?.ExplicitProductionAdmission==true&&(productiveWork.Count!=0||construction is {Count:>0}))
         {
-            var builders=productiveWork.Select(a=>a.Worker).ToHashSet();
+            var builders=productiveWork.Select(a=>a.Worker).Concat(
+                (construction??Array.Empty<FoundationConstructionWorkerAssignment>()).Select(a=>a.Worker)).ToHashSet();
             foreach(var worker in fork.Current.Workers.Workers.Where(w=>builders.Contains(w.Id)&&
                 w.Activity==PhysicalWorkerActivity.Producing).ToArray())
                 fork.ApplyVerifiedLocalActivity(worker.Owner,worker.Id,worker.TacticalTileId!.Value,PhysicalWorkerActivity.Other);

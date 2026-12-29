@@ -51,10 +51,36 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         =>SuefRecomposedFirstPublication.PreparePlayerElectricalConstructionCore(_accepted,_provider,ElectricalInstallation,owner,worker,choice,money);
 
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(CivilizationId owner,PhysicalWorkerId worker)
-        =>SuefWorkerContextChoices.Read(State,_provider,Specialization,owner,worker);
+    {
+        var result=SuefWorkerContextChoices.Read(State,_provider,Specialization,owner,worker).ToList();
+        if(!_provider.ExplicitProductionAdmission||_provider.GroundLadder is null||_provider.ConstructionRate is not { } rate)
+            return result.AsReadOnly();
+        var cash=State.Treasury.Get(owner).CashScaled;
+        foreach(var site in PlayerConstructionChoices(owner,worker).Where(s=>s.Edge.HasValue&&!s.Bank.HasValue&&!s.Coastal))
+        {
+            var edge=site.Edge!.Value;
+            if(!_provider.World.Topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)].IncidentCellIds
+                .All(n=>_provider.World.SurfaceAt(n)==FoundationFineSurfaceKind.Land))continue;
+            if(site.ProjectId.HasValue)
+            {
+                result.Add(new(worker,SuefWorkerContextAction.ContinueRoad,default,PhysicalWorkerOccupation.Unassigned,
+                    default,null,0UL,site.RemainingWorkMicro,site.ProjectId,true){RoadEdge=edge,RoadNeighbor=site.Neighbor});
+                continue;
+            }
+            var quote=_provider.QuoteGroundUpgrade(State,owner,edge);
+            if(quote is not null)
+                result.Add(new(worker,SuefWorkerContextAction.BuildRoad,default,PhysicalWorkerOccupation.Unassigned,
+                    default,quote.NextLevel,quote.AdditionalMoneyMicro,
+                    FoundationConstructionWorkPolicy.RequiredWorkMicro(quote.AdditionalMoneyMicro,rate),null,
+                    cash>=GlobalArenaMoneyScale.FromMoneyMicro(quote.AdditionalMoneyMicro))
+                    {RoadEdge=edge,RoadNeighbor=site.Neighbor});
+        }
+        return result.AsReadOnly();
+    }
 
     internal SuefProvinceStationaryPublication AdvanceWorkerContext(CivilizationId owner,SuefWorkerContextChoice choice,
-        IReadOnlyList<FoundationProductiveWorkerAssignment>? continuing=null)
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? continuing=null,
+        IReadOnlyList<FoundationConstructionWorkerAssignment>? continuingRoads=null)
     {
         ArgumentNullException.ThrowIfNull(choice);
         if(!WorkerContextChoices(owner,choice.Worker).Contains(choice)||!choice.Affordable)
@@ -62,22 +88,35 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var carried=continuing?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
         if(carried.Any(a=>a.Worker==choice.Worker||!State.Workers.Workers.Any(w=>w.Id==a.Worker&&w.Owner==owner)))
             throw new ArgumentException("Require disjoint owned continuing work.");
+        var roads=continuingRoads?.ToArray()??Array.Empty<FoundationConstructionWorkerAssignment>();
+        if(roads.Any(a=>a.Worker==choice.Worker||!State.Workers.Workers.Any(w=>w.Id==a.Worker&&w.Owner==owner)))
+            throw new ArgumentException("Require disjoint owned continuing road work.");
         switch(choice.Action)
         {
+            case SuefWorkerContextAction.ContinueRoad:
+                return Advance(productiveConstruction:carried,
+                    edgeConstruction:roads.Append(new FoundationConstructionWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray());
+            case SuefWorkerContextAction.BuildRoad:
+                var edgeOrder=new SuefEdgeFundingOrder(owner,choice.RoadEdge!.Value,choice.MoneyMicro);
+                var edgeFork=Fork();
+                _provider.ReserveEdge(edgeFork,edgeOrder);
+                var edgeProject=edgeFork.Current.Constructions.Projects.Max(p=>p.Id);
+                return Advance(productiveConstruction:carried,edgeFunding:new[]{edgeOrder},
+                    edgeConstruction:roads.Append(new FoundationConstructionWorkerAssignment(choice.Worker,edgeProject)).ToArray());
             case SuefWorkerContextAction.Cultivate:
-                return Advance(laborCultivation:new[]{choice.Worker},productiveConstruction:carried);
+                return Advance(laborCultivation:new[]{choice.Worker},productiveConstruction:carried,edgeConstruction:roads);
             case SuefWorkerContextAction.Produce:
                 return Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,choice.Worker,
-                    choice.Target.Node,choice.Occupation,choice.Commodity)},productiveConstruction:carried);
+                    choice.Target.Node,choice.Occupation,choice.Commodity)},productiveConstruction:carried,edgeConstruction:roads);
             case SuefWorkerContextAction.ContinueConstruction:
-                return Advance(productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray());
+                return Advance(productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray(),edgeConstruction:roads);
             case SuefWorkerContextAction.Upgrade:
                 var order=new SuefProductiveFundingOrder(owner,choice.Target,choice.MoneyMicro);
                 var fork=Fork();
                 _provider.ReserveProductive(fork,order);
                 var project=fork.Current.ProductiveInfrastructure.Projects.Max(p=>p.Id);
                 return Advance(productiveFunding:new[]{order},
-                    productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,project)).ToArray());
+                    productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,project)).ToArray(),edgeConstruction:roads);
             default:throw new ArgumentOutOfRangeException(nameof(choice));
         }
     }
