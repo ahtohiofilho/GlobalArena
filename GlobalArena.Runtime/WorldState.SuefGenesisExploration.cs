@@ -900,6 +900,25 @@ public sealed partial class WorldState
             return edge??throw new ArgumentException("Timed command is not a legal known land crossing.",nameof(step));
         }
 
+        // Local advisory read only. Every edge admitted by this scout is
+        // also in its owner's union of observations: same land predicate,
+        // same endpoint and incident-vertex knowledge. Do not materialize
+        // the planetary prepared land index for a six-neighbor query.
+        internal IReadOnlyList<PhysicalTacticalTileId> ReadKnownTimedNeighbors(
+            CivilizationId owner,PhysicalWorkerId worker,PhysicalTacticalTileId origin)
+        {
+            var scout=Scout(owner,worker);
+            if(scout.Position!=origin)return Array.Empty<PhysicalTacticalTileId>();
+            var valid=new List<PhysicalTacticalTileId>(6);
+            foreach(var id in Topology.Cells[checked((int)origin.FineStrategicCellId.Value-1)].AdjacentCellIds)
+            {
+                var target=new PhysicalTacticalTileId(Topology.Parameters,id);
+                if(scout.KnownLandEdgeAt(origin,target).HasValue)valid.Add(target);
+            }
+            valid.Sort((a,b)=>a.FineStrategicCellId.Value.CompareTo(b.FineStrategicCellId.Value));
+            return valid.AsReadOnly();
+        }
+
         // Retain the legacy ordinal quote for historical calendars and
         // diagnostics. Zero explicitly denotes an unrequested legacy score.
         internal (int Effort,PhysicalTacticalEdgeId Edge) QuoteTimedStep(SuefFounderStep step,bool includeLegacyEffort=true)

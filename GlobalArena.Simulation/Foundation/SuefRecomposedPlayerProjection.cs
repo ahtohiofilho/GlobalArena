@@ -197,15 +197,6 @@ internal sealed partial class SuefRecomposedFirstPublication
             row.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)||
             accepted.Current.EdgeTravels.Pending.Any(p=>p.Worker==worker))
             return Array.Empty<PhysicalTacticalTileId>();
-        var targets=accepted.KnownLand(owner).Crossings.Where(c=>c.A==origin||c.B==origin)
-            .Select(c=>c.A==origin?c.B:c.A).Distinct().OrderBy(n=>n.FineStrategicCellId.Value);
-        var valid=new List<PhysicalTacticalTileId>();
-        foreach(var target in targets)
-        {
-            try{accepted.RequireKnownTimedEdge(new(owner,worker,origin,target));}
-            catch(ArgumentException){continue;}
-            valid.Add(target);
-        }
-        return valid.AsReadOnly();
+        return accepted.ReadKnownTimedNeighbors(owner,worker,origin);
     }
 }

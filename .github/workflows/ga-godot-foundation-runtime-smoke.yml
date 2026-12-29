@@ -1182,9 +1182,18 @@ jobs:
           for phase in startup.morphology startup.founders province.genesis_publication; do
             grep -Fq "GA_ECON_PERF_PHASE kind=startup revision=1 phase=$phase calls=" "$log"
           done
-          for phase in province.canonical_hash province.digest province.coupled_turn province.player.next_view viewer.refresh viewer.refresh.map viewer.selection; do
+          for phase in province.canonical_hash province.digest province.coupled_turn province.player.next_view province.player.move_choices viewer.refresh viewer.refresh.map viewer.selection; do
             grep -Fq "GA_ECON_PERF_PHASE kind=turn revision=2 phase=$phase calls=" "$log"
           done
+          python3 - "$log" <<'PY'
+          import re, sys
+          log = open(sys.argv[1], encoding="utf-8").read()
+          rows = re.findall(r"^GA_ECON_PERF_PHASE kind=turn revision=2 phase=province\.player\.move_choices calls=(\d+) us=(\d+) alloc=(\d+)", log, re.M)
+          assert len(rows) == 1, rows
+          calls, us, allocated = map(int, rows[0])
+          assert calls > 0 and allocated <= 65536 * calls, rows
+          print(f"GA_ECON_PERF01B_GODOT calls={calls} us={us} alloc={allocated} bounded=true")
+          PY
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'

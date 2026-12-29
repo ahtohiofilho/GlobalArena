@@ -22,6 +22,10 @@ public sealed class SuefRecomposedRuntimeExplorationTests
         var genesis=session.Current;
         Assert.Equal(hasher.Compute(SuefNewGame.ComposeFaultGenesis(consumers,founders,config.Roster,config.Rules.Nutrition)),hasher.Compute(genesis));
         var provider=consumers.CreateLogisticsOpening();
+        // Cold query before the planetary land index can be created.
+        // Assert the old two-stage result exactly, including order, then
+        // repeat after movement and on the reconstructed branch.
+        AssertLocalChoices(session);
         var before=provider.CaptureSessionOpening(session);
         var worker=genesis.Workers.Workers.First();
         var owner=worker.Owner;var origin=worker.TacticalTileId!.Value;
@@ -48,6 +52,8 @@ public sealed class SuefRecomposedRuntimeExplorationTests
         Assert.Equal(hasher.Compute(session.Current),hasher.Compute(fork.Current));
         Assert.Equal(session.AcceptedSteps.ToArray(),fork.AcceptedSteps.ToArray());
         Assert.True(fork.Knowledge(owner).BelongsToFault(world));
+        AssertLocalChoices(session);
+        AssertLocalChoices(fork);
         var after=provider.CaptureSessionOpening(session);
         after.Shared.RequireCyclePolicy(config.Rules.Cycle);
         Assert.Equal(session.KnownLand(owner).Land.ToArray(),after.Land[owner].KnownLand.ToArray());
@@ -60,5 +66,35 @@ public sealed class SuefRecomposedRuntimeExplorationTests
                     GlobalArena.Foundation.Agriculture.CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
                     new CommodityId(1U),new CommodityId(2U)),config.Roster,true,config.Rules.FounderMinimumCropOutputMicro))));
         Console.WriteLine($"GA_FAULT_RUNTIME_EXPLORATION workers={genesis.Workers.Workers.Count} known_before={before.Land[owner].KnownLandCount} known_after={after.Land[owner].KnownLandCount} steps={session.AcceptedSteps.Count}");
+    }
+
+    internal static void AssertLocalChoices(WorldState.SuefGenesisExploration session)
+    {
+        var state=session.Current;
+        foreach(var worker in state.Workers.Workers)
+        {
+            var origin=worker.TacticalTileId!.Value;
+            // Includes the first (cold) call; generous guard, not a time
+            // benchmark. Old G48 planetary preparation alone is ~30 MB.
+            long before=GC.GetAllocatedBytesForCurrentThread();
+            var actual=SuefRecomposedFirstPublication.ReadPlayerMoveChoicesCore(session,worker.Owner,worker.Id);
+            long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+            Assert.InRange(bytes,0L,65_536L);
+            var expected=new List<PhysicalTacticalTileId>();
+            if(worker.Activity is PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other &&
+                !state.EdgeTravels.Pending.Any(p=>p.Worker==worker.Id))
+                foreach(var target in session.KnownLand(worker.Owner).Crossings.Where(c=>c.A==origin||c.B==origin)
+                    .Select(c=>c.A==origin?c.B:c.A).Distinct().OrderBy(n=>n.FineStrategicCellId.Value))
+                {
+                    try{session.RequireKnownTimedEdge(new(worker.Owner,worker.Id,origin,target));}
+                    catch(ArgumentException){continue;}
+                    expected.Add(target);
+                }
+            Assert.Equal(expected.ToArray(),actual.ToArray());
+            foreach(var target in actual)
+                Assert.True(session.RequireKnownTimedEdge(new(worker.Owner,worker.Id,origin,target)).IsValid);
+            Assert.Same(state,session.Current);
+            Console.WriteLine($"GA_ECON_PERF01B_LOCAL worker={worker.Id.Value} choices={actual.Count} alloc={bytes} parity=true");
+        }
     }
 }

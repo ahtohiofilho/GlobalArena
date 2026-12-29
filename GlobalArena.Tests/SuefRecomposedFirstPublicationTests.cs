@@ -254,6 +254,9 @@ public sealed class SuefRecomposedFirstPublicationTests
         Assert.Throws<InvalidOperationException>(()=>player.Submit(hybrid.Hash,Array.Empty<SuefFounderStep>()));
         Assert.Same(afterView,player.Read());Assert.Same(afterMap,player.Map(1L));
         Assert.Equal(hybrid.Hash,new CanonicalWorldStateHasher().Compute(hybrid.State));
+        SuefRecomposedRuntimeExplorationTests.AssertLocalChoices(hybrid.Fork());
+        SuefRecomposedRuntimeExplorationTests.AssertLocalChoices(nextHybrid.Fork());
+        SuefRecomposedRuntimeExplorationTests.AssertLocalChoices(provincialCarry.Fork());
         Assert.Empty(new SuefProvincePlayerSession(provincialCarry,worker.Owner).MoveChoices(worker.Id));
         Console.WriteLine("GA_PROVINCE_PLAYER02_SESSION stale_rejected=true foreign_rejected=true map_cache=true replay=true");
         Console.WriteLine("GA_PROVINCE_PLAYER01 scoped=true actual_sales=true map=true replay=true");
