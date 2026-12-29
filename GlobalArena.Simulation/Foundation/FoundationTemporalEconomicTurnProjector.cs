@@ -147,7 +147,7 @@ public static class FoundationTemporalEconomicTurnProjector
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
         SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,bool tileProductivity=false,
         IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord>? tileProductionPeople=null,
-        IReadOnlyList<SuefNaturalFoodCollectionReading>? naturalCollection=null)
+        IReadOnlyList<SuefNaturalFoodCollectionReading>? naturalCollection=null,bool allowTravelCollection=false)
     {
         if(naturalCollection is not null&&!tileProductivity)
             throw new ArgumentException("Collection requires installed tile productivity candidate.");
@@ -233,8 +233,11 @@ public static class FoundationTemporalEconomicTurnProjector
             if(naturalCollection is null)return new FoundationTemporalEconomicTurnInputs(presence,schedule,
                 SuefTileProductivityProjection.Project(start,suefProduction!,census,timeline));
             var ordinary=SuefTileProductivityProjection.ProjectInstalled(start,suefProduction!,census,timeline);
-            var verified=SuefNaturalFoodCollection.ReadClassified(start,suefProduction!,census,timeline,
-                naturalCollection.Select(r=>r.Worker).ToHashSet());
+            var verified=allowTravelCollection?
+                SuefNaturalFoodCollection.ReadIntervals(start,suefProduction!,census,timeline,
+                    naturalCollection.Select(r=>(r.Worker,r.StartMicro)).ToHashSet(),true):
+                SuefNaturalFoodCollection.ReadClassified(start,suefProduction!,census,timeline,
+                    naturalCollection.Select(r=>r.Worker).ToHashSet());
             if(!verified.SequenceEqual(naturalCollection))
                 throw new InvalidOperationException("Collection supply differs from actual classified time.");
             var productionWithCollection=ordinary.Concat(verified.Select(r=>new FoundationTemporalPhysicalProduction(
