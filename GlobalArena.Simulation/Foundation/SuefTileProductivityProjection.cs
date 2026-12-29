@@ -13,7 +13,17 @@ internal static class SuefTileProductivityProjection
     internal static FoundationTemporalPhysicalProduction[] Project(WorldState opening,
         SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
         IReadOnlyList<FoundationPersistentWorkerSlice> timeline)
-        =>ProjectCore(opening,primary,people,timeline,null);
+        =>ProjectCore(opening,primary,people,timeline,null,false);
+
+    // Explicit candidate boundary for the future calendar. Reject a
+    // producing slice without the corresponding opening infrastructure;
+    // do not silently classify it as collection or leave phantom effort
+    // in N. The calendar must first classify all remaining time correctly.
+    // Legacy projection and forecasts continue to use their old profile.
+    internal static FoundationTemporalPhysicalProduction[] ProjectInstalled(WorldState opening,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline)
+        =>ProjectCore(opening,primary,people,timeline,null,true);
 
     // Detached next-close forecast only. Never replace the canonical H
     // ledger or apply projected diets to the turn that generated them.
@@ -23,12 +33,13 @@ internal static class SuefTileProductivityProjection
     {
         if(forecastH.Count!=people.Count||people.Keys.Any(id=>!forecastH.TryGetValue(id,out var h)||h.Sign<0))
             throw new ArgumentException("Require complete nonnegative forecast efficiency census.");
-        return ProjectCore(opening,primary,people,timeline,forecastH);
+        return ProjectCore(opening,primary,people,timeline,forecastH,false);
     }
 
     private static FoundationTemporalPhysicalProduction[] ProjectCore(WorldState opening,
         SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
-        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH)
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlyDictionary<PhysicalWorkerId,BigInteger>? forecastH,
+        bool requireInstalled)
     {
         var result=new List<FoundationTemporalPhysicalProduction>();
         var groups=timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing)
@@ -54,6 +65,8 @@ internal static class SuefTileProductivityProjection
             foreach(var owner in uses.GroupBy(u=>u.Worker.Owner))
             {
                 var input=primary.TileProductivityInputs(opening,owner.Key,tile.Key,first.Occupation,first.Worker.Commodity);
+                if(requireInstalled&&!SuefProductiveInfrastructureAdmission.Allows(input))
+                    throw new InvalidOperationException("Ordinary production requires viable natural output and surviving owned opening infrastructure.");
                 var team=owner.ToArray();
                 var work=team.Aggregate(BigInteger.Zero,(sum,u)=>sum+u.Work);
                 var goods=FoundationTileProductivityLaw.EffectiveOutputMicro(input.Natural,n,input.Surviving,input.Reference,work);
