@@ -65,6 +65,7 @@ internal static class SuefProvinceConsumptionSettlement
         {
             if(!ReferenceEquals(physical.Beginning.HumanEfficiency,efficiency)||efficiency.SourceCycle!=cycle-1UL)
                 throw new InvalidOperationException("Require actual prior nutrition.");
+            using var nutritionPhase=FoundationTurnProfiler.Measure("province.consumption.nutrition");
             nutrition=SuefFirstEconomicPublication.ReadClosingNutritionFromReceipts(physical.Ending,physical.Timeline,
                 delivered.Select(x=>(x.Buyer,x.BuyerTile,x.Commodity,x.GoodsMicro)),physical.Market.SupplyLots,
                 physical.Market.DemandByCivilization,physical.MilitaryProcurement,primary,demandPolicy,cycle,
@@ -74,8 +75,10 @@ internal static class SuefProvinceConsumptionSettlement
         // military-maintenance/last-leg publication still needs qualification.
         if(physical.MilitaryProcurement.Count!=0)
             throw new InvalidOperationException("Provincial military maintenance integration not yet qualified.");
-        var maintenance=physical.InstalledDemand is null?null:
-            SuefRealizedMaintenance.ReadRecomposedFromReceipts(physical,cycle,delivered,grid);
+        SuefRealizedMaintenance.Reading? maintenance;
+        using(FoundationTurnProfiler.Measure("province.consumption.maintenance"))
+            maintenance=physical.InstalledDemand is null?null:
+                SuefRealizedMaintenance.ReadRecomposedFromReceipts(physical,cycle,delivered,grid);
         return new(cycle,nutrition,maintenance);
     }
 }

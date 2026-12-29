@@ -31,25 +31,48 @@ internal static class SuefRealizedMaintenance
 
     internal static Share[] Attribute(FoundationRealizedMaintenanceReading market,IEnumerable<Asset> assets)
     {
-        var rows=assets.ToArray();
-        if(rows.Any(a=>a.DemandMicro==0UL ||
-            (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)+(a.MilitaryUnit.HasValue?1:0)+(a.FuelGeneratorId.HasValue?1:0)+(a.ElectricalCapital.HasValue?1:0)!=1 ||
-            a.FuelGeneratorId==0UL ||
-            (a.Industry is { } family && !Enum.IsDefined(family)) ||
-            (a.RiverBank.HasValue && (!a.Edge.HasValue || a.RiverBank.Value!=a.Node.FineStrategicCellId))) ||
-            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry,a.MilitaryUnit,a.FuelGeneratorId,a.ElectricalCapital)).Distinct().Count()!=rows.Length ||
-            rows.Select(a=>(a.Owner,a.Node,a.Item)).Distinct().Count()>1 ||
-            rows.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)!=market.DemandMicro)
+        // The common one-claim bucket needs neither duplicate grouping
+        // nor a sequence of independent sums. Same rational witness.
+        var rows=assets as Asset[]??assets.ToArray();
+        if(rows.Length!=1)return AttributeGeneral(market,rows);
+        var asset=rows[0];
+        if(InvalidAsset(asset)||asset.DemandMicro!=market.DemandMicro)
             throw new InvalidOperationException("Invalid SUEF maintenance demand attribution.");
+        RequireMarket(market);
+        // Demand equals this single denominator. With the market identities
+        // verified, all four conservation identities follow by multiplication.
+        return new[]{CreateShare(market,asset)};
+    }
+
+    private static bool InvalidAsset(Asset a)=>a.DemandMicro==0UL ||
+        (a.Worker.HasValue?1:0)+(a.Target.HasValue?1:0)+(a.Edge.HasValue?1:0)+(a.Industry.HasValue?1:0)+(a.MilitaryUnit.HasValue?1:0)+(a.FuelGeneratorId.HasValue?1:0)+(a.ElectricalCapital.HasValue?1:0)!=1 ||
+        a.FuelGeneratorId==0UL ||
+        (a.Industry is { } family && !Enum.IsDefined(family)) ||
+        (a.RiverBank.HasValue && (!a.Edge.HasValue || a.RiverBank.Value!=a.Node.FineStrategicCellId));
+
+    private static void RequireMarket(FoundationRealizedMaintenanceReading market)
+    {
         if(market.MaintainedMicro!=Math.Min(market.DemandMicro,market.ReceivedMicro) ||
             (BigInteger)market.MaintainedMicro+market.UnmetMicro!=market.DemandMicro ||
             (BigInteger)market.MaintainedMicro+market.ExcessMicro!=market.ReceivedMicro ||
             market.BurdenScaled.Sign<0 || (market.MaintainedMicro==0UL&&!market.BurdenScaled.IsZero))
             throw new InvalidOperationException("Invalid realized maintenance quantities.");
-        var shares=rows.Select(a=>new Share(a,market.DemandMicro,
-            (BigInteger)a.DemandMicro*market.MaintainedMicro,
-            (BigInteger)a.DemandMicro*market.UnmetMicro,
-            a.DemandMicro*market.BurdenScaled)).ToArray();
+    }
+
+    private static Share CreateShare(FoundationRealizedMaintenanceReading market,Asset a)
+        =>new(a,market.DemandMicro,(BigInteger)a.DemandMicro*market.MaintainedMicro,
+            (BigInteger)a.DemandMicro*market.UnmetMicro,a.DemandMicro*market.BurdenScaled);
+
+    // Retain the general exact reader for mixed assets and matched tests.
+    internal static Share[] AttributeGeneral(FoundationRealizedMaintenanceReading market,Asset[] rows)
+    {
+        if(rows.Any(InvalidAsset) ||
+            rows.Select(a=>(a.Worker,a.Target,a.Edge,a.RiverBank,a.Industry,a.MilitaryUnit,a.FuelGeneratorId,a.ElectricalCapital)).Distinct().Count()!=rows.Length ||
+            rows.Select(a=>(a.Owner,a.Node,a.Item)).Distinct().Count()>1 ||
+            rows.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.DemandMicro)!=market.DemandMicro)
+            throw new InvalidOperationException("Invalid SUEF maintenance demand attribution.");
+        RequireMarket(market);
+        var shares=rows.Select(a=>CreateShare(market,a)).ToArray();
         BigInteger d=market.DemandMicro;
         if(shares.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.MaintainedNumerator)!=d*market.MaintainedMicro ||
             shares.Aggregate(BigInteger.Zero,(sum,a)=>sum+a.UnmetNumerator)!=d*market.UnmetMicro ||
