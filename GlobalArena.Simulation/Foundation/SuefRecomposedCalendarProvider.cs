@@ -66,8 +66,9 @@ internal sealed class SuefRecomposedCalendarProvider
         if(laborCultivation is not null&&(!naturalCollectionCandidate||laborCultivation.NominalCapitalMicro==0UL||laborCultivation.RequiredWorkMicro==0UL))
             throw new ArgumentException("Labor cultivation requires explicit collection candidate and positive structural/work quote.");
         LaborCultivation=laborCultivation;
-        if(naturalCollectionCandidate&&(electricalConstruction is not null||electricalOperation||industrialConstructionRate.HasValue||enableGrowth))
-            throw new ArgumentException("Collection candidate is restricted to civilian qualification without purchased growth or energy.");
+        if(naturalCollectionCandidate&&(electricalConstruction is not null||electricalOperation||industrialConstructionRate.HasValue||
+            enableGrowth&&(!passiveExploration||laborCultivation is null)))
+            throw new ArgumentException("Collection candidate requires explicit civilian labor/passive qualification for purchased growth, without energy or industry.");
         NaturalCollectionCandidate=naturalCollectionCandidate;
         _world=consumers.World;
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
