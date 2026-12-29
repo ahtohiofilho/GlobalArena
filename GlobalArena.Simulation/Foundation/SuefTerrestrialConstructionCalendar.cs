@@ -65,15 +65,21 @@ internal static class SuefTerrestrialConstructionCalendar
                 worker.Activity is PhysicalWorkerActivity.Traveling or PhysicalWorkerActivity.Military ||
                 cursor[worker.Id]>=whole || !projects.TryGetValue(assignment.ProjectId,out var project) ||
                 project.IsComplete || project.IsActivated || worker.Owner!=project.Investor ||
-                worker.TacticalTileId!=project.Target.Node)
-                throw new InvalidOperationException("Productive work requires own pending project at actual worker node.");
+                worker.TacticalTileId!=project.Target.Node ||
+                assignment.MaximumWorkMicro is 0U or >whole)
+                throw new InvalidOperationException("Productive work requires own pending project at actual worker node and a valid optional time limit.");
         }
         foreach(var group in assignments.GroupBy(a=>a.ProjectId).OrderBy(g=>g.Key))
         {
             var project=projects[group.Key];
             var team=group.Select(a=>a.Worker).OrderBy(w=>w.Value).ToArray();
+            // A supplied limit is a maximum duration after arrival, not
+            // a guaranteed amount of completed work or a nutrition bonus.
+            // Unspecified assignments retain the full residual-turn rule.
+            var limits=group.Any(a=>a.MaximumWorkMicro.HasValue)?
+                group.Where(a=>a.MaximumWorkMicro.HasValue).ToDictionary(a=>a.Worker,a=>a.MaximumWorkMicro!.Value):null;
             var (spent,total)=Allocate(team,cursor,new FoundationConstructionProgress(project.StructuralCapitalMoneyMicro,
-                project.RequiredWorkMicro,project.CompletedWorkMicro));
+                project.RequiredWorkMicro,project.CompletedWorkMicro),limits);
             if(total>0UL) fork.RecordVerifiedProductiveWork(project.Id,total);
             foreach(var id in team)
             {
@@ -89,12 +95,16 @@ internal static class SuefTerrestrialConstructionCalendar
 
     // Same deterministic neutral construction effort for both asset domains.
     internal static (Dictionary<PhysicalWorkerId,ulong> Spent,ulong Total) Allocate(
-        PhysicalWorkerId[] team,Dictionary<PhysicalWorkerId,uint> cursor,FoundationConstructionProgress initial)
+        PhysicalWorkerId[] team,Dictionary<PhysicalWorkerId,uint> cursor,FoundationConstructionProgress initial,
+        IReadOnlyDictionary<PhysicalWorkerId,uint>? limits=null)
     {
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var starts=team.ToDictionary(w=>w,w=>cursor[w]);
         var spent=team.ToDictionary(w=>w,_=>0UL);
-        var boundaries=starts.Values.Append(whole).Distinct().OrderBy(t=>t).ToArray();
+        var ends=limits is null?null:team.ToDictionary(w=>w,w=>
+            limits.TryGetValue(w,out uint limit)?starts[w]+Math.Min(whole-starts[w],limit):whole);
+        var boundaries=(ends is null?starts.Values.Append(whole):starts.Values.Concat(ends.Values).Append(whole))
+            .Distinct().OrderBy(t=>t).ToArray();
         var progress=initial;
         // Neutral individual productivity is exactly one work micro per
         // time micro under the existing native law. No new coefficient.
@@ -104,7 +114,8 @@ internal static class SuefTerrestrialConstructionCalendar
         for(int i=0;i+1<boundaries.Length&&!progress.IsComplete;i++)
         {
             uint from=boundaries[i],to=boundaries[i+1];
-            var active=team.Where(w=>starts[w]<=from).ToArray();
+            var active=team.Where(w=>starts[w]<=from&&(ends is null||ends[w]>from)).ToArray();
+            if(active.Length==0)continue;
             ulong capacity=checked((ulong)active.Length*(to-from));
             var result=progress.Apply(capacity);
             ulong each=result.UsedEffortMicro/(ulong)active.Length;
@@ -119,4 +130,9 @@ internal static class SuefTerrestrialConstructionCalendar
 }
 
 // Typed assignment: project IDs are local to their native ledger.
-internal sealed record FoundationProductiveWorkerAssignment(PhysicalWorkerId Worker,ulong ProjectId);
+internal sealed record FoundationProductiveWorkerAssignment(PhysicalWorkerId Worker,ulong ProjectId)
+{
+    // Optional physical time budget in microturns, consumed only by this
+    // order. Null preserves existing full-residual-turn behavior.
+    internal uint? MaximumWorkMicro {get;init;}
+}
