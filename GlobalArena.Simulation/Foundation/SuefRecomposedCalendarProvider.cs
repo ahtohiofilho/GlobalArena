@@ -10,6 +10,7 @@ internal sealed class SuefRecomposedCalendarProvider
     private readonly SuefRecomposedGroundCoastProvider _ground;
     internal SuefPrimaryProduction Primary {get;}
     internal bool NaturalCollectionCandidate {get;}
+    internal bool WildConstructionCollection {get;}
     internal bool PassiveExploration {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
@@ -42,11 +43,14 @@ internal sealed class SuefRecomposedCalendarProvider
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
         IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
-        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false)
+        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false)
     {
         if(passiveExploration&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Passive exploration requires the civilian labor genesis candidate.");
         PassiveExploration=passiveExploration;
+        if(wildConstructionCollection&&!naturalCollectionCandidate)
+            throw new ArgumentException("Wild construction collection requires the natural collection candidate.");
+        WildConstructionCollection=wildConstructionCollection;
         if(groundLadder is not null&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Ground ladder requires explicit labor genesis candidate.");
         GroundLadder=groundLadder;
