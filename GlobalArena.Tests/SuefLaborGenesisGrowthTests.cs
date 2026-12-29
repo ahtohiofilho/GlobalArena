@@ -324,7 +324,13 @@ public sealed class SuefLaborGenesisGrowthTests
             var team=teamHost.SubmitWorkerContext(parallelPending.OpeningHash,join);
             var directTeam=directPairPending.Advance(edgeConstruction:teamWork);
             Assert.Equal(directTeam.Hash,team.OpeningHash);
-            Assert.Equal(directTeam.Hash,directPairPending.Advance(edgeConstruction:teamWork.Reverse().ToArray()).Hash);
+            // The existing command digest records submission order.
+            // Compare physical allocation, not hashes of different journals.
+            var reversedTeam=SuefPhysicalCalendar.EvaluateRecomposed(directPairPending.Fork(),Array.Empty<SuefFounderStep>(),
+                time,rules.Settlement.Demand,provider,directPairPending,edgeConstruction:teamWork.Reverse().ToArray());
+            Assert.Equal(teamPhysical.Timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray(),
+                reversedTeam.Timeline.OrderBy(s=>s.Worker.Value).ThenBy(s=>s.StartMicro).ToArray());
+            Assert.Equal(directTeam.Hash,directPairPending.Advance(edgeConstruction:teamWork).Hash);
             Assert.True(Assert.Single(team.Snapshot.OwnGroundProjects).IsActivated);
             Assert.Null(teamHost.ActiveRoadOrder(parent.Id));
             Assert.Null(teamHost.ActiveRoadOrder(builder.Id));
