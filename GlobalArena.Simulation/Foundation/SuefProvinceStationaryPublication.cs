@@ -50,6 +50,34 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         PreparePlayerElectricalConstruction(CivilizationId owner,PhysicalWorkerId worker,SuefPlayerElectricalChoice choice,ulong money)
         =>SuefRecomposedFirstPublication.PreparePlayerElectricalConstructionCore(_accepted,_provider,ElectricalInstallation,owner,worker,choice,money);
 
+    internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(CivilizationId owner,PhysicalWorkerId worker)
+        =>SuefWorkerContextChoices.Read(State,_provider,Specialization,owner,worker);
+
+    internal SuefProvinceStationaryPublication AdvanceWorkerContext(CivilizationId owner,SuefWorkerContextChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        if(!WorkerContextChoices(owner,choice.Worker).Contains(choice)||!choice.Affordable)
+            throw new ArgumentException("Require a current affordable owned worker context choice.");
+        switch(choice.Action)
+        {
+            case SuefWorkerContextAction.Cultivate:
+                return Advance(laborCultivation:new[]{choice.Worker});
+            case SuefWorkerContextAction.Produce:
+                return Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,choice.Worker,
+                    choice.Target.Node,choice.Occupation,choice.Commodity)});
+            case SuefWorkerContextAction.ContinueConstruction:
+                return Advance(productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)});
+            case SuefWorkerContextAction.Upgrade:
+                var order=new SuefProductiveFundingOrder(owner,choice.Target,choice.MoneyMicro);
+                var fork=Fork();
+                _provider.ReserveProductive(fork,order);
+                var project=fork.Current.ProductiveInfrastructure.Projects.Max(p=>p.Id);
+                return Advance(productiveFunding:new[]{order},
+                    productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(choice.Worker,project)});
+            default:throw new ArgumentOutOfRangeException(nameof(choice));
+        }
+    }
+
     internal WorldState State=>_accepted.Current;
     internal WorldStateHash Hash {get;}
     internal FoundationTileSpecializationState Specialization {get;}
