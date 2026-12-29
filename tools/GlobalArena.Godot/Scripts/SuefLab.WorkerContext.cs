@@ -26,8 +26,13 @@ public partial class SuefLab
             SuefWorkerContextAction.ContinueConstruction=>"Continue construction",
             SuefWorkerContextAction.Upgrade=>choice.NextLevel==1?"Build":"Upgrade",
             SuefWorkerContextAction.Produce=>"Produce",
+            SuefWorkerContextAction.BuildRoad=>choice.NextLevel==1?"Build road":"Upgrade road",
+            SuefWorkerContextAction.ContinueRoad=>"Continue road",
             _=>throw new ArgumentOutOfRangeException()
         };
+        if(choice.RoadEdge.HasValue)
+            return $"{action} → tile {choice.RoadNeighbor!.Value.FineStrategicCellId.Value}"+
+                (choice.NextLevel is { } tier?$" | Tier {tier}":"");
         return $"{action}: {ProductiveName(choice.Target)}"+
             (choice.Action==SuefWorkerContextAction.Produce?$" / {ItemReading(choice.Commodity)}":"")+
             (choice.NextLevel is { } level?$" | Tier {level}":"");
@@ -80,6 +85,9 @@ public partial class SuefLab
         if(WorkerContextSession.ActiveProductiveOrder(_selected) is { } projectId&&
             _state.OwnProductiveProjects.SingleOrDefault(p=>p.Id==projectId) is { } active)
             _workerContextSummary.Text+=$"\nAssigned: {ProductiveName(active.Target)} | work {FormatMicro(active.CompletedWorkMicro)}/{FormatMicro(active.RequiredWorkMicro)} (continues on E)";
+        if(WorkerContextSession.ActiveRoadOrder(_selected) is { } roadId&&
+            _state.OwnGroundProjects.SingleOrDefault(p=>p.Id==roadId) is { } road)
+            _workerContextSummary.Text+=$"\nAssigned: road | work {FormatMicro(road.CompletedWorkMicro)}/{FormatMicro(road.RequiredWorkMicro)} (continues on E)";
         if(valid)
         {
             var choice=_workerContextChoices[i];
