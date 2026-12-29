@@ -1153,6 +1153,11 @@ public sealed partial class WorldState
         Constructions = constructions ?? FoundationConstructionRuntimeState.Uninitialized;
         WorkerOrders = workerOrders ?? FoundationWorkerOrderQueueSet.Uninitialized;
         ProductiveInfrastructure = productiveInfrastructure ?? FoundationProductiveInfrastructureRuntimeState.Uninitialized;
+        // GENESIS-01A is deliberately detached. Do not publish a new
+        // project funding kind before canonical evidence and calendar
+        // authorization are integrated.
+        if(ProductiveInfrastructure.Projects.Any(p=>p.LaborCapitalMoneyMicro!=0UL))
+            throw new InvalidOperationException("Labor-only cultivation requires the qualified genesis publication boundary.");
         if(suefCapitalTracking is { Entries.Count: >0 } capital)
         {
             var gross=SuefSurvivingCapitalLedger.Commissioned(Constructions,ProductiveInfrastructure);

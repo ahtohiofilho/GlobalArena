@@ -62,7 +62,7 @@ internal sealed class SuefSurvivingCapitalLedger
         var rows=logistics.Projects.Where(p=>p.IsActivated).Select(p=>
             (Asset:new SuefCapitalAssetKey(p.Investor,null,p.Edge,p.SuefRiverBank),Money:p.FundedMoneyMicro))
             .Concat(productive.Projects.Where(p=>p.IsActivated).Select(p=>
-                (Asset:new SuefCapitalAssetKey(p.Investor,p.Target,null,null),Money:p.FundedMoneyMicro)));
+                (Asset:new SuefCapitalAssetKey(p.Investor,p.Target,null,null),Money:p.StructuralCapitalMoneyMicro)));
         var map=rows.GroupBy(p=>p.Asset).ToDictionary(g=>g.Key,
             g=>g.Aggregate(0UL,(sum,p)=>checked(sum+p.Money)));
         if(map.Keys.Any(k=>!k.IsValid) || map.Keys.GroupBy(k=>(k.Target,k.Edge,k.RiverBank)).Any(g=>g.Count()!=1))
