@@ -15,6 +15,9 @@ internal sealed record SuefNaturalOpeningPolicy(
 {
     // Explicit opt-in; null keeps construction disabled. No game default.
     internal ulong? ConstructionMoneyMicroPerWholeWork { get; init; }
+    // Explicit recomposed ground technical K; null retains historical
+    // relief-dependent reference. Not a fee, work rate or port reference.
+    internal ulong? GroundCapitalReferenceMoneyMicro { get; init; }
     internal bool FlowDependentCrossingEffort { get; init; }
     internal bool RiverLoadCongestion { get; init; }
 }
