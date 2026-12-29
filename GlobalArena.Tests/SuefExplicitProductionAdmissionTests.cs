@@ -92,6 +92,56 @@ public sealed class SuefExplicitProductionAdmissionTests
         Assert.Equal(initialHash,new CanonicalWorldStateHasher().Compute(genesis));
         Console.WriteLine($"GA_ECON_GROWTH15_GENESIS seed={seed} owner={owner.Value} initial=0 cultivation=1 collection=1 movement=1 replay=true");
 
+        // Deliberately longer first cultivation: force a pending project
+        // using the actual geography and existing half-time wild policy.
+        // This is a laboratory duration, not a change to the startup recipe.
+        var longProvider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,naturalCollectionCandidate:true,
+            laborCultivation:new(u,u),agriculturalLadder:SuefBasicStructuralCalibration.Ladder(4),
+            passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true);
+        SuefProvincePlayerSession OpenLong()=>new(source,time,longProvider,rules.Settlement,policy,4096,owner);
+        var persistent=OpenLong();var interrupted=OpenLong();
+        var start=Assert.Single(persistent.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
+        var partial=persistent.SubmitWorkerContext(initialHash,start);
+        Assert.Equal(partial.OpeningHash,interrupted.SubmitWorkerContext(initialHash,start).OpeningHash);
+        var pendingProject=Assert.Single(partial.Snapshot.OwnProductiveProjects);
+        Assert.False(pendingProject.IsActivated);
+        Assert.Equal(u/2,pendingProject.CompletedWorkMicro);
+        Assert.Equal(pendingProject.Id,persistent.ActiveProductiveOrder(worker.Id)!.Value);
+        var continuation=new FoundationProductiveWorkerAssignment(worker.Id,pendingProject.Id);
+        var directPartial=SuefProvinceStationaryPublication.Publish(source,time,longProvider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:new[]{worker.Id});
+        Assert.Equal(directPartial.Hash,partial.OpeningHash);
+        // A stale request must not cancel the continuing assignment.
+        Assert.Throws<InvalidOperationException>(()=>persistent.Submit(initialHash,Array.Empty<SuefFounderStep>()));
+        Assert.Equal(pendingProject.Id,persistent.ActiveProductiveOrder(worker.Id)!.Value);
+        var completed=persistent.Submit(partial.OpeningHash,Array.Empty<SuefFounderStep>());
+        var directComplete=directPartial.Advance(productiveConstruction:new[]{continuation});
+        Assert.Equal(directComplete.Hash,completed.OpeningHash);
+        Assert.True(Assert.Single(completed.Snapshot.OwnProductiveProjects).IsActivated);
+        Assert.Null(persistent.ActiveProductiveOrder(worker.Id));
+        Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(completed.Snapshot.Workers).Activity);
+        var stationary=persistent.Submit(completed.OpeningHash,Array.Empty<SuefFounderStep>());
+        Assert.Equal(directComplete.Advance().Hash,stationary.OpeningHash);
+
+        // Replacing construction by movement leaves a real unfinished
+        // project in the world; return does not silently resume the order.
+        var interruptedMove=interrupted.Submit(partial.OpeningHash,new[]{firstMove});
+        Assert.Equal(directPartial.Advance(new[]{firstMove}).Hash,interruptedMove.OpeningHash);
+        Assert.Null(interrupted.ActiveProductiveOrder(worker.Id));
+        Assert.Equal(u/2,Assert.Single(interruptedMove.Snapshot.OwnProductiveProjects).CompletedWorkMicro);
+        var returningMove=new SuefFounderStep(owner,worker.Id,site.Away,site.Home);
+        var returnedHome=interrupted.Submit(interruptedMove.OpeningHash,new[]{returningMove});
+        Assert.Equal(site.Home,Assert.Single(returnedHome.Snapshot.Workers).Tile);
+        Assert.Null(interrupted.ActiveProductiveOrder(worker.Id));
+        Assert.Equal(u/2,Assert.Single(returnedHome.Snapshot.OwnProductiveProjects).CompletedWorkMicro);
+        var resume=Assert.Single(interrupted.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.ContinueConstruction);
+        Assert.Equal(pendingProject.Id,resume.ProjectId!.Value);
+        Assert.Equal(0UL,resume.MoneyMicro);
+        var resumed=interrupted.SubmitWorkerContext(returnedHome.OpeningHash,resume);
+        Assert.True(Assert.Single(resumed.Snapshot.OwnProductiveProjects).IsActivated);
+        Assert.Null(interrupted.ActiveProductiveOrder(worker.Id));
+        Console.WriteLine($"GA_ECON_GROWTH16_PERSIST worker={worker.Id.Value} first={pendingProject.CompletedWorkMicro} total={pendingProject.RequiredWorkMicro} completed={completed.Snapshot.Turn} resumed={resumed.Snapshot.Turn} replay=true");
+
         var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:genesis.Workers.Workers.Select(w=>w.Id).ToArray());
         // A separate genuine collecting opening exercises the HUD's
