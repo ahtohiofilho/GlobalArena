@@ -12,6 +12,7 @@ internal sealed record SuefWorkerContextChoice(PhysicalWorkerId Worker,SuefWorke
     FoundationProductiveTarget Target,PhysicalWorkerOccupation Occupation,CommodityId Commodity,
     int? NextLevel,ulong MoneyMicro,ulong WorkMicro,ulong? ProjectId,bool Affordable)
 {
+    internal ulong? NaturalOutputMicro {get;init;}
     internal PhysicalTacticalEdgeId? RoadEdge {get;init;}
     internal PhysicalTacticalTileId? RoadNeighbor {get;init;}
 }
@@ -37,11 +38,15 @@ internal static class SuefWorkerContextChoices
         bool ownSite=residents.All(w=>w.Owner==owner);
         var cash=opening.Treasury.HasClosedEconomicCycle?opening.Treasury.Get(owner).CashScaled:System.Numerics.BigInteger.Zero;
 
-        // The crop alternatives share the agricultural capital pool.
-        // Prefer the established crop, otherwise the best natural crop.
-        var crop=selection?.Occupation==PhysicalWorkerOccupation.Agriculture?selection.Item:
-            primary.Crops.Values.OrderByDescending(c=>primary.Quote(node,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
-                .ThenBy(c=>c.Value).First();
+        // One crop-independent agricultural capital target. Enumerate
+        // actual viable crop work separately; prioritize established crop,
+        // then natural output, then stable commodity ID.
+        var crops=primary.Crops.Values.Select(c=>(Item:c,Natural:primary.Quote(node,
+                PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput))
+            .Where(c=>c.Natural>0UL)
+            .OrderByDescending(c=>selection?.Occupation==PhysicalWorkerOccupation.Agriculture&&selection.Item==c.Item)
+            .ThenByDescending(c=>c.Natural).ThenBy(c=>c.Item.Value).ToArray();
+        var crop=crops.Length==0?primary.Crops.Values.OrderBy(c=>c.Value).First():crops[0].Item;
         var candidates=new List<(FoundationProductiveTarget Target,PhysicalWorkerOccupation Role,CommodityId Item)>
         {
             (new(node,FoundationProductiveActivity.Agriculture),PhysicalWorkerOccupation.Agriculture,crop)
@@ -55,11 +60,17 @@ internal static class SuefWorkerContextChoices
         {
             var (target,role,item)=candidate;
             if(!primary.SupportsTarget(target))continue;
-            if(opening.ProductiveInfrastructure.IsInitialized&&
-                SuefProductiveInfrastructureAdmission.Allows(opening,primary,owner,node,role,item)&&
-                residents.Where(w=>w.Id!=worker&&w.Activity==PhysicalWorkerActivity.Producing)
-                    .All(w=>w.Occupation==role&&w.Commodity==item))
-                result.Add(new(worker,SuefWorkerContextAction.Produce,target,role,item,null,0UL,0UL,null,true));
+            if(opening.ProductiveInfrastructure.IsInitialized)
+            {
+                var productionItems=role==PhysicalWorkerOccupation.Agriculture?crops:
+                    new[]{(Item:item,Natural:primary.Quote(node,role,item).WholeTurnOutput)};
+                foreach(var option in productionItems)
+                    if(SuefProductiveInfrastructureAdmission.Allows(opening,primary,owner,node,role,option.Item)&&
+                        residents.Where(w=>w.Id!=worker&&w.Activity==PhysicalWorkerActivity.Producing)
+                            .All(w=>w.Occupation==role&&w.Commodity==option.Item))
+                        result.Add(new(worker,SuefWorkerContextAction.Produce,target,role,option.Item,
+                            null,0UL,0UL,null,true){NaturalOutputMicro=option.Natural});
+            }
 
             // Preserve existing specialization and foreign-site restrictions
             // for construction, independently from individual work intent.
