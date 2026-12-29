@@ -63,6 +63,19 @@ public partial class SuefLab
         if(choice.RoadEdge.HasValue)
             return $"{action} → tile {choice.RoadNeighbor!.Value.FineStrategicCellId.Value}"+
                 (choice.NextLevel is { } tier?$" | Tier {tier}":"");
+        if(choice.Target.Activity==FoundationProductiveActivity.Agriculture)
+        {
+            string label=choice.Action switch
+            {
+                SuefWorkerContextAction.Cultivate=>"Prepare farmland",
+                SuefWorkerContextAction.ContinueConstruction=>"Continue farmland construction",
+                SuefWorkerContextAction.Upgrade=>"Upgrade farmland",
+                SuefWorkerContextAction.Produce=>$"Cultivate {ItemReading(choice.Commodity)}",
+                _=>throw new ArgumentOutOfRangeException()
+            };
+            return label+(choice.NextLevel is { } farmLevel?$" | Level {farmLevel}":"")+
+                (choice.NaturalOutputMicro is { } output?$" | Natural: {FormatMicro(output)}/turn":"");
+        }
         return $"{action}: {ProductiveName(choice.Target)}"+
             (choice.Action==SuefWorkerContextAction.Produce?$" / {ItemReading(choice.Commodity)}":"")+
             (choice.NextLevel is { } level?$" | Tier {level}":"");
@@ -167,9 +180,10 @@ public partial class SuefLab
             if(!_workerContextDialog.Visible||_civilianInspector.Visible)
                 throw new InvalidOperationException("Worker context must open independently of inspector.");
         }
-        void Queue(SuefWorkerContextAction action)
+        void Queue(SuefWorkerContextAction action,CommodityId? item=null)
         {
-            int i=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>_workerContextChoices[i].Action==action);
+            int i=Enumerable.Range(0,_workerContextChoices.Count).First(i=>_workerContextChoices[i].Action==action&&
+                (!item.HasValue||_workerContextChoices[i].Commodity==item.Value));
             _workerContextOptions.Select(i);RefreshWorkerContextDetails();
             if(_workerContextQueue.Disabled)throw new InvalidOperationException("Expected enabled worker action.");
             _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
@@ -198,12 +212,25 @@ public partial class SuefLab
             _civilian.Read().OpeningHash==opening)
             throw new InvalidOperationException("Cultivation did not commission through contextual order.");
         var built=_civilian.Read().OpeningHash;
-        Open();Queue(SuefWorkerContextAction.Produce);
+        Open();
+        var alternatives=_workerContextChoices.Where(c=>c.Action==SuefWorkerContextAction.Produce&&
+            c.Target.Activity==FoundationProductiveActivity.Agriculture).ToArray();
+        if(alternatives.Length==0||alternatives.Any(c=>c.NaturalOutputMicro is null or 0UL)||
+            alternatives.Select(c=>c.Target).Distinct().Count()!=1||
+            alternatives.Select(c=>c.Commodity).Distinct().Count()!=alternatives.Length)
+            throw new InvalidOperationException("Require distinct viable crops on one farmland target.");
+        // G96 manual recipe uses a non-default option when viable.
+        // Preserve G48 growth fixture's original best crop.
+        var selectedCrop=(_map.Physical.M==96?alternatives.Last():alternatives.First()).Commodity;
+        Queue(SuefWorkerContextAction.Produce,selectedCrop);
         if(_civilian.Read().OpeningHash!=built)
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Explicit production did not reach worker.");
+        if(_state.Workers.Single().Commodity!=selectedCrop)
+            throw new InvalidOperationException("Published crop differs from selected crop.");
+        GD.Print($"GA_ECON_GROWTH24_CROPS_PASS alternatives={alternatives.Length} chosen={selectedCrop.Value} shared=true");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
         // The full-resolution manual-lab recipe has its own bounded
