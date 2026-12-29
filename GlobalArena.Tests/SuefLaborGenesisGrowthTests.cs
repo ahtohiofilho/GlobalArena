@@ -214,7 +214,7 @@ public sealed class SuefLaborGenesisGrowthTests
             var continuation=Assert.Single(roadHost.WorkerContextChoices(parent.Id),c=>c.Action==SuefWorkerContextAction.ContinueRoad&&c.RoadEdge==edge);
             Assert.Equal(u/2,continuation.WorkMicro);Assert.Equal(0UL,continuation.MoneyMicro);
             var physicalRoad=SuefPhysicalCalendar.EvaluateRecomposed(directRoad.Fork(),Array.Empty<SuefFounderStep>(),time,
-                rules.Settlement.Demand,provider,directRoad,construction:new[]{roadWork});
+                rules.Settlement.Demand,provider,directRoad,edgeConstruction:new[]{roadWork});
             var workSlice=Assert.Single(physicalRoad.Timeline,s=>s.Worker==parent.Id&&s.ProjectId==pendingRoad.Id);
             Assert.Equal(u/2,(ulong)workSlice.DurationMicro);
             Assert.Equal(u,physicalRoad.Timeline.Where(s=>s.Worker==parent.Id).Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
