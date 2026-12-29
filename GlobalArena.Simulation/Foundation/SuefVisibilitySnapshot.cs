@@ -48,6 +48,13 @@ internal sealed class SuefVisibilitySnapshot
         return BuildCore(state,world.Topology,accepted.Close.Economic,null);
     }
 
+    internal static SuefVisibilitySnapshot BuildRecomposedGenesis(WorldState state,SuefPreparedFaultWorld world)
+    {
+        if(state.Revision!=0UL||state.WorldBinding!=RuntimeWorldBinding.FromRecomposedSuef(world)||state.SuefExploration is null)
+            throw new ArgumentException("Require bound recomposed civilian genesis.");
+        return BuildCore(state,world.Topology,null,null);
+    }
+
     internal static SuefVisibilitySnapshot BuildProvincial(WorldState state,SuefPreparedFaultWorld world,
         SuefProvinceGroundFlowAudit flow)
     {
