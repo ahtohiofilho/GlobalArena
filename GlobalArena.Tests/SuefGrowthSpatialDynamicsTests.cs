@@ -94,7 +94,24 @@ public sealed class SuefGrowthSpatialDynamicsTests
                 Assert.Equal(current.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled,
                     next.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled);
                 var people=current.State.Workers.Workers.ToDictionary(w=>w.Id);
-                var production=physical.Calendar.Production.Where(r=>r.Owner==owner).ToArray();
+                // Calendar.Production already includes both ordinary output
+                // and residual natural collection. Separate the witnessed
+                // collection rows exactly; do not apply the ordinary N/K
+                // law to them or count collection twice in total supply.
+                var allProduction=physical.Calendar.Production.Where(r=>r.Owner==owner).ToArray();
+                var collection=physical.NaturalCollection.Where(r=>r.Owner==owner).ToArray();
+                var collectors=collection.Select(r=>(r.Worker,r.Node)).ToHashSet();
+                foreach(var row in collection)
+                {
+                    var supplied=Assert.Single(allProduction,r=>r.Worker==row.Worker&&r.Node==row.Node);
+                    Assert.Equal(row.Commodity,supplied.Commodity);
+                    Assert.Equal(row.CollectedMicro,supplied.ProducedMicro);
+                    Assert.DoesNotContain(physical.Timeline,t=>t.Node==row.Node&&t.Activity==PhysicalWorkerActivity.Producing);
+                    var expected=(BigInteger)row.NaturalWholeTurnOutputMicro*row.DurationMicro*row.EfficiencyMicro/(2*(BigInteger)u*u);
+                    Assert.Equal(expected,new BigInteger(row.CollectedMicro));
+                }
+                var production=allProduction.Where(r=>!collectors.Contains((r.Worker,r.Node))).ToArray();
+                Assert.All(production,r=>Assert.Contains(physical.Timeline,t=>t.Worker==r.Worker&&t.Node==r.Node&&t.Activity==PhysicalWorkerActivity.Producing));
                 foreach(var group in production.GroupBy(r=>r.Node))
                 {
                     var item=group.First().Commodity;
@@ -118,7 +135,8 @@ public sealed class SuefGrowthSpatialDynamicsTests
                 var ownerIds=people.Values.Where(w=>w.Owner==owner).Select(w=>w.Id).ToHashSet();
                 var h=nutrition.Records.Where(r=>ownerIds.Contains(r.Worker)).Select(r=>r.EfficiencyMicro).ToArray();
                 ulong goods=production.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro));
-                ulong collected=physical.NaturalCollection.Where(r=>ownerIds.Contains(r.Worker)).Aggregate(0UL,(sum,r)=>checked(sum+r.CollectedMicro));
+                ulong collected=collection.Aggregate(0UL,(sum,r)=>checked(sum+r.CollectedMicro));
+                Assert.Equal(allProduction.Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro)),checked(goods+collected));
                 ulong intake=nutrition.Intake.Where(r=>ownerIds.Contains(r.Worker)&&r.Commodity.Value is >=3U and <=8U)
                     .Aggregate(0UL,(sum,r)=>checked(sum+r.ConsumedMicro));
                 var burden=next.Consequences.Sustainability!.Finances.Single(r=>r.Owner==owner).BurdenScaled;
@@ -132,6 +150,8 @@ public sealed class SuefGrowthSpatialDynamicsTests
                     {
                         Assert.Null(next.Specialization.Read(away));Assert.Equal(0UL,Stock(next.State,awayTarget));
                         Assert.DoesNotContain(production,r=>r.Node==away);
+                        var gathering=Assert.Single(collection,r=>r.Worker==migrant.Id&&r.Node==away);
+                        Assert.Equal(u-destination.Travel,(ulong)gathering.DurationMicro);
                     }
                     if(step==2)
                     {
@@ -139,6 +159,8 @@ public sealed class SuefGrowthSpatialDynamicsTests
                         Assert.True(built.IsActivated);Assert.Equal(u,built.LaborCapitalMoneyMicro);
                         Assert.Equal(0UL,built.FundedMoneyMicro);
                         Assert.DoesNotContain(production,r=>r.Node==away);
+                        var gathering=Assert.Single(collection,r=>r.Worker==migrant.Id&&r.Node==away);
+                        Assert.Equal(u/2,(ulong)gathering.DurationMicro);
                     }
                     Assert.Equal(3*debit,next.State.Treasury.Get(owner).TotalDemographicPurchaseDebitsScaled);
                     Assert.Equal(BigInteger.Zero,next.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
