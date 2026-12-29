@@ -218,7 +218,21 @@ public sealed class SuefLaborGenesisGrowthTests
             var workSlice=Assert.Single(physicalRoad.Timeline,s=>s.Worker==parent.Id&&s.ProjectId==pendingRoad.Id);
             Assert.Equal(u/2,(ulong)workSlice.DurationMicro);
             Assert.Equal(u,physicalRoad.Timeline.Where(s=>s.Worker==parent.Id).Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
-            Assert.DoesNotContain(physicalRoad.Calendar.Production,r=>r.Worker==parent.Id);
+            // Calendar.Production is the market's unified supply: it
+            // includes verified natural collection, not just ordinary work.
+            Assert.DoesNotContain(physicalRoad.Timeline,s=>s.Worker==parent.Id&&s.Activity==PhysicalWorkerActivity.Producing);
+            var collection=Assert.Single(physicalRoad.NaturalCollection,r=>r.Worker==parent.Id);
+            Assert.Equal(wild,collection.Node);
+            Assert.Equal(u/2,(ulong)collection.StartMicro);
+            Assert.Equal(u/2,(ulong)collection.DurationMicro);
+            Assert.Equal(SuefNaturalFoodCollection.Quantity(collection.NaturalWholeTurnOutputMicro,
+                collection.DurationMicro,collection.EfficiencyMicro),collection.CollectedMicro);
+            var supply=Assert.Single(physicalRoad.Calendar.Production,r=>r.Worker==parent.Id);
+            Assert.Equal(collection.Node,supply.Node);
+            Assert.Equal(collection.Commodity,supply.Commodity);
+            Assert.Equal(collection.DurationMicro,supply.EffortMicro);
+            Assert.Equal(collection.CollectedMicro,supply.ProducedMicro);
+            Console.WriteLine($"GA_ECON_GROWTH17_SUBSISTENCE work={workSlice.DurationMicro} collection_time={collection.DurationMicro} collected={collection.CollectedMicro} ordinary=false");
             var completedRoad=roadHost.Submit(reservedRoad.OpeningHash,Array.Empty<SuefFounderStep>());
             var directCompleted=directRoad.Advance(edgeConstruction:new[]{roadWork});
             Assert.Equal(directCompleted.Hash,completedRoad.OpeningHash);
