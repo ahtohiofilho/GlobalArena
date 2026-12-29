@@ -293,7 +293,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var accepted=physical.ForkPublished(state,verifiedGrowth:reservations);
         if(provider.PassiveExploration)
         {
-            accepted.AdvanceVerifiedPassiveExploration(state,SuefPassiveExplorationPreview.Occupied(physical));
+            using(FoundationTurnProfiler.Measure("province.passive_exploration"))
+                accepted.AdvanceVerifiedPassiveExploration(state,SuefPassiveExplorationPreview.Occupied(physical));
             state=accepted.Current;
         }
         if(!ReferenceEquals(source.Current,beginning))throw new InvalidOperationException("Source changed during private publication.");
