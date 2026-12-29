@@ -54,6 +54,16 @@ public sealed class SuefRecomposedProductiveCapitalTests
         var slice=Assert.Single(built.Close.Physical.Timeline,s=>s.ProductiveProjectId==project.Id);
         Assert.Equal((uint)project.RequiredWorkMicro,slice.DurationMicro);
         Assert.Equal(worker.Id,slice.Worker);
+        var buildFood=SuefNaturalFoodCollection.ReadUninstalledRemainder(built.Close.Physical,provider.Primary);
+        var residual=built.Close.Physical.Timeline.SingleOrDefault(s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Producing);
+        if(residual is not null)
+        {
+            var food=Assert.Single(buildFood,r=>r.Worker==worker.Id);
+            Assert.Equal(residual.StartMicro,food.StartMicro);
+            Assert.Equal(residual.DurationMicro,food.DurationMicro);
+            Assert.Equal(1_000_000UL,(ulong)slice.DurationMicro+food.DurationMicro);
+        }
+        else Assert.DoesNotContain(buildFood,r=>r.Worker==worker.Id);
         Assert.Equal(0UL,provider.Primary.TileProductivityInputs(built.Close.Physical.Beginning,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
         Assert.Equal(funded,provider.Primary.TileProductivityInputs(built.State,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
         Assert.False(OwnAllows(built.Close.Physical.Beginning)); // no retroactive ordinary production
@@ -68,6 +78,7 @@ public sealed class SuefRecomposedProductiveCapitalTests
         var expected=SuefTileProductivityProjection.Project(built.State,provider.Primary,
             operating.Close.Physical.ProductionWorkers.ToDictionary(w=>w.Id),operating.Close.Physical.Timeline);
         Assert.Equal(expected,operating.Close.Physical.Calendar.Production.ToArray());
+        Assert.DoesNotContain(SuefNaturalFoodCollection.ReadUninstalledRemainder(operating.Close.Physical,provider.Primary),r=>r.Worker==worker.Id);
         var people=operating.Close.Physical.ProductionWorkers.ToDictionary(w=>w.Id);
         var ownTimeline=operating.Close.Physical.Timeline.Where(s=>s.Worker==worker.Id).ToArray();
         Assert.Contains(ownTimeline,s=>s.Activity==PhysicalWorkerActivity.Producing);
