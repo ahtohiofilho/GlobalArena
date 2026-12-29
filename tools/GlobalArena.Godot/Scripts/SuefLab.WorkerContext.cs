@@ -8,11 +8,41 @@ namespace GlobalArena.Godot;
 public partial class SuefLab
 {
     private bool _workerContextEnabled;
-    private SuefWorkerContextChoice? _workerContextDraft;
+    private readonly Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> _contextDrafts=new();
+    private readonly Dictionary<PhysicalWorkerId,SuefFounderStep> _contextMoves=new();
+
+    private System.Numerics.BigInteger ContextDraftMoney(PhysicalWorkerId? except)
+        =>_contextDrafts.Values.Where(c=>c.Worker!=except)
+            .Aggregate(System.Numerics.BigInteger.Zero,(sum,c)=>sum+c.MoneyMicro);
+    private System.Numerics.BigInteger ContextPurchaseMoney()
+        =>_civilianPurchase==0UL?System.Numerics.BigInteger.Zero:
+            _civilianView.NextWorkerPriceMoneyMicro!.Value;
+    private bool CanQueueContextPurchase()
+        =>_civilianPurchase==0UL&&_civilianView.CanPurchaseWorker&&
+            ContextDraftMoney(null)+_civilianView.NextWorkerPriceMoneyMicro!.Value<=
+                _state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
+
+    private bool CanQueueContextChoice(SuefWorkerContextChoice choice)
+        =>choice.Affordable&&ContextDraftMoney(choice.Worker)+ContextPurchaseMoney()+choice.MoneyMicro<=
+            _state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro&&
+            !_contextDrafts.Values.Any(c=>c.Worker!=choice.Worker&&
+                ((c.Action==SuefWorkerContextAction.BuildRoad&&choice.Action==SuefWorkerContextAction.BuildRoad&&c.RoadEdge==choice.RoadEdge)||
+                ((c.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&
+                 (choice.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&c.Target.Node==choice.Target.Node)));
+
+    private string ContextDraftReading()
+    {
+        int count=_contextDrafts.Count+_contextMoves.Count+(_civilianPurchase>0UL?1:0);
+        if(count==0)return "None";
+        string selected=_actorSelected&&_contextDrafts.TryGetValue(_selected,out var choice)?WorkerContextName(choice):
+            _actorSelected&&_contextMoves.TryGetValue(_selected,out var move)?$"Move to {move.Target.FineStrategicCellId.Value}":"";
+        return $"{count} order(s) | committed on E: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}"+
+            (selected.Length==0?"":$" | Selected: {selected}");
+    }
     private AcceptDialog _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
     private OptionButton _workerContextOptions=null!;
-    private Button _workerContextQueue=null!,_workerContextOpen=null!;
+    private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
     private IReadOnlyList<SuefWorkerContextChoice> _workerContextChoices=Array.Empty<SuefWorkerContextChoice>();
 
     private SuefProvincePlayerSession WorkerContextSession=>_civilian as SuefProvincePlayerSession
@@ -47,12 +77,24 @@ public partial class SuefLab
         body.AddChild(_workerContextSummary);
         _workerContextOptions=new OptionButton{FitToLongestItem=false};body.AddChild(_workerContextOptions);
         _workerContextQueue=new Button{Text="Queue order"};body.AddChild(_workerContextQueue);
-        body.AddChild(new Label{Text="E publishes; X cancels. The calendar allocates work and collection automatically.",
+        _workerContextRemove=new Button{Text="Remove this worker's draft"};
+        body.AddChild(_workerContextRemove);
+        _workerContextRemove.Pressed+=()=>{
+            Execute(()=>{
+                _contextDrafts.Remove(_selected);
+                _contextMoves.Remove(_selected);
+                _moveArmed=false;
+            });
+            _workerContextDialog.Hide();
+        };
+        body.AddChild(new Label{Text="One draft per worker; a new choice replaces it. E publishes all; X cancels all.",
             AutowrapMode=TextServer.AutowrapMode.WordSmart});
         _workerContextOptions.ItemSelected+=_=>RefreshWorkerContextDetails();
         _workerContextQueue.Pressed+=()=>{
             Execute(QueueWorkerContext);
-            if(_workerContextDraft is not null)_workerContextDialog.Hide();
+            if(_contextDrafts.TryGetValue(_selected,out var queued)&&
+                _workerContextOptions.Selected>=0&&queued==_workerContextChoices[_workerContextOptions.Selected])
+                _workerContextDialog.Hide();
         };
     }
 
@@ -60,16 +102,16 @@ public partial class SuefLab
     {
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
-        RequireEmptyRecomposedDraft();
         _workerContextChoices=WorkerContextSession.WorkerContextChoices(_selected);
         _workerContextOptions.Clear();
         foreach(var choice in _workerContextChoices)
         {
-            _workerContextOptions.AddItem(WorkerContextName(choice)+(choice.Affordable?"":" | insufficient funds"));
-            _workerContextOptions.SetItemDisabled(_workerContextOptions.ItemCount-1,!choice.Affordable);
+            bool allowed=CanQueueContextChoice(choice);
+            _workerContextOptions.AddItem(WorkerContextName(choice)+(allowed?"":" | unavailable in draft"));
+            _workerContextOptions.SetItemDisabled(_workerContextOptions.ItemCount-1,!allowed);
         }
         int first=Enumerable.Range(0,_workerContextChoices.Count)
-            .Where(i=>_workerContextChoices[i].Affordable).DefaultIfEmpty(-1).First();
+            .Where(i=>CanQueueContextChoice(_workerContextChoices[i])).DefaultIfEmpty(-1).First();
         _workerContextOptions.Select(first);
         RefreshWorkerContextDetails();
         OpenConstructionDialog(_workerContextDialog,460);
@@ -94,19 +136,22 @@ public partial class SuefLab
             _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
         }
         else _workerContextSummary.Text+="\nNo affordable local order.";
-        _workerContextQueue.Disabled=!valid||!_workerContextChoices[i].Affordable||HasRecomposedDraft;
+        _workerContextSummary.Text+=$"\nDraft total: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}";
+        _workerContextQueue.Disabled=!valid||!CanQueueContextChoice(_workerContextChoices[i]);
+        _workerContextRemove.Disabled=!_contextDrafts.ContainsKey(_selected)&&!_contextMoves.ContainsKey(_selected);
     }
 
     private void QueueWorkerContext()
     {
-        RequireEmptyRecomposedDraft();
         int i=_workerContextOptions.Selected;
         if(_atlas||!_actorSelected||i<0||i>=_workerContextChoices.Count)
             throw new InvalidOperationException("Select a current worker order.");
         var choice=_workerContextChoices[i];
         if(choice.Worker!=_selected)throw new InvalidOperationException("Worker selection changed.");
         WorkerContextSession.ValidateWorkerContext(_civilianView.OpeningHash,choice);
-        _workerContextDraft=choice;_moveArmed=false;
+        if(!CanQueueContextChoice(choice))throw new InvalidOperationException("Choice exceeds draft budget or duplicates a new site.");
+        _contextMoves.Remove(choice.Worker);
+        _contextDrafts[choice.Worker]=choice;_moveArmed=false;
     }
 
     private async System.Threading.Tasks.Task RunWorkerContextSmoke()
@@ -128,7 +173,7 @@ public partial class SuefLab
             _workerContextOptions.Select(i);RefreshWorkerContextDetails();
             if(_workerContextQueue.Disabled)throw new InvalidOperationException("Expected enabled worker action.");
             _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
-            if(_workerContextDraft?.Action!=action||_workerContextDialog.Visible)
+            if(!_contextDrafts.TryGetValue(_selected,out var choice)||choice.Action!=action||_workerContextDialog.Visible)
                 throw new InvalidOperationException("Context draft not queued.");
         }
         var worker=_state.Workers.Single();
@@ -155,6 +200,55 @@ public partial class SuefLab
             throw new InvalidOperationException("Explicit production did not reach worker.");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
+        // Earn the purchase from actual production, without changing
+        // the scenario's cash, prices or founding population.
+        for(int t=0;t<40&&!_civilianView.CanPurchaseWorker;t++)
+        {
+            ulong prior=_state.Turn;
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=prior+1UL)throw new InvalidOperationException("Savings close failed.");
+        }
+        if(!_civilianView.CanPurchaseWorker)throw new InvalidOperationException("Founder did not earn a worker within the fixture budget.");
+        ulong buyTurn=_state.Turn;
+        ToggleRecomposedInspector();
+        _buy.EmitSignal(Button.SignalName.Pressed);
+        if(_civilianPurchase!=1UL)throw new InvalidOperationException("Purchase draft not queued.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        ToggleRecomposedInspector();
+        if(_state.Turn!=buyTurn+1UL||_state.Workers.Count!=2||HasRecomposedDraft)
+            throw new InvalidOperationException("Earned purchase did not publish.");
+        var parent=_state.Workers.Single(w=>w.Worker==worker.Worker);
+        var child=_state.Workers.Single(w=>w.Worker!=worker.Worker);
+        void SelectWorker(PhysicalWorkerId id)
+        {
+            int index=Enumerable.Range(0,_state.Workers.Count).Single(i=>_state.Workers[i].Worker==id);
+            _workers.Select(index);
+            _workers.EmitSignal(OptionButton.SignalName.ItemSelected,(long)index);
+            if(!_actorSelected||_selected!=id)throw new InvalidOperationException("Worker selection failed.");
+        }
+        var batchOpening=_civilian.Read().OpeningHash;
+        var batchCash=_state.CashScaled;
+        ulong batchTurn=_state.Turn;
+        SelectWorker(parent.Worker);Open();Queue(SuefWorkerContextAction.Produce);
+        SelectWorker(child.Worker);
+        var destination=_civilian.MoveChoices(child.Worker).First();
+        Execute(()=>QueueRecomposedMove(destination));
+        if(_contextDrafts.Count!=1||_contextMoves.Count!=1||_state.PendingMoves.Count!=1)
+            throw new InvalidOperationException("Independent drafts did not coexist.");
+        Open();
+        _workerContextRemove.EmitSignal(Button.SignalName.Pressed);
+        if(_contextDrafts.Count!=1||_contextMoves.Count!=0||_state.PendingMoves.Count!=0)
+            throw new InvalidOperationException("Individual cancellation discarded another worker's order.");
+        Execute(()=>QueueRecomposedMove(destination));
+        if(_civilian.Read().OpeningHash!=batchOpening||_state.CashScaled!=batchCash||_state.Turn!=batchTurn)
+            throw new InvalidOperationException("Multiple drafts modified accepted authority.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        var moved=_state.Workers.Single(w=>w.Worker==child.Worker);
+        if(_state.Turn!=batchTurn+1UL||HasRecomposedDraft||_civilian.Read().OpeningHash==batchOpening||
+            _state.Workers.Single(w=>w.Worker==parent.Worker).Activity!=PhysicalWorkerActivity.Producing||
+            (moved.Tile!=destination&&moved.TravelDestination!=destination))
+            throw new InvalidOperationException("Mixed production and movement did not publish together.");
+        GD.Print("GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true");
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();
     }

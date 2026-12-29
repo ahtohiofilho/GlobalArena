@@ -488,6 +488,13 @@ internal sealed class SuefPhysicalCalendar
                 }
                 else if(primary.QuoteWithCapital(fork.Current,order.Owner,order.Node,order.Occupation,order.Commodity).WholeTurnOutput==0UL)
                     throw new InvalidOperationException("No viable local productive output for the requested commodity.");
+                // The explicit worker HUD may reaffirm an existing productive
+                // intent in a batch with another worker's new command.
+                // Admission above is still mandatory. Do not invoke the
+                // native changed-intent transition for an identical record.
+                if(recomposed?.ExplicitProductionAdmission==true&&
+                    person.Activity==PhysicalWorkerActivity.Producing&&person.Occupation==order.Occupation&&
+                    person.Commodity==order.Commodity)continue;
                 fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
             }
         }

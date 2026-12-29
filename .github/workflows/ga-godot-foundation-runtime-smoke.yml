@@ -1224,6 +1224,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false' "$log"
           grep -q 'GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2' "$log"
+          grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'

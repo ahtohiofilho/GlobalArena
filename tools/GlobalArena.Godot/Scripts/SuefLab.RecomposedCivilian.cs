@@ -318,10 +318,10 @@ public partial class SuefLab
         _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
     }
 
-    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null||_workerContextDraft is not null;
+    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null||_contextDrafts.Count!=0||_contextMoves.Count!=0;
     private void ClearRecomposedDraft()
     {
-        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_workerContextDraft=null;_moveArmed=false;
+        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_contextDrafts.Clear();_contextMoves.Clear();_moveArmed=false;
     }
     private void RequireEmptyRecomposedDraft()
     {
@@ -329,24 +329,33 @@ public partial class SuefLab
     }
     private void ArmRecomposedMove()
     {
-        RequireEmptyRecomposedDraft();
+        if(!_workerContextEnabled)RequireEmptyRecomposedDraft();
         if(_atlas||!_actorSelected||_civilian.MoveChoices(_selected).Count==0)
             throw new InvalidOperationException("Select an owned stationary worker in tactical view.");
         _moveArmed=!_moveArmed;
     }
     private void QueueRecomposedMove(PhysicalTacticalTileId target)
     {
-        RequireEmptyRecomposedDraft();
+        if(!_workerContextEnabled)RequireEmptyRecomposedDraft();
         if(_geographyReview||_atlas||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
         if(!_civilian.MoveChoices(_selected).Contains(target))throw new ArgumentException("Require a known adjacent crossing.");
         var w=_state.Workers.Single(w=>w.Worker==_selected);
-        _civilianMove=new(_state.Owner,w.Worker,w.Tile,target);
+        var step=new SuefFounderStep(_state.Owner,w.Worker,w.Tile,target);
+        if(_workerContextEnabled)
+        {
+            _contextDrafts.Remove(w.Worker);
+            _contextMoves[w.Worker]=step;
+        }
+        else _civilianMove=step;
     }
     private void QueueRecomposedPurchase()
     {
-        RequireEmptyRecomposedDraft();
-        if(!_civilianView.CanPurchaseWorker)throw new InvalidOperationException("Purchase unavailable.");
+        if(!_workerContextEnabled)RequireEmptyRecomposedDraft();
+        if(_civilianPurchase!=0UL||!_civilianView.CanPurchaseWorker||
+            (_workerContextEnabled&&ContextDraftMoney(null)+_civilianView.NextWorkerPriceMoneyMicro!.Value>
+                _state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro))
+            throw new InvalidOperationException("Purchase unavailable within the draft budget.");
         _civilianPurchase=1;_moveArmed=false;
     }
     private void QueueRecomposedConversion(SuefTileConversionNomination choice)
@@ -385,8 +394,9 @@ public partial class SuefLab
     {
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
-        var next=_workerContextDraft is { } workerChoice?
-            WorkerContextSession.SubmitWorkerContext(_civilianView.OpeningHash,workerChoice):
+        var next=_workerContextEnabled?
+            WorkerContextSession.SubmitWorkerContexts(_civilianView.OpeningHash,_contextDrafts.Values.OrderBy(c=>c.Worker.Value).ToArray(),
+                _contextMoves.Values.OrderBy(s=>s.Worker.Value).ToArray(),_civilianPurchase):
             _civilianEnergyDraft is { } energy?
             _civilian.SubmitElectricalConstruction(_civilianView.OpeningHash,energy.Worker,energy.Choice,energy.Money):
             _civilianConstruction is { } construction?
@@ -405,7 +415,8 @@ public partial class SuefLab
             follow=tile is not null&&_navigation.Center(NorthAxis).DistanceSquaredTo(V(tile.Center))<1e-10f;
         }
         _civilianView=_civilian.Read();
-        _state=_civilianView.Snapshot with {PendingMoves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>()};
+        _state=_civilianView.Snapshot with {PendingMoves=_workerContextEnabled?_contextMoves.Values.OrderBy(s=>s.Worker.Value).ToArray():
+            _civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>()};
         SuefPlayerMap nextMap;
         using(FoundationTurnProfiler.Measure("viewer.refresh.map"))nextMap=_civilian.Map(RiverCutoff);
         if(!ReferenceEquals(nextMap,_map)){_reviewMap=null;_reviewProjectionIndex=null;}
@@ -424,7 +435,7 @@ public partial class SuefLab
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
         _purchasePrice.Text=_civilianView.NextWorkerPriceMoneyMicro is { } p?FormatMicro(p):"Unavailable";
-        _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
+        _buy.Disabled=_workerContextEnabled?!CanQueueContextPurchase():HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         _planetReadout.Text=$"Disclosed: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
         RefreshStrategicControls();
@@ -443,16 +454,16 @@ public partial class SuefLab
         _civilianProducts.Clear();
         foreach(var choice in _civilianChoices)_civilianProducts.AddItem($"{choice.Occupation} | {ItemReading(choice.Commodity)}");
         _civilianConvert.Disabled=_civilianChoices.Count==0;
-        _move.Disabled=w is null||HasRecomposedDraft||_atlas||_civilian.MoveChoices(w.Worker).Count==0;
+        _move.Disabled=w is null||(!_workerContextEnabled&&HasRecomposedDraft)||_atlas||_civilian.MoveChoices(w.Worker).Count==0;
         _civilianCancel.Disabled=!HasRecomposedDraft&&!_moveArmed;
         if(_workerContextEnabled)
-            _workerContextOpen.Disabled=w is null||_atlas||HasRecomposedDraft;
+            _workerContextOpen.Disabled=w is null||_atlas;
         _civilianBuildChoices=_workerContextEnabled||w is null||HasRecomposedDraft?Array.Empty<SuefRecomposedConstructionChoice>():_civilian.ConstructionChoices(w.Worker);
         _civilianBuildSites.Clear();
         foreach(var site in _civilianBuildChoices)_civilianBuildSites.AddItem(RecomputedBuildName(site));
         RefreshRecomposedBuildAmount();
         var tile=_selectedTile is { } selected?_map.Tiles.FirstOrDefault(t=>t.State.Tile==selected):null;
-        string draft=_workerContextDraft is { } workerChoice?WorkerContextName(workerChoice):
+        string draft=_workerContextEnabled?ContextDraftReading():
             _civilianEnergyDraft is { } energy?ElectricalChoiceName(energy.Choice):
             _civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
@@ -491,7 +502,7 @@ public partial class SuefLab
         }
         else
         {
-            _buy.Disabled=HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
+            _buy.Disabled=_workerContextEnabled?!CanQueueContextPurchase():HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
             RefreshRecomposedSelection();
         }
         _strategicHover=null;_strategicSelected=null;
