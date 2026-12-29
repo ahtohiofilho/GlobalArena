@@ -77,6 +77,9 @@ public partial class SuefLab
         bool valid=i>=0&&i<_workerContextChoices.Count;
         _workerContextSummary.Text=w is null?"No selected worker":
             $"{w.DisplayName??$"Worker {w.Worker.Value}"} | {w.Activity}\nTile {w.Tile.FineStrategicCellId.Value}";
+        if(WorkerContextSession.ActiveProductiveOrder(_selected) is { } projectId&&
+            _state.OwnProductiveProjects.SingleOrDefault(p=>p.Id==projectId) is { } active)
+            _workerContextSummary.Text+=$"\nAssigned: {ProductiveName(active.Target)} | work {FormatMicro(active.CompletedWorkMicro)}/{FormatMicro(active.RequiredWorkMicro)} (continues on E)";
         if(valid)
         {
             var choice=_workerContextChoices[i];
