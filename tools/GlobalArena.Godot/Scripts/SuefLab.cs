@@ -2626,6 +2626,9 @@ public partial class SuefLab : Control
                 // an order intent, never an implicit camera jump on failure.
                 var hit=Hit(click.Position);
                 if(hit is null)_status.Text="Choose a known adjacent destination.";
+                else if(_workerContextEnabled&&!_moveArmed&&
+                    hit.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
+                    Execute(OpenWorkerContext);
                 else if(_civilianEnergyEnabled&&!_moveArmed&&
                     hit.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
                     Execute(OpenRecomposedEnergy);

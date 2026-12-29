@@ -1200,6 +1200,25 @@ jobs:
           print(f"GA_ECON_PERF01C_GODOT calls={calls} us={us} alloc={allocated} bounded=true")
           PY
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Play experimental worker context on the provincial scene
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_PROVINCE_CIVILIAN: '1'
+          GA_SUEF_WORKER_CONTEXT: '1'
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-worker-context.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash
@@ -1314,6 +1333,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-military-visual.log
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-province-civilian.log
+            ${{ runner.temp }}/ga-godot/suef-worker-context.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
             ${{ runner.temp }}/ga-godot/suef-visual-framing.log
