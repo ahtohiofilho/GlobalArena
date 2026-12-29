@@ -191,7 +191,8 @@ internal sealed class SuefPhysicalCalendar
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding=null,
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
-        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null)
+        IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
+        IReadOnlyList<PhysicalWorkerId>? laborCultivation=null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         if((session.Current.Revision==0UL)!=(previous is null)||
@@ -205,7 +206,7 @@ internal sealed class SuefPhysicalCalendar
             productiveFunding:productiveFunding,productiveConstruction:productiveConstruction,
             funding:edgeFunding,construction:edgeConstruction,occupationOrders:occupationOrders,
             electricalPrior:previous?.ElectricalInstallation,electricalFunding:electricalFunding,electricalWork:electricalWork,
-            industrialFunding:industrialFunding,industrialWork:industrialWork);
+            industrialFunding:industrialFunding,industrialWork:industrialWork,laborCultivation:laborCultivation);
     }
 
     internal static SuefPhysicalCalendar Evaluate(Session session,IEnumerable<SuefFounderStep> commands,
@@ -227,7 +228,8 @@ internal sealed class SuefPhysicalCalendar
         SuefAquaticResourceScope.Shared.Checkpoint? priorLogisticsHistory=null,
         SuefEconomicCyclePolicy? aquaticSupplyPolicy=null,SuefFirstEconomicPublication? aquaticSupplyPrevious=null,bool tileProductivity=false,
         FoundationTileSpecializationState? tileSpecialization=null,SuefRecomposedCalendarProvider? recomposed=null,
-        ISuefRecomposedPhysicalPrior? recomposedPrevious=null)
+        ISuefRecomposedPhysicalPrior? recomposedPrevious=null,
+        IReadOnlyList<PhysicalWorkerId>? laborCultivation=null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(commands);
@@ -427,7 +429,28 @@ internal sealed class SuefPhysicalCalendar
             SuefIndustrialConstructionCalendar.Reserve(fork,fundingProvider,factoryFunding);
         else if(factoryFunding.Count!=0 || factoryWork.Count!=0 || beginning.Treasury.SuefIndustrialProjects.Count!=0)
             throw new InvalidOperationException("Industrial construction is disabled.");
-        var productiveWork=productiveConstruction ?? Array.Empty<FoundationProductiveWorkerAssignment>();
+        var laborStarts=laborCultivation??Array.Empty<PhysicalWorkerId>();
+        IReadOnlyList<FoundationProductiveWorkerAssignment> productiveWork=productiveConstruction??Array.Empty<FoundationProductiveWorkerAssignment>();
+        if(laborStarts.Count!=0)
+        {
+            var quote=recomposed?.LaborCultivation??throw new InvalidOperationException("Labor cultivation policy disabled.");
+            if(laborStarts.Distinct().Count()!=laborStarts.Count||
+                laborStarts.Any(id=>steps.Any(s=>s.Worker==id)||productiveWork.Any(a=>a.Worker==id)||
+                    construction?.Any(a=>a.Worker==id)==true))
+                throw new ArgumentException("Labor cultivation requires a distinct stationary worker and no conflicting work.");
+            var starts=new List<FoundationProductiveWorkerAssignment>();
+            foreach(var id in laborStarts.OrderBy(w=>w.Value))
+            {
+                var person=beginning.Workers.Workers.SingleOrDefault(w=>w.Id==id);
+                if(person is null||person.TacticalTileId is not { } node||
+                    tileSpecialization!.Read(node) is not null||
+                    !boundPrimary!.SupportsTarget(new(node,FoundationProductiveActivity.Agriculture)))
+                    throw new InvalidOperationException("Labor cultivation requires a viable virgin agricultural site.");
+                ulong project=fork.ReserveVerifiedLaborCultivation(id,quote.NominalCapitalMicro,quote.RequiredWorkMicro,boundPrimary.CapitalReferences());
+                starts.Add(new(id,project));
+            }
+            productiveWork=productiveWork.Concat(starts).ToArray();
+        }
         if(productiveWork.Any(a=>a is null) || productiveWork.Select(a=>a.Worker).Distinct().Count()!=productiveWork.Count ||
             productiveWork.Any(a=>construction?.Any(b=>b is not null && b.Worker==a.Worker)==true))
             throw new ArgumentException("Conflicting typed construction assignments.",nameof(productiveConstruction));

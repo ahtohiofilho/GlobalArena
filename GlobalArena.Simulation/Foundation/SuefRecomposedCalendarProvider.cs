@@ -10,6 +10,7 @@ internal sealed class SuefRecomposedCalendarProvider
     private readonly SuefRecomposedGroundCoastProvider _ground;
     internal SuefPrimaryProduction Primary {get;}
     internal bool NaturalCollectionCandidate {get;}
+    internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
     private readonly ulong? _constructionRate;
@@ -33,8 +34,11 @@ internal sealed class SuefRecomposedCalendarProvider
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
         uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null,
-        bool naturalCollectionCandidate=false)
+        bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null)
     {
+        if(laborCultivation is not null&&(!naturalCollectionCandidate||laborCultivation.NominalCapitalMicro==0UL||laborCultivation.RequiredWorkMicro==0UL))
+            throw new ArgumentException("Labor cultivation requires explicit collection candidate and positive structural/work quote.");
+        LaborCultivation=laborCultivation;
         if(naturalCollectionCandidate&&(electricalConstruction is not null||electricalOperation||industrialConstructionRate.HasValue||enableGrowth))
             throw new ArgumentException("Collection candidate is restricted to civilian qualification without purchased growth or energy.");
         NaturalCollectionCandidate=naturalCollectionCandidate;

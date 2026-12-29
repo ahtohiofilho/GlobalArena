@@ -85,7 +85,7 @@ internal static class SuefInstalledDemand
                 throw new InvalidOperationException("Invalid installed productive target.");
             Add(group.Key.Investor,target.Node,FoundationInventoryDemandProjector.Source(target),
                 SuefCapitalRead.Surviving(opening,new(group.Key.Investor,target,null,null),
-                    group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro)),detached),2U,target:target);
+                    group.Aggregate(0UL,(sum,p)=>checked(sum+p.StructuralCapitalMoneyMicro)),detached),2U,target:target);
         }
 
         if(commissionedAddition is { } addition)
