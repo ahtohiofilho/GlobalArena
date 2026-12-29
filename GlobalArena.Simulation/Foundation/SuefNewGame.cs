@@ -264,12 +264,18 @@ internal static class SuefNewGame
 
     internal static WorldState.SuefGenesisExploration ComposeFaultExploration(SuefPreparedFaultConsumers consumers,
         SuefRecomposedFounderPlacement placement,CivilizationRuntimeState roster,SuefNutritionPolicy? nutrition=null,
-        bool mandatoryWarRing=false)
+        bool mandatoryWarRing=false,bool unassignedFounders=false)
     {
         ArgumentNullException.ThrowIfNull(consumers);
         ArgumentNullException.ThrowIfNull(placement);
         placement.Require(consumers);
-        var workers=new PhysicalWorkerRuntimeState(placement.Workers,true,true);
+        // Placement ranks natural productive opportunities, not actual
+        // orders. Keep positions and valid legacy commodity/output fields;
+        // explicit genesis starts with no ordinary productive occupation.
+        var records=unassignedFounders?placement.Workers.Select(w=>
+            w.WithTacticalAssignment(w.TacticalTileId!.Value,w.CellId,
+                PhysicalWorkerActivity.Other,PhysicalWorkerOccupation.Unassigned)):placement.Workers;
+        var workers=new PhysicalWorkerRuntimeState(records,true,true);
         var diplomacy=mandatoryWarRing?SuefFounderRing.OpeningDiplomacy(consumers.World.Geometry,workers,roster):null;
         return WorldState.SuefGenesisExploration.CreateRecomposed(consumers.World,roster,workers,nutrition,diplomacy);
     }
