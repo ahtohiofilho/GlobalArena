@@ -51,7 +51,8 @@ internal static class SuefTerrestrialConstructionCalendar
     }
 
     internal static void ApplyProductive(Session fork,IReadOnlyList<FoundationProductiveWorkerAssignment> assignments,
-        Dictionary<PhysicalWorkerId,uint> cursor,List<FoundationPersistentWorkerSlice> timeline)
+        Dictionary<PhysicalWorkerId,uint> cursor,List<FoundationPersistentWorkerSlice> timeline,
+        IReadOnlySet<PhysicalTacticalTileId>? capitalizedTiles=null)
     {
         if(assignments.Count==0) return;
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
@@ -72,8 +73,14 @@ internal static class SuefTerrestrialConstructionCalendar
         {
             var project=projects[group.Key];
             var team=group.Select(a=>a.Worker).OrderBy(w=>w.Value).ToArray();
+            // Provisional automatic baseline, not a player-specified cap:
+            // reserve half the available residual time for natural collection
+            // on wild tiles. On capitalized tiles use the entire remainder.
+            // Completion can release additional time; no food guarantee.
+            var ends=capitalizedTiles is not null&&!capitalizedTiles.Contains(project.Target.Node)?
+                team.ToDictionary(id=>id,id=>cursor[id]+(whole-cursor[id])/2U):null;
             var (spent,total)=Allocate(team,cursor,new FoundationConstructionProgress(project.StructuralCapitalMoneyMicro,
-                project.RequiredWorkMicro,project.CompletedWorkMicro));
+                project.RequiredWorkMicro,project.CompletedWorkMicro),ends);
             if(total>0UL) fork.RecordVerifiedProductiveWork(project.Id,total);
             foreach(var id in team)
             {
@@ -89,12 +96,16 @@ internal static class SuefTerrestrialConstructionCalendar
 
     // Same deterministic neutral construction effort for both asset domains.
     internal static (Dictionary<PhysicalWorkerId,ulong> Spent,ulong Total) Allocate(
-        PhysicalWorkerId[] team,Dictionary<PhysicalWorkerId,uint> cursor,FoundationConstructionProgress initial)
+        PhysicalWorkerId[] team,Dictionary<PhysicalWorkerId,uint> cursor,FoundationConstructionProgress initial,
+        IReadOnlyDictionary<PhysicalWorkerId,uint>? ends=null)
     {
         const uint whole=FoundationPhysicalPresenceDemographicProjector.WholeTurnMicro;
         var starts=team.ToDictionary(w=>w,w=>cursor[w]);
         var spent=team.ToDictionary(w=>w,_=>0UL);
-        var boundaries=starts.Values.Append(whole).Distinct().OrderBy(t=>t).ToArray();
+        if(ends is not null&&(ends.Count!=team.Length||team.Any(w=>!ends.TryGetValue(w,out uint end)||end<starts[w]||end>whole)))
+            throw new ArgumentException("Construction work interval must fit available worker time.");
+        var boundaries=(ends is null?starts.Values.Append(whole):starts.Values.Concat(ends.Values).Append(whole))
+            .Distinct().OrderBy(t=>t).ToArray();
         var progress=initial;
         // Neutral individual productivity is exactly one work micro per
         // time micro under the existing native law. No new coefficient.
@@ -104,7 +115,8 @@ internal static class SuefTerrestrialConstructionCalendar
         for(int i=0;i+1<boundaries.Length&&!progress.IsComplete;i++)
         {
             uint from=boundaries[i],to=boundaries[i+1];
-            var active=team.Where(w=>starts[w]<=from).ToArray();
+            var active=team.Where(w=>starts[w]<=from&&(ends is null||ends[w]>from)).ToArray();
+            if(active.Length==0)continue;
             ulong capacity=checked((ulong)active.Length*(to-from));
             var result=progress.Apply(capacity);
             ulong each=result.UsedEffortMicro/(ulong)active.Length;
