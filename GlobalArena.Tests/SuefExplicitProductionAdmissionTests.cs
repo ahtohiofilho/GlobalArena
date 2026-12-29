@@ -175,11 +175,35 @@ public sealed class SuefExplicitProductionAdmissionTests
         Assert.Equal(builtDirect.Hash,builtContext.OpeningHash);
         Assert.Throws<InvalidOperationException>(()=>context.SubmitWorkerContext(beforeContext.OpeningHash,virgin));
         Assert.DoesNotContain(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
-        var produce=Assert.Single(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+        var available=context.WorkerContextChoices(worker.Id).Where(c=>c.Action==SuefWorkerContextAction.Produce).ToArray();
+        var viable=provider.Primary.Crops.Values.Where(item=>provider.Primary.Quote(site.Home,
+            PhysicalWorkerOccupation.Agriculture,item).WholeTurnOutput>0UL).OrderBy(item=>item.Value).ToArray();
+        Assert.Equal(viable,available.Select(c=>c.Commodity).OrderBy(item=>item.Value).ToArray());
+        Assert.True(available.Length>1);
+        Assert.Single(available.Select(c=>c.Target).Distinct());
+        Assert.All(available,c=>
+        {
+            Assert.True(c.Affordable);Assert.Equal(0UL,c.MoneyMicro);
+            Assert.Equal(provider.Primary.Quote(site.Home,c.Occupation,c.Commodity).WholeTurnOutput,c.NaturalOutputMicro!.Value);
+        });
+        Assert.Equal(Crop(site.Home),available[0].Commodity);
+        var produce=available.Last();
+        Assert.NotEqual(available[0].Commodity,produce.Commodity);
         Assert.Equal(site.Home,produce.Target.Node);
+        Assert.Throws<ArgumentException>(()=>context.SubmitWorkerContext(builtContext.OpeningHash,
+            produce with {NaturalOutputMicro=0UL}));
+        Assert.Same(builtContext,context.Read());
         var operated=context.SubmitWorkerContext(builtContext.OpeningHash,produce);
         Assert.Equal(builtDirect.Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,worker.Id,
             site.Home,produce.Occupation,produce.Commodity)}).Hash,operated.OpeningHash);
+        Assert.Equal(produce.Commodity,operated.Snapshot.Workers.Single().Commodity);
+        var switchChoice=Assert.Single(context.WorkerContextChoices(worker.Id),c=>
+            c.Action==SuefWorkerContextAction.Produce&&c.Commodity==available[0].Commodity);
+        Assert.Equal(0UL,switchChoice.MoneyMicro);
+        var switched=context.SubmitWorkerContext(operated.OpeningHash,switchChoice);
+        Assert.Equal(switchChoice.Commodity,switched.Snapshot.Workers.Single().Commodity);
+        Assert.Equal(builtContext.Snapshot.OwnProductiveProjects.Single().Id,switched.Snapshot.OwnProductiveProjects.Single().Id);
+        Console.WriteLine($"GA_ECON_GROWTH24_CROPS alternatives={available.Length} chosen={produce.Commodity.Value} switched={switchChoice.Commodity.Value} same_asset=true");
         Console.WriteLine($"GA_ECON_GROWTH12_CONTEXT owner={owner.Value} worker={worker.Id.Value} cultivate_work={virgin.WorkMicro} cash={virgin.MoneyMicro} replay=true");
         Assert.Contains(site.Home,SuefProductiveInfrastructureAdmission.CapitalizedTiles(first.State));
         Assert.Empty(first.Specialization.Rows);
