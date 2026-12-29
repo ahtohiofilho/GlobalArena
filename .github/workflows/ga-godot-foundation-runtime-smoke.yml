@@ -1250,6 +1250,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=920218352 physical=96 regional=12 global=100 compact=false fault=100 compressed=true' "$log"
           grep -q 'GA_PROVINCE_GODOT_READY revision=0 physical=96 regional=12 hybrid=true' "$log"
+          grep -q 'GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0' "$log"
           grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
           for revision in 1 2 3; do
             grep -Eq "GA_ECON_PERF_TOTAL kind=turn revision=$revision us=[0-9]+ alloc=[0-9]+" "$log"
