@@ -62,7 +62,7 @@ public partial class SuefLab
         if(RecomposedCivilianPreview)
         {
             _playerRelief.SyncCivilianFigures(_state);
-            _playerRelief.SyncCropFigures(_state,_tacticalZoom);
+            _playerRelief.SyncCropFigures(_tacticalZoom);
         }
         return frame;
     }

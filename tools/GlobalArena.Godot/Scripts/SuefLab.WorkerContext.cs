@@ -154,12 +154,40 @@ public partial class SuefLab
         _contextDrafts[choice.Worker]=choice;_moveArmed=false;
     }
 
+    private bool ShowEconomicIndicators=>_workerContextEnabled&&!_atlas&&!_geographyReview&&_tacticalZoom>=.65f;
+
+    // Accepted intent only. A continuing assignment can still have the
+    // worker's previous occupation. A queued replacement is just a draft.
+    private string WorkerBadge(SuefPlayerWorker worker)
+    {
+        if(worker.TravelDestination.HasValue||worker.Activity==PhysicalWorkerActivity.Traveling)return "Move";
+        if(WorkerContextSession.ActiveRoadOrder(worker.Worker).HasValue)return "Road";
+        if(WorkerContextSession.ActiveProductiveOrder(worker.Worker).HasValue)return "Build";
+        if(worker.Activity!=PhysicalWorkerActivity.Producing)return "Idle";
+        return worker.Occupation switch
+        {
+            PhysicalWorkerOccupation.Agriculture=>"Farm",
+            PhysicalWorkerOccupation.Forestry=>"Log",
+            PhysicalWorkerOccupation.Mining=>"Mine",
+            _=>"Work"
+        };
+    }
+
+    private void DrawEconomicIndicator(Vector2 at,string text,Color color)
+    {
+        var origin=at.Round()-new Vector2(20,0);
+        _canvas.DrawStringOutline(ThemeDB.FallbackFont,origin,text,HorizontalAlignment.Center,40,12,4,Colors.Black);
+        _canvas.DrawString(ThemeDB.FallbackFont,origin,text,HorizontalAlignment.Center,40,12,color);
+    }
+
     private async System.Threading.Tasks.Task RunWorkerContextSmoke()
     {
         if(_state.Turn!=0UL||_state.OwnProductiveProjects.Count!=0||_state.Workers.Count!=1||
             _civilianInspector.Visible||_state.CashScaled!=0||_civilianView.CanPurchaseWorker||_map.Turn!=0UL)
             throw new InvalidOperationException("Expected genuine revision-zero provincial opening without capital or cash.");
         var opening=_civilianView.OpeningHash;
+        void TraceHash()=>GD.Print($"GA_ECON_GROWTH24_HASH turn={_state.Turn} hash={_civilian.Read().OpeningHash.HexDigest}");
+        TraceHash();
         var cash=_state.CashScaled;
         void Open()
         {
@@ -180,14 +208,31 @@ public partial class SuefLab
         if(worker.Activity!=PhysicalWorkerActivity.Other||worker.Occupation!=PhysicalWorkerOccupation.Unassigned)
             throw new InvalidOperationException("Founder must start without an ordinary productive assignment.");
         var point=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
-        if(_playerRelief is null||_playerRelief.CropTileCount!=0||_playerRelief.CropPatchCount!=0||
-            _playerRelief.CropCardCount!=0)
+        if(!ShowEconomicIndicators||WorkerBadge(worker)!="Idle"||_playerRelief is null||
+            _playerRelief.CropTileCount!=0||_playerRelief.CropPatchCount!=0||_playerRelief.CropCardCount!=0)
             throw new InvalidOperationException("Uncapitalized genesis must not display crops.");
+        var relief=_playerRelief;
+        void CheckPlantation(string activity)
+        {
+            var hash=_civilian.Read().OpeningHash;
+            var view=ReliefPresentation();
+            relief.VerifyInfrastructureContract(_map,view);
+            relief.VerifyCropFigures(_state);
+            if(!ShowEconomicIndicators||WorkerBadge(_state.Workers.Single())!=activity||
+                !_map.ProductiveAssets.Any(a=>a.Target.Node==worker.Tile&&a.Phase==SuefInfrastructurePhase.Active&&
+                    a.Target.Activity==FoundationProductiveActivity.Agriculture&&a.InstalledLevel==1)||
+                !relief.HasProductiveFigure(worker.Tile,FoundationProductiveActivity.Agriculture)||
+                relief.CropTileCount!=1||relief.CropCardCount==0||hash!=_civilian.Read().OpeningHash)
+                throw new InvalidOperationException($"Lost installed plantation or worker activity at turn {_state.Turn}.");
+            GD.Print($"GA_ECON_GROWTH24_FIELD turn={_state.Turn} level=1 activity={activity} patches={relief.CropPatchCount} cards={relief.CropCardCount}");
+        }
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=point});
         if(!_workerContextDialog.Visible)throw new InvalidOperationException("Map context did not open worker window.");
         Queue(SuefWorkerContextAction.Cultivate);
-        if(_civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
+        ReliefPresentation();
+        if(relief.CropTileCount!=0||WorkerBadge(_state.Workers.Single())!="Idle"||
+            _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Draft changed authority.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
@@ -198,8 +243,10 @@ public partial class SuefLab
             _civilian.Read().OpeningHash==opening)
             throw new InvalidOperationException("Cultivation did not commission through contextual order.");
         var built=_civilian.Read().OpeningHash;
+        TraceHash();
+        CheckPlantation("Idle");
         Open();Queue(SuefWorkerContextAction.Produce);
-        if(_civilian.Read().OpeningHash!=built)
+        if(_civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
@@ -215,7 +262,37 @@ public partial class SuefLab
                 _map.GeographyReview||_geographyReview||_civilian.Capabilities.GeographyReview||_atlas||
                 _initialFounders.Length!=0||_map.FaultReview is not null)
                 throw new InvalidOperationException("Require scoped calibrated G96/G12 economic opening.");
+            async System.Threading.Tasks.Task CapturePlantation()
+            {
+                if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is not { } capture)return;
+                System.IO.Directory.CreateDirectory(capture);
+                RequestMapRedraw();
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                using var image=GetViewport().GetTexture().GetImage();
+                if(image.SavePng(System.IO.Path.Combine(capture,$"plantation-{_state.Turn}.png"))!=Error.Ok)
+                    throw new InvalidOperationException("Could not capture plantation.");
+            }
             var accepted=_civilian.Read().OpeningHash;
+            TraceHash();
+            CheckPlantation("Farm");
+            int patches=relief.CropPatchCount,cards=relief.CropCardCount;
+            long updates=relief.CropUpdates;
+            await CapturePlantation();
+            ReliefPresentation();
+            if(relief.CropUpdates!=updates)throw new InvalidOperationException("Unchanged plantation rebuilt.");
+            relief.SyncCropFigures(.5f);
+            relief.VerifyCropFigures(_state);
+            if(relief.CropPatchCount!=patches||relief.CropCardCount!=0)
+                throw new InvalidOperationException("Wide view must retain soil only.");
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
+            ulong started=Time.GetTicksUsec();
+            relief.SyncCropFigures(_tacticalZoom);
+            ulong elapsed=Time.GetTicksUsec()-started;
+            bytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            GD.Print($"GA_ECON_GROWTH24_NEAR_REBUILD us={elapsed} alloc={bytes}");
+            if(relief.CropCardCount!=cards||_civilian.Read().OpeningHash!=accepted)
+                throw new InvalidOperationException("Near crop presentation or authority failed.");
             var acceptedMap=_map;
             var acceptedCash=_state.CashScaled;
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
@@ -228,7 +305,8 @@ public partial class SuefLab
                 throw new InvalidOperationException("Tactical return changed accepted economy.");
             var g96Destination=_civilian.MoveChoices(worker.Worker).First();
             Execute(()=>QueueRecomposedMove(g96Destination));
-            if(_contextMoves.Count!=1||_state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
+            if(WorkerBadge(_state.Workers.Single())!="Farm"||_contextMoves.Count!=1||
+                _state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("G96 movement draft modified authority.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
             if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted)
@@ -236,10 +314,14 @@ public partial class SuefLab
             Execute(()=>QueueRecomposedMove(g96Destination));
             _advance.EmitSignal(Button.SignalName.Pressed);
             var movedFounder=_state.Workers.Single();
+            TraceHash();
             if(_state.Turn!=3UL||_map.Turn!=3UL||HasRecomposedDraft||_civilian.Read().OpeningHash==accepted||
                 (movedFounder.Tile!=g96Destination&&movedFounder.TravelDestination!=g96Destination))
                 throw new InvalidOperationException("G96 movement close did not publish.");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            CheckPlantation(movedFounder.TravelDestination.HasValue?"Move":"Idle");
+            await CapturePlantation();
+            GD.Print("GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true");
             GD.Print("GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true");
             GetTree().Quit();
             return;

@@ -61,6 +61,11 @@ public sealed class SuefAgriculturalUpgradeProvincialTests
         var quote=provider.QuoteAgriculturalUpgrade(close.State,owner,target)!;
         Assert.Equal(1,quote.CurrentLevel);Assert.Equal(2,quote.NextLevel);
         Assert.Equal(increment,quote.AdditionalMoneyMicro);
+        var cartography=close.CreatePlayerCartography();
+        SuefMapProductiveAsset Active(SuefProvinceStationaryPublication publication)
+            =>Assert.Single(cartography.ProjectProvincial(publication,owner,1_000_000L).ProductiveAssets,
+                a=>a.Target==target&&a.Phase==SuefInfrastructurePhase.Active);
+        Assert.Equal(1,Active(close).InstalledLevel);
         var foreign=close.State.Civilizations.Civilizations.First(o=>o!=owner);
         Assert.Null(provider.QuoteAgriculturalUpgrade(close.State,foreign,target));
         var order=new SuefProductiveFundingOrder(owner,target,increment);
@@ -78,6 +83,9 @@ public sealed class SuefAgriculturalUpgradeProvincialTests
         var reserved=pending.State.ProductiveInfrastructure.Read(target);
         Assert.Equal(firstTier,reserved.ActivatedCapitalMoneyMicro);
         Assert.Equal(increment,reserved.PendingCapitalMoneyMicro);
+        Assert.Equal(1,Active(pending).InstalledLevel);
+        Assert.Null(Assert.Single(cartography.ProjectProvincial(pending,owner,1_000_000L).ProductiveAssets,
+            a=>a.Target==target&&a.Phase==SuefInfrastructurePhase.Funded).InstalledLevel);
         Assert.Null(provider.QuoteAgriculturalUpgrade(pending.State,owner,target));
         Assert.Throws<InvalidOperationException>(()=>pending.Advance(productiveFunding:new[]{order}));
         var assignment=new FoundationProductiveWorkerAssignment(worker.Id,project.Id);
@@ -94,6 +102,7 @@ public sealed class SuefAgriculturalUpgradeProvincialTests
         Assert.Equal(built.Hash,new CanonicalWorldStateHasher().Compute(built.State));
         var commissioned=built.State.ProductiveInfrastructure.Read(target);
         ulong finalSurviving=SuefCapitalRead.Productive(built.State,commissioned);
+        Assert.Equal(2,Active(built).InstalledLevel);
         Assert.Equal(secondTier,commissioned.ActivatedCapitalMoneyMicro);
         Assert.Equal(0UL,commissioned.PendingCapitalMoneyMicro);
         Assert.Equal(threshold,built.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);

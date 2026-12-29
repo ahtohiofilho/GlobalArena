@@ -14,7 +14,6 @@ public partial class SuefLab
         private MeshInstance3D? _cropMesh;
         private IReadOnlyList<ResidentTile>? _cropResidents;
         private SuefPlayerMap? _cropSource;
-        private ulong _cropTurn;
         private bool _cropNear;
         private readonly HashSet<PhysicalTacticalTileId> _cropTiles=new();
         internal int CropTileCount=>_cropTiles.Count;
@@ -32,36 +31,47 @@ public partial class SuefLab
             _cropResidents=null;_cropSource=null;_cropTiles.Clear();CropPatchCount=CropCardCount=0;
         }
 
-        internal void SyncCropFigures(SuefPlayerSnapshot snapshot,float zoom)
+        internal void SyncCropFigures(float zoom)
         {
             bool near=zoom>=.65f;
             if(ReferenceEquals(_cropSource,_source)&&ReferenceEquals(_cropResidents,_residentTiles)&&
-                _cropTurn==snapshot.Turn&&_cropNear==near)return;
+                _cropNear==near)return;
             ClearCropFigures();
-            _cropSource=_source;_cropResidents=_residentTiles;_cropTurn=snapshot.Turn;_cropNear=near;
+            _cropSource=_source;_cropResidents=_residentTiles;_cropNear=near;
             CropUpdates++;
             if(_source is null||_source.GeographyReview||_source.FaultReview is not null||_residentTiles is null)return;
-            // Agriculture capital is not a crop. Only accepted producing
-            // workers disclose cultivated plots in this first own-player slice.
-            var eligible=snapshot.Workers.Where(w=>CivilianRole(w)==1).Select(w=>w.Tile).ToHashSet();
-            eligible.IntersectWith(_residentTiles.Where(t=>!Water(t.Tile.State.Terrain)).Select(t=>t.Tile.State.Tile));
+            // Active map rows already require disclosed, commissioned and
+            // surviving own stock. All tiers share one footprint per tile.
+            if(_source.ProductiveAssets.Count==0)return;
+            var eligible=new HashSet<PhysicalTacticalTileId>();
+            foreach(var asset in _source.ProductiveAssets)
+                if(asset.Phase==SuefInfrastructurePhase.Active&&asset.Target.Activity==FoundationProductiveActivity.Agriculture)
+                    eligible.Add(asset.Target.Node);
             if(eligible.Count==0)return;
-            // A fixed plot footprint per activity, not per unit of capital.
             // Use one common XZ rectangle and clip it against each actual
             // dry terrain face so the texture is continuous across sectors.
             var plots=new Dictionary<PhysicalTacticalTileId,(Vector3 Center,float Half)>();
             foreach(var tile in _residentTiles)
             {
-                if(!eligible.Contains(tile.Tile.State.Tile))continue;
+                if(!eligible.Contains(tile.Tile.State.Tile)||Water(tile.Tile.State.Terrain))continue;
                 float radius=tile.Polygon.Min(v=>new Vector2(v.X-tile.Center.X,v.Z-tile.Center.Z).Length());
                 if(radius>.001f)plots[tile.Tile.State.Tile]=(tile.Center,radius*.70f);
             }
-            var patches=new Dictionary<PhysicalTacticalTileId,List<Face>>();
-            foreach(var f in _faces)
+            if(plots.Count==0)return;
+            // Picking already partitions the resident mesh into single-tile
+            // ranges. Skip whole ranges before inspecting individual faces.
+            var patches=new Dictionary<PhysicalTacticalTileId,List<int>>();
+            foreach(var block in _pickBlocks)
             {
-                if(!plots.ContainsKey(f.Tile)||!CropSurface(f))continue;
-                if(!patches.TryGetValue(f.Tile,out var list))patches[f.Tile]=list=new();
-                list.Add(f);
+                var tile=_faces[block.First].Tile;
+                if(!plots.ContainsKey(tile))continue;
+                for(int i=block.First;i<block.First+block.Count;i++)
+                {
+                    var f=_faces[i];
+                    if(!CropSurface(f))continue;
+                    if(!patches.TryGetValue(tile,out var list))patches[tile]=list=new();
+                    list.Add(i);
+                }
             }
             if(patches.Count==0)return;
             if(_cropMesh is null)
@@ -91,21 +101,21 @@ public partial class SuefLab
                 Vertex(a,u);Vertex(b,v);Vertex(c,w);Vertex(a,u);Vertex(c,w);Vertex(d,x);
                 CropCardCount++;
             }
-            static List<Vector3> Clip(List<Vector3> input,bool x,float bound,bool greater)
+            static int Clip(ReadOnlySpan<Vector3> input,Span<Vector3> output,bool x,float bound,bool greater)
             {
-                var output=new List<Vector3>();
-                if(input.Count==0)return output;
+                if(input.IsEmpty)return 0;
+                int count=0;
                 float Axis(Vector3 p)=>x?p.X:p.Z;
                 bool Inside(Vector3 p)=>greater?Axis(p)>=bound:Axis(p)<=bound;
                 var previous=input[^1];
                 foreach(var current in input)
                 {
                     if(Inside(current)!=Inside(previous))
-                        output.Add(previous.Lerp(current,(bound-Axis(previous))/(Axis(current)-Axis(previous))));
-                    if(Inside(current))output.Add(current);
+                        output[count++]=previous.Lerp(current,(bound-Axis(previous))/(Axis(current)-Axis(previous)));
+                    if(Inside(current))output[count++]=current;
                     previous=current;
                 }
-                return output;
+                return count;
             }
             static float? Ground(Face f,float x,float z)
             {
@@ -118,6 +128,10 @@ public partial class SuefLab
                 if(u<-.0001f||v<-.0001f||u+v>1.0001f)return null;
                 return f.A.Y+u*(f.B.Y-f.A.Y)+v*(f.C.Y-f.A.Y);
             }
+            // Clipping a convex triangle by four planes adds at most four
+            // vertices. Reuse both buffers across every face and plot.
+            Span<Vector3> polygon=stackalloc Vector3[7];
+            Span<Vector3> scratch=stackalloc Vector3[7];
             foreach(var pair in patches)
             {
                 var (center,half)=plots[pair.Key];
@@ -126,11 +140,15 @@ public partial class SuefLab
                 int prior=CropPatchCount;
                 Vector2 UV(Vector3 p)=>new(.512f+.476f*(p.X-left)/(2f*half),
                     .016f+.968f*(p.Z-top)/(2f*half));
-                foreach(var f in pair.Value)
+                foreach(int index in pair.Value)
                 {
-                    var polygon=Clip(Clip(Clip(Clip(new List<Vector3>{f.A,f.B,f.C},
-                        true,left,true),true,right,false),false,top,true),false,bottom,false);
-                    for(int i=1;i+1<polygon.Count;i++)
+                    var f=_faces[index];
+                    polygon[0]=f.A;polygon[1]=f.B;polygon[2]=f.C;
+                    int n=Clip(polygon[..3],scratch,true,left,true);
+                    n=Clip(scratch[..n],polygon,true,right,false);
+                    n=Clip(polygon[..n],scratch,false,top,true);
+                    n=Clip(scratch[..n],polygon,false,bottom,false);
+                    for(int i=1;i+1<n;i++)
                     {
                         var a=polygon[0];var b=polygon[i];var c=polygon[i+1];
                         if(Mathf.Abs((b.X-a.X)*(c.Z-a.Z)-(b.Z-a.Z)*(c.X-a.X))<1e-7f)continue;
@@ -150,8 +168,8 @@ public partial class SuefLab
                         if((row is 1 or 2)&&(col is 1 or 2))continue;
                         float x=left+(col+.5f)*half*.5f,z=top+(row+.5f)*half*.5f;
                         float? ground=null;
-                        foreach(var f in pair.Value)
-                            if(Ground(f,x,z) is { } y&&(ground is null||y>ground.Value))ground=y;
+                        foreach(int index in pair.Value)
+                            if(Ground(_faces[index],x,z) is { } y&&(ground is null||y>ground.Value))ground=y;
                         if(ground is null)continue;
                         var p=new Vector3(x,ground.Value,z)+lift;
                         Card(p,Vector3.Right,half*.47f,height);
@@ -163,10 +181,11 @@ public partial class SuefLab
 
         internal void VerifyCropFigures(SuefPlayerSnapshot snapshot)
         {
-            var allowed=snapshot.Workers.Where(w=>CivilianRole(w)==1).Select(w=>w.Tile).ToHashSet();
+            var allowed=snapshot.OwnCapital.Where(c=>c.SurvivingMoneyMicro>0&&
+                c.Target is {Activity:FoundationProductiveActivity.Agriculture}).Select(c=>c.Target!.Value.Node).ToHashSet();
             if(_residentTiles is null||_source is null||!_cropTiles.IsSubsetOf(allowed)||
                 !_cropTiles.IsSubsetOf(_residentTiles.Select(t=>t.Tile.State.Tile))||
-                (_source.GeographyReview&&_cropTiles.Count!=0)||
+                ((_source.GeographyReview||_source.FaultReview is not null)&&_cropTiles.Count!=0)||
                 CropPatchCount<_cropTiles.Count||CropCardCount%2!=0||
                 CropCardCount>(_cropNear?24*_cropTiles.Count:0)||
                 ((_cropMesh?.Mesh is null)!=(CropPatchCount==0)))

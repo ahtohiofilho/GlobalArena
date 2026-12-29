@@ -31,7 +31,8 @@ public partial class SuefLab
         }
 
         internal bool HasProductiveFigure(PhysicalTacticalTileId tile,FoundationProductiveActivity activity)
-            =>_activeSites.Contains((tile,activity));
+            =>_strategicCamera&&activity==FoundationProductiveActivity.Agriculture?
+                _cropTiles.Contains(tile):_activeSites.Contains((tile,activity));
         internal bool HasConnectionFigure(PhysicalTacticalEdgeId edge,StrategicCellId? bank)
             =>_activeEdges.Contains((edge,bank));
 
@@ -81,8 +82,10 @@ public partial class SuefLab
             using var tool=new SurfaceTool();tool.Begin(Mesh.PrimitiveType.Triangles);
             // Projected rows already filter ownership, knowledge and
             // surviving commissioned capital. No direct ledger reads.
-            foreach(var group in source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active)
-                .GroupBy(a=>a.Target.Node))
+            // The dedicated plantation batch replaces agricultural buildings
+            // in recomposed relief. Legacy relief keeps its simple furrows.
+            foreach(var group in source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&
+                (!_strategicCamera||a.Target.Activity!=FoundationProductiveActivity.Agriculture)).GroupBy(a=>a.Target.Node))
             {
                 if(!sites.TryGetValue(group.Key,out var site))continue;
                 var activities=group.Select(a=>a.Target.Activity).Distinct().OrderBy(a=>a).ToArray();
@@ -100,15 +103,7 @@ public partial class SuefLab
                     switch(activity)
                     {
                         case FoundationProductiveActivity.Agriculture:
-                            // Commissioned capital is a farm shed, not evidence
-                            // of a presently cultivated crop. Actual crops use their own batch.
-                            if(_strategicCamera)
-                            {
-                                var p=ground+Vector3.Up*.012f;
-                                Block(tool,p,.065f*k,.055f*k,.065f*k,Tint("#c1a27d"));
-                                Gable(tool,p+Vector3.Up*(.065f*k),.073f*k,.064f*k,.035f*k,Tint("#785943"));
-                            }
-                            else for(int row=-1;row<=1;row++)
+                            for(int row=-1;row<=1;row++)
                                 Block(tool,ground+new Vector3(row*0.065f*k,0.012f,0),0.023f*k,0.10f*k,0.026f*k,Tint("#b7a05b"));
                             break;
                         case FoundationProductiveActivity.Forestry:
@@ -242,6 +237,8 @@ public partial class SuefLab
             var local=view.Tiles.Select(t=>t.Tile.State.Tile).ToHashSet();
             var sites=source.ProductiveAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.Target.Node))
                 .Select(a=>(a.Target.Node,a.Target.Activity)).ToHashSet();
+            if(_strategicCamera)
+                sites.RemoveWhere(s=>s.Activity==FoundationProductiveActivity.Agriculture);
             var edges=source.EdgeAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.A)&&local.Contains(a.B))
                 .Select(a=>(a.Edge,a.RiverBank)).ToHashSet();
             var factories=source.IndustrialAssets.Where(a=>a.Phase==SuefInfrastructurePhase.Active&&local.Contains(a.Node)).Select(a=>a.Node).ToHashSet();

@@ -113,7 +113,10 @@ internal sealed record SuefMapRiver(PhysicalTacticalEdgeId Edge,StrategicVertexI
     internal SuefMapMouth? Mouth {get;init;}
 }
 internal enum SuefInfrastructurePhase { Draft, Funded, Active }
-internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,SuefInfrastructurePhase Phase);
+internal sealed record SuefMapProductiveAsset(FoundationProductiveTarget Target,SuefInfrastructurePhase Phase)
+{
+    internal int? InstalledLevel {get;init;}
+}
 internal sealed record SuefMapEdgeAsset(PhysicalTacticalEdgeId Edge,StrategicCellId? RiverBank,
     PhysicalTacticalTileId A,PhysicalTacticalTileId B,StrategicVertexId From,StrategicVertexId To,
     PhysicalTacticalTileId? PortLand,SuefInfrastructurePhase Phase);
@@ -396,7 +399,7 @@ internal sealed class SuefPlayerCartography
             throw new ArgumentException("Require accepted matching provincial geography.");
         var snapshot=accepted.ReadPlayer(owner).Snapshot;
         var disclosed=snapshot.Tiles.Select(t=>t.Tile.FineStrategicCellId).ToHashSet();
-        return ProjectCore(snapshot,riverCutoffRaw,null) with
+        return ProjectCore(snapshot,riverCutoffRaw,null,accepted.ReadProductiveLevel) with
             {TradeSegments=ProjectTradeLoads(disclosed,accepted.ReadPlayerTradeLoads(owner))};
     }
 
@@ -431,7 +434,8 @@ internal sealed class SuefPlayerCartography
         return river with {Mouth=new(terminal.Water,terminal.Approach.ShoreFraction!.Value)};
     }
 
-    private SuefPlayerMap ProjectCore(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefEconomicCycle? close)
+    private SuefPlayerMap ProjectCore(SuefPlayerSnapshot snapshot,long riverCutoffRaw,SuefEconomicCycle? close,
+        Func<FoundationProductiveTarget,int?>? readLevel=null)
     {
         riverCutoffRaw=_geography.Surface.ResolveRiverCutoff(riverCutoffRaw);
         var topology=_geography.Surface.Source.World.PhysicalTopology;
@@ -476,6 +480,8 @@ internal sealed class SuefPlayerCartography
             .Concat(snapshot.PendingProductiveFunding.Where(p=>p.Investor==snapshot.Owner)
                 .Select(p=>new SuefMapProductiveAsset(p.Target,SuefInfrastructurePhase.Draft)))
             .Where(p=>disclosed.Contains(p.Target.Node.FineStrategicCellId)).Distinct()
+            .Select(p=>p.Phase==SuefInfrastructurePhase.Active&&readLevel?.Invoke(p.Target) is int level?
+                p with {InstalledLevel=level}:p)
             .OrderBy(p=>p.Target.Node.FineStrategicCellId.Value).ThenBy(p=>p.Target.Activity)
             .ThenBy(p=>p.Target.Mineral).ThenBy(p=>p.Phase).ToArray();
         var edgeKeys=snapshot.OwnGroundProjects.Where(p=>p.Investor==snapshot.Owner &&

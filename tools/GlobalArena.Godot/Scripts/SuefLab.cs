@@ -2285,8 +2285,6 @@ public partial class SuefLab : Control
                 if(figure)
                 {
                     // The visible sprite replaces the former owner disc.
-                    // Only multiplicity and transient selection remain as
-                    // overlays; no duplicate permanent unit token.
                     int count=group.Count();
                     if(count>1)
                     {
@@ -2296,6 +2294,15 @@ public partial class SuefLab : Control
                     }
                 }
                 else _canvas.DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),color);
+                if(ShowEconomicIndicators)
+                {
+                    var first=group.First();
+                    string activity=WorkerBadge(first);
+                    if(group.Count()>1)
+                        foreach(var worker in group)
+                            if(worker!=first&&WorkerBadge(worker)!=activity){activity="Mixed";break;}
+                    DrawEconomicIndicator(tile.Center+new Vector2(-32,4),activity,Colors.White);
+                }
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
             }
@@ -2405,7 +2412,19 @@ public partial class SuefLab : Control
             float radius=tile.Polygon.Min(v=>v.DistanceTo(tile.Center));
             float size=Math.Min(5f,radius*0.09f);
             if(size<2.5f) continue;
-            // Aggregate by phase only on map; inspector retains activities.
+            // Replace the active dot with the installed tier at close range.
+            // Funded and draft upgrades retain their distinct phase markers.
+            if(ShowEconomicIndicators&&group.FirstOrDefault(a=>a.InstalledLevel.HasValue)?.InstalledLevel is int level)
+            {
+                var at=tile.Center+new Vector2(0,Math.Max(24f,radius*.42f));
+                DrawEconomicIndicator(at,level switch {1=>"L1",2=>"L2",3=>"L3",4=>"L4",_=>$"L{level}"},
+                    new Color("#ffe09c"));
+                if(group.Count()>1)
+                    foreach(var asset in group)
+                        if(asset.Phase!=SuefInfrastructurePhase.Active)
+                            AssetMarker(at+new Vector2(18,-4),size,asset.Phase);
+                continue;
+            }
             var phases=group.Select(p=>p.Phase).Distinct().OrderBy(p=>p).ToArray();
             for(int i=0;i<phases.Length;i++)
                 AssetMarker(tile.Center+new Vector2((i-(phases.Length-1)*0.5f)*size*2.8f,radius*0.42f),size,phases[i]);
