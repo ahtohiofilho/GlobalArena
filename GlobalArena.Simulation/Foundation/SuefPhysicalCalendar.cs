@@ -199,7 +199,7 @@ internal sealed class SuefPhysicalCalendar
             (previous is not null&&!ReferenceEquals(previous.State,session.Current)))
             throw new ArgumentException("Calendar requires exact prior civilian publication.");
         var specialization=previous?.Specialization??provider.OpeningSpecialization(session.Current);
-        if(provider.NaturalCollectionCandidate&&occupationOrders is {Count:>0})
+        if(provider.NaturalCollectionCandidate&&!provider.ExplicitProductionAdmission&&occupationOrders is {Count:>0})
             throw new ArgumentException("Explicit occupation conversion not qualified for collection candidate.");
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
             tileSpecialization:specialization,recomposed:provider,recomposedPrevious:previous,
@@ -481,7 +481,12 @@ internal sealed class SuefPhysicalCalendar
                     beginning.EdgeTravels.Pending.Any(p=>p.Worker==order.Worker) ||
                     !demand.Commodities.Contains(order.Commodity))
                     throw new ArgumentException("Reassignment requires own stationary worker and configured commodity.");
-                if(primary.QuoteWithCapital(fork.Current,order.Owner,order.Node,order.Occupation,order.Commodity).WholeTurnOutput==0UL)
+                if(recomposed?.ExplicitProductionAdmission==true)
+                {
+                    if(!SuefProductiveInfrastructureAdmission.Allows(beginning,primary,order.Owner,order.Node,order.Occupation,order.Commodity))
+                        throw new InvalidOperationException("Explicit production requires an owned viable opening productive asset.");
+                }
+                else if(primary.QuoteWithCapital(fork.Current,order.Owner,order.Node,order.Occupation,order.Commodity).WholeTurnOutput==0UL)
                     throw new InvalidOperationException("No viable local productive output for the requested commodity.");
                 fork.ApplyVerifiedLocalOccupation(order.Owner,order.Worker,order.Node,order.Occupation,order.Commodity);
             }
@@ -625,6 +630,27 @@ internal sealed class SuefPhysicalCalendar
                 var candidates=people.Where(w=>!explicitIdle.Contains(w.Id)&&cursor[w.Id]<whole).ToArray();
                 if(collectors is not null)
                 {
+                    if(recomposed!.ExplicitProductionAdmission)
+                    {
+                        // A real stationary producing intent can continue,
+                        // including an explicit time-zero order. Arrival and
+                        // commissioning alone never authorize a new worker.
+                        var admitted=people.Where(w=>!arrived.Contains(w.Id)&&w.Activity==PhysicalWorkerActivity.Producing&&
+                            SuefProductiveInfrastructureAdmission.Allows(beginning,primary,w.Owner,group.Key,w.Occupation!.Value,w.Commodity))
+                            .Select(w=>w.Id).ToHashSet();
+                        if(people.Where(w=>admitted.Contains(w.Id)&&cursor[w.Id]<whole)
+                            .Select(w=>(w.Occupation,w.Commodity)).Distinct().Skip(1).Any())
+                            throw new InvalidOperationException("Explicit productive intents on one tile must be compatible.");
+                        foreach(var w in people)
+                        {
+                            if(admitted.Contains(w.Id))continue;
+                            if(w.Activity==PhysicalWorkerActivity.Producing)
+                                fork.ApplyVerifiedLocalActivity(w.Owner,w.Id,group.Key,PhysicalWorkerActivity.Other);
+                            if(!capitalizedTiles!.Contains(group.Key)&&cursor[w.Id]<whole&&!explicitIdle.Contains(w.Id))
+                                collectors.Add(w.Id);
+                        }
+                        continue;
+                    }
                     // Keep an admitted historical activity first. Otherwise
                     // rank installed alternatives using only admitted labor.
                     // Collection and ordinary output never coexist on a tile.

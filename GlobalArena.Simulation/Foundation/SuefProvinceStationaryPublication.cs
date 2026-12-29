@@ -120,9 +120,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefElectricalWorkOrder>? electricalWork=null,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding=null,
         IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork=null,
-        IReadOnlyList<PhysicalWorkerId>? laborCultivation=null)
+        IReadOnlyList<PhysicalWorkerId>? laborCultivation=null,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
         =>Run(_accepted.Fork(),_time,_provider,_settlement,_policy,_budget,_regions,this,
-            commands??Array.Empty<SuefFounderStep>(),productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,_refineEconomicSites,_regionalRings,laborCultivation);
+            commands??Array.Empty<SuefFounderStep>(),productiveFunding,productiveConstruction,edgeFunding,edgeConstruction,growthOrders,electricalFunding,electricalWork,industrialFunding,industrialWork,_refineEconomicSites,_regionalRings,laborCultivation,occupationOrders);
 
     private static SuefProvinceStationaryPublication Run(Session source,SuefPhysicalCalendarPolicy time,
         SuefRecomposedCalendarProvider provider,FoundationAuthoritativeEconomicSettlementPolicy settlement,
@@ -134,7 +135,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         IReadOnlyList<SuefElectricalFundingOrder>? electricalFunding,IReadOnlyList<SuefElectricalWorkOrder>? electricalWork,
         IReadOnlyList<SuefIndustrialFundingOrder>? industrialFunding,IReadOnlyList<SuefIndustrialWorkOrder>? industrialWork,bool refineEconomicSites,
         IReadOnlyDictionary<StrategicCellId,HashSet<StrategicCellId>>? regionalRings,
-        IReadOnlyList<PhysicalWorkerId>? laborCultivation)
+        IReadOnlyList<PhysicalWorkerId>? laborCultivation,
+        IReadOnlyList<SuefLocalOccupationOrder>? occupationOrders=null)
     {
         using var total=FoundationTurnProfiler.Measure("province.coupled_turn");
         var beginning=source.Current;
@@ -146,6 +148,9 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var purchases=growthOrders?.ToArray()??Array.Empty<SuefGrowthPurchaseOrder>();
         var energyFunding=electricalFunding?.ToArray()??Array.Empty<SuefElectricalFundingOrder>();
         var energyWork=electricalWork?.ToArray()??Array.Empty<SuefElectricalWorkOrder>();
+        var occupations=occupationOrders?.ToArray()??Array.Empty<SuefLocalOccupationOrder>();
+        if(occupations.Length!=0&&!provider.ExplicitProductionAdmission)
+            throw new ArgumentException("Provincial explicit production orders require qualified policy.");
         var factories=industrialFunding?.ToArray()??Array.Empty<SuefIndustrialFundingOrder>();
         var factoryWork=industrialWork?.ToArray()??Array.Empty<SuefIndustrialWorkOrder>();
         if(provider.PurchasedGrowth is null&&(purchases.Length!=0||beginning.PurchasedDemography.IsInitialized))
@@ -153,7 +158,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefPhysicalCalendar physical;
         using(FoundationTurnProfiler.Measure("province.calendar"))
             physical=SuefPhysicalCalendar.EvaluateRecomposed(source,commands.ToArray(),time,settlement.Demand,provider,previous,
-                funding,workOrders,roads,roadWork,electricalFunding:energyFunding,electricalWork:energyWork,industrialFunding:factories,industrialWork:factoryWork,laborCultivation:laborCultivation);
+                funding,workOrders,roads,roadWork,occupationOrders:occupations,electricalFunding:energyFunding,electricalWork:energyWork,industrialFunding:factories,industrialWork:factoryWork,laborCultivation:laborCultivation);
         // Plan against earned opening cash AFTER other funding has been
         // authorized by the native calendar. Current sales cannot finance
         // births and newborns cannot participate in this closing market.
@@ -257,7 +262,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
         string digest;
         using(FoundationTurnProfiler.Measure("province.digest"))
-            digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null);
+            digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null,occupations);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking,
                 physical.ElectricalInstallation is null?null:physical.Ending.Treasury.SuefElectricalProjects);
@@ -320,7 +325,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefPurchasedGrowthPricePolicy? growth,IReadOnlyList<SuefGrowthPurchaseReservation> reservations,
         SuefRecomposedCalendarProvider provider,SuefElectricalTurn? grid,
         IReadOnlyList<SuefElectricalFundingOrder> energyFunding,IReadOnlyList<SuefElectricalWorkOrder> energyWork,
-        IReadOnlyList<SuefIndustrialFundingOrder> factories,IReadOnlyList<SuefIndustrialWorkOrder> factoryWork,bool refineEconomicSites,bool hybridRegional)
+        IReadOnlyList<SuefIndustrialFundingOrder> factories,IReadOnlyList<SuefIndustrialWorkOrder> factoryWork,bool refineEconomicSites,bool hybridRegional,
+        IReadOnlyList<SuefLocalOccupationOrder> occupations)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -333,6 +339,16 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(provider.PassiveExploration)w.Write("GA-SUEF-PASSIVE-EXPLORATION-V1");
         if(provider.WildConstructionCollection)w.Write("GA-SUEF-WILD-CONSTRUCTION-HALF-RESIDUAL-V1");
         if(provider.WildTravelCollection)w.Write("GA-SUEF-WILD-TRAVEL-HALF-RESIDUAL-V1");
+        if(provider.ExplicitProductionAdmission)
+        {
+            w.Write("GA-SUEF-EXPLICIT-PRODUCTION-ADMISSION-V1");
+            w.Write(occupations.Count);
+            foreach(var order in occupations.OrderBy(o=>o.Worker.Value))
+            {
+                w.Write(order.Owner.Value);w.Write(order.Worker.Value);
+                w.Write(order.Node.FineStrategicCellId.Value);w.Write((uint)order.Occupation);w.Write(order.Commodity.Value);
+            }
+        }
         if(provider.GroundCapitalReferenceMoneyMicro is { } groundReference)
         {
             w.Write("GA-SUEF-GROUND-TECHNICAL-REFERENCE-V1");w.Write(groundReference);

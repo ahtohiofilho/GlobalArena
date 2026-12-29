@@ -1,0 +1,103 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefExplicitProductionAdmissionTests
+{
+    [Fact]
+    public void CommissioningAndArrivalDoNotAutomaticallyAdmitWorkerToProduction()
+    {
+        const ulong seed=104729UL,u=1_000_000UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var rules=config.Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(config.Rules.Logistics)};
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var calibration=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,calibration).PrepareConservedLakes();
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var genesis=source.Current;
+        var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,naturalCollectionCandidate:true,
+            laborCultivation:new(u,u/2),agriculturalLadder:SuefBasicStructuralCalibration.Ladder(4),
+            passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true);
+        var time=rules.Time with {PhysicalGroundEffort=true};
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var occupied=genesis.Workers.Workers.Select(w=>w.TacticalTileId!.Value).ToHashSet();
+        CommodityId Crop(PhysicalTacticalTileId tile)=>provider.Primary.Crops.Values
+            .OrderByDescending(c=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+            .ThenBy(c=>c.Value).First();
+        var choices=genesis.Workers.Workers.SelectMany(w=>
+        {
+            var home=w.TacticalTileId!.Value;
+            var scout=SuefMovementExplorationCandidate.FromPreparedFault(world,home);
+            return scout.KnownTiles.Where(t=>!occupied.Contains(t)&&scout.KnownLandEdgeAt(home,t).HasValue)
+                .Select(t=>(Worker:w,Home:home,Away:t,Duration:time.DurationPhysicalMicro(provider.GroundEffort(scout.KnownLandEdgeAt(home,t)!.Value))))
+                .Where(c=>c.Duration<u/2&&provider.Primary.Quote(c.Away,PhysicalWorkerOccupation.Agriculture,Crop(c.Away)).WholeTurnOutput>0UL);
+        }).OrderBy(c=>c.Worker.Id.Value).ThenBy(c=>c.Away.FineStrategicCellId.Value).ToArray();
+        Assert.NotEmpty(choices);
+        var site=choices[0];var worker=site.Worker;var owner=worker.Owner;
+        var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:genesis.Workers.Workers.Select(w=>w.Id).ToArray());
+        Assert.Contains(site.Home,SuefProductiveInfrastructureAdmission.CapitalizedTiles(first.State));
+        Assert.Empty(first.Specialization.Rows);
+        Assert.Equal(PhysicalWorkerActivity.Other,first.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
+        var order=new SuefLocalOccupationOrder(owner,worker.Id,site.Home,PhysicalWorkerOccupation.Agriculture,Crop(site.Home));
+        var others=first.State.Workers.Workers.Where(w=>w.Id!=worker.Id)
+            .Select(w=>new SuefLocalOccupationOrder(w.Owner,w.Id,w.TacticalTileId!.Value,
+                PhysicalWorkerOccupation.Agriculture,Crop(w.TacticalTileId!.Value))).ToArray();
+        var noOrder=SuefPhysicalCalendar.EvaluateRecomposed(first.Fork(),Array.Empty<SuefFounderStep>(),time,
+            rules.Settlement.Demand,provider,first,occupationOrders:others);
+        Assert.DoesNotContain(noOrder.Calendar.Production,r=>r.Worker==worker.Id);
+        Assert.DoesNotContain(noOrder.NaturalCollection,r=>r.Worker==worker.Id);
+        Assert.All(others,o=>Assert.Contains(noOrder.Timeline,t=>t.Worker==o.Worker&&t.Activity==PhysicalWorkerActivity.Producing));
+        var idle=first.Advance(occupationOrders:others);
+        Assert.Null(idle.Specialization.Read(site.Home));
+        Assert.Equal(idle.Hash,first.Advance(occupationOrders:others).Hash);
+        Assert.Throws<ArgumentException>(()=>idle.Advance(occupationOrders:new[]{order with {Owner=others[0].Owner}}));
+        Assert.Throws<ArgumentException>(()=>idle.Advance(occupationOrders:new[]{order with {Node=site.Away}}));
+        Assert.Throws<InvalidOperationException>(()=>idle.Advance(occupationOrders:new[]{order with
+            {Occupation=PhysicalWorkerOccupation.Forestry,Commodity=new CommodityId(1U)}}));
+        Assert.Equal(idle.Hash,new CanonicalWorldStateHasher().Compute(idle.State));
+        var admittedPhysical=SuefPhysicalCalendar.EvaluateRecomposed(idle.Fork(),Array.Empty<SuefFounderStep>(),time,
+            rules.Settlement.Demand,provider,idle,occupationOrders:new[]{order});
+        var admittedRow=Assert.Single(admittedPhysical.Calendar.Production,r=>r.Worker==worker.Id);
+        Assert.Equal(order.Commodity,admittedRow.Commodity);Assert.Equal(u,(ulong)admittedRow.EffortMicro);
+        var admitted=idle.Advance(occupationOrders:new[]{order});
+        Assert.Equal(admitted.Hash,idle.Advance(occupationOrders:new[]{order}).Hash);
+        Assert.Equal(order.Commodity,admitted.Specialization.Read(site.Home)!.Item);
+        Assert.Equal(PhysicalWorkerActivity.Producing,admitted.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
+        var continuedPhysical=SuefPhysicalCalendar.EvaluateRecomposed(admitted.Fork(),Array.Empty<SuefFounderStep>(),time,
+            rules.Settlement.Demand,provider,admitted);
+        Assert.Contains(continuedPhysical.Timeline,t=>t.Worker==worker.Id&&t.Activity==PhysicalWorkerActivity.Producing);
+        var continued=admitted.Advance();
+        Assert.Equal(continued.Hash,admitted.Advance().Hash);
+        var move=new SuefFounderStep(owner,worker.Id,site.Home,site.Away);
+        var away=continued.Advance(new[]{move});
+        Assert.Equal(site.Away,away.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId!.Value);
+        Assert.Equal(PhysicalWorkerActivity.Other,away.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
+        Assert.Throws<InvalidOperationException>(()=>away.Advance(occupationOrders:new[]{order with {Node=site.Away,Commodity=Crop(site.Away)}}));
+        var back=new SuefFounderStep(owner,worker.Id,site.Away,site.Home);
+        var returning=SuefPhysicalCalendar.EvaluateRecomposed(away.Fork(),new[]{back},time,rules.Settlement.Demand,provider,away);
+        Assert.DoesNotContain(returning.Timeline,t=>t.Worker==worker.Id&&t.Activity==PhysicalWorkerActivity.Producing);
+        Assert.DoesNotContain(returning.NaturalCollection,r=>r.Worker==worker.Id&&r.Node==site.Home);
+        Assert.Contains(returning.NaturalCollection,r=>r.Worker==worker.Id&&r.Node==site.Away);
+        var returned=away.Advance(new[]{back});
+        Assert.Equal(site.Home,returned.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId!.Value);
+        Assert.Equal(PhysicalWorkerActivity.Other,returned.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
+        Assert.Equal(returned.Hash,away.Advance(new[]{back}).Hash);
+        var readmitted=returned.Advance(occupationOrders:new[]{order});
+        Assert.Equal(PhysicalWorkerActivity.Producing,readmitted.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
+        Assert.Equal(readmitted.Hash,returned.Advance(occupationOrders:new[]{order}).Hash);
+        Assert.Equal(readmitted.Hash,new CanonicalWorldStateHasher().Compute(readmitted.State));
+        Assert.Equal(readmitted.Finance.GrossScaled,readmitted.Finance.FreightScaled+
+            readmitted.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine($"GA_ECON_GROWTH10 seed={seed} worker={worker.Id.Value} entry={admitted.State.Revision} first_goods={admittedRow.ProducedMicro} return={returned.State.Revision} readmitted={readmitted.State.Revision} replay=true");
+    }
+}
