@@ -148,6 +148,28 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.DoesNotContain(ordered.Calendar.Production,r=>r.Worker==waiting.Id);
             Assert.Contains(ordered.Calendar.Production,r=>r.Worker==parent.Id);
             var assigned=bought.Advance(occupationOrders:new[]{order});
+            var workerHost=new SuefProvincePlayerSession(bought,owner);
+            var chosen=Assert.Single(workerHost.WorkerContextChoices(selected.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+            Assert.Equal(crop,chosen.Commodity);
+            Assert.Equal(assigned.Hash,workerHost.SubmitWorkerContext(bought.Hash,chosen).OpeningHash);
+
+            // The upgrade choice is an exact tier increment, not a free
+            // text monetary amount. Verify real debit and actual project.
+            var upgradeHost=new SuefProvincePlayerSession(opening,owner);
+            var upgrade=Assert.Single(upgradeHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.Upgrade&&c.Target.Activity==FoundationProductiveActivity.Agriculture);
+            Assert.Equal(2,upgrade.NextLevel);Assert.Equal(u,upgrade.MoneyMicro);Assert.True(upgrade.Affordable);
+            Assert.Throws<ArgumentException>(()=>upgradeHost.SubmitWorkerContext(opening.Hash,upgrade with {MoneyMicro=u-1}));
+            Assert.Equal(opening.Hash,upgradeHost.Read().OpeningHash);
+            var upgraded=upgradeHost.SubmitWorkerContext(opening.Hash,upgrade);
+            var funding=new SuefProductiveFundingOrder(owner,upgrade.Target,upgrade.MoneyMicro);
+            var projectId=checked(opening.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+            var directUpgrade=opening.Advance(productiveFunding:new[]{funding},
+                productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(parent.Id,projectId)});
+            Assert.Equal(directUpgrade.Hash,upgraded.OpeningHash);
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directUpgrade.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            Console.WriteLine($"GA_ECON_GROWTH12_UPGRADE owner={owner.Value} tier={upgrade.NextLevel} paid={upgrade.MoneyMicro} work={upgrade.WorkMicro} replay=true");
+
             Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
             Assert.Equal(assigned.Hash,new CanonicalWorldStateHasher().Compute(assigned.State));
             Assert.Equal(PhysicalWorkerActivity.Producing,assigned.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
