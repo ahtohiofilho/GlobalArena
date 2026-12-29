@@ -53,27 +53,31 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(CivilizationId owner,PhysicalWorkerId worker)
         =>SuefWorkerContextChoices.Read(State,_provider,Specialization,owner,worker);
 
-    internal SuefProvinceStationaryPublication AdvanceWorkerContext(CivilizationId owner,SuefWorkerContextChoice choice)
+    internal SuefProvinceStationaryPublication AdvanceWorkerContext(CivilizationId owner,SuefWorkerContextChoice choice,
+        IReadOnlyList<FoundationProductiveWorkerAssignment>? continuing=null)
     {
         ArgumentNullException.ThrowIfNull(choice);
         if(!WorkerContextChoices(owner,choice.Worker).Contains(choice)||!choice.Affordable)
             throw new ArgumentException("Require a current affordable owned worker context choice.");
+        var carried=continuing?.ToArray()??Array.Empty<FoundationProductiveWorkerAssignment>();
+        if(carried.Any(a=>a.Worker==choice.Worker||!State.Workers.Workers.Any(w=>w.Id==a.Worker&&w.Owner==owner)))
+            throw new ArgumentException("Require disjoint owned continuing work.");
         switch(choice.Action)
         {
             case SuefWorkerContextAction.Cultivate:
-                return Advance(laborCultivation:new[]{choice.Worker});
+                return Advance(laborCultivation:new[]{choice.Worker},productiveConstruction:carried);
             case SuefWorkerContextAction.Produce:
                 return Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,choice.Worker,
-                    choice.Target.Node,choice.Occupation,choice.Commodity)});
+                    choice.Target.Node,choice.Occupation,choice.Commodity)},productiveConstruction:carried);
             case SuefWorkerContextAction.ContinueConstruction:
-                return Advance(productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)});
+                return Advance(productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,choice.ProjectId!.Value)).ToArray());
             case SuefWorkerContextAction.Upgrade:
                 var order=new SuefProductiveFundingOrder(owner,choice.Target,choice.MoneyMicro);
                 var fork=Fork();
                 _provider.ReserveProductive(fork,order);
                 var project=fork.Current.ProductiveInfrastructure.Projects.Max(p=>p.Id);
                 return Advance(productiveFunding:new[]{order},
-                    productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(choice.Worker,project)});
+                    productiveConstruction:carried.Append(new FoundationProductiveWorkerAssignment(choice.Worker,project)).ToArray());
             default:throw new ArgumentOutOfRangeException(nameof(choice));
         }
     }
