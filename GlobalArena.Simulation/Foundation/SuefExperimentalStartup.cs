@@ -124,7 +124,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         var consumers=Stage("startup.consumers",()=>new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
             allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes));
         var founders=Stage("startup.founders",()=>SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro,profile));
-        var source=Stage("startup.genesis",()=>SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null));
+        var source=Stage("startup.genesis",()=>SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null,unassignedFounders:workerContext));
         SuefElectricalPolicy? electrical=null;
         if(electricalOperation)
         {
