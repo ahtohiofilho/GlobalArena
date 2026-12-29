@@ -167,6 +167,9 @@ public sealed class SuefLaborGenesisGrowthTests
             var directUpgrade=opening.Advance(productiveFunding:new[]{funding},
                 productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(parent.Id,projectId)});
             Assert.Equal(directUpgrade.Hash,upgraded.OpeningHash);
+            Assert.Equal(PhysicalWorkerActivity.Other,upgraded.Snapshot.Workers.Single(w=>w.Worker==parent.Id).Activity);
+            Assert.Null(upgradeHost.ActiveProductiveOrder(parent.Id));
+            Assert.Equal(directUpgrade.Advance().Hash,upgradeHost.Submit(upgraded.OpeningHash,Array.Empty<SuefFounderStep>()).OpeningHash);
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directUpgrade.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
             Console.WriteLine($"GA_ECON_GROWTH12_UPGRADE owner={owner.Value} tier={upgrade.NextLevel} paid={upgrade.MoneyMicro} work={upgrade.WorkMicro} replay=true");
 

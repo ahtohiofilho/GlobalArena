@@ -16,6 +16,34 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         FoundationAuthoritativeEconomicSettlementPolicy Settlement,SuefEconomicCyclePolicy Policy,
         long Budget,WorldStateHash Hash);
     private GenesisOpening? _genesis;
+    // Session-local persistent command intent. Every close still submits
+    // concrete native work; the canonical project remains the authority.
+    private Dictionary<PhysicalWorkerId,ulong> _productiveOrders=new();
+    internal ulong? ActiveProductiveOrder(PhysicalWorkerId worker)
+        =>_productiveOrders.TryGetValue(worker,out var project)?project:null;
+
+    private FoundationProductiveWorkerAssignment[] Continuing(IReadOnlySet<PhysicalWorkerId> replaced)
+        =>_productiveOrders.Where(p=>!replaced.Contains(p.Key)).OrderBy(p=>p.Key.Value)
+            .Select(p=>new FoundationProductiveWorkerAssignment(p.Key,p.Value)).ToArray();
+
+    private Dictionary<PhysicalWorkerId,ulong> RemainingOrders(SuefProvinceStationaryPublication next,
+        IReadOnlySet<PhysicalWorkerId> replaced,SuefWorkerContextChoice? newChoice=null)
+    {
+        var orders=_productiveOrders.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+        if(newChoice is { } choice&&choice.Action!=SuefWorkerContextAction.Produce)
+        {
+            var pending=next.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>
+                p.Target==choice.Target&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
+            if(pending is not null)orders[choice.Worker]=pending.Id;
+        }
+        var projects=next.State.ProductiveInfrastructure.Projects.Where(p=>!p.IsActivated&&!p.IsComplete&&p.Investor==Owner)
+            .ToDictionary(p=>p.Id);
+        var workers=next.State.Workers.Workers.Where(w=>w.Owner==Owner&&w.Activity is PhysicalWorkerActivity.Other or PhysicalWorkerActivity.Producing)
+            .ToDictionary(w=>w.Id);
+        return orders.Where(p=>projects.TryGetValue(p.Value,out var project)&&workers.TryGetValue(p.Key,out var worker)&&
+            worker.TacticalTileId==project.Target.Node&&!next.State.EdgeTravels.Pending.Any(t=>t.Worker==p.Key))
+            .ToDictionary(p=>p.Key,p=>p.Value);
+    }
     private WorldStateHash OpeningHash=>_genesis?.Hash??_current.Hash;
     private SuefRecomposedPlayerView? _cached;
     private SuefPlayerCartography? _cartography;
@@ -59,14 +87,15 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     }
 
     private SuefRecomposedPlayerView PublishGenesis(GenesisOpening genesis,IReadOnlyList<SuefFounderStep> moves,
-        IReadOnlyList<PhysicalWorkerId>? cultivate=null)
+        IReadOnlyList<PhysicalWorkerId>? cultivate=null,SuefWorkerContextChoice? choice=null)
     {
         var next=SuefProvinceStationaryPublication.Publish(genesis.Source,genesis.Time,genesis.Provider,
             genesis.Settlement,genesis.Policy,genesis.Budget,moves,hybridRegional:true,laborCultivation:cultivate);
         if(!ReferenceEquals(_genesis,genesis)||next.State.Revision!=1UL)
             throw new InvalidOperationException("Require exactly the first accepted close.");
         var view=next.ReadPlayer(Owner);
-        _current=next;_genesis=null;_cached=view;_map=null;
+        var orders=RemainingOrders(next,new HashSet<PhysicalWorkerId>(),choice);
+        _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;
         return view;
     }
 
@@ -125,14 +154,16 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         {
             if(choice.Action!=SuefWorkerContextAction.Cultivate)
                 throw new InvalidOperationException("Only labor cultivation is available before the first close.");
-            return PublishGenesis(genesis,Array.Empty<SuefFounderStep>(),new[]{choice.Worker});
+            return PublishGenesis(genesis,Array.Empty<SuefFounderStep>(),new[]{choice.Worker},choice);
         }
         var opening=_current;
-        var next=opening.AdvanceWorkerContext(Owner,choice);
+        var replaced=new HashSet<PhysicalWorkerId>{choice.Worker};
+        var next=opening.AdvanceWorkerContext(Owner,choice,Continuing(replaced));
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted contextual worker close.");
         var view=next.ReadPlayer(Owner);
-        _current=next;_cached=view;_map=null;
+        var orders=RemainingOrders(next,replaced,choice);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;
         return view;
     }
 
@@ -220,13 +251,21 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
                 throw new InvalidOperationException("Genesis permits movement, collection or labor cultivation only.");
             return PublishGenesis(genesis,steps);
         }
-        var next=opening.Advance(steps,funding,work,roads,roadWork,
+        // New explicit orders replace the affected worker's construction,
+        // not other workers' accepted assignments. Purchase alone does not
+        // interrupt work. Failed closes never change the order dictionary.
+        var replaced=steps.Select(s=>s.Worker).Concat(work.Select(a=>a.Worker))
+            .Concat(roadWork.Select(a=>a.Worker)).Concat(energyWork.Select(a=>a.Worker))
+            .Concat(factoryWork.Select(a=>a.Worker)).ToHashSet();
+        var combined=work.Concat(Continuing(replaced)).ToArray();
+        var next=opening.Advance(steps,funding,combined,roads,roadWork,
             purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted next provincial close.");
         SuefRecomposedPlayerView view;
         using(FoundationTurnProfiler.Measure("province.player.next_view"))view=next.ReadPlayer(Owner);
-        _current=next;_cached=view;_map=null;
+        var orders=RemainingOrders(next,replaced);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;
         return view;
     }
 }
