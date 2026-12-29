@@ -173,6 +173,61 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directUpgrade.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
             Console.WriteLine($"GA_ECON_GROWTH12_UPGRADE owner={owner.Value} tier={upgrade.NextLevel} paid={upgrade.MoneyMicro} work={upgrade.WorkMicro} replay=true");
 
+            // Same earned opening, no grants. A road is a typed edge,
+            // not productive tile capital. Build from the wild bank to
+            // force a second close under the automatic subsistence split.
+            var roadOriginHost=new SuefProvincePlayerSession(opening,owner);
+            var occupied=opening.State.Workers.Workers.Select(w=>w.TacticalTileId!.Value).ToHashSet();
+            var scout=SuefMovementExplorationCandidate.FromPreparedFault(world,node);
+            var roadOptions=roadOriginHost.WorkerContextChoices(parent.Id)
+                .Where(c=>c.Action==SuefWorkerContextAction.BuildRoad&&c.Affordable&&c.RoadNeighbor.HasValue&&
+                    !occupied.Contains(c.RoadNeighbor.Value)&&scout.KnownLandEdgeAt(node,c.RoadNeighbor.Value).HasValue&&
+                    time.DurationPhysicalMicro(provider.GroundEffort(c.RoadEdge!.Value))<u&&
+                    provider.Primary.Crops.Values.Any(cropId=>provider.Primary.Quote(c.RoadNeighbor.Value,
+                        PhysicalWorkerOccupation.Agriculture,cropId).WholeTurnOutput>0UL))
+                .OrderBy(c=>c.RoadEdge!.Value.FineStrategicEdgeId.Value).ToArray();
+            Assert.NotEmpty(roadOptions);
+            var outbound=roadOptions[0];var edge=outbound.RoadEdge!.Value;var wild=outbound.RoadNeighbor!.Value;
+            Assert.Equal(1,outbound.NextLevel);Assert.Equal(u,outbound.MoneyMicro);Assert.Equal(u,outbound.WorkMicro);
+            var capitalizedRoad=roadOriginHost.SubmitWorkerContext(opening.Hash,outbound);
+            Assert.True(Assert.Single(capitalizedRoad.Snapshot.OwnGroundProjects).IsActivated);
+            Assert.Null(roadOriginHost.ActiveRoadOrder(parent.Id));
+            Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(capitalizedRoad.Snapshot.Workers).Activity);
+            var away=opening.Advance(new[]{new SuefFounderStep(owner,parent.Id,node,wild)});
+            Assert.DoesNotContain(wild,SuefProductiveInfrastructureAdmission.CapitalizedTiles(away.State));
+            var roadHost=new SuefProvincePlayerSession(away,owner);
+            var road=Assert.Single(roadHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.BuildRoad&&c.RoadEdge==edge);
+            Assert.True(road.Affordable);Assert.Equal(node,road.RoadNeighbor);
+            Assert.Throws<ArgumentException>(()=>roadHost.SubmitWorkerContext(away.Hash,road with {MoneyMicro=u-1}));
+            Assert.Equal(away.Hash,roadHost.Read().OpeningHash);
+            var reservedRoad=roadHost.SubmitWorkerContext(away.Hash,road);
+            var pendingRoad=Assert.Single(reservedRoad.Snapshot.OwnGroundProjects);
+            Assert.False(pendingRoad.IsActivated);Assert.Equal(u/2,pendingRoad.CompletedWorkMicro);
+            Assert.Equal(pendingRoad.Id,roadHost.ActiveRoadOrder(parent.Id));
+            Assert.Throws<InvalidOperationException>(()=>roadHost.SubmitWorkerContext(away.Hash,road));
+            Assert.Equal(pendingRoad.Id,roadHost.ActiveRoadOrder(parent.Id));
+            var roadFunding=new SuefEdgeFundingOrder(owner,edge,u);
+            var roadWork=new FoundationConstructionWorkerAssignment(parent.Id,pendingRoad.Id);
+            var directRoad=away.Advance(edgeFunding:new[]{roadFunding},edgeConstruction:new[]{roadWork});
+            Assert.Equal(directRoad.Hash,reservedRoad.OpeningHash);
+            var continuation=Assert.Single(roadHost.WorkerContextChoices(parent.Id),c=>c.Action==SuefWorkerContextAction.ContinueRoad&&c.RoadEdge==edge);
+            Assert.Equal(u/2,continuation.WorkMicro);Assert.Equal(0UL,continuation.MoneyMicro);
+            var physicalRoad=SuefPhysicalCalendar.EvaluateRecomposed(directRoad.Fork(),Array.Empty<SuefFounderStep>(),time,
+                rules.Settlement.Demand,provider,directRoad,construction:new[]{roadWork});
+            var workSlice=Assert.Single(physicalRoad.Timeline,s=>s.Worker==parent.Id&&s.ProjectId==pendingRoad.Id);
+            Assert.Equal(u/2,(ulong)workSlice.DurationMicro);
+            Assert.Equal(u,physicalRoad.Timeline.Where(s=>s.Worker==parent.Id).Aggregate(0UL,(sum,s)=>sum+s.DurationMicro));
+            Assert.DoesNotContain(physicalRoad.Calendar.Production,r=>r.Worker==parent.Id);
+            var completedRoad=roadHost.Submit(reservedRoad.OpeningHash,Array.Empty<SuefFounderStep>());
+            var directCompleted=directRoad.Advance(edgeConstruction:new[]{roadWork});
+            Assert.Equal(directCompleted.Hash,completedRoad.OpeningHash);
+            Assert.True(Assert.Single(completedRoad.Snapshot.OwnGroundProjects).IsActivated);
+            Assert.Null(roadHost.ActiveRoadOrder(parent.Id));
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directCompleted.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            Assert.DoesNotContain(wild,SuefProductiveInfrastructureAdmission.CapitalizedTiles(directCompleted.State));
+            Console.WriteLine($"GA_ECON_GROWTH17_ROAD owner={owner.Value} edge={edge.FineStrategicEdgeId.Value} paid={u} capitalized_closes=1 wild_closes=2 first_work={pendingRoad.CompletedWorkMicro} completed={directCompleted.State.Revision} replay=true");
+
             Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
             Assert.Equal(assigned.Hash,new CanonicalWorldStateHasher().Compute(assigned.State));
             Assert.Equal(PhysicalWorkerActivity.Producing,assigned.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
