@@ -165,6 +165,7 @@ public sealed class SuefRecomposedPlayerSessionTests
         Assert.Equal(provider.PurchasedGrowth!.QuoteBatchWithinBudget(opening.State.PurchasedDemography.Get(owner),
             1UL,BigInteger.Max(BigInteger.Zero,read.Snapshot.CashScaled)/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro),
             read.NextWorkerPriceMoneyMicro);
+        SuefRecomposedRuntimeExplorationTests.AssertLocalChoices(opening.Fork());
         Assert.Empty(player.MoveChoices(foreign.Id));
         Assert.Empty(player.ConversionChoices(foreign.Id));
         foreach(var target in player.MoveChoices(human.Id))
