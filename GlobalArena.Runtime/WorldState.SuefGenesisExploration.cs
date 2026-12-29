@@ -314,8 +314,17 @@ public sealed partial class WorldState
                          fault.Rivers.Rivers.Any(r=>r.Edge==edge.FineStrategicEdgeId):
                          _geography.Surface.HasGameplayRiver(edge.FineStrategicEdgeId))))
                     return false;
-                return KnownLand(owner).Crossings.Any(c=>c.Edge==edge&&
-                    (!workerTile.HasValue||c.A==workerTile.Value||c.B==workerTile.Value));
+                // Same required cells as SuefPreparedLandTopology: both
+                // ends and every cell incident to either edge vertex.
+                // Use civilization knowledge (not individual scout scope).
+                // No planetary land index is needed for this single edge.
+                var knownLand=Knowledge(owner).KnownTiles;
+                var localEdge=topology.Edges[checked((int)edge.FineStrategicEdgeId.Value-1)];
+                if(workerTile is { } worker&&worker!=new PhysicalTacticalTileId(topology.Parameters,a)&&
+                    worker!=new PhysicalTacticalTileId(topology.Parameters,b))return false;
+                return ends.All(c=>knownLand.Contains(new PhysicalTacticalTileId(topology.Parameters,c)))&&
+                    localEdge.IncidentVertexIds.All(v=>topology.Vertices[checked((int)v.Value-1)]
+                        .IncidentCellIds.All(c=>knownLand.Contains(new PhysicalTacticalTileId(topology.Parameters,c))));
             }
             if (riverBank.HasValue) return false;
             if (!((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||

@@ -25,6 +25,7 @@ public sealed class SuefRecomposedRuntimeExplorationTests
         // Cold query before the planetary land index can be created.
         // Assert the old two-stage result exactly, including order, then
         // repeat after movement and on the reconstructed branch.
+        AssertLocalConstruction(session,world);
         AssertLocalChoices(session);
         var before=provider.CaptureSessionOpening(session);
         var worker=genesis.Workers.Workers.First();
@@ -52,6 +53,7 @@ public sealed class SuefRecomposedRuntimeExplorationTests
         Assert.Equal(hasher.Compute(session.Current),hasher.Compute(fork.Current));
         Assert.Equal(session.AcceptedSteps.ToArray(),fork.AcceptedSteps.ToArray());
         Assert.True(fork.Knowledge(owner).BelongsToFault(world));
+        AssertLocalConstruction(fork,world);
         AssertLocalChoices(session);
         AssertLocalChoices(fork);
         var after=provider.CaptureSessionOpening(session);
@@ -66,6 +68,66 @@ public sealed class SuefRecomposedRuntimeExplorationTests
                     GlobalArena.Foundation.Agriculture.CropCatalog.All.ToDictionary(c=>c.Id,c=>new CommodityId((uint)c.Id+2U)),
                     new CommodityId(1U),new CommodityId(2U)),config.Roster,true,config.Rules.FounderMinimumCropOutputMicro))));
         Console.WriteLine($"GA_FAULT_RUNTIME_EXPLORATION workers={genesis.Workers.Workers.Count} known_before={before.Land[owner].KnownLandCount} known_after={after.Land[owner].KnownLandCount} steps={session.AcceptedSteps.Count}");
+    }
+
+    private static void AssertLocalConstruction(WorldState.SuefGenesisExploration session,SuefPreparedFaultWorld world)
+    {
+        var state=session.Current;
+        var topology=world.Topology;
+        PhysicalTacticalTileId Tile(StrategicCellId id)=>new(topology.Parameters,id);
+        int checkedSites=0;
+        foreach(var worker in state.Workers.Workers)
+        {
+            var owner=worker.Owner;
+            var node=worker.TacticalTileId!.Value;
+            var known=session.Knowledge(owner).KnownTiles;
+            // Include known-edge incidence and one completely unknown edge.
+            var candidates=known.SelectMany(t=>topology.Cells[checked((int)t.FineStrategicCellId.Value-1)].IncidentEdgeIds)
+                .Distinct().ToList();
+            var unknown=topology.Edges.First(e=>e.IncidentCellIds.All(c=>!known.Contains(Tile(c))));
+            candidates.Add(unknown.Id);
+            // Collect actuals before materializing the reference land index.
+            var rows=new List<(StrategicEdgeId Id,PhysicalTacticalTileId? Worker,StrategicCellId? Bank,bool Actual)>();
+            foreach(var id in candidates)
+            {
+                var edge=topology.Edges[checked((int)id.Value-1)];
+                foreach(PhysicalTacticalTileId? labor in new PhysicalTacticalTileId?[]{null,node,Tile(edge.IncidentCellIds[0]),Tile(edge.IncidentCellIds[1])}.Distinct())
+                    foreach(StrategicCellId? bank in new StrategicCellId?[]{null,edge.IncidentCellIds[0],edge.IncidentCellIds[1]})
+                    {
+                        long before=GC.GetAllocatedBytesForCurrentThread();
+                        bool actual=session.IsKnownConstructionSite(owner,new(topology.Parameters,id),labor,bank);
+                        long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+                        Assert.InRange(bytes,0L,65_536L);
+                        rows.Add((id,labor,bank,actual));
+                    }
+            }
+            var land=session.KnownLand(owner).Crossings;
+            foreach(var row in rows)
+            {
+                var edge=topology.Edges[checked((int)row.Id.Value-1)];
+                var a=edge.IncidentCellIds[0];var b=edge.IncidentCellIds[1];
+                var sa=world.SurfaceAt(a);var sb=world.SurfaceAt(b);
+                bool expected=false;
+                if(sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.Land)
+                {
+                    bool bankOk=row.Bank is not { } bank||
+                        edge.IncidentCellIds.Contains(bank)&&(!row.Worker.HasValue||row.Worker.Value.FineStrategicCellId==bank)&&
+                        world.Rivers.Rivers.Any(r=>r.Edge==row.Id);
+                    expected=bankOk&&land.Any(c=>c.Edge==new PhysicalTacticalEdgeId(topology.Parameters,row.Id)&&
+                        (!row.Worker.HasValue||c.A==row.Worker.Value||c.B==row.Worker.Value));
+                }
+                else if(!row.Bank.HasValue&&((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||
+                    (sb==FoundationFineSurfaceKind.Land&&sa==FoundationFineSurfaceKind.OpenWater)))
+                {
+                    var shore=Tile(sa==FoundationFineSurfaceKind.Land?a:b);
+                    expected=(!row.Worker.HasValue||row.Worker.Value==shore)&&known.Contains(Tile(a))&&known.Contains(Tile(b));
+                }
+                Assert.Equal(expected,row.Actual);
+                checkedSites++;
+            }
+        }
+        Assert.Same(state,session.Current);
+        Console.WriteLine($"GA_ECON_PERF01C_SITES checks={checkedSites} parity=true cold_bound=true");
     }
 
     internal static void AssertLocalChoices(WorldState.SuefGenesisExploration session)
