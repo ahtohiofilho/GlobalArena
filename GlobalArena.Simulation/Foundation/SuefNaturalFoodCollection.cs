@@ -23,6 +23,47 @@ internal static class SuefNaturalFoodCollection
         return checked((ulong)((BigInteger)natural*duration*efficiency/(2*(BigInteger)U*U)));
     }
 
+    // Explicit candidate calendar has already classified collectors as
+    // Other, without ordinary specialization. Only the final residual is
+    // admitted; time, construction identity and natural quote are verified.
+    internal static IReadOnlyList<SuefNaturalFoodCollectionReading> ReadClassified(WorldState opening,
+        SuefPrimaryProduction primary,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline,IReadOnlySet<PhysicalWorkerId> collectors)
+    {
+        if(opening.WorldBinding!=primary.Binding)throw new ArgumentException("Foreign collection geography.");
+        var rows=new List<SuefNaturalFoodCollectionReading>();
+        foreach(var id in collectors.OrderBy(w=>w.Value))
+        {
+            var slice=timeline.Last(s=>s.Worker==id);
+            if(slice.Activity!=PhysicalWorkerActivity.Other||slice.DurationMicro==0U||
+                (ulong)slice.StartMicro+slice.DurationMicro!=U||slice.ProjectId.HasValue||
+                slice.ProductiveProjectId.HasValue||slice.ElectricalGeneratorId.HasValue||
+                slice.ElectricalLineEdge.HasValue||slice.IndustrialProjectId.HasValue||slice.Crop.HasValue||slice.Mineral.HasValue)
+                throw new InvalidOperationException("Collection requires classified residual civilian time.");
+            if(timeline.Any(s=>s.Node==slice.Node&&s.Activity==PhysicalWorkerActivity.Producing))
+                throw new InvalidOperationException("Collection cannot coexist with ordinary work on the same tile.");
+            var row=ReadSlice(opening,primary,people[id],slice);
+            if(row is not null)rows.Add(row);
+        }
+        return rows.AsReadOnly();
+    }
+
+    private static SuefNaturalFoodCollectionReading? ReadSlice(WorldState opening,SuefPrimaryProduction primary,
+        PhysicalWorkerRuntimeRecord worker,FoundationPersistentWorkerSlice slice)
+    {
+        CommodityId best=default;ulong natural=0;
+        foreach(var crop in primary.Crops.Values.OrderBy(c=>c.Value))
+        {
+            ulong output=primary.Quote(slice.Node,PhysicalWorkerOccupation.Agriculture,crop).WholeTurnOutput;
+            if(output>natural){natural=output;best=crop;}
+        }
+        if(natural==0UL)return null;
+        var efficiency=opening.HumanEfficiency is {AppliesToProduction:true} ledger?
+            ledger.ReadProductionEfficiency(worker,opening.Treasury.LastSettledEconomicCycleOrdinal):new BigInteger(U);
+        return new(worker.Id,worker.Owner,slice.Node,best,slice.StartMicro,slice.DurationMicro,
+            natural,efficiency,Quantity(natural,slice.DurationMicro,efficiency));
+    }
+
     // Preview only: use the actual remaining producing interval of the
     // existing verified calendar as the candidate collection interval if
     // ordinary production would not be admitted. Do not repurpose travel,
@@ -50,18 +91,8 @@ internal static class SuefNaturalFoodCollection
                 slice.ElectricalGeneratorId.HasValue||slice.ElectricalLineEdge.HasValue||
                 slice.IndustrialProjectId.HasValue||slice.Crop.HasValue||slice.Mineral.HasValue)
                 throw new InvalidOperationException("Collection preview requires an ordinary final remainder.");
-            CommodityId best=default;ulong natural=0;
-            foreach(var crop in primary.Crops.Values.OrderBy(c=>c.Value))
-            {
-                ulong output=primary.Quote(slice.Node,PhysicalWorkerOccupation.Agriculture,crop).WholeTurnOutput;
-                if(output>natural){natural=output;best=crop;}
-            }
-            if(natural==0UL)continue;
-            var efficiency=opening.HumanEfficiency is {AppliesToProduction:true} ledger?
-                ledger.ReadProductionEfficiency(worker,opening.Treasury.LastSettledEconomicCycleOrdinal):
-                new BigInteger(U);
-            result.Add(new(worker.Id,worker.Owner,slice.Node,best,slice.StartMicro,slice.DurationMicro,
-                natural,efficiency,Quantity(natural,slice.DurationMicro,efficiency)));
+            var row=ReadSlice(opening,primary,worker,slice);
+            if(row is not null)result.Add(row);
         }
         return result.AsReadOnly();
     }
