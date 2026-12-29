@@ -72,7 +72,7 @@ internal static class SuefTerrestrialConstructionCalendar
         {
             var project=projects[group.Key];
             var team=group.Select(a=>a.Worker).OrderBy(w=>w.Value).ToArray();
-            var (spent,total)=Allocate(team,cursor,new FoundationConstructionProgress(project.FundedMoneyMicro,
+            var (spent,total)=Allocate(team,cursor,new FoundationConstructionProgress(project.StructuralCapitalMoneyMicro,
                 project.RequiredWorkMicro,project.CompletedWorkMicro));
             if(total>0UL) fork.RecordVerifiedProductiveWork(project.Id,total);
             foreach(var id in team)

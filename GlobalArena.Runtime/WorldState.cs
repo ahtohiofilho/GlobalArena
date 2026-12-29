@@ -1153,11 +1153,9 @@ public sealed partial class WorldState
         Constructions = constructions ?? FoundationConstructionRuntimeState.Uninitialized;
         WorkerOrders = workerOrders ?? FoundationWorkerOrderQueueSet.Uninitialized;
         ProductiveInfrastructure = productiveInfrastructure ?? FoundationProductiveInfrastructureRuntimeState.Uninitialized;
-        // GENESIS-01A is deliberately detached. Do not publish a new
-        // project funding kind before canonical evidence and calendar
-        // authorization are integrated.
-        if(ProductiveInfrastructure.Projects.Any(p=>p.LaborCapitalMoneyMicro!=0UL))
-            throw new InvalidOperationException("Labor-only cultivation requires the qualified genesis publication boundary.");
+        if(worldBinding?.IsRecomposedSuefWorld!=true&&
+            ProductiveInfrastructure.Projects.Any(p=>p.LaborCapitalMoneyMicro!=0UL))
+            throw new InvalidOperationException("Labor-only cultivation requires recomposed SUEF.");
         if(suefCapitalTracking is { Entries.Count: >0 } capital)
         {
             var gross=SuefSurvivingCapitalLedger.Commissioned(Constructions,ProductiveInfrastructure);
@@ -1275,7 +1273,9 @@ public sealed partial class WorldState
                 // Includes reserved money, so activation can never overflow.
                 _=group.Aggregate(0UL,(sum,p)=>checked(sum+p.FundedMoneyMicro));
             }
-            if(ProductiveInfrastructure.IsInitialized && (!treasuryState.HasClosedEconomicCycle ||
+            bool laborOpening=revision==0UL&&!treasuryState.IsInitialized&&
+                worldBinding.IsRecomposedSuefWorld&&ProductiveInfrastructure.Projects.All(p=>p.LaborCapitalMoneyMicro!=0UL&&p.FundedMoneyMicro==0UL);
+            if(ProductiveInfrastructure.IsInitialized && ((!treasuryState.HasClosedEconomicCycle&&!laborOpening) ||
                 ProductiveInfrastructure.Projects.Count==0 || ProductiveInfrastructure.Projects.Any(p=>
                     p.IsActivated!=p.IsComplete ||
                     p.Target.Node.FineGoldbergParameters!=worldBinding.SuefPhysicalParameters ||

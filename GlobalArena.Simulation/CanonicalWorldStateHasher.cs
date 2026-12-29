@@ -97,6 +97,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint MandatoryWarRingFormatVersion = 79U;
     public const uint MandatoryWarSuccessionFormatVersion = 80U;
     public const uint SuefInheritedLinguisticOriginFormatVersion = 81U;
+    public const uint SuefLaborCapitalFormatVersion = 82U;
 
     private static readonly byte[] Magic =
     {
@@ -240,6 +241,8 @@ public sealed class CanonicalWorldStateHasher
             hasRing?MandatoryWarRingFormatVersion:wireVersion;
         var inheritedOrigins=worldState.SuefExploration?.Observations
             .Where(r=>r.LinguisticOriginOwner!=r.AcquisitionOwner).ToArray();
+        var laborCapital=worldState.ProductiveInfrastructure.Projects.Where(p=>p.LaborCapitalMoneyMicro!=0UL).ToArray();
+        if(laborCapital.Length!=0)AppendUInt32(hash,SuefLaborCapitalFormatVersion);
         // Version 81 wraps the existing wire format, preserving every
         // previous conditional section, including ring and succession.
         if(inheritedOrigins is {Length:>0})
@@ -250,6 +253,7 @@ public sealed class CanonicalWorldStateHasher
         }
         else AppendUInt32(hash,publishedVersion);
         if(hasRing)AppendUInt32(hash,wireVersion);
+        if(laborCapital.Length!=0)publishedVersion=SuefLaborCapitalFormatVersion;
         AppendUInt32(hash, version);
 
         if (worldState.WorldBinding is null)
@@ -1332,6 +1336,12 @@ public sealed class CanonicalWorldStateHasher
                 AppendUInt64(hash,p.GeneratorId);AppendUInt64(hash,p.Edge?.FineStrategicEdgeId.Value??0UL);
                 AppendUInt64(hash,p.LostMoneyMicro);AppendNonnegativeBigInteger(hash,p.LossResidual);
             }
+        }
+        if(laborCapital.Length!=0)
+        {
+            AppendUInt32(hash,98U);AppendUInt32(hash,checked((uint)laborCapital.Length));
+            foreach(var project in laborCapital)
+            {AppendUInt64(hash,project.Id);AppendUInt64(hash,project.LaborCapitalMoneyMicro);}
         }
         var digest =
             hash.GetHashAndReset();

@@ -384,6 +384,33 @@ public sealed partial class WorldState
                 Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
         }
 
+        // Trusted labor-only reservation. No cash is initialized or
+        // credited. Site authorization is limited to actual stationary
+        // worker presence; the bound Simulation provider supplies the
+        // positive structural quote and required work, not the player.
+        internal ulong ReserveVerifiedLaborCultivation(PhysicalWorkerId id,
+            ulong nominalCapitalMicro,ulong requiredWorkMicro,IReadOnlyList<FoundationProductiveReference> references)
+        {
+            var worker=Current.Workers.Workers.SingleOrDefault(w=>w.Id==id);
+            if(_faultWorld is null||worker is null||worker.TacticalTileId is not { } node||
+                worker.Activity is not (PhysicalWorkerActivity.Producing or PhysicalWorkerActivity.Other)||
+                Current.EdgeTravels.Pending.Any(p=>p.Worker==id)||Scout(worker.Owner,id).Position!=node||
+                _faultWorld.SurfaceAt(node.FineStrategicCellId)!=FoundationFineSurfaceKind.Land)
+                throw new InvalidOperationException("Labor cultivation requires actual stationary civilian presence on land.");
+            var ledger=Current.ProductiveInfrastructure.IsInitialized?Current.ProductiveInfrastructure:
+                FoundationProductiveInfrastructureRuntimeState.CreateEmpty(references);
+            if(!ledger.References.SequenceEqual(references.OrderBy(r=>r.Activity).ThenBy(r=>r.Mineral)))
+                throw new InvalidOperationException("Productive reference policy changed.");
+            ledger=ledger.ReserveLaborOnlyAgriculture(new(node,FoundationProductiveActivity.Agriculture),
+                worker.Owner,nominalCapitalMicro,requiredWorkMicro);
+            Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
+                Current.Territory,Current.Diplomacy,Current.Economy,Current.Population,Current.Warfare,
+                Current.Workers,Current.Transport,Current.Treasury,Current.CityResidences,Current.EdgeTravels,
+                Current.Constructions,Current.WorkerOrders,ledger,Current.PurchasedDemography,
+                Current.HumanEfficiency,Current.SuefExploration,Current.SuefEconomicCloseDigest,Current.SuefCapitalTracking);
+            return ledger.Projects[^1].Id;
+        }
+
         // Private calendar transition. The same canonical ledger and
         // treasury invariant applies before and after each electrical order.
         internal void ApplyVerifiedElectricalProjects(IReadOnlyList<SuefElectricalCapitalProject> projects)
@@ -408,8 +435,10 @@ public sealed partial class WorldState
 
         internal void RecordVerifiedProductiveWork(ulong projectId,ulong workMicro)
         {
-            if(!Current.Treasury.HasClosedEconomicCycle)
-                throw new InvalidOperationException("Productive work requires funded closed state.");
+            if(!Current.Treasury.HasClosedEconomicCycle&&
+                !(Current.Revision==0UL&&_faultWorld is not null&&Current.ProductiveInfrastructure.Projects.Any(p=>
+                    p.Id==projectId&&p.LaborCapitalMoneyMicro!=0UL)))
+                throw new InvalidOperationException("Productive work requires a funded close or authorized labor-only genesis.");
             var ledger=Current.ProductiveInfrastructure.RecordWork(projectId,workMicro);
             if(ledger.Projects.Single(p=>p.Id==projectId).IsComplete) ledger=ledger.Activate(projectId);
             Current=new WorldState(Current.Revision,Current.WorldBinding,Current.Civilizations,
