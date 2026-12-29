@@ -109,6 +109,104 @@ public sealed class SuefWildTravelCollectionTests
             Assert.Equal(closed.Hash,new CanonicalWorldStateHasher().Compute(closed.State));
             Console.WriteLine($"GA_ECON_GROWTH08_TWO_SITES seed={seed} owner={owner.Value} travel={destination.Duration} origin_food={rows[0].CollectedMicro} destination_food={rows[1].CollectedMicro}");
         }
+        // Same real geography, deliberately slow laboratory clock: force
+        // unfinished edges, then continue from each accepted close without
+        // resubmitting the move. The clock is not a gameplay calibration.
+        var slow=time with {EffortUnitsPerTurn=1U};
+        ulong SlowDuration(PhysicalTacticalTileId from,PhysicalTacticalTileId to)
+        {
+            var scout=SuefMovementExplorationCandidate.FromPreparedFault(world,from);
+            return slow.DurationPhysicalMicro(provider.GroundEffort(scout.KnownLandEdgeAt(from,to)!.Value));
+        }
+        var slowFirst=SuefProvinceStationaryPublication.Publish(source,slow,provider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:genesis.Workers.Workers.Select(w=>w.Id).ToArray());
+        var slowOpening=slowFirst.Advance();
+        Assert.Contains(site.Home,SuefProductiveInfrastructureAdmission.CapitalizedTiles(slowOpening.State));
+
+        SuefProvinceStationaryPublication QualifyCarry(SuefProvinceStationaryPublication current,
+            PhysicalTacticalTileId from,PhysicalTacticalTileId to,bool wildOrigin,bool firstVisit)
+        {
+            ulong duration=SlowDuration(from,to);
+            ulong budget=wildOrigin?u/2:u;
+            Assert.True(duration>budget);
+            Assert.True(duration<=8*budget);
+            ulong remaining=duration;int closes=0;
+            var move=new SuefFounderStep(owner,worker.Id,from,to);
+            while(remaining>0UL)
+            {
+                var prior=current;
+                var orders=closes==0?new[]{move}:Array.Empty<SuefFounderStep>();
+                if(closes>0)
+                {
+                    var oldPending=Assert.Single(prior.State.EdgeTravels.Pending,p=>p.Worker==worker.Id);
+                    Assert.Equal(duration,oldPending.OriginalDurationMicro);
+                    Assert.Equal(remaining,oldPending.RemainingMicro);
+                    Assert.Throws<ArgumentException>(()=>prior.Advance(new[]{move}));
+                    Assert.Equal(prior.Hash,new CanonicalWorldStateHasher().Compute(prior.State));
+                }
+                var calendar=SuefPhysicalCalendar.EvaluateRecomposed(prior.Fork(),orders,slow,
+                    rules.Settlement.Demand,provider,prior);
+                ulong expected=Math.Min(remaining,budget);
+                var movement=Assert.Single(calendar.Timeline,s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Traveling);
+                Assert.Equal(from,movement.Node);Assert.Equal(u-budget,(ulong)movement.StartMicro);
+                Assert.Equal(expected,(ulong)movement.DurationMicro);
+                Assert.Equal(u,calendar.Timeline.Where(s=>s.Worker==worker.Id).Aggregate(0UL,(sum,s)=>checked(sum+s.DurationMicro)));
+                var foodRows=calendar.NaturalCollection.Where(r=>r.Worker==worker.Id).ToArray();
+                if(wildOrigin)
+                {
+                    var originFood=Assert.Single(foodRows,r=>r.Node==from);
+                    Assert.Equal(0U,originFood.StartMicro);Assert.Equal(u/2,(ulong)originFood.DurationMicro);
+                    Assert.Equal(SuefNaturalFoodCollection.Quantity(originFood.NaturalWholeTurnOutputMicro,originFood.DurationMicro,
+                        originFood.EfficiencyMicro),originFood.CollectedMicro);
+                }
+                else Assert.DoesNotContain(foodRows,r=>r.Node==from);
+                remaining-=expected;
+                if(remaining>0UL)
+                {
+                    Assert.DoesNotContain(foodRows,r=>r.Node==to);
+                    Assert.DoesNotContain(calendar.MotionEvents,e=>e.Step.Worker==worker.Id&&e.Kind==SuefCalendarMotionKind.Arrive);
+                }
+                else
+                {
+                    Assert.Contains(calendar.MotionEvents,e=>e.Step.Worker==worker.Id&&e.Kind==SuefCalendarMotionKind.Arrive);
+                    if(!wildOrigin&&expected<budget)
+                    {
+                        var destinationFood=Assert.Single(foodRows,r=>r.Node==to);
+                        Assert.Equal(expected,(ulong)destinationFood.StartMicro);
+                        Assert.Equal(u-expected,(ulong)destinationFood.DurationMicro);
+                    }
+                    if(wildOrigin)Assert.DoesNotContain(foodRows,r=>r.Node==to);
+                }
+                var next=prior.Advance(orders);
+                Assert.Equal(next.Hash,prior.Advance(orders).Hash);
+                Assert.Equal(next.Hash,new CanonicalWorldStateHasher().Compute(next.State));
+                Assert.Equal(prior.Hash,new CanonicalWorldStateHasher().Compute(prior.State));
+                Assert.Equal(next.Finance.GrossScaled,next.Finance.FreightScaled+
+                    next.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+                Assert.Equal(remaining>0UL?from:to,next.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId!.Value);
+                if(remaining>0UL)
+                {
+                    var pending=Assert.Single(next.State.EdgeTravels.Pending,p=>p.Worker==worker.Id);
+                    Assert.Equal(from,pending.Source);Assert.Equal(to,pending.Destination);
+                    Assert.Equal(duration,pending.OriginalDurationMicro);Assert.Equal(remaining,pending.RemainingMicro);
+                }
+                else Assert.DoesNotContain(next.State.EdgeTravels.Pending,p=>p.Worker==worker.Id);
+                if(firstVisit)
+                {
+                    var visited=next.State.SuefExploration!.Observations.Single(o=>o.Worker==worker.Id).VisitedTiles;
+                    if(remaining>0UL)Assert.DoesNotContain(to,visited);
+                    else Assert.Contains(to,visited);
+                }
+                Console.WriteLine($"GA_ECON_GROWTH09_CARRY wild_origin={wildOrigin} turn={next.State.Revision} travel={expected} remaining={remaining} collected_time={foodRows.Aggregate(0UL,(sum,r)=>sum+r.DurationMicro)} collected={foodRows.Aggregate(0UL,(sum,r)=>sum+r.CollectedMicro)} arrived={remaining==0UL}");
+                current=next;closes++;
+            }
+            Assert.Equal((int)((duration+budget-1)/budget),closes);
+            Console.WriteLine($"GA_ECON_GROWTH09_SUMMARY wild_origin={wildOrigin} duration={duration} closes={closes} replay=true");
+            return current;
+        }
+        var slowAway=QualifyCarry(slowOpening,site.Home,site.Away,false,true);
+        var slowReturned=QualifyCarry(slowAway,site.Away,site.Home,true,false);
+        Assert.Equal(site.Home,slowReturned.State.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId!.Value);
         Assert.Same(genesis,source.Current);
         Console.WriteLine($"GA_ECON_GROWTH08 seed={seed} owner={owner.Value} outward={site.Out} return={site.Back} origin_collection={collect.CollectedMicro} wild_neighbors={wild.Length} replay=true");
     }
