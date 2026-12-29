@@ -61,7 +61,7 @@ public sealed class SuefRecomposedProductiveCapitalTests
             var food=Assert.Single(buildFood,r=>r.Worker==worker.Id);
             Assert.Equal(residual.StartMicro,food.StartMicro);
             Assert.Equal(residual.DurationMicro,food.DurationMicro);
-            Assert.Equal((ulong)slice.DurationMicro+food.DurationMicro,1_000_000UL);
+            Assert.Equal(1_000_000UL,(ulong)slice.DurationMicro+food.DurationMicro);
         }
         else Assert.DoesNotContain(buildFood,r=>r.Worker==worker.Id);
         Assert.Equal(0UL,provider.Primary.TileProductivityInputs(built.Close.Physical.Beginning,owner,node,worker.Occupation.Value,worker.Commodity).Surviving);
