@@ -97,15 +97,21 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         if(!Rules.Time.PhysicalGroundEffort||!Rules.SettleExperimentalMaintenance||
             Rules.InventoryDemand is null||Rules.CapitalLossPolicy is null||resistanceReferenceRaw<=0L)
             throw new ArgumentException("Require configured recomposed civilian time and maintenance policies.");
-        var donor=SuefNewGame.PrepareMorphologyAudit(World,morphology,regionalRoughness:regionalRoughness,compactMicroRelief:compactMicroRelief);
+        T Stage<T>(string name,Func<T> work)
+        {
+            using var phase=FoundationTurnProfiler.Measure(name);
+            return work();
+        }
+        using var preparation=FoundationTurnProfiler.Measure("startup.prepare");
+        var donor=Stage("startup.morphology",()=>SuefNewGame.PrepareMorphologyAudit(World,morphology,regionalRoughness:regionalRoughness,compactMicroRelief:compactMicroRelief));
         var calibration=calibratedShoreline?
             new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
-        var world=SuefPreparedFaultWorld.Prepare(donor,faults,calibration,reliefAmplitudePercent,faultAmplitudePercent,compressHighRelief);
-        if(conservedLakes)world=world.PrepareConservedLakes();
-        var consumers=new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
-            allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes);
-        var founders=SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro,profile);
-        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null);
+        var world=Stage("startup.fault_world",()=>SuefPreparedFaultWorld.Prepare(donor,faults,calibration,reliefAmplitudePercent,faultAmplitudePercent,compressHighRelief));
+        if(conservedLakes)world=Stage("startup.lakes",()=>world.PrepareConservedLakes());
+        var consumers=Stage("startup.consumers",()=>new SuefPreparedFaultConsumers(world,Rules,resistanceReferenceRaw,
+            allowVerifiedTierHydrology:calibratedShoreline,allowConservedLakes:conservedLakes));
+        var founders=Stage("startup.founders",()=>SuefNewGame.PlaceFaultFounders(consumers,Roster,true,Rules.FounderMinimumCropOutputMicro,profile));
+        var source=Stage("startup.genesis",()=>SuefNewGame.ComposeFaultExploration(consumers,founders,Roster,Rules.Nutrition,mandatoryWarRing:profile is not null));
         SuefElectricalPolicy? electrical=null;
         if(electricalOperation)
         {

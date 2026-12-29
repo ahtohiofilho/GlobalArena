@@ -1940,7 +1940,17 @@ public partial class SuefLab : Control
         if(_geographyReview && action!= (Action)ToggleMap && action!=(Action)TogglePanels)
         { _status.Text="GEOGRAPHY REVIEW — F8 returns to gameplay.";return; }
         if(_geographyReview){action();RefreshReviewReadout();return;}
-        try { action(); Refresh(); _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders."; }
+        // Profile the accepted E callback, including refresh outside submit_ms.
+        using var profile=FoundationTurnProfiler.Begin(RecomposedCivilianPreview&&_provincialCivilian&&action==(Action)AdvanceRecomposed);
+        long before=profile is null?0:GC.GetAllocatedBytesForCurrentThread();
+        long start=profile is null?0:System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            using(FoundationTurnProfiler.Measure("viewer.action"))action();
+            using(FoundationTurnProfiler.Measure("viewer.refresh"))Refresh();
+            _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders.";
+            if(profile is not null)LogProvinceProfile(profile,"turn",_state.Turn,start,before);
+        }
         catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
 

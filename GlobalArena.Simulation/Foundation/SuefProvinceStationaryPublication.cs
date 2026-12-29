@@ -84,7 +84,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         MarketDomains=marketDomains;MarketPools=marketPools;CoarseSearches=coarseSearches;
         _regionalRings=regionalRings;RegionalSearches=regionalSearches;RegionalReceipts=regionalReceipts;
         _player=player;
-        Hash=new CanonicalWorldStateHasher().Compute(State);
+        using(FoundationTurnProfiler.Measure("province.canonical_hash"))
+            Hash=new CanonicalWorldStateHasher().Compute(State);
     }
 
     internal static SuefProvinceStationaryPublication Publish(Session genesis,SuefPhysicalCalendarPolicy time,
@@ -251,7 +252,9 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
             throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
-        var digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null);
+        string digest;
+        using(FoundationTurnProfiler.Measure("province.digest"))
+            digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking,
                 physical.ElectricalInstallation is null?null:physical.Ending.Treasury.SuefElectricalProjects);

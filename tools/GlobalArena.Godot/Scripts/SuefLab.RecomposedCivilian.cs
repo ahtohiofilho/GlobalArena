@@ -48,6 +48,9 @@ public partial class SuefLab
             TerritorialPreview||ApplicationCandidate||_smoke||_nutritionSmoke||_morphologyVisualSmoke||
             _militaryVisualSmoke||_reliefPlayerSmoke||_territorialSmoke||_electricalSmoke)
             throw new InvalidOperationException("Select only the recomposed civilian scene.");
+        using var startupProfile=FoundationTurnProfiler.Begin(_provincialCivilian);
+        long startupBefore=startupProfile is null?0:GC.GetAllocatedBytesForCurrentThread();
+        long startupStart=startupProfile is null?0:System.Diagnostics.Stopwatch.GetTimestamp();
         var clock=System.Diagnostics.Stopwatch.StartNew();
         var seed=ulong.Parse(System.Environment.GetEnvironmentVariable("GA_SUEF_MILITARY_SEED")??"104729",
             System.Globalization.CultureInfo.InvariantCulture);
@@ -168,7 +171,19 @@ public partial class SuefLab
         if(conservedLakes)GD.Print($"GA_SUEF_CONSERVED_LAKES_READY seed={seed} model={model} revision={_state.Turn} kernel_ms={kernelMs}");
         if(roughness)GD.Print($"GA_SUEF_REGIONAL_ROUGHNESS_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn}");
         if(_provincialCivilian)GD.Print($"GA_PROVINCE_GODOT_READY revision={_state.Turn} physical={_map.Physical.M} regional={_map.Regional.M} hybrid=true");
+        if(startupProfile is not null)LogProvinceProfile(startupProfile,"startup",_state.Turn,startupStart,startupBefore);
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
+    }
+
+    // Inclusive current-thread measurements, not additive. Output excluded
+    // from the measured envelope, and never enters simulation decisions.
+    private static void LogProvinceProfile(FoundationTurnProfiler.Session profile,string kind,ulong revision,long start,long before)
+    {
+        long bytes=GC.GetAllocatedBytesForCurrentThread()-before;
+        long us=(long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+        GD.Print($"GA_ECON_PERF_TOTAL kind={kind} revision={revision} us={us} alloc={bytes}");
+        foreach(var sample in profile.Read())
+            GD.Print($"GA_ECON_PERF_PHASE kind={kind} revision={revision} phase={sample.Phase} calls={sample.Calls} us={sample.ElapsedMicroseconds} alloc={sample.AllocatedBytes}");
     }
 
     private void ComposeRecomposedShell()
@@ -376,7 +391,8 @@ public partial class SuefLab
         }
         _civilianView=_civilian.Read();
         _state=_civilianView.Snapshot with {PendingMoves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>()};
-        var nextMap=_civilian.Map(RiverCutoff);
+        SuefPlayerMap nextMap;
+        using(FoundationTurnProfiler.Measure("viewer.refresh.map"))nextMap=_civilian.Map(RiverCutoff);
         if(!ReferenceEquals(nextMap,_map)){_reviewMap=null;_reviewProjectionIndex=null;}
         _map=nextMap;
         if(!_state.Workers.Any(w=>w.Worker==_selected))
@@ -401,6 +417,7 @@ public partial class SuefLab
     }
     private void RefreshRecomposedSelection()
     {
+        using var phase=FoundationTurnProfiler.Measure("viewer.selection");
         var w=_actorSelected?_state.Workers.FirstOrDefault(w=>w.Worker==_selected):null;
         var workerTile=w is null?null:_state.Tiles.FirstOrDefault(t=>t.Tile==w.Tile);
         _unitReadout.Text=w is null?"Select a worker.":

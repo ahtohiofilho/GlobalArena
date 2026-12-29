@@ -25,9 +25,13 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     }
 
     public SuefRecomposedPlayerView Read()
-        =>_cached??= _current.ReadPlayer(Owner);
+    {
+        using var phase=FoundationTurnProfiler.Measure("province.player.read");
+        return _cached??= _current.ReadPlayer(Owner);
+    }
     public SuefPlayerMap Map(long riverCutoffRaw)
     {
+        using var phase=FoundationTurnProfiler.Measure("province.player.map");
         if(_map is null||_mapOpening!=_current.Hash||_mapCutoff!=riverCutoffRaw)
         {
             _cartography??=_current.CreatePlayerCartography();
@@ -51,9 +55,15 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     }
 
     public IReadOnlyList<PhysicalTacticalTileId> MoveChoices(PhysicalWorkerId worker)
-        =>_current.ReadPlayerMoveChoices(Owner,worker);
+    {
+        using var phase=FoundationTurnProfiler.Measure("province.player.move_choices");
+        return _current.ReadPlayerMoveChoices(Owner,worker);
+    }
     public IReadOnlyList<SuefRecomposedConstructionChoice> ConstructionChoices(PhysicalWorkerId worker)
-        =>_current.PlayerConstructionChoices(Owner,worker);
+    {
+        using var phase=FoundationTurnProfiler.Measure("province.player.construction_choices");
+        return _current.PlayerConstructionChoices(Owner,worker);
+    }
     public SuefPlayerElectricalSite? ElectricalSite(PhysicalWorkerId worker)
         =>_current.ReadPlayerElectricalSite(Owner,worker);
     public IReadOnlyList<SuefPlayerElectricalChoice> ElectricalChoices(PhysicalWorkerId worker)
@@ -126,7 +136,8 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted next provincial close.");
-        var view=next.ReadPlayer(Owner);
+        SuefRecomposedPlayerView view;
+        using(FoundationTurnProfiler.Measure("province.player.next_view"))view=next.ReadPlayer(Owner);
         _current=next;_cached=view;_map=null;
         return view;
     }
