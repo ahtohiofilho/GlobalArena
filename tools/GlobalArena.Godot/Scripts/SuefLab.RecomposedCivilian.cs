@@ -42,6 +42,9 @@ public partial class SuefLab
         _recomposedSmoke=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_SMOKE")=="1";
         _civilianEnergyEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_ENERGY")=="1";
         _provincialCivilian=System.Environment.GetEnvironmentVariable("GA_SUEF_PROVINCE_CIVILIAN")=="1";
+        _workerContextEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_WORKER_CONTEXT")=="1";
+        if(_workerContextEnabled&&(!_provincialCivilian||_civilianEnergyEnabled))
+            throw new ArgumentException("Worker context requires the provincial civilian profile without energy.");
         if(_provincialCivilian&&System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
             throw new ArgumentException("Full founder review is unavailable in the provincial player session.");
         if(SceneFilePath!="res://Scenes/SuefRecomposedCivilian.tscn"||MilitaryPreview||ElectricalPreview||
@@ -110,7 +113,8 @@ public partial class SuefLab
             _civilian=config.StartProvinceCivilian(model,true,100_000,maximumWaterTargets,
                 calibratedShoreline:shoreline,regionalRoughness:roughness,conservedLakes:conservedLakes,
                 founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
-                compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief);
+                compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief,
+                workerContext:_workerContextEnabled);
             if(_civilian.Capabilities.CollectiveConversion||_civilian.Capabilities.GeographyReview||
                 _civilian.Capabilities.AutonomousStrategicOrders)
                 throw new InvalidOperationException("Unexpected provincial player capabilities.");
@@ -153,6 +157,7 @@ public partial class SuefLab
             GD.Print($"GA_WORLDGEN21D_PROFILE profile={reliefProfile} seed={seed} physical=96 regional=12 global=100 compact={compact.ToString().ToLowerInvariant()} fault={faultAmplitude} compressed={compressHighRelief.ToString().ToLowerInvariant()} hash={_civilian.Read().OpeningHash}");
         }
         if(_provincialCivilian)GetWindow().Title+=" | PROVINCIAL HYBRID";
+        if(_workerContextEnabled)GetWindow().Title+=" | WORKER CONTEXT EXPERIMENT";
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
@@ -230,6 +235,7 @@ public partial class SuefLab
         GaVisualFoundation.StyleHudAction(_civilianInspectorToggle);actions.AddChild(_civilianInspectorToggle);
         _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
         _advance=ActionButton(actions,"End Turn (E)",AdvanceRecomposed);
+        if(_workerContextEnabled)_workerContextOpen=ActionButton(actions,"Worker (I)",OpenWorkerContext);
 
         // Transitional access to all existing controls. This is not the
         // final inspector design, nor a permanent reservation of map area.
@@ -297,6 +303,13 @@ public partial class SuefLab
         _civilianDraftReadout.Visible=false;
         _status=Feedback(-38,-8);
         if(_civilianEnergyEnabled)ComposeRecomposedEnergy();
+        if(_workerContextEnabled)
+        {
+            // Productive actions live in the contextual window; do not
+            // present the old arbitrary monetary editor in this profile.
+            _civilianBuildSites.Visible=_civilianBuildAmount.Visible=_civilianBuild.Visible=false;
+            ComposeWorkerContext();
+        }
     }
 
     private void ToggleRecomposedInspector()
@@ -305,10 +318,10 @@ public partial class SuefLab
         _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
     }
 
-    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null;
+    private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null||_workerContextDraft is not null;
     private void ClearRecomposedDraft()
     {
-        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_moveArmed=false;
+        _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_workerContextDraft=null;_moveArmed=false;
     }
     private void RequireEmptyRecomposedDraft()
     {
@@ -372,7 +385,9 @@ public partial class SuefLab
     {
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
-        var next=_civilianEnergyDraft is { } energy?
+        var next=_workerContextDraft is { } workerChoice?
+            WorkerContextSession.SubmitWorkerContext(_civilianView.OpeningHash,workerChoice):
+            _civilianEnergyDraft is { } energy?
             _civilian.SubmitElectricalConstruction(_civilianView.OpeningHash,energy.Worker,energy.Choice,energy.Money):
             _civilianConstruction is { } construction?
             _civilian.SubmitConstruction(_civilianView.OpeningHash,construction):
@@ -430,12 +445,15 @@ public partial class SuefLab
         _civilianConvert.Disabled=_civilianChoices.Count==0;
         _move.Disabled=w is null||HasRecomposedDraft||_atlas||_civilian.MoveChoices(w.Worker).Count==0;
         _civilianCancel.Disabled=!HasRecomposedDraft&&!_moveArmed;
-        _civilianBuildChoices=w is null||HasRecomposedDraft?Array.Empty<SuefRecomposedConstructionChoice>():_civilian.ConstructionChoices(w.Worker);
+        if(_workerContextEnabled)
+            _workerContextOpen.Disabled=w is null||_atlas||HasRecomposedDraft;
+        _civilianBuildChoices=_workerContextEnabled||w is null||HasRecomposedDraft?Array.Empty<SuefRecomposedConstructionChoice>():_civilian.ConstructionChoices(w.Worker);
         _civilianBuildSites.Clear();
         foreach(var site in _civilianBuildChoices)_civilianBuildSites.AddItem(RecomputedBuildName(site));
         RefreshRecomposedBuildAmount();
         var tile=_selectedTile is { } selected?_map.Tiles.FirstOrDefault(t=>t.State.Tile==selected):null;
-        string draft=_civilianEnergyDraft is { } energy?ElectricalChoiceName(energy.Choice):
+        string draft=_workerContextDraft is { } workerChoice?WorkerContextName(workerChoice):
+            _civilianEnergyDraft is { } energy?ElectricalChoiceName(energy.Choice):
             _civilianMove is { } m?$"Move to {m.Target.FineStrategicCellId.Value}":
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
             _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
@@ -487,6 +505,7 @@ public partial class SuefLab
     private void RecomposedKey(InputEvent @event)
     {
         if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
+        if(_workerContextEnabled&&_workerContextDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
         if(_perfReplayActive){GetViewport().SetInputAsHandled();return;}
         if(_dragging&&JumpNavigationActive)ResetMapPointer();
@@ -495,7 +514,10 @@ public partial class SuefLab
             case Key.E:Execute(AdvanceRecomposed);break;
             case Key.M:Execute(ToggleMap);break;
             case Key.G:Execute(ArmRecomposedMove);break;
-            case Key.I:if(_civilianEnergyEnabled)Execute(OpenRecomposedEnergy);break;
+            case Key.I:
+                if(_workerContextEnabled)Execute(OpenWorkerContext);
+                else if(_civilianEnergyEnabled)Execute(OpenRecomposedEnergy);
+                break;
             case Key.X:Execute(ClearRecomposedDraft);break;
             case Key.Escape:
                 Execute(()=>{
@@ -708,6 +730,7 @@ public partial class SuefLab
         try
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_workerContextEnabled){await RunWorkerContextSmoke();return;}
             if(_provincialCivilian){await RunProvinceCivilianSmoke();return;}
             if(_civilianEnergyEnabled){await RunRecomposedEnergySmoke();return;}
             var initial=_civilianView.OpeningHash;ulong turn=_state.Turn;
