@@ -98,6 +98,7 @@ public sealed class CanonicalWorldStateHasher
     public const uint MandatoryWarSuccessionFormatVersion = 80U;
     public const uint SuefInheritedLinguisticOriginFormatVersion = 81U;
     public const uint SuefLaborCapitalFormatVersion = 82U;
+    public const uint SuefPassiveExplorationFormatVersion = 83U;
 
     private static readonly byte[] Magic =
     {
@@ -242,6 +243,8 @@ public sealed class CanonicalWorldStateHasher
         var inheritedOrigins=worldState.SuefExploration?.Observations
             .Where(r=>r.LinguisticOriginOwner!=r.AcquisitionOwner).ToArray();
         var laborCapital=worldState.ProductiveInfrastructure.Projects.Where(p=>p.LaborCapitalMoneyMicro!=0UL).ToArray();
+        var passive=worldState.SuefExploration?.Passive;
+        if(passive is not null)AppendUInt32(hash,SuefPassiveExplorationFormatVersion);
         if(laborCapital.Length!=0)AppendUInt32(hash,SuefLaborCapitalFormatVersion);
         // Version 81 wraps the existing wire format, preserving every
         // previous conditional section, including ring and succession.
@@ -254,6 +257,7 @@ public sealed class CanonicalWorldStateHasher
         else AppendUInt32(hash,publishedVersion);
         if(hasRing)AppendUInt32(hash,wireVersion);
         if(laborCapital.Length!=0)publishedVersion=SuefLaborCapitalFormatVersion;
+        if(passive is not null)publishedVersion=SuefPassiveExplorationFormatVersion;
         AppendUInt32(hash, version);
 
         if (worldState.WorldBinding is null)
@@ -1342,6 +1346,21 @@ public sealed class CanonicalWorldStateHasher
             AppendUInt32(hash,98U);AppendUInt32(hash,checked((uint)laborCapital.Length));
             foreach(var project in laborCapital)
             {AppendUInt64(hash,project.Id);AppendUInt64(hash,project.LaborCapitalMoneyMicro);}
+        }
+        if(passive is not null)
+        {
+            AppendUInt32(hash,99U);AppendUInt32(hash,checked((uint)passive.Clocks.Count));
+            foreach(var row in passive.Clocks)
+            {
+                AppendUInt64(hash,row.Origin.Owner.Value);AppendUInt64(hash,row.Origin.Tile.FineStrategicCellId.Value);
+                AppendUInt64(hash,row.AgeMicro);
+            }
+            AppendUInt32(hash,checked((uint)passive.Discoveries.Count));
+            foreach(var row in passive.Discoveries)
+            {
+                AppendUInt64(hash,row.Owner.Value);AppendUInt32(hash,checked((uint)row.Tiles.Count));
+                foreach(var tile in row.Tiles)AppendUInt64(hash,tile.FineStrategicCellId.Value);
+            }
         }
         var digest =
             hash.GetHashAndReset();

@@ -1004,6 +1004,28 @@ public sealed partial class WorldState
             return spent;
         }
 
+        // Called after ordinary verified publication adoption, using
+        // only the private calendar's stationary interval union. No
+        // user-supplied tile reveal and no retroactive market change.
+        internal void AdvanceVerifiedPassiveExploration(WorldState accepted,
+            IReadOnlyDictionary<SuefPassiveExplorationLedger.Site,ulong> occupied)
+        {
+            if(_faultWorld is null||!ReferenceEquals(Current,accepted)||accepted.Revision==0UL||
+                accepted.Revision!=accepted.Treasury.LastSettledEconomicCycleOrdinal||
+                accepted.SuefEconomicCloseDigest is null||accepted.SuefExploration is not { } exploration||
+                occupied.Keys.Any(s=>!accepted.Civilizations.Civilizations.Contains(s.Owner)||
+                    s.Tile.FineGoldbergParameters!=Topology.Parameters||!s.Tile.IsValid||
+                    s.Tile.FineStrategicCellId.Value>(ulong)Topology.Cells.Count||
+                    _faultWorld.SurfaceAt(s.Tile.FineStrategicCellId)!=FoundationFineSurfaceKind.Land))
+                throw new InvalidOperationException("Require verified recomposed civilian close and local presence.");
+            var ledger=(exploration.Passive??SuefPassiveExplorationLedger.Empty).Advance(Topology,occupied).Ledger;
+            Current=new WorldState(accepted.Revision,accepted.WorldBinding,accepted.Civilizations,accepted.Territory,
+                accepted.Diplomacy,accepted.Economy,accepted.Population,accepted.Warfare,accepted.Workers,
+                accepted.Transport,accepted.Treasury,accepted.CityResidences,accepted.EdgeTravels,accepted.Constructions,
+                accepted.WorkerOrders,accepted.ProductiveInfrastructure,accepted.PurchasedDemography,accepted.HumanEfficiency,
+                exploration.WithPassive(ledger),accepted.SuefEconomicCloseDigest,accepted.SuefCapitalTracking);
+        }
+
         public SuefRevealedTerritorySnapshot Knowledge(CivilizationId owner)
         {
             if(!Current.Civilizations.Civilizations.Contains(owner))
@@ -1014,7 +1036,9 @@ public sealed partial class WorldState
             if (!observed.KnownTiles.SequenceEqual(exploration.KnownByWorkers(owner)))
                 throw new InvalidOperationException("Exploration projection diverged from canonical state.");
             var military=exploration.MilitaryObservations.SingleOrDefault(r=>r.Owner==owner);
-            return military is null?observed:observed.WithAdditionalKnownTiles(military.KnownTiles);
+            if(military is not null)observed=observed.WithAdditionalKnownTiles(military.KnownTiles);
+            var passive=exploration.Passive?.Known(owner);
+            return passive is {Count:>0}?observed.WithAdditionalKnownTiles(passive):observed;
         }
 
         public (IReadOnlyList<PhysicalTacticalTileId> Land,IReadOnlyList<SuefPreparedLandCrossing> Crossings)
