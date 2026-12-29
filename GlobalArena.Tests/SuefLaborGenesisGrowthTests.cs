@@ -337,6 +337,56 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),directTeam.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
             Console.WriteLine($"GA_ECON_GROWTH18_CONCURRENT owner={owner.Value} road_worker={builder.Id.Value} farm_worker={parent.Id.Value} road_work={u/2} farm_work={u} paid={2*u} cooperative_each={u/4} cooperative_paid={u} replay=true");
 
+            // Two NEW orders, one opening and one close. The prior
+            // experiment started the road one turn earlier; here both
+            // funding decisions are submitted atomically.
+            var batchHost=new SuefProvincePlayerSession(pairOpening,owner);
+            var batchOpening=batchHost.Read();
+            var newRoad=Assert.Single(batchHost.WorkerContextChoices(builder.Id),c=>
+                c.Action==SuefWorkerContextAction.BuildRoad&&c.RoadEdge==edge);
+            var newFarm=Assert.Single(batchHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.Upgrade&&c.Target.Activity==FoundationProductiveActivity.Agriculture);
+            Assert.True(newRoad.Affordable);Assert.True(newFarm.Affordable);
+            var otherBank=Assert.Single(batchHost.WorkerContextChoices(parent.Id),c=>
+                c.Action==SuefWorkerContextAction.BuildRoad&&c.RoadEdge==edge);
+            Assert.Throws<ArgumentException>(()=>batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,new[]{newRoad,otherBank}));
+            Assert.Throws<ArgumentException>(()=>batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,new[]{newRoad,newRoad}));
+            Assert.Throws<ArgumentException>(()=>batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,
+                new[]{newRoad,newFarm with {MoneyMicro=u-1}}));
+            Assert.Throws<InvalidOperationException>(()=>batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,
+                new[]{newRoad,newFarm},purchases:ulong.MaxValue));
+            Assert.Same(batchOpening,batchHost.Read());
+            Assert.Null(batchHost.ActiveRoadOrder(builder.Id));
+            Assert.Null(batchHost.ActiveProductiveOrder(parent.Id));
+            var batch= batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,new[]{newRoad,newFarm});
+            Assert.Equal(batchOpening.Snapshot.Turn+1UL,batch.Snapshot.Turn);
+            var batchRoad=Assert.Single(batch.Snapshot.OwnGroundProjects);
+            Assert.False(batchRoad.IsActivated);Assert.Equal(u/2,batchRoad.CompletedWorkMicro);
+            var batchFarm=Assert.Single(batch.Snapshot.OwnProductiveProjects,p=>p.Id==farmProjectId);
+            Assert.True(batchFarm.IsActivated);
+            Assert.Equal(batchRoad.Id,batchHost.ActiveRoadOrder(builder.Id));
+            Assert.Null(batchHost.ActiveProductiveOrder(parent.Id));
+            var batchDirect=pairOpening.Advance(productiveFunding:new[]{farmFunding},productiveConstruction:new[]{farmWork},
+                edgeFunding:new[]{roadFunding},edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(builder.Id,batchRoad.Id)});
+            Assert.Equal(batchDirect.Hash,batch.OpeningHash);
+            Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(2*u),batchDirect.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+            Assert.Throws<InvalidOperationException>(()=>batchHost.SubmitWorkerContexts(batchOpening.OpeningHash,new[]{newRoad,newFarm}));
+            var batchFinished=batchHost.SubmitWorkerContexts(batch.OpeningHash,Array.Empty<SuefWorkerContextChoice>());
+            Assert.True(Assert.Single(batchFinished.Snapshot.OwnGroundProjects).IsActivated);
+            Assert.Null(batchHost.ActiveRoadOrder(builder.Id));
+            Assert.Equal(batchDirect.Advance(edgeConstruction:new[]{new FoundationConstructionWorkerAssignment(builder.Id,batchRoad.Id)}).Hash,
+                batchFinished.OpeningHash);
+            // Combine distinct move and production intents in one close.
+            var mixedHost=new SuefProvincePlayerSession(bought,owner);
+            var move=new SuefFounderStep(owner,waiting.Id,node,wild);
+            var mixed=mixedHost.SubmitWorkerContexts(bought.Hash,new[]{chosen},new[]{move});
+            var mixedDirect=bought.Advance(new[]{move},occupationOrders:new[]{order});
+            Assert.Equal(mixedDirect.Hash,mixed.OpeningHash);
+            Assert.Equal(bought.State.Revision+1UL,mixed.Snapshot.Turn);
+            Assert.Equal(PhysicalWorkerActivity.Producing,mixed.Snapshot.Workers.Single(w=>w.Worker==selected.Id).Activity);
+            Assert.Equal(wild,mixed.Snapshot.Workers.Single(w=>w.Worker==waiting.Id).Tile);
+            Console.WriteLine($"GA_ECON_GROWTH19_BATCH owner={owner.Value} new_orders=2 close={batch.Snapshot.Turn} paid={2*u} road_work={batchRoad.CompletedWorkMicro} farm_complete=true mixed_move_produce=true rollback=true replay=true");
+
             Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
             Assert.Equal(assigned.Hash,new CanonicalWorldStateHasher().Compute(assigned.State));
             Assert.Equal(PhysicalWorkerActivity.Producing,assigned.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
