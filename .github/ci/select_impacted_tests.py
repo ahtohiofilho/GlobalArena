@@ -10,7 +10,26 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 TEST_PROJECT = "GlobalArena.Tests/GlobalArena.Tests.csproj"
 SAFE_CLASS = re.compile(r"[A-Za-z_]\w*(?:[.+][A-Za-z_]\w*)+")
 FIELDS = ("Base", "Tests", "Godot", "Depth", "StateHash", "Reason")
-GATES = {"godot": "Godot", "depth": "Depth", "state-hash": "StateHash"}
+GATES = {"godot": "Godot", "depth": "Depth", "state-hash": "StateHash", "tests": "Tests"}
+# Explicit opt-out, not a dependency inference. Restrict it to reviewed
+# viewer-only changes and the CI planner's own infrastructure. Unknown
+# paths, shared build inputs, kernel code and xUnit tests fail closed.
+CI_PLANNER_PATHS = {
+    ".github/ci/select_impacted_tests.py",
+    ".github/workflows/ga-next-development-ci.yml",
+    ".github/workflows/ga-godot-foundation-runtime-smoke.yml",
+    ".github/workflows/cross-platform-state-hash.yml",
+}
+
+def validate_skip_paths(plan, paths):
+    if plan["Tests"] != "skip":
+        return
+    def viewer(path):
+        return path.startswith(("tools/GlobalArena.Godot/Scripts/", "tools/GlobalArena.Godot/Scenes/"))
+    if not paths or any(not viewer(p) and p not in CI_PLANNER_PATHS for p in paths):
+        raise ValueError("Tests: skip requires viewer-only or CI-planner-only changes")
+    if any(viewer(p) for p in paths) and plan["Godot"] == "skip":
+        raise ValueError("Viewer changes require an explicit Godot validation scope")
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT).decode("utf-8-sig")
@@ -34,7 +53,7 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian", "suef-visual-infra", "suef-visual-framing", "suef-province-civilian") or any(
+    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian", "suef-visual-infra", "suef-visual-framing", "suef-province-civilian", "suef-economy-g96") or any(
             values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
         raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief or suef-relief-player")
     if values["Tests"] == "full":
@@ -43,7 +62,8 @@ def parse_plan(message, base):
     else:
         if "Full" in values:
             raise ValueError("Full approval must accompany Tests: full")
-        test_names(values["Tests"])
+        if values["Tests"] != "skip":
+            test_names(values["Tests"])
     return values
 
 def pr_plan():
@@ -56,7 +76,11 @@ def pr_plan():
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise ValueError("Invalid PR endpoint")
         subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=ROOT, check=True)
-    return parse_plan(git("show", "-s", "--format=%B", head), base)
+    plan = parse_plan(git("show", "-s", "--format=%B", head), base)
+    if plan["Tests"] == "skip":
+        paths = git("diff", "--name-only", "--no-renames", base, head).splitlines()
+        validate_skip_paths(plan, paths)
+    return plan
 
 def discover():
     p = subprocess.run(["dotnet", "test", TEST_PROJECT, "-c", "Release", "--no-build",
@@ -83,6 +107,8 @@ def discover():
 def publish_gate(gate):
     plan = pr_plan()
     scope = "run" if plan is None else plan[GATES[gate]]
+    if gate == "tests" and plan is not None and scope not in ("skip", "full"):
+        scope = "focused"
     run = scope != "skip"
     reason = "non-PR execution (manual or protected push)" if plan is None else plan["Reason"]
     message = gate + ": " + ("RUN " + scope if run else "SKIP expensive execution") + " — " + reason
@@ -100,6 +126,8 @@ def execute_plan():
         names = [] if full else test_names(os.environ.get("GA_MANUAL_TESTS", ""))
         reason = "explicit manual dispatch"
     else:
+        if plan["Tests"] == "skip":
+            raise ValueError("Focused execution must be bypassed by the explicit tests workflow gate")
         full = plan["Tests"] == "full"
         names = [] if full else test_names(plan["Tests"])
         reason = plan["Reason"]
@@ -155,6 +183,24 @@ def self_test():
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-visual-infra"),base)["Godot"] == "suef-visual-infra"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-visual-framing"),base)["Godot"] == "suef-visual-framing"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-province-civilian"),base)["Godot"] == "suef-province-civilian"
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-economy-g96"),base)["Godot"] == "suef-economy-g96"
+    skip = parse_plan(message.replace("GlobalArena.Tests.ExampleTests", "skip"), base)
+    assert skip["Tests"] == "skip"
+    validate_skip_paths(skip, [".github/ci/select_impacted_tests.py"])
+    viewer_skip = dict(skip, Godot="suef-economy-g96")
+    validate_skip_paths(viewer_skip, ["tools/GlobalArena.Godot/Scripts/SuefLab.WorkerContext.cs"])
+    for plan, paths in (
+            (skip, ["tools/GlobalArena.Godot/Scripts/SuefLab.WorkerContext.cs"]),
+            (viewer_skip, ["GlobalArena.Simulation/Foundation/SuefPhysicalCalendar.cs"]),
+            (viewer_skip, ["GlobalArena.Tests/SuefLaborGenesisGrowthTests.cs"]),
+            (viewer_skip, ["Directory.Build.props"]),
+            (viewer_skip, ["tools/GlobalArena.Godot/GlobalArena.Godot.csproj"]),
+            (viewer_skip, [])):
+        try:
+            validate_skip_paths(plan, paths)
+        except ValueError:
+            continue
+        raise AssertionError("Unsafe test skip accepted")
     rejected(message.replace("GA-CI-Godot: skip","GA-CI-Godot: arbitrary"))
     rejected(message.replace("ExampleTests", "ExampleTests|Other"))
     rejected(message.replace("GlobalArena.Tests.ExampleTests", "full"))
