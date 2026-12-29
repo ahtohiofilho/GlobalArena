@@ -3,14 +3,18 @@ using GlobalArena.World;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal enum SuefWorkerContextAction { Cultivate, ContinueConstruction, Upgrade, Produce }
+internal enum SuefWorkerContextAction { Cultivate, ContinueConstruction, Upgrade, Produce, BuildRoad, ContinueRoad }
 
 // Owner-scoped, opening-specific choices for a contextual worker HUD.
 // Money is the exact incremental debit, not the nominal capital or a
 // user-entered amount. Work is required effort, not a promised ETA.
 internal sealed record SuefWorkerContextChoice(PhysicalWorkerId Worker,SuefWorkerContextAction Action,
     FoundationProductiveTarget Target,PhysicalWorkerOccupation Occupation,CommodityId Commodity,
-    int? NextLevel,ulong MoneyMicro,ulong WorkMicro,ulong? ProjectId,bool Affordable);
+    int? NextLevel,ulong MoneyMicro,ulong WorkMicro,ulong? ProjectId,bool Affordable)
+{
+    internal PhysicalTacticalEdgeId? RoadEdge {get;init;}
+    internal PhysicalTacticalTileId? RoadNeighbor {get;init;}
+}
 
 internal static class SuefWorkerContextChoices
 {
