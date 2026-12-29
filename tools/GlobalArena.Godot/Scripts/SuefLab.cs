@@ -1951,7 +1951,7 @@ public partial class SuefLab : Control
             _status.Text=_moveArmed?"Move armed: right-click an adjacent known land tile.":"Accepted input. End turn to publish pending orders.";
             if(profile is not null)LogProvinceProfile(profile,"turn",_state.Turn,start,before);
         }
-        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
+        catch(Exception e) { _status.Text=e.Message; if(_smoke || _nutritionSmoke || _territorialSmoke || _electricalSmoke || _recomposedSmoke) GD.PushError("GA_SUEF_LAB_FAIL "+e); }
     }
 
     private void Refresh()
