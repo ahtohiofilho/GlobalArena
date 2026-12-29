@@ -385,6 +385,23 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(bought.State.Revision+1UL,mixed.Snapshot.Turn);
             Assert.Equal(PhysicalWorkerActivity.Producing,mixed.Snapshot.Workers.Single(w=>w.Worker==selected.Id).Activity);
             Assert.Equal(wild,mixed.Snapshot.Workers.Single(w=>w.Worker==waiting.Id).Tile);
+            // The contextual menu also offers the active productive
+            // activity. Reaffirming it must be a legal, idempotent intent,
+            // including when a different worker moves in the same close.
+            var reaffirmHost=new SuefProvincePlayerSession(bought,owner);
+            var reaffirm=Assert.Single(reaffirmHost.WorkerContextChoices(parent.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+            Assert.Equal(parent.Commodity,reaffirm.Commodity);
+            var reaffirmOrder=new SuefLocalOccupationOrder(owner,parent.Id,node,reaffirm.Occupation,reaffirm.Commodity);
+            var reaffirmed=reaffirmHost.SubmitWorkerContexts(bought.Hash,new[]{reaffirm},new[]{move});
+            var directReaffirmed=bought.Advance(new[]{move},occupationOrders:new[]{reaffirmOrder});
+            Assert.Equal(directReaffirmed.Hash,reaffirmed.OpeningHash);
+            Assert.Equal(bought.State.Revision+1UL,reaffirmed.Snapshot.Turn);
+            Assert.Equal(PhysicalWorkerActivity.Producing,reaffirmed.Snapshot.Workers.Single(w=>w.Worker==parent.Id).Activity);
+            Assert.Equal(wild,reaffirmed.Snapshot.Workers.Single(w=>w.Worker==waiting.Id).Tile);
+            var uninterrupted=bought.Advance(new[]{move});
+            Assert.Equal(uninterrupted.Finance.GrossScaled,directReaffirmed.Finance.GrossScaled);
+            Assert.Equal(uninterrupted.State.Treasury.Get(owner).CashScaled,directReaffirmed.State.Treasury.Get(owner).CashScaled);
+            Console.WriteLine("GA_ECON_GROWTH20_REAFFIRM production=true movement=true finance_parity=true replay=true");
             Console.WriteLine($"GA_ECON_GROWTH19_BATCH owner={owner.Value} new_orders=2 close={batch.Snapshot.Turn} paid={2*u} road_work={batchRoad.CompletedWorkMicro} farm_complete=true mixed_move_produce=true rollback=true replay=true");
 
             Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
