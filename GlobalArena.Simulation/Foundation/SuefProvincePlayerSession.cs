@@ -27,11 +27,12 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             .Select(p=>new FoundationConstructionWorkerAssignment(p.Key,p.Value)).ToArray();
 
     private Dictionary<PhysicalWorkerId,ulong> RemainingRoadOrders(SuefProvinceStationaryPublication next,
-        IReadOnlySet<PhysicalWorkerId> replaced,SuefWorkerContextChoice? newChoice=null)
+        IReadOnlySet<PhysicalWorkerId> replaced,IReadOnlyList<SuefWorkerContextChoice>? newChoices=null)
     {
         var orders=_roadOrders.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
-        if(newChoice is {RoadEdge:{ } edge} choice)
+        foreach(var choice in newChoices??Array.Empty<SuefWorkerContextChoice>())
         {
+            if(choice.RoadEdge is not { } edge)continue;
             var pending=next.State.Constructions.Projects.SingleOrDefault(p=>
                 p.Edge==edge&&!p.SuefRiverBank.HasValue&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
             if(pending is not null)orders[choice.Worker]=pending.Id;
@@ -55,11 +56,12 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             .Select(p=>new FoundationProductiveWorkerAssignment(p.Key,p.Value)).ToArray();
 
     private Dictionary<PhysicalWorkerId,ulong> RemainingOrders(SuefProvinceStationaryPublication next,
-        IReadOnlySet<PhysicalWorkerId> replaced,SuefWorkerContextChoice? newChoice=null)
+        IReadOnlySet<PhysicalWorkerId> replaced,IReadOnlyList<SuefWorkerContextChoice>? newChoices=null)
     {
         var orders=_productiveOrders.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
-        if(newChoice is {RoadEdge:null} choice&&choice.Action!=SuefWorkerContextAction.Produce)
+        foreach(var choice in newChoices??Array.Empty<SuefWorkerContextChoice>())
         {
+            if(choice.RoadEdge.HasValue||choice.Action==SuefWorkerContextAction.Produce)continue;
             var pending=next.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>
                 p.Target==choice.Target&&p.Investor==Owner&&!p.IsActivated&&!p.IsComplete);
             if(pending is not null)orders[choice.Worker]=pending.Id;
@@ -123,7 +125,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         if(!ReferenceEquals(_genesis,genesis)||next.State.Revision!=1UL)
             throw new InvalidOperationException("Require exactly the first accepted close.");
         var view=next.ReadPlayer(Owner);
-        var orders=RemainingOrders(next,new HashSet<PhysicalWorkerId>(),choice);
+        var orders=RemainingOrders(next,new HashSet<PhysicalWorkerId>(),choice is null?null:new[]{choice});
         _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;
         return view;
     }
@@ -177,22 +179,35 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     }
 
     internal SuefRecomposedPlayerView SubmitWorkerContext(WorldStateHash expected,SuefWorkerContextChoice choice)
+        =>SubmitWorkerContexts(expected,new[]{choice});
+
+    internal SuefRecomposedPlayerView SubmitWorkerContexts(WorldStateHash expected,
+        IReadOnlyList<SuefWorkerContextChoice> choices,IReadOnlyList<SuefFounderStep>? moves=null,ulong purchases=0UL)
     {
-        ValidateWorkerContext(expected,choice);
+        RequireOpening(expected);
+        ArgumentNullException.ThrowIfNull(choices);
+        var intents=choices.ToArray();
+        var steps=moves?.ToArray()??Array.Empty<SuefFounderStep>();
+        var replaced=intents.Select(c=>c?.Worker??throw new ArgumentException("Missing worker intent."))
+            .Concat(steps.Select(s=>s.Worker)).ToArray();
+        if(replaced.Distinct().Count()!=replaced.Length)
+            throw new ArgumentException("Require one new intent per worker.");
         if(_genesis is { } genesis)
         {
-            if(choice.Action!=SuefWorkerContextAction.Cultivate)
-                throw new InvalidOperationException("Only labor cultivation is available before the first close.");
-            return PublishGenesis(genesis,Array.Empty<SuefFounderStep>(),new[]{choice.Worker},choice);
+            if(purchases!=0UL||intents.Length>1||intents.Any(c=>c.Action!=SuefWorkerContextAction.Cultivate)||
+                steps.Any(s=>s.Owner!=Owner||!genesis.Source.Current.Workers.Workers.Any(w=>w.Owner==Owner&&w.Id==s.Worker)))
+                throw new InvalidOperationException("Genesis permits only owned movement and labor cultivation.");
+            foreach(var choice in intents)ValidateWorkerContext(expected,choice);
+            return PublishGenesis(genesis,steps,intents.Select(c=>c.Worker).ToArray(),intents.SingleOrDefault());
         }
         var opening=_current;
-        var replaced=new HashSet<PhysicalWorkerId>{choice.Worker};
-        var next=opening.AdvanceWorkerContext(Owner,choice,Continuing(replaced),ContinuingRoads(replaced));
+        var replacedSet=replaced.ToHashSet();
+        var next=opening.AdvanceWorkerContexts(Owner,intents,Continuing(replacedSet),ContinuingRoads(replacedSet),steps,purchases);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted contextual worker close.");
         var view=next.ReadPlayer(Owner);
-        var orders=RemainingOrders(next,replaced,choice);
-        var roadOrders=RemainingRoadOrders(next,replaced,choice);
+        var orders=RemainingOrders(next,replacedSet,intents);
+        var roadOrders=RemainingRoadOrders(next,replacedSet,intents);
         _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;
         return view;
     }
