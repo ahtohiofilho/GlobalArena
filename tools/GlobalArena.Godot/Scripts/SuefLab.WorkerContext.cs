@@ -200,6 +200,44 @@ public partial class SuefLab
             throw new InvalidOperationException("Explicit production did not reach worker.");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
+        // The full-resolution manual-lab recipe has its own bounded
+        // smoke. The G48 fixture below remains the growth/batch witness.
+        // Do not require a particular founder's income or buy turn at G96.
+        if(_map.Physical.M==96)
+        {
+            if(_map.Regional!=new GoldbergParameters(12,0)||!_map.CalibratedRelief||
+                _map.GeographyReview||_geographyReview||_civilian.Capabilities.GeographyReview||_atlas||
+                _initialFounders.Length!=0||_map.FaultReview is not null)
+                throw new InvalidOperationException("Require scoped calibrated G96/G12 economic opening.");
+            var accepted=_civilian.Read().OpeningHash;
+            var acceptedMap=_map;
+            var acceptedCash=_state.CashScaled;
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview)
+                throw new InvalidOperationException("Strategic view changed economic authority.");
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(_atlas||_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(acceptedMap,_map)||
+                _state.CashScaled!=acceptedCash||_state.Turn!=2UL)
+                throw new InvalidOperationException("Tactical return changed accepted economy.");
+            var destination=_civilian.MoveChoices(worker.Worker).First();
+            Execute(()=>QueueRecomposedMove(destination));
+            if(_contextMoves.Count!=1||_state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
+                throw new InvalidOperationException("G96 movement draft modified authority.");
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
+            if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted)
+                throw new InvalidOperationException("G96 cancellation modified authority.");
+            Execute(()=>QueueRecomposedMove(destination));
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            var movedFounder=_state.Workers.Single();
+            if(_state.Turn!=3UL||_map.Turn!=3UL||HasRecomposedDraft||_civilian.Read().OpeningHash==accepted||
+                (movedFounder.Tile!=destination&&movedFounder.TravelDestination!=destination))
+                throw new InvalidOperationException("G96 movement close did not publish.");
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            GD.Print("GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true");
+            GetTree().Quit();
+            return;
+        }
         // Earn the purchase from actual production, without changing
         // the scenario's cash, prices or founding population.
         for(int t=0;t<40&&!_civilianView.CanPurchaseWorker;t++)
