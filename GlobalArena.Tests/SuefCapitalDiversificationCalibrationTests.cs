@@ -163,6 +163,16 @@ public sealed class SuefCapitalDiversificationCalibrationTests
                         moves.Add(new(site.Worker.Owner,site.Worker.Id,site.Worker.TacticalTileId!.Value,site.Target.Node));
                     }
                 var next=current.Advance(moves,funding,work);
+                // Inspect exactly the two observed transitions into zero H.
+                // Reconstruct the same opening and receipt plan off the
+                // accepted path, with no new runtime callback or state.
+                if((scenario.Label=="quarter"&&turn==7UL)||(scenario.Label=="one"&&turn==9UL))
+                {
+                    var physical=SuefPhysicalCalendar.EvaluateRecomposed(current.Fork(),moves,time,
+                        rules.Settlement.Demand,provider,current,funding,work);
+                    SuefDiversificationFoodAccessAudit.Verify(world,provider,physical,current,next,
+                        rules.Settlement,policy,stone.Worker.Id,stone.Worker.Owner,stone.Node,scenario.Label);
+                }
                 if(funding.Count>0||turn==horizon-1UL)
                     Assert.Equal(next.Hash,current.Advance(moves,funding,work).Hash);
                 foreach(var a in work)
