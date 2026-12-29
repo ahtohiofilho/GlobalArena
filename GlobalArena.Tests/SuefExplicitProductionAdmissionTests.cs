@@ -44,6 +44,31 @@ public sealed class SuefExplicitProductionAdmissionTests
         var site=choices[0];var worker=site.Worker;var owner=worker.Owner;
         var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:genesis.Workers.Workers.Select(w=>w.Id).ToArray());
+        // A separate genuine collecting opening exercises the HUD's
+        // zero-cash cultivation action without inventing a project ID.
+        var collecting=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            hybridRegional:true);
+        var context=new SuefProvincePlayerSession(collecting,owner);
+        var virgin=Assert.Single(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
+        Assert.Equal(1,virgin.NextLevel);Assert.Equal(0UL,virgin.MoneyMicro);Assert.True(virgin.Affordable);
+        Assert.Empty(context.WorkerContextChoices(genesis.Workers.Workers.First(w=>w.Owner!=owner).Id));
+        Assert.DoesNotContain(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+        var beforeContext=context.Read();
+        context.ValidateWorkerContext(beforeContext.OpeningHash,virgin);
+        Assert.Same(beforeContext,context.Read());
+        Assert.Throws<ArgumentException>(()=>context.SubmitWorkerContext(beforeContext.OpeningHash,virgin with {MoneyMicro=1UL}));
+        Assert.Same(beforeContext,context.Read());
+        var builtContext=context.SubmitWorkerContext(beforeContext.OpeningHash,virgin);
+        var builtDirect=collecting.Advance(laborCultivation:new[]{worker.Id});
+        Assert.Equal(builtDirect.Hash,builtContext.OpeningHash);
+        Assert.Throws<InvalidOperationException>(()=>context.SubmitWorkerContext(beforeContext.OpeningHash,virgin));
+        Assert.DoesNotContain(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
+        var produce=Assert.Single(context.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Produce);
+        Assert.Equal(site.Home,produce.Target.Node);
+        var operated=context.SubmitWorkerContext(builtContext.OpeningHash,produce);
+        Assert.Equal(builtDirect.Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,worker.Id,
+            site.Home,produce.Occupation,produce.Commodity)}).Hash,operated.OpeningHash);
+        Console.WriteLine($"GA_ECON_GROWTH12_CONTEXT owner={owner.Value} worker={worker.Id.Value} cultivate_work={virgin.WorkMicro} cash={virgin.MoneyMicro} replay=true");
         Assert.Contains(site.Home,SuefProductiveInfrastructureAdmission.CapitalizedTiles(first.State));
         Assert.Empty(first.Specialization.Rows);
         Assert.Equal(PhysicalWorkerActivity.Other,first.State.Workers.Workers.Single(w=>w.Id==worker.Id).Activity);
