@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.Simulation.Foundation;
 using GlobalArena.World;
@@ -26,6 +27,14 @@ public sealed class SuefRecomposedCalendarTests
             opening.Workers.Workers.ToDictionary(w=>w.Id),stationary.Timeline);
         Assert.Equal(expected,stationary.Calendar.Production.ToArray());
         Assert.True(stationary.Calendar.TotalProductionMicro>0UL);
+        var collected=SuefNaturalFoodCollection.ReadUninstalledRemainder(stationary,provider.Primary);
+        Assert.Equal(opening.Workers.Workers.Count,collected.Count);
+        foreach(var row in collected)
+        {
+            Assert.Equal(1_000_000U,row.DurationMicro);
+            Assert.Equal(0U,row.StartMicro);
+            Assert.Equal(row.NaturalWholeTurnOutputMicro/2,row.CollectedMicro);
+        }
         var worker=opening.Workers.Workers.First();
         var origin=worker.TacticalTileId!.Value;
         var scout=SuefMovementExplorationCandidate.FromPreparedFault(world,origin);
@@ -64,6 +73,28 @@ public sealed class SuefRecomposedCalendarTests
         Assert.Empty(arrived.Ending.EdgeTravels.Pending);
         Assert.Equal(target,arrived.Ending.Workers.Workers.Single(w=>w.Id==worker.Id).TacticalTileId);
         Assert.Equal(0UL,arrived.Ending.Revision);
+        var arrivalFood=SuefNaturalFoodCollection.ReadUninstalledRemainder(arrived,provider.Primary);
+        Assert.Equal(arrivalFood.ToArray(),SuefNaturalFoodCollection.ReadUninstalledRemainder(arrived,provider.Primary).ToArray());
+        var remaining=arrived.Timeline.SingleOrDefault(s=>s.Worker==worker.Id&&s.Activity==PhysicalWorkerActivity.Producing);
+        if(remaining is not null)
+        {
+            var best=provider.Primary.Crops.Values.Select(c=>(Item:c,Output:provider.Primary.Quote(target,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput))
+                .OrderByDescending(q=>q.Output).ThenBy(q=>q.Item.Value).First();
+            if(best.Output>0UL)
+            {
+                var food=Assert.Single(arrivalFood,r=>r.Worker==worker.Id);
+                Assert.Equal(target,food.Node);Assert.Equal(best.Item,food.Commodity);
+                Assert.Equal(remaining.StartMicro,food.StartMicro);
+                Assert.Equal(remaining.DurationMicro,food.DurationMicro);
+                Assert.Equal(1_000_000UL,(ulong)food.StartMicro+food.DurationMicro);
+                Assert.Equal(checked((ulong)((BigInteger)best.Output*remaining.DurationMicro/2_000_000UL)),food.CollectedMicro);
+            }
+            else Assert.DoesNotContain(arrivalFood,r=>r.Worker==worker.Id);
+        }
+        else Assert.DoesNotContain(arrivalFood,r=>r.Worker==worker.Id);
+        var movedFood=SuefNaturalFoodCollection.ReadUninstalledRemainder(moved,provider.Primary);
+        if(duration>=1_000_000UL)Assert.DoesNotContain(movedFood,r=>r.Worker==worker.Id);
+        Console.WriteLine($"GA_ECON_CAPITAL03A_COLLECTION stationary={collected.Count} arrival={arrivalFood.Count} travel={travel.DurationMicro} preview_only=true");
         Assert.False(arrived.Ending.Treasury.IsInitialized);
         Assert.Same(opening,session.Current);Assert.Empty(session.AcceptedSteps);
         Assert.Throws<InvalidOperationException>(()=>arrived.Ending.AdvanceRevision());
