@@ -68,8 +68,20 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
         SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,
         SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,
-        bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false)
+        bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false)
     {
+        if(workerContext)
+        {
+            if(!calibratedShoreline||electricalOperation||industrialOperation||energyExtensions is not null)
+                throw new ArgumentException("Worker context requires calibrated civilian shoreline without energy/industry.");
+            var configuration=this with {Rules=Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(Rules.Logistics)}};
+            var (genesis,contextProvider,contextCycle)=configuration.PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
+                calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,false,false,null,reliefAmplitudePercent,
+                compactMicroRelief,faultAmplitudePercent,compressHighRelief,workerContext:true);
+            var accepted=SuefProvinceStationaryPublication.Publish(genesis,configuration.Rules.Time,contextProvider,
+                configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,hybridRegional:true);
+            return new SuefProvincePlayerSession(accepted,Human);
+        }
         if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
             calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,electricalOperation,industrialOperation,
@@ -84,8 +96,10 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false)
     {
+        if(workerContext&&(!calibratedShoreline||electricalOperation||industrialOperation||energyExtensions is not null))
+            throw new ArgumentException("Worker context requires calibrated civilian shoreline without energy/industry.");
         if(energyExtensions is not null&&(!electricalOperation||energyExtensions.Fuel is null||energyExtensions.Maintenance is null||
             energyExtensions.ProductivityBonusMicro==0U||energyExtensions.DryCoolingFactorMicro is 0U or >=1_000_000U))
             throw new ArgumentException("Require enabled electrical operation and explicit complete energy extensions.");
@@ -120,7 +134,17 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
                 reference.ManualLineReference??throw new InvalidOperationException("Missing line reference."),
                 reference.DemandPerProducingWorkerMicro,reference.MaxRounds,reference.MaxPairChecks,true);
         }
-        var provider=consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
+        // Same experimental four-tier, half-turn first cultivation as
+        // the qualified kernel fixtures. Opening is collection only.
+        var ladder=workerContext?SuefBasicStructuralCalibration.Ladder(4):null;
+        var provider=workerContext?
+            new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+                naturalCollectionCandidate:true,laborCultivation:new(SuefBasicStructuralCalibration.MonetaryReferenceMicro,500_000UL),
+                agriculturalLadder:ladder,groundLadder:ladder,
+                paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
+                    {{new CommodityId(1U),ladder!},{new CommodityId(2U),ladder!}},
+                passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true):
+            consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:electricalOperation,
             industrialConstructionRate:industrialOperation?Rules.IndustrialWorkMoneyMicro:null,
             industrialMaintenance:industrialOperation?Rules.IndustrialMaintenance:null,
