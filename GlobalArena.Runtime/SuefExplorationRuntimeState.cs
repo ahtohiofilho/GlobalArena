@@ -42,9 +42,14 @@ public sealed class SuefExplorationRuntimeState
     internal sealed record MilitaryObservation(CivilizationId Owner,IReadOnlyList<PhysicalTacticalTileId> KnownTiles);
     internal IReadOnlyList<MilitaryObservation> MilitaryObservations {get;}
 
+    internal SuefPassiveExplorationLedger? Passive {get;}
+    internal SuefExplorationRuntimeState WithPassive(SuefPassiveExplorationLedger ledger)
+        =>new(Observations,MilitaryObservations,ledger);
+
     private SuefExplorationRuntimeState(IEnumerable<Observation> rows,
-        IEnumerable<MilitaryObservation>? military=null)
+        IEnumerable<MilitaryObservation>? military=null,SuefPassiveExplorationLedger? passive=null)
     {
+        Passive=passive;
         Observations=Array.AsReadOnly(rows.OrderBy(r=>r.Worker.Value).ToArray());
         MilitaryObservations=Array.AsReadOnly((military??Array.Empty<MilitaryObservation>())
             .OrderBy(r=>r.Owner.Value).ToArray());
@@ -65,7 +70,7 @@ public sealed class SuefExplorationRuntimeState
             foreach(var tile in origins.SelectMany(t=>Ring(geography,t)))
                 changed|=tiles.Add(tile);
         }
-        return changed?new(Observations,known.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value)))):this;
+        return changed?new(Observations,known.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value))),Passive):this;
     }
 
     internal bool SameMilitaryKnowledge(SuefExplorationRuntimeState other)
@@ -109,7 +114,7 @@ public sealed class SuefExplorationRuntimeState
         var next=new Observation(prior.Worker,prior.Owner,step.Target,checked(prior.StepCount+1),
             checked(prior.EffortSpent+effort),prior.KnownTiles.Concat(Ring(topology,step.Target)),
             prior.VisitedTiles.Append(step.Target),prior.AcquisitionOwner,prior.LinguisticOriginOwner);
-        return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations);
+        return new(Observations.Select(r=>r.Worker==step.Worker?next:r),MilitaryObservations,Passive);
     }
 
     internal SuefExplorationRuntimeState AppendNewborns(SuefPreparedWorldGeography geography,
@@ -134,7 +139,7 @@ public sealed class SuefExplorationRuntimeState
             newborns[i]=new Observation(child.Id,child.Owner,position,0,0L,
                 Ring(topology,position),new[]{position},child.Owner,parent.LinguisticOriginOwner);
         }
-        return new(Observations.Concat(newborns),MilitaryObservations);
+        return new(Observations.Concat(newborns),MilitaryObservations,Passive);
     }
 
     // Preserve the previous civilization's geography even after its last
@@ -151,7 +156,7 @@ public sealed class SuefExplorationRuntimeState
             known.UnionWith(r.KnownTiles);
             return new Observation(r.Worker,owner,r.Position,r.StepCount,r.EffortSpent,r.KnownTiles,r.VisitedTiles,r.AcquisitionOwner,r.LinguisticOriginOwner);
         }).ToArray();
-        return new(rows,retained.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value))));
+        return new(rows,retained.Select(p=>new MilitaryObservation(p.Key,Ordered(p.Value))),Passive);
     }
 
     internal bool SameWorkerKnowledge(SuefExplorationRuntimeState other)
@@ -175,11 +180,12 @@ public sealed class SuefExplorationRuntimeState
     internal IReadOnlyList<PhysicalTacticalTileId> KnownByWorkers(CivilizationId owner)
     {
         var rows=Observations.Where(r=>r.Owner==owner).ToArray();
-        if (rows.Length==0 && !MilitaryObservations.Any(r=>r.Owner==owner))
+        if (rows.Length==0 && !MilitaryObservations.Any(r=>r.Owner==owner)&&Passive?.Clocks.Any(r=>r.Origin.Owner==owner)!=true)
             throw new ArgumentException("Unknown civilization scope.",nameof(owner));
         return Ordered(rows.SelectMany(r=>r.KnownTiles));
     }
 
     public IReadOnlyList<PhysicalTacticalTileId> KnownByOwner(CivilizationId owner)
-        =>Ordered(KnownByWorkers(owner).Concat(MilitaryObservations.Where(r=>r.Owner==owner).SelectMany(r=>r.KnownTiles)));
+        =>Ordered(KnownByWorkers(owner).Concat(MilitaryObservations.Where(r=>r.Owner==owner).SelectMany(r=>r.KnownTiles))
+            .Concat(Passive?.Known(owner)??Array.Empty<PhysicalTacticalTileId>()));
 }

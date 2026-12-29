@@ -291,6 +291,11 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
                 throw new InvalidOperationException("Provincial published cash and investments do not reconcile.");
         }
         var accepted=physical.ForkPublished(state,verifiedGrowth:reservations);
+        if(provider.PassiveExploration)
+        {
+            accepted.AdvanceVerifiedPassiveExploration(state,SuefPassiveExplorationPreview.Occupied(physical));
+            state=accepted.Current;
+        }
         if(!ReferenceEquals(source.Current,beginning))throw new InvalidOperationException("Source changed during private publication.");
         ulong waterGoods=0;
         for(int i=0;i<plan.Market.Receipts.Count;i++)
@@ -324,6 +329,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         w.Write(physical.Calendar.Presence.ScheduleDigest);
         // Append a versioned witness only to the explicit candidate; the
         // historical digest byte stream remains exactly unchanged.
+        if(provider.PassiveExploration)w.Write("GA-SUEF-PASSIVE-EXPLORATION-V1");
         if(provider.GroundCapitalReferenceMoneyMicro is { } groundReference)
         {
             w.Write("GA-SUEF-GROUND-TECHNICAL-REFERENCE-V1");w.Write(groundReference);
