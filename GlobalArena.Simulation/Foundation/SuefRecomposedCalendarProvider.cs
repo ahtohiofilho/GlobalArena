@@ -13,6 +13,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
     internal FoundationCapitalInvestmentLadder? GroundLadder {get;}
+    internal ulong? GroundCapitalReferenceMoneyMicro {get;}
     internal IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder> PaidPrimaryLadders {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
@@ -45,6 +46,7 @@ internal sealed class SuefRecomposedCalendarProvider
         if(groundLadder is not null&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Ground ladder requires explicit labor genesis candidate.");
         GroundLadder=groundLadder;
+        GroundCapitalReferenceMoneyMicro=consumers.LogisticsPolicy.GroundCapitalReferenceMoneyMicro;
         if(paidPrimaryLadders is {Count:>0}&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Paid primary ladders require explicit labor genesis candidate.");
         var paid=(paidPrimaryLadders??new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>())

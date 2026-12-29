@@ -25,7 +25,8 @@ internal static class SuefRecomposedLogisticsLab
         SuefNaturalOpeningPolicy policy,long reference,StrategicSphericalGeometry? geometric=null)
     {
         if(reference<=0||soil.Count!=topology.Cells.Count||geography.Tiles.Count!=soil.Count||
-            !policy.Operating.SampledCrossingRelief||!policy.Construction.SampledLandRelief)
+            !policy.Operating.SampledCrossingRelief||!policy.Construction.SampledLandRelief||
+            policy.GroundCapitalReferenceMoneyMicro==0UL)
             throw new ArgumentException("Require matching sampled physical inputs.");
         int I(StrategicCellId id)=>checked((int)id.Value-1);
         var river= rivers.Rivers.ToLookup(r=>r.Edge!.Value);
@@ -61,7 +62,7 @@ internal static class SuefRecomposedLogisticsLab
                 ulong effort=SuefMilitaryEnvironmentPolicy.NaturalPhysicalEffortMicro(q.NonChannelRate,policy.Operating.LandBaseMicro,
                     FoundationLandClimateResponse.SnowCoverageMicro(ta.TemperatureRaw),
                     FoundationLandClimateResponse.SnowCoverageMicro(tb.TemperatureRaw),channel);
-                quotes.Add(new Quote(e.Id,q.Rate,q.CapitalReference,effort,policy.GroundCargo,flow,
+                quotes.Add(new Quote(e.Id,q.Rate,policy.GroundCapitalReferenceMoneyMicro??q.CapitalReference,effort,policy.GroundCargo,flow,
                     measured?.ResistanceRaw(reference)??r.ResistanceRaw,measured?.WallRaw??r.WallRaw){GroundGeometry=measured});
             }
             else if((sa==FoundationFineSurfaceKind.Land&&sb==FoundationFineSurfaceKind.OpenWater)||

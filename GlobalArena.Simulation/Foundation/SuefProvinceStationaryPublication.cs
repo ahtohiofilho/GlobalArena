@@ -324,6 +324,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         w.Write(physical.Calendar.Presence.ScheduleDigest);
         // Append a versioned witness only to the explicit candidate; the
         // historical digest byte stream remains exactly unchanged.
+        if(provider.GroundCapitalReferenceMoneyMicro is { } groundReference)
+        {
+            w.Write("GA-SUEF-GROUND-TECHNICAL-REFERENCE-V1");w.Write(groundReference);
+        }
         if(provider.GroundLadder is { } groundLadder)
         {
             w.Write("GA-SUEF-GROUND-LADDER-V1");w.Write(groundLadder.Levels.Count);
