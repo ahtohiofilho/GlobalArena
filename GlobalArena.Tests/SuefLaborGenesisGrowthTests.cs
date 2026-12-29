@@ -8,8 +8,10 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefLaborGenesisGrowthTests
 {
-    [Fact]
-    public void EarnedCashPurchasesWorkersWithoutDuplicatingLocalExplorationTime()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EarnedCashPurchasesWorkersWithoutDuplicatingLocalExplorationTime(bool explicitAdmission)
     {
         const ulong seed=104729UL,u=1_000_000UL;
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
@@ -27,7 +29,8 @@ public sealed class SuefLaborGenesisGrowthTests
         var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
             naturalCollectionCandidate:true,laborCultivation:new(u,u/2),agriculturalLadder:ladder,groundLadder:ladder,
             paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>{{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
-            passiveExploration:true);
+            passiveExploration:true,explicitProductionAdmission:explicitAdmission,
+            wildConstructionCollection:explicitAdmission,wildTravelCollection:explicitAdmission);
         var time=rules.Time with {PhysicalGroundEffort=true};
         var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
         var ids=genesis.Workers.Workers.Select(w=>w.Id).ToArray();
@@ -40,6 +43,25 @@ public sealed class SuefLaborGenesisGrowthTests
         var unit=new BigInteger(rules.Growth.InitialMoneyMicro);
         var debit=unit*GlobalArenaMoneyScale.ExactScaledPerMoneyMicro;
         var opening=first;
+        if(explicitAdmission)
+        {
+            // Commissioning is not a production order. Admit all founders
+            // immediately on the next close so earned savings are genuine
+            // and there is no deliberate idle/starvation close.
+            var orders=first.State.Workers.Workers.Select(w=>
+            {
+                var tile=w.TacticalTileId!.Value;
+                var crop=provider.Primary.Crops.Values.OrderByDescending(c=>
+                    provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+                    .ThenBy(c=>c.Value).First();
+                return new SuefLocalOccupationOrder(w.Owner,w.Id,tile,PhysicalWorkerOccupation.Agriculture,crop);
+            }).ToArray();
+            var calendar=SuefPhysicalCalendar.EvaluateRecomposed(first.Fork(),Array.Empty<SuefFounderStep>(),time,
+                rules.Settlement.Demand,provider,first,occupationOrders:orders);
+            Assert.Contains(calendar.Calendar.Production,r=>r.ProducedMicro>0UL);
+            opening=first.Advance(occupationOrders:orders);
+            Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders).Hash);
+        }
         // Use an actual affordable two-worker batch, no grants or altered
         // growth price. Select the first eligible close, then stable owner.
         for(int t=0;t<40&&!opening.State.Treasury.Accounts.Any(a=>a.CashScaled>=3*debit);t++)
@@ -93,6 +115,13 @@ public sealed class SuefLaborGenesisGrowthTests
         {
             Assert.Equal(u,nextPhysical.Timeline.Where(r=>r.Worker==child.Id).Aggregate(0UL,(sum,r)=>checked(sum+r.DurationMicro)));
             Assert.Contains(nextPhysical.Calendar.Presence.WorkerDemandContributions!,r=>r.Worker==child.Id);
+            if(explicitAdmission)
+            {
+                Assert.Contains(node,SuefProductiveInfrastructureAdmission.CapitalizedTiles(bought.State));
+                Assert.DoesNotContain(nextPhysical.Calendar.Production,r=>r.Worker==child.Id);
+                Assert.DoesNotContain(nextPhysical.NaturalCollection,r=>r.Worker==child.Id);
+                Assert.All(nextPhysical.Timeline.Where(r=>r.Worker==child.Id),r=>Assert.Equal(PhysicalWorkerActivity.Other,r.Activity));
+            }
         }
         var next=bought.Advance();
         Assert.Equal(next.Hash,bought.Advance().Hash);
@@ -103,9 +132,38 @@ public sealed class SuefLaborGenesisGrowthTests
         Assert.Null(rules.Growth.QuoteBatchWithinBudget(next.State.PurchasedDemography.Get(owner),1UL,4*unit-1));
         Assert.Equal(next.Finance.GrossScaled,next.Finance.FreightScaled+
             next.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+        if(explicitAdmission)
+        {
+            // The same accepted purchase can branch into an explicit order
+            // or an idle close. Only the selected child joins the established
+            // crop; the other remains unassigned and still demands goods.
+            var selected=children[0];var waiting=children[1];
+            var crop=bought.Specialization.Read(node)!.Item;
+            var order=new SuefLocalOccupationOrder(owner,selected.Id,node,PhysicalWorkerOccupation.Agriculture,crop);
+            var ordered=SuefPhysicalCalendar.EvaluateRecomposed(bought.Fork(),Array.Empty<SuefFounderStep>(),time,
+                rules.Settlement.Demand,provider,bought,occupationOrders:new[]{order});
+            var childProduction=Assert.Single(ordered.Calendar.Production,r=>r.Worker==selected.Id);
+            Assert.Equal(u,(ulong)childProduction.EffortMicro);
+            Assert.Equal(crop,childProduction.Commodity);
+            Assert.DoesNotContain(ordered.Calendar.Production,r=>r.Worker==waiting.Id);
+            Assert.Contains(ordered.Calendar.Production,r=>r.Worker==parent.Id);
+            var assigned=bought.Advance(occupationOrders:new[]{order});
+            Assert.Equal(assigned.Hash,bought.Advance(occupationOrders:new[]{order}).Hash);
+            Assert.Equal(assigned.Hash,new CanonicalWorldStateHasher().Compute(assigned.State));
+            Assert.Equal(PhysicalWorkerActivity.Producing,assigned.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
+            Assert.Equal(PhysicalWorkerActivity.Other,assigned.State.Workers.Workers.Single(w=>w.Id==waiting.Id).Activity);
+            Assert.All(children,c=>Assert.Equal(PhysicalWorkerActivity.Other,next.State.Workers.Workers.Single(w=>w.Id==c.Id).Activity));
+            Assert.Equal(assigned.Finance.GrossScaled,assigned.Finance.FreightScaled+
+                assigned.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+            var persist=assigned.Advance();
+            Assert.Equal(persist.Hash,assigned.Advance().Hash);
+            Assert.Equal(PhysicalWorkerActivity.Producing,persist.State.Workers.Workers.Single(w=>w.Id==selected.Id).Activity);
+            Assert.Equal(PhysicalWorkerActivity.Other,persist.State.Workers.Workers.Single(w=>w.Id==waiting.Id).Activity);
+            Console.WriteLine($"GA_ECON_GROWTH11 owner={owner.Value} buy_close={bought.State.Revision} assigned_close={assigned.State.Revision} child_goods={childProduction.ProducedMicro} other_child_idle=true replay=true");
+        }
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(opening.State));
         Assert.Same(genesis,source.Current);Assert.Equal(initial,new CanonicalWorldStateHasher().Compute(genesis));
         var output=nextPhysical.Calendar.Production.Where(r=>r.Owner==owner).Aggregate(0UL,(sum,r)=>checked(sum+r.ProducedMicro));
-        Console.WriteLine($"GA_ECON_GROWTH01 seed={seed} owner={owner.Value} reserve_close={bought.State.Revision} next_close={next.State.Revision} initial_price={unit} paid={reservation.MoneyMicro} children={children.Length} next_price={4*unit} local_age_before={Age(opening.State)} local_age_after={Age(bought.State)} local_age_next={Age(next.State)} next_output={output} replay=true");
+        Console.WriteLine($"GA_ECON_GROWTH01 seed={seed} explicit={explicitAdmission} owner={owner.Value} reserve_close={bought.State.Revision} next_close={next.State.Revision} initial_price={unit} paid={reservation.MoneyMicro} children={children.Length} next_price={4*unit} local_age_before={Age(opening.State)} local_age_after={Age(bought.State)} local_age_next={Age(next.State)} next_output={output} replay=true");
     }
 }
