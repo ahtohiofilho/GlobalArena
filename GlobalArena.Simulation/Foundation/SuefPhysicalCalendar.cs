@@ -606,6 +606,15 @@ internal sealed class SuefPhysicalCalendar
             Array.Empty<FoundationConstructionWorkerAssignment>(),cursor,timeline);
         SuefTerrestrialConstructionCalendar.ApplyProductive(fork,productiveWork,cursor,timeline,
             recomposed?.WildConstructionCollection==true?capitalizedTiles:null);
+        // In the explicit candidate a construction order replaces the old
+        // producing intent. Completing the project is not a production order.
+        if(recomposed?.ExplicitProductionAdmission==true&&productiveWork.Count!=0)
+        {
+            var builders=productiveWork.Select(a=>a.Worker).ToHashSet();
+            foreach(var worker in fork.Current.Workers.Workers.Where(w=>builders.Contains(w.Id)&&
+                w.Activity==PhysicalWorkerActivity.Producing).ToArray())
+                fork.ApplyVerifiedLocalActivity(worker.Owner,worker.Id,worker.TacticalTileId!.Value,PhysicalWorkerActivity.Other);
+        }
         if(electrical is not null)electrical=SuefElectricalConstructionCalendar.Work(fork,electrical,energyWork,cursor,timeline);
         SuefIndustrialConstructionCalendar.Work(fork,factoryWork,cursor,timeline);
         // Ordinary assignment consumes only the available remainder of a
