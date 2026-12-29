@@ -56,8 +56,11 @@ internal sealed class SuefRecomposedCalendarProvider
         if(wildTravelCollection&&!naturalCollectionCandidate)
             throw new ArgumentException("Wild travel collection requires the natural collection candidate.");
         WildTravelCollection=wildTravelCollection;
-        if(explicitProductionAdmission&&(!naturalCollectionCandidate||enableGrowth))
-            throw new ArgumentException("Explicit production admission qualification requires natural collection and no purchased growth.");
+        if(explicitProductionAdmission&&!naturalCollectionCandidate)
+            throw new ArgumentException("Explicit production admission qualification requires natural collection.");
+        // Purchased growth already requires passive exploration and labor
+        // genesis below. The canonical newborn is Other/Unassigned; the
+        // explicit calendar preserves that intent until an actual order.
         ExplicitProductionAdmission=explicitProductionAdmission;
         if(groundLadder is not null&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Ground ladder requires explicit labor genesis candidate.");
