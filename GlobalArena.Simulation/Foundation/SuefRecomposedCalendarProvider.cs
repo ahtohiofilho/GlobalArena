@@ -11,6 +11,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal SuefPrimaryProduction Primary {get;}
     internal bool NaturalCollectionCandidate {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
+    internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
     internal SuefRecomposedLogisticsOpeningProvider Logistics {get;}
     internal RuntimeWorldBinding Binding=>_ground.Binding;
     private readonly ulong? _constructionRate;
@@ -34,8 +35,13 @@ internal sealed class SuefRecomposedCalendarProvider
         SuefElectricalPolicy? electricalConstruction=null,bool electricalOperation=false,ulong? industrialConstructionRate=null,
         SuefIndustrialMaintenancePolicy? industrialMaintenance=null,SuefIndustrialEffectsPolicy? industrialEffects=null,
         uint? electricalProductivityBonusMicro=null,SuefElectricalFuelPolicy? electricalFuel=null,uint? dryCoolingFactorMicro=null,SuefElectricalMaintenancePolicy? electricalMaintenance=null,
-        bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null)
+        bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
+        FoundationCapitalInvestmentLadder? agriculturalLadder=null)
     {
+        if(agriculturalLadder is not null&&(laborCultivation is null||
+            agriculturalLadder.Levels[0]!=laborCultivation.NominalCapitalMicro))
+            throw new ArgumentException("Agricultural ladder must start at the explicit labor cultivation level.");
+        AgriculturalLadder=agriculturalLadder;
         if(laborCultivation is not null&&(!naturalCollectionCandidate||laborCultivation.NominalCapitalMicro==0UL||laborCultivation.RequiredWorkMicro==0UL))
             throw new ArgumentException("Labor cultivation requires explicit collection candidate and positive structural/work quote.");
         LaborCultivation=laborCultivation;
@@ -119,6 +125,31 @@ internal sealed class SuefRecomposedCalendarProvider
             FoundationConstructionWorkPolicy.RequiredWorkMicro(order.MoneyMicro,rate),order.RiverBank);
     }
 
+    // Explicit candidate only. Structural tier is read from commissioned
+    // nominal stock, including labor-created capital. Degradation remains
+    // continuous and cannot lower the tier or discount the next increment.
+    internal FoundationCapitalUpgradeQuote? QuoteAgriculturalUpgrade(WorldState opening,
+        CivilizationId owner,FoundationProductiveTarget target)
+    {
+        var ladder=AgriculturalLadder??throw new InvalidOperationException("No bound agricultural ladder.");
+        if(opening.WorldBinding!=Binding||!owner.IsValid||!opening.Civilizations.Civilizations.Contains(owner)||
+            !target.IsValid||target.Activity!=FoundationProductiveActivity.Agriculture||!Primary.SupportsTarget(target))
+            throw new ArgumentException("Require bound agricultural upgrade target.");
+        if(!opening.ProductiveInfrastructure.IsInitialized)return null;
+        var stock=opening.ProductiveInfrastructure.Read(target);
+        if(stock.ReservedOwner!=owner||stock.ActivatedCapitalMoneyMicro==0UL)return null;
+        return ladder.QuoteNext(stock.ActivatedCapitalMoneyMicro,stock.PendingCapitalMoneyMicro);
+    }
+
     internal void ReserveProductive(WorldState.SuefGenesisExploration fork,SuefProductiveFundingOrder order)
-        =>SuefBoundNaturalLogistics.ReserveBoundProductive(fork,order,Binding,Primary,_constructionRate);
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if(AgriculturalLadder is not null&&order.Target.Activity==FoundationProductiveActivity.Agriculture)
+        {
+            var next=QuoteAgriculturalUpgrade(fork.Current,order.Investor,order.Target);
+            if(next is null||next.AdditionalMoneyMicro!=order.MoneyMicro)
+                throw new InvalidOperationException("Agricultural funding must match the next exact commissioned structural increment.");
+        }
+        SuefBoundNaturalLogistics.ReserveBoundProductive(fork,order,Binding,Primary,_constructionRate);
+    }
 }
