@@ -135,11 +135,14 @@ internal sealed record SuefMapTradePoint(FoundationMixedLocation Location,
     PhysicalTacticalTileId? Tile,StrategicVertexId? From,StrategicVertexId? To);
 internal sealed record SuefMapTradeSegment(SuefMapTradePoint A,SuefMapTradePoint B,
     FoundationMixedFreightLinkKind Kind,BigInteger CargoMicro);
+// Pure canonical mesh geometry; no terrain, elevations, visibility or economy.
+internal sealed record SuefNeutralAtlasGeometry(StrategicTopology Topology,StrategicSphericalGeometry Geometry);
 internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
     GoldbergParameters Regional,IReadOnlyList<SuefMapTile> Tiles,
     IReadOnlyList<SuefMapVertex> PhysicalVertices,IReadOnlyList<SuefMapRegion> Regions,
     IReadOnlyList<SuefMapVertex> RegionalVertices,IReadOnlyList<SuefMapRiver> Rivers)
 {
+    internal SuefNeutralAtlasGeometry? NeutralGeometry {get;init;}
     internal bool GeographyReview {get;init;}
     // Explicit locked morphology review only, never present in a player map.
     internal SuefPreparedFaultWorld? FaultReview {get;init;}
@@ -164,6 +167,7 @@ internal sealed record SuefPlayerMap(ulong Turn,GoldbergParameters Physical,
 internal sealed class SuefPlayerCartography
 {
     private readonly SuefPreparedWorldGeography _geography;
+    private readonly SuefNeutralAtlasGeometry _neutralGeometry;
     private readonly Dictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> _membership;
     private readonly Dictionary<StrategicEdgeId,SuefIntegratedRiverReading> _rivers;
     private readonly SuefPreparedFaultWorld? _recomposed;
@@ -214,6 +218,7 @@ internal sealed class SuefPlayerCartography
     {
         _recomposed=recomposed;
         _geography=geography??throw new ArgumentNullException(nameof(geography));
+        _neutralGeometry=new(geography.Surface.Source.World.PhysicalTopology,geography.PhysicalGeometry);
         _membership=geography.Boards.SelectMany(b=>b.Value.Select(tile=>(Tile:tile,Region:b.Key)))
             .GroupBy(x=>x.Tile).ToDictionary(g=>g.Key,g=>
                 (IReadOnlyList<StrategicCellId>)Array.AsReadOnly(g.Select(x=>x.Region)
@@ -538,7 +543,7 @@ internal sealed class SuefPlayerCartography
         return new(snapshot.Turn,topology.Parameters,_geography.RegionalTopology.Parameters,
             Array.AsReadOnly(tiles),Array.AsReadOnly(tiles.SelectMany(t=>t.Boundary).Distinct().OrderBy(id=>id.Value).Select(PhysicalVertex).ToArray()),
             Array.AsReadOnly(regions),Vertices(coarse,regions.SelectMany(r=>r.Boundary)),
-            Array.AsReadOnly(rivers)) {ScopedLakeReview=_conservedLakeIndex?.Project(disclosed,riverCutoffRaw),CalibratedRelief=_recomposed is not null||_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_recomposed is not null||_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
+            Array.AsReadOnly(rivers)) {NeutralGeometry=_neutralGeometry,ScopedLakeReview=_conservedLakeIndex?.Project(disclosed,riverCutoffRaw),CalibratedRelief=_recomposed is not null||_geography.Surface.Source.World.CalibratedRelief,UsesConnectedOcean=_recomposed is not null||_geography.Surface.Source.World.UsesConnectedOcean,ProductiveAssets=Array.AsReadOnly(productive),EdgeAssets=assets.AsReadOnly(),
                 IndustrialAssets=Array.AsReadOnly(industry),Generators=Array.AsReadOnly(generators),ElectricalLines=Array.AsReadOnly(lines),
                 MilitaryUnits=SuefMilitaryFigures.Project(snapshot.Owner,snapshot.OwnMilitaryFigures,snapshot.DetectedMilitaryUnits,
                     snapshot.Tiles.Select(t=>t.Tile).ToHashSet(),rivers.Select(r=>r.Edge).ToHashSet()),
