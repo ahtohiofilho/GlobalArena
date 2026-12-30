@@ -184,6 +184,24 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     internal SuefOwnNutritionEvidence? ReadOwnNutritionEvidence(PhysicalWorkerId worker)
         =>_genesis is not null?null:SuefOwnEconomicReading.Nutrition(_current,Owner,worker);
 
+    private WorldState? _primaryTerrainOpening;
+    private HashSet<PhysicalTacticalTileId> _primaryTerrainKnown=new();
+    // Natural geography is independent of worker selection and occupation.
+    // Rebuild the disclosure index once per accepted opening, lazily, not
+    // once for every mouse motion or visible tile.
+    internal SuefPrimaryProspect? ReadPrimaryTerrain(PhysicalTacticalTileId tile)
+    {
+        var opening=_genesis?.Source.Current??_current.State;
+        if(!ReferenceEquals(_primaryTerrainOpening,opening))
+        {
+            _primaryTerrainKnown=opening.SuefExploration!.KnownByOwner(Owner).ToHashSet();
+            _primaryTerrainOpening=opening;
+        }
+        if(!_primaryTerrainKnown.Contains(tile))return null;
+        return _genesis is { } g?SuefPrimaryProspecting.ReadSite(g.Provider.Primary,tile):
+            _current.ReadNaturalPrimarySite(tile);
+    }
+
     internal IReadOnlyList<SuefPrimaryProspect> ReadPrimaryProspects(PhysicalWorkerId worker)
     {
         if(_genesis is not { } g)return _current.ReadPrimaryProspects(Owner,worker);
