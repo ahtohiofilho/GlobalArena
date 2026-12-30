@@ -165,8 +165,26 @@ public sealed class SuefLaborGenesisGrowthTests
                 Assert.Equal(observed.EfficiencyMicro,inheritedEvidence.EfficiencyMicro);
                 Assert.Empty(inheritedEvidence.Food);
             }
+            var prospects=scoped.ReadPrimaryProspects(parent.Id);
+            Assert.NotEmpty(prospects);
+            Assert.Contains(prospects,row=>row.Tile==node);
+            Assert.Equal(prospects.Count,prospects.Select(row=>row.Tile).Distinct().Count());
+            var authorized=scoped.MoveChoices(parent.Id).Append(node).ToHashSet();
+            var known=bought.State.SuefExploration!.KnownByOwner(owner).ToHashSet();
+            foreach(var row in prospects)
+            {
+                Assert.Contains(row.Tile,authorized);Assert.Contains(row.Tile,known);
+                var best=provider.Primary.Crops.Values.Select(item=>provider.Primary.Quote(row.Tile,PhysicalWorkerOccupation.Agriculture,item))
+                    .OrderByDescending(q=>q.WholeTurnOutput).ThenBy(q=>q.Commodity.Value).First();
+                Assert.Equal(best.Commodity,row.BestCrop);Assert.Equal(best.WholeTurnOutput,row.CropMicro);
+                Assert.Equal(provider.Primary.Quote(row.Tile,PhysicalWorkerOccupation.Forestry,provider.Primary.Wood).WholeTurnOutput,row.WoodMicro);
+                Assert.Equal(provider.Primary.Quote(row.Tile,PhysicalWorkerOccupation.Mining,provider.Primary.Stone).WholeTurnOutput,row.StoneMicro);
+            }
+            Assert.Equal(prospects.ToArray(),scoped.ReadPrimaryProspects(parent.Id).ToArray());
             var foreign=bought.State.Workers.Workers.First(w=>w.Owner!=owner);
             Assert.Null(scoped.ReadOwnNutritionEvidence(foreign.Id));
+            Assert.Empty(scoped.ReadPrimaryProspects(foreign.Id));
+            Assert.Empty(scoped.ReadPrimaryProspects(default));
             Assert.Null(scoped.ReadOwnNutritionEvidence(default));
             Assert.Equal(beforeEvidence,scoped.Read().OpeningHash);
             Assert.Equal(bought.Hash,new CanonicalWorldStateHasher().Compute(bought.State));
