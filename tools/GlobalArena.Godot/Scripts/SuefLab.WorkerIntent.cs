@@ -18,7 +18,7 @@ public partial class SuefLab
     }
     private static readonly Color WorkerDraftInk=new("#f2c46e");
     private static WorkerMark AtlasMark(GaAtlasGlyph glyph,bool draft=false)=>new(glyph,null,draft);
-    private static WorkerMark ResourceMark(PhysicalWorkerOccupation occupation,bool draft=false)=>occupation switch
+    private static WorkerMark ResourceMark(PhysicalWorkerOccupation? occupation,bool draft=false)=>occupation switch
     {
         PhysicalWorkerOccupation.Agriculture=>new(null,GaResourceGlyph.Crop,draft),
         PhysicalWorkerOccupation.Forestry=>new(null,GaResourceGlyph.Wood,draft),
