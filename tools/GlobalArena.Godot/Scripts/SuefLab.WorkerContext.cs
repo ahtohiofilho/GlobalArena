@@ -428,6 +428,45 @@ public partial class SuefLab
                 throw new InvalidOperationException("Atlas HUD capture failed.");
         }
         GD.Print("GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true");
+        // Verify actual live controls, not just detached sample cards.
+        var liveSurfaces=new[]{
+            ((PanelContainer)_advance.GetParent().GetParent(),GaAtlasSurface.Instrument),
+            (_workerContextDialog,GaAtlasSurface.Dock),
+            (_ownClosePanel!,GaAtlasSurface.Window),
+            (_terrainHoverPanel!,GaAtlasSurface.Tooltip),
+            (_terrainLensBar!,GaAtlasSurface.Instrument)
+        };
+        foreach(var (panel,role) in liveSurfaces)
+            if(!ReferenceEquals(panel.GetThemeStylebox("panel"),GaAtlasMaterial.Surface(role)))
+                throw new InvalidOperationException("Live atlas component missed Meridian surface role "+role);
+        var primary=(StyleBoxFlat)_advance.GetThemeStylebox("normal");
+        var instrument=(StyleBoxFlat)_mapMode.GetThemeStylebox("normal");
+        if(primary.BgColor==instrument.BgColor||
+            primary.CornerRadiusTopLeft==instrument.CornerRadiusTopLeft||
+            primary.GetMinimumSize()!=instrument.GetMinimumSize())
+            throw new InvalidOperationException("Primary turn action lost its distinct visual hierarchy.");
+        foreach(var button in hudButtons.Concat(_terrainLensButtons.Values))
+        {
+            var minimum=button.GetThemeStylebox("normal").GetMinimumSize();
+            foreach(var state in new[]{"hover","pressed","hover_pressed","disabled"})
+                if(button.GetThemeStylebox(state).GetMinimumSize()!=minimum)
+                    throw new InvalidOperationException("Meridian control geometry changed with state.");
+        }
+        VerifyOwnClosePanel();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } meridianFolder)
+        {
+            System.IO.Directory.CreateDirectory(meridianFolder);
+            using var meridianImage=GetViewport().GetTexture().GetImage();
+            if(meridianImage.SavePng(System.IO.Path.Combine(meridianFolder,"meridian-window.png"))!=Error.Ok)
+                throw new InvalidOperationException("Meridian report capture failed.");
+        }
+        _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
+        if(_ownClosePanel!.Visible||_civilian.Read().OpeningHash!=opening||HasRecomposedDraft||
+            _canvas.Size!=hudViewport)
+            throw new InvalidOperationException("Meridian window affected accepted authority or viewport.");
+        GD.Print("GA_UI_VISUAL_FOUNDATION02_PASS roles=4 live=true primary=true stable=true readonly=true");
         if(_atlasStyleStudy is not null)throw new InvalidOperationException("Style lab must be lazy.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
