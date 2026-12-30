@@ -318,24 +318,55 @@ public partial class SuefLab
             throw new InvalidOperationException("Ordinary tile hover did not schedule a terrain reading.");
         await ToSignal(_terrainHoverTimer,global::Godot.Timer.SignalName.Timeout);
         var terrain=WorkerContextSession.ReadPrimaryTerrain(worker.Tile)!;
-        if(!_terrainHoverPanel!.Visible||_actorSelected||
-            !_terrainHoverText.Text.Contains("Wood  "+FormatMicro(terrain.WoodMicro))||
-            !_terrainHoverText.Text.Contains("Stone  "+FormatMicro(terrain.StoneMicro))||
-            !_terrainHoverText.Text.Contains("Best crop: "+ItemReading(terrain.BestCrop)+"  "+FormatMicro(terrain.CropMicro)))
+        if(!_terrainHoverPanel!.Visible||_actorSelected||_terrainCropName.Text!=ItemReading(terrain.BestCrop)||
+            Enum.GetValues<TerrainLens>().Any(lens=>_terrainHoverValues[lens].Text!=NaturalReading(LensValue(terrain,lens))||
+                Math.Abs(_terrainHoverBars[lens].Value-Math.Min(TerrainFullReference,LensValue(terrain,lens)/1_000_000d))>1e-6))
             throw new InvalidOperationException("Selection-independent terrain tooltip did not reflect native reference.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } tooltipFolder)
+        {
+            System.IO.Directory.CreateDirectory(tooltipFolder);
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var tooltipImage=GetViewport().GetTexture().GetImage();
+            if(tooltipImage.SavePng(System.IO.Path.Combine(tooltipFolder,"terrain-resource-tooltip.png"))!=Error.Ok)
+                throw new InvalidOperationException("Resource tooltip capture failed.");
+        }
         ResetMapPointer();
         var stoneLens=_terrainLensButtons[TerrainLens.Stone];
         var woodLens=_terrainLensButtons[TerrainLens.Wood];
+        // Verify actual hit rectangles across each layout pass, not
+        // just signals: the old dynamic legend moved the right-anchored
+        // buttons out from beneath the pointer.
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        var lensRect=_terrainLensBar!.GetGlobalRect();
+        var buttonRects=_terrainLensButtons.ToDictionary(p=>p.Key,p=>p.Value.GetGlobalRect());
+        void AssertLensGeometry()
+        {
+            if(_terrainLensBar.GetGlobalRect()!=lensRect||
+                _terrainLensButtons.Any(p=>p.Value.GetGlobalRect()!=buttonRects[p.Key]||
+                    p.Value.Text.Length!=0||p.Value.Icon is null||p.Value.Size.X<46||p.Value.Size.Y<46||
+                    p.Value.ButtonPressed!=(_fixedLens==p.Key)))
+                throw new InvalidOperationException("Resource strip moved or changed its hit areas.");
+        }
+        AssertLensGeometry();
         stoneLens.EmitSignal(Control.SignalName.MouseEntered);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        AssertLensGeometry();
         if(ActiveTerrainLens!=TerrainLens.Stone||_fixedLens.HasValue)
             throw new InvalidOperationException("Resource hover did not create a transient lens.");
         stoneLens.EmitSignal(Button.SignalName.Pressed);
         stoneLens.EmitSignal(Control.SignalName.MouseExited);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        AssertLensGeometry();
         if(ActiveTerrainLens!=TerrainLens.Stone||_fixedLens!=TerrainLens.Stone)
             throw new InvalidOperationException("Pinned resource did not survive mouse exit.");
         woodLens.EmitSignal(Control.SignalName.MouseEntered);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        AssertLensGeometry();
         if(ActiveTerrainLens!=TerrainLens.Wood)throw new InvalidOperationException("Resource preview did not override pin.");
         woodLens.EmitSignal(Control.SignalName.MouseExited);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        AssertLensGeometry();
         if(ActiveTerrainLens!=TerrainLens.Stone)throw new InvalidOperationException("Resource preview did not restore pin.");
         var visibleTerrain=ReliefPresentation().Tiles.Where(t=>new Rect2(Vector2.Zero,_canvas.Size).HasPoint(t.Center))
             .Select(t=>t.Tile.State.Tile).ToArray();
@@ -359,8 +390,11 @@ public partial class SuefLab
                 throw new InvalidOperationException("Resource lens capture failed.");
         }
         stoneLens.EmitSignal(Button.SignalName.Pressed);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        AssertLensGeometry();
         if(ActiveTerrainLens.HasValue)throw new InvalidOperationException("Resource pin did not toggle off.");
         _actorSelected=selectedBeforeTerrain;
+        GD.Print("GA_UI_PRODUCTION01B_PASS icons=3 stable_hitboxes=true compact_tooltip=true fixed_scale=true");
         GD.Print($"GA_UI_PRODUCTION01A_PASS sites={visibleTerrain.Length} hover=true independent=true preview=true pin=true readonly=true");
         if(!ShowEconomicIndicators||WorkerBadge(worker)!="Idle"||_playerRelief is null||
             _playerRelief.CropTileCount!=0||_playerRelief.CropPatchCount!=0||_playerRelief.CropCardCount!=0)

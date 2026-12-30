@@ -9,12 +9,14 @@ public partial class SuefLab
 {
     private enum TerrainLens { Crop, Wood, Stone }
     private PanelContainer? _terrainLensBar;
-    private Label _terrainLensLegend=null!;
     private readonly Dictionary<TerrainLens,Button> _terrainLensButtons=new();
     private TerrainLens? _previewLens,_fixedLens;
     private TerrainLens? ActiveTerrainLens=>_previewLens??_fixedLens;
     private PanelContainer? _terrainHoverPanel;
-    private Label _terrainHoverText=null!;
+    private Label _terrainCropName=null!;
+    private readonly Dictionary<TerrainLens,Label> _terrainHoverValues=new();
+    private readonly Dictionary<TerrainLens,ProgressBar> _terrainHoverBars=new();
+    private const double TerrainFullReference=2d;
     private global::Godot.Timer _terrainHoverTimer=null!;
     private PhysicalTacticalTileId? _terrainHoverTarget;
     private Vector2 _terrainHoverPoint;
@@ -35,15 +37,16 @@ public partial class SuefLab
         _terrainLensBar.GrowHorizontal=GrowDirection.Begin;_terrainLensBar.GrowVertical=GrowDirection.Begin;
         _terrainLensBar.OffsetLeft=_terrainLensBar.OffsetRight=-8;
         _terrainLensBar.OffsetTop=_terrainLensBar.OffsetBottom=-76;
-        var body=new VBoxContainer();_terrainLensBar.AddChild(body);
-        _terrainLensLegend=new Label{Text="Natural resources | hover or pin"};
-        body.AddChild(_terrainLensLegend);
-        var actions=new HBoxContainer();body.AddChild(actions);
+        // A fixed icon-only strip: no changing label or content width
+        // under the mouse. Hover descriptions live in native tooltips.
+        var actions=new HBoxContainer();_terrainLensBar.AddChild(actions);
+        actions.AddThemeConstantOverride("separation",4);
         foreach(var lens in Enum.GetValues<TerrainLens>())
         {
-            var b=new Button{Text=LensName(lens),FocusMode=FocusModeEnum.None,
-                TooltipText="Hover to preview; click to pin or unpin."};
-            GaVisualFoundation.StyleHudAction(b);actions.AddChild(b);_terrainLensButtons.Add(lens,b);
+            var b=new Button{FocusMode=FocusModeEnum.None,
+                TooltipText=$"{LensName(lens)} | natural units / worker-turn\nHover to preview; click to pin. Full tint = 2+."};
+            GaResourceIconography.StyleLensButton(b,Glyph(lens));
+            actions.AddChild(b);_terrainLensButtons.Add(lens,b);
             b.MouseEntered+=()=>{_previewLens=lens;RefreshTerrainLensLegend();RequestMapRedraw();};
             b.MouseExited+=()=>{if(_previewLens==lens)_previewLens=null;RefreshTerrainLensLegend();RequestMapRedraw();};
             b.Pressed+=()=>{_fixedLens=_fixedLens==lens?null:lens;RefreshTerrainLensLegend();RequestMapRedraw();};
@@ -51,8 +54,36 @@ public partial class SuefLab
         _terrainHoverPanel=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Ignore};
         _terrainHoverPanel.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
         _canvas.AddChild(_terrainHoverPanel);
-        _terrainHoverText=new Label{MouseFilter=MouseFilterEnum.Ignore};
-        _terrainHoverPanel.AddChild(_terrainHoverText);
+        var info=new VBoxContainer{MouseFilter=MouseFilterEnum.Ignore,CustomMinimumSize=new Vector2(190,0)};
+        info.AddThemeConstantOverride("separation",5);
+        _terrainHoverPanel.AddChild(info);
+        var heading=new Label{Text="Natural / worker-turn",MouseFilter=MouseFilterEnum.Ignore};
+        GaVisualFoundation.StyleHudSectionTitle(heading);info.AddChild(heading);
+        foreach(var lens in Enum.GetValues<TerrainLens>())
+        {
+            var line=new HBoxContainer{MouseFilter=MouseFilterEnum.Ignore};info.AddChild(line);
+            var icon=new TextureRect{Texture=GaResourceIconography.Get(Glyph(lens)),
+                ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize=new Vector2(28,28),Modulate=LensColor(lens),MouseFilter=MouseFilterEnum.Ignore};
+            line.AddChild(icon);
+            var column=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,MouseFilter=MouseFilterEnum.Ignore};
+            column.AddThemeConstantOverride("separation",2);line.AddChild(column);
+            var reading=new HBoxContainer{MouseFilter=MouseFilterEnum.Ignore};column.AddChild(reading);
+            if(lens==TerrainLens.Crop)
+            {
+                _terrainCropName=new Label{MouseFilter=MouseFilterEnum.Ignore,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+                reading.AddChild(_terrainCropName);
+            }
+            var value=new Label{MouseFilter=MouseFilterEnum.Ignore,SizeFlagsHorizontal=SizeFlags.ExpandFill,
+                HorizontalAlignment=HorizontalAlignment.Right};
+            reading.AddChild(value);_terrainHoverValues.Add(lens,value);
+            var bar=new ProgressBar{MouseFilter=MouseFilterEnum.Ignore,ShowPercentage=false,
+                MinValue=0,MaxValue=TerrainFullReference,Step=0,CustomMinimumSize=new Vector2(0,5)};
+            bar.AddThemeStyleboxOverride("background",GaVisualFoundation.HudFlat(new Color("#41494b"),Colors.Transparent,2,0));
+            bar.AddThemeStyleboxOverride("fill",GaVisualFoundation.HudFlat(LensColor(lens),Colors.Transparent,2,0));
+            column.AddChild(bar);_terrainHoverBars.Add(lens,bar);
+        }
         _terrainHoverTimer=new global::Godot.Timer{OneShot=true,WaitTime=.3};
         AddChild(_terrainHoverTimer);
         _terrainHoverTimer.Timeout+=PublishTerrainHover;
@@ -62,17 +93,16 @@ public partial class SuefLab
     {TerrainLens.Crop=>"Crops",TerrainLens.Wood=>"Wood",_=>"Stone"};
     private static ulong LensValue(SuefPrimaryProspect row,TerrainLens lens)=>lens switch
     {TerrainLens.Crop=>row.CropMicro,TerrainLens.Wood=>row.WoodMicro,_=>row.StoneMicro};
-    private static Color LensColor(TerrainLens lens)=>lens switch
-    {TerrainLens.Crop=>new Color("#e3cc76"),TerrainLens.Wood=>new Color("#87c49a"),_=>new Color("#b9c7de")};
+    private static GaResourceGlyph Glyph(TerrainLens lens)=>lens switch
+    {TerrainLens.Crop=>GaResourceGlyph.Crop,TerrainLens.Wood=>GaResourceGlyph.Wood,_=>GaResourceGlyph.Stone};
+    private static Color LensColor(TerrainLens lens)=>GaResourceIconography.Ink(Glyph(lens));
+    private static string NaturalReading(ulong value)=>(value/1_000_000d).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture);
 
     private void RefreshTerrainLensLegend()
     {
         if(_terrainLensBar is null)return;
         foreach(var pair in _terrainLensButtons)
-            pair.Value.Text=(_fixedLens==pair.Key?"[":"")+LensName(pair.Key)+(_fixedLens==pair.Key?"]":"");
-        _terrainLensLegend.Text=ActiveTerrainLens is { } lens?
-            $"{LensName(lens)} | natural units / worker-turn (full tint = 1+)":
-            "Natural resources | hover or pin";
+            pair.Value.SetPressedNoSignal(_fixedLens==pair.Key);
     }
 
     private void RefreshTerrainInformationContext()
@@ -119,9 +149,13 @@ public partial class SuefLab
         if(!TerrainInformationEnabled||ConstructionPlacementActive||PrimaryProspectingActive||_dragging||
             _terrainHoverTarget is not { } tile||tile!=_hoverTile)return;
         if(CachedTerrain(tile) is not { } row)return;
-        _terrainHoverText.Text=$"Tile {tile.FineStrategicCellId.Value} | Natural / worker-turn\n"+
-            $"Best crop: {ItemReading(row.BestCrop)}  {FormatMicro(row.CropMicro)}\n"+
-            $"Wood  {FormatMicro(row.WoodMicro)}\nStone  {FormatMicro(row.StoneMicro)}";
+        _terrainCropName.Text=ItemReading(row.BestCrop);
+        foreach(var lens in Enum.GetValues<TerrainLens>())
+        {
+            ulong value=LensValue(row,lens);
+            _terrainHoverValues[lens].Text=NaturalReading(value);
+            _terrainHoverBars[lens].Value=Math.Min(TerrainFullReference,value/1_000_000d);
+        }
         _terrainHoverPanel!.ResetSize();
         _terrainHoverPanel.Show();
         var size=_terrainHoverPanel.GetCombinedMinimumSize();
@@ -153,14 +187,14 @@ public partial class SuefLab
         if(row is null)return;
         ulong value=LensValue(row,lens);
         var color=LensColor(lens);
-        float fraction=Mathf.Clamp((float)value/1_000_000f,0f,1f);
+        float fraction=(float)Math.Min(1d,value/(1_000_000d*TerrainFullReference));
         if(value>0)
             _canvas.DrawColoredPolygon(tile.Polygon,new Color(color.R,color.G,color.B,.12f+.50f*fraction));
         // At close zoom retain a readable numeric witness, including zero
-        // and values above the fixed one-unit tint reference.
+        // and values above the fixed two-unit tint reference.
         if(_tacticalZoom>=.65f)
         {
-            var label=(value/1_000_000d).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture);
+            var label=NaturalReading(value);
             var at=tile.Center.Round()+new Vector2(-20,22);
             _canvas.DrawStringOutline(ThemeDB.FallbackFont,at,label,HorizontalAlignment.Center,40,12,4,Colors.Black);
             _canvas.DrawString(ThemeDB.FallbackFont,at,label,HorizontalAlignment.Center,40,12,Colors.White);
