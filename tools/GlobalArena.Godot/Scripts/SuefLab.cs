@@ -2250,6 +2250,7 @@ public partial class SuefLab : Control
             PositionWorkerContext(tile?.Center);
         }
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
+        DrawUnknownMesh(view);
         if(ReliefActive && _playerRelief is { } relief)
             _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
         if(_atlas) _canvas.DrawCircle(view.Origin,view.Scale,GaGraphiteTokens.Recess);
