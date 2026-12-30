@@ -521,13 +521,14 @@ public partial class SuefLab
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=paidOpening||_state.CashScaled!=paidCash)
             throw new InvalidOperationException("Paid placement probe changed accepted economy.");
         GD.Print($"GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads={roadQuotes.Length} exact=true hover=true upgrade=true authority=true");
-        // Separate earned single-worker witness: do not perturb the
-        // previously qualified purchase and mixed-worker replay.
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE") is { } paidMode)
+        // The sole-founder diversion is a negative control, not a normal
+        // investment qualification. Positive scenarios purchase a worker.
+        string? paidMode=System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE");
+        if(paidMode is not (null or "road" or "team-road" or "team-upgrade"))
+            throw new ArgumentException("Select road stress, team-road or team-upgrade witness.");
+        if(paidMode=="road")
         {
-            if(paidMode is not ("road" or "upgrade"))
-                throw new ArgumentException("Select road or upgrade paid publication witness.");
-            await ExercisePaidConstructionPublication(worker.Worker,paidMode=="road"?chosenRoad:upgrade,paidMode);
+            await ExercisePaidConstructionPublication(worker.Worker,chosenRoad,paidMode);
             GetTree().Quit();
             return;
         }
@@ -547,6 +548,46 @@ public partial class SuefLab
             _workers.Select(index);
             _workers.EmitSignal(OptionButton.SignalName.ItemSelected,(long)index);
             if(!_actorSelected||_selected!=id)throw new InvalidOperationException("Worker selection failed.");
+        }
+        if(paidMode is "team-road" or "team-upgrade")
+        {
+            // Both workers first farm the established crop to accumulate
+            // the next investment. The founder is never diverted.
+            SelectWorker(child.Worker);Open();Queue(SuefWorkerContextAction.Produce);
+            ulong firstWork=_state.Turn;
+            _advance.EmitSignal(Button.SignalName.Pressed);
+            if(_state.Turn!=firstWork+1||HasRecomposedDraft)
+                throw new InvalidOperationException("Second worker did not enter production.");
+            SuefWorkerContextChoice? investment=null;
+            for(int i=0;i<=60;i++)
+            {
+                var farmer=_state.Workers.Single(w=>w.Worker==parent.Worker);
+                var builder=_state.Workers.Single(w=>w.Worker==child.Worker);
+                var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(parent.Worker);
+                var builderNutrition=WorkerContextSession.ReadOwnNutritionEvidence(child.Worker);
+                if(farmer.Activity!=PhysicalWorkerActivity.Producing||farmer.Occupation!=PhysicalWorkerOccupation.Agriculture||
+                    builder.Activity!=PhysicalWorkerActivity.Producing||builder.Occupation!=PhysicalWorkerOccupation.Agriculture||
+                    nutrition is null||builderNutrition is null||nutrition.EfficiencyMicro.Sign<=0||builderNutrition.EfficiencyMicro.Sign<=0)
+                    throw new InvalidOperationException($"Team accumulation lacks viable food production at turn {_state.Turn}.");
+                var projectedTeam=ReliefPresentation();
+                var eligible=WorkerContextSession.WorkerContextChoices(child.Worker).Where(q=>CanQueueContextChoice(q)&&
+                    q.MoneyMicro>0&&(paidMode=="team-road"?
+                        q.Action==SuefWorkerContextAction.BuildRoad&&q.NextLevel==1&&q.RoadNeighbor.HasValue:
+                        q.Action==SuefWorkerContextAction.Upgrade&&q.NextLevel==2&&q.Target.Activity==FoundationProductiveActivity.Agriculture))
+                    .Where(q=>projectedTeam.Tiles.Any(t=>t.Tile.State.Tile==(q.RoadNeighbor??q.Target.Node))).ToArray();
+                investment=eligible.FirstOrDefault();
+                GD.Print($"GA_ECON_GROWTH31_SAVINGS mode={paidMode} turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} farmer_efficiency={nutrition.EfficiencyMicro} builder_efficiency={builderNutrition.EfficiencyMicro} eligible={eligible.Length}");
+                if(investment is not null)break;
+                if(i==60)throw new InvalidOperationException("Two-worker fixture did not earn construction within the diagnostic budget.");
+                ulong priorTurn=_state.Turn;
+                _advance.EmitSignal(Button.SignalName.Pressed);
+                if(_state.Turn!=priorTurn+1||HasRecomposedDraft)
+                    throw new InvalidOperationException("Team savings close failed.");
+            }
+            if(investment is null)throw new InvalidOperationException("Missing earned investment.");
+            await ExercisePaidConstructionPublication(child.Worker,investment,paidMode,parent.Worker);
+            GetTree().Quit();
+            return;
         }
         var batchOpening=_civilian.Read().OpeningHash;
         var batchCash=_state.CashScaled;
