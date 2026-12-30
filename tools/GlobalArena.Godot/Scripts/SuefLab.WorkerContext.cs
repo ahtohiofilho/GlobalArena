@@ -617,6 +617,20 @@ public partial class SuefLab
                 int y=Math.Clamp((int)(canvasPoint.Y/_canvas.Size.Y*image.GetHeight()),0,image.GetHeight()-1);
                 return image.GetPixel(x,y);
             }
+            // Confirm an opaque, nonuniform cloud texture, not a solid fill.
+            // The existing actual-frame witness below still verifies the
+            // unknown background, opaque disclosed terrain and scope.
+            float cloudMin=1f,cloudMax=0f;
+            for(int y=0;y<paper.GetHeight();y+=8)
+            for(int x=0;x<paper.GetWidth();x+=8)
+            {
+                var pixel=paper.GetPixel(x,y);
+                if(pixel.A<.99f)throw new InvalidOperationException("Cloud underlay must be opaque.");
+                cloudMin=Math.Min(cloudMin,pixel.G);
+                cloudMax=Math.Max(cloudMax,pixel.G);
+            }
+            if(cloudMax-cloudMin<.08f)
+                throw new InvalidOperationException("Cloud underlay lacks tonal variation.");
             var expected=At(paper,blank);
             var actual=At(composite,blank);
             if(At(raw,blank).A>.10f||At(raw,point).A<.90f||
@@ -632,6 +646,7 @@ public partial class SuefLab
                     throw new InvalidOperationException("Unknown atlas capture failed.");
             }
             GD.Print($"GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites={before.Length} cache=true readonly=true");
+            GD.Print("GA_UI_PRODUCTION08_CLOUD_PASS opaque=true variation=true composited=true cache=true readonly=true");
         }
         // Read the world without selecting any worker, then preview a
         // different resource over a pinned lens. No commands or closes.
