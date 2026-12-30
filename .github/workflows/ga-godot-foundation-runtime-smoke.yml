@@ -1287,6 +1287,11 @@ jobs:
           done
           grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/road.log"
           grep -q 'GA_ECON_GROWTH29_ROAD_FOLLOWUP turn=' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          # Preserve both the earned opening and commissioning-close
+          # diagnostics; exact accounting is asserted inside the scene.
+          grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=road turn=7 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=road turn=8 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=upgrade turn=8 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/upgrade.log"
           grep -Eq 'GA_ECON_GROWTH29_UPGRADE_PASS tier=2 paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/upgrade.log"
           test -s "$GA_SUEF_UNIT_CAPTURE/paid-road.png"
           test -s "$GA_SUEF_UNIT_CAPTURE/paid-upgrade.png"
