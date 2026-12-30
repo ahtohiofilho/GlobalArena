@@ -52,6 +52,15 @@ public partial class SuefLab
             TerritorialPreview||ApplicationCandidate||_smoke||_nutritionSmoke||_morphologyVisualSmoke||
             _militaryVisualSmoke||_reliefPlayerSmoke||_territorialSmoke||_electricalSmoke)
             throw new InvalidOperationException("Select only the recomposed civilian scene.");
+        // Diagnostic only: prove which assemblies the actual game loaded.
+        // Debug output layout is retained for Godot; Optimize is the variable.
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_STARTUP_BENCH")=="1")
+        {
+            static int JitDisabled(Type type)=>
+                Attribute.GetCustomAttribute(type.Assembly,typeof(System.Diagnostics.DebuggableAttribute))
+                    is System.Diagnostics.DebuggableAttribute {IsJITOptimizerDisabled:true}?1:0;
+            GD.Print($"GA_STARTUP_PERF_BUILD morphology_disabled={JitDisabled(typeof(SuefPlanetMorphologyLab))} startup_disabled={JitDisabled(typeof(SuefExperimentalStartup))} viewer_disabled={JitDisabled(typeof(SuefLab))}");
+        }
         using var startupProfile=FoundationTurnProfiler.Begin(_provincialCivilian);
         long startupBefore=startupProfile is null?0:GC.GetAllocatedBytesForCurrentThread();
         long startupStart=startupProfile is null?0:System.Diagnostics.Stopwatch.GetTimestamp();
