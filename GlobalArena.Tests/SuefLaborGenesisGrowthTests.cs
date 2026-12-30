@@ -147,6 +147,21 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(account.TotalDemographicPurchaseDebitsScaled,evidence.GrowthDebitsTotalScaled);
             var dispatches=bought.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==owner).ToArray();
             Assert.Equal(dispatches.Length,evidence.DispatchCount);
+            var report=Assert.IsType<SuefOwnCloseReport>(scoped.ReadOwnCloseReport());
+            var maintenance=bought.Consequences.Sustainability?.Finances.Single(r=>r.Owner==owner).BurdenScaled??BigInteger.Zero;
+            Assert.Equal(evidence,report.Close);
+            Assert.Equal(maintenance,report.RealizedMaintenanceScaled);
+            Assert.Equal(bought.SettlesMaintenance?maintenance:BigInteger.Zero,report.BookedMaintenanceScaled);
+            Assert.Equal(evidence.CreditScaled-report.BookedMaintenanceScaled,report.OperatingResultScaled);
+            Assert.Equal(dispatches.Select(r=>r.Dispatch.Lot.Commodity).Distinct().OrderBy(item=>item.Value).ToArray(),
+                report.Sales.Select(r=>r.Commodity).ToArray());
+            foreach(var sale in report.Sales)
+            {
+                var rows=dispatches.Where(r=>r.Dispatch.Lot.Commodity==sale.Commodity).ToArray();
+                Assert.Equal(rows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro),sale.SoldMicro);
+                Assert.Equal(rows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GrossScaled),sale.GrossScaled);
+                Assert.Equal(rows.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled),sale.NetScaled);
+            }
             foreach(var commodity in Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i)))
                 Assert.Equal(dispatches.Where(r=>r.Dispatch.Lot.Commodity==commodity)
                     .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro),scoped.ReadOwnSoldGoods(commodity));
