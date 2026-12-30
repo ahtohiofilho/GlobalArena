@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using Godot;
 
 namespace GlobalArena.Godot;
@@ -17,6 +18,7 @@ public partial class GaFlagCatalogSmoke : Node
             GaCivilizationVisualIdentity.ExerciseSiteColorContract();
             ExerciseCatalog();
             GD.Print($"GA_CIV_FLAG02_CATALOG_PASS version={GaFlagCatalog.Version} recipes={GaFlagCatalog.Recipes.Count} families=9 coverage=true slots=true canton=true");
+            ExerciseGenerator();
             GetTree().Quit(0);
         }
         catch(Exception ex)
@@ -128,4 +130,96 @@ public partial class GaFlagCatalogSmoke : Node
             counter.TopSlotAt(130,35)==0 && counter.TopSlotAt(130,65)==1,
             "Counterchanged disk");
     }
+    private static void ExerciseGenerator()
+    {
+        var owners=Enumerable.Range(1,7).Select(i=>(ulong)i).ToArray();
+        var familySeen=new HashSet<GaFlagFamily>();
+        var recipesSeen=new HashSet<string>(StringComparer.Ordinal);
+        int secondary=0,total=0;
+        var countHistogram=new int[5];
+        void CheckRoster(IReadOnlyList<GaFlagDescriptor> flags,IReadOnlyList<ulong> expected)
+        {
+            Require(flags.Select(f=>f.Owner).SequenceEqual(expected),"Roster IDs/order");
+            Require(flags.Select(f=>f.Signature).Distinct(StringComparer.Ordinal).Count()==flags.Count,
+                "Duplicate flag signatures");
+            for(int i=0;i<flags.Count;i++)
+            {
+                var f=flags[i];
+                Require(f.CatalogVersion==1 && f.GeneratorVersion==1,"Descriptor versions");
+                Require(f.Inks.Count==f.Recipe.ColorCount && f.Inks.Distinct().Count()==f.Inks.Count &&
+                    f.Inks.All(ink=>ink>=0 && ink<GaCivilizationVisualIdentity.FlagPalette.Count),
+                    "Invalid palette assignment");
+                Require(Enumerable.Range(0,f.Inks.Count).Any(s=>
+                    f.ColorForSlot(s)==GaCivilizationVisualIdentity.FlagColorFor(f.Owner)),
+                    "Missing civilization ink");
+                Require(GaFlagGenerator.Qualifies(f.Recipe,f.Inks,f.Owner),"Unqualified flag");
+                for(int j=0;j<i;j++)
+                    Require(GaFlagGenerator.DistinctEnough(f,flags[j]),"Indistinguishable flags");
+            }
+        }
+
+        const int seedCount=256;
+        for(ulong seed=0;seed<seedCount;seed++)
+        {
+            var flags=GaFlagGenerator.GenerateRoster(seed,owners);
+            CheckRoster(flags,owners);
+            var reversed=GaFlagGenerator.GenerateRoster(seed,owners.Reverse());
+            Require(flags.Select(f=>f.Signature).SequenceEqual(reversed.Select(f=>f.Signature)),
+                "Repeatability/roster permutation");
+            foreach(var f in flags)
+            {
+                familySeen.Add(f.Recipe.Family);recipesSeen.Add(f.Recipe.Id);
+                countHistogram[f.Inks.Count]++;total++;
+                if(f.ColorForSlot(0)!=GaCivilizationVisualIdentity.FlagColorFor(f.Owner)) secondary++;
+            }
+        }
+        Require(familySeen.Count==9 && recipesSeen.Count>=30,"Catalog diversity collapsed");
+        Require(secondary>total/5,"Identity restricted excessively to the background");
+        Require(countHistogram.Skip(1).All(n=>n>0),"Color-count diversity collapsed");
+
+        var max=GaFlagGenerator.GenerateRoster(ulong.MaxValue,owners);
+        CheckRoster(max,owners);
+        Require(!max.Select(f=>f.Signature).SequenceEqual(
+            GaFlagGenerator.GenerateRoster(0,owners).Select(f=>f.Signature)),"Seed ignored");
+        var subset=new[]{2UL,5UL,7UL};
+        CheckRoster(GaFlagGenerator.GenerateRoster(920218352,subset.Reverse()),subset);
+        CheckRoster(GaFlagGenerator.GenerateRoster(555555555,new[]{4UL}),new[]{4UL});
+
+        // Force exhaustion of random attempts. Fallback must not relax
+        // identity, contrast or visual separation.
+        var fallback=GaFlagGenerator.GenerateRoster(42,owners,0);
+        CheckRoster(fallback,owners);
+        Require(fallback.Select(f=>f.Signature).SequenceEqual(
+            GaFlagGenerator.GenerateRoster(42,owners.Reverse(),0).Select(f=>f.Signature)),
+            "Nondeterministic fallback");
+
+        var star=GaFlagCatalog.Recipes.Single(r=>r.Id=="center-star");
+        Require(GaFlagGenerator.Qualifies(star,new[]{1,7},2),"Strong contrast rejected");
+        Require(!GaFlagGenerator.Qualifies(star,new[]{1,3},2),"Low contrast accepted");
+        Require(!GaFlagGenerator.Qualifies(star,new[]{1,7},1),"Absent identity accepted");
+        Require(!GaFlagGenerator.Qualifies(star,new[]{1,1},2),"Repeated slot ink accepted");
+        Require(!GaFlagGenerator.Qualifies(star,new[]{1,99},2),"Unknown ink accepted");
+        var plain=GaFlagCatalog.Recipes.Single(r=>r.Id=="plain");
+        var solid=new GaFlagDescriptor(2,plain,new[]{1});
+        var identical=new GaFlagDescriptor(2,plain,new[]{1});
+        Require(!GaFlagGenerator.DistinctEnough(solid,identical),"Duplicate accepted");
+        var ring=GaFlagCatalog.Recipes.Single(r=>r.Id=="striped-canton-9-contrast-ring");
+        Require(!GaFlagGenerator.Qualifies(ring,new[]{7,1,4,2},3),
+            "Tiny identity/poor contrast accepted");
+
+        void Reject(Action action)
+        {
+            try { action(); }
+            catch(ArgumentException) { return; }
+            throw new InvalidOperationException("Invalid roster accepted");
+        }
+        Reject(()=>GaFlagGenerator.GenerateRoster(0,Array.Empty<ulong>()));
+        Reject(()=>GaFlagGenerator.GenerateRoster(0,new[]{1UL,1UL}));
+        Reject(()=>GaFlagGenerator.GenerateRoster(0,new[]{8UL}));
+        Reject(()=>GaFlagGenerator.GenerateRoster(0,new[]{0UL}));
+        Reject(()=>GaFlagGenerator.GenerateRoster(0,owners,-1));
+        GD.Print($"GA_CIV_FLAG03_GENERATOR_STATS seeds={seedCount} flags={total} recipes={recipesSeen.Count} families={familySeen.Count} secondary={secondary} colors={string.Join(",",countHistogram.Skip(1))}");
+        GD.Print("GA_CIV_FLAG03_GENERATOR_PASS deterministic=true identity=true contrast=true distinct=true fallback=true");
+    }
+
 }
