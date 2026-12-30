@@ -33,7 +33,7 @@ public partial class SuefLab
     private void ComposeTerrainInformation(Control root)
     {
         _terrainLensBar=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
-        _terrainLensBar.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        _terrainLensBar.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Instrument));
         root.AddChild(_terrainLensBar);
         _terrainLensBar.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomRight);
         _terrainLensBar.GrowHorizontal=GrowDirection.Begin;_terrainLensBar.GrowVertical=GrowDirection.Begin;
@@ -54,13 +54,14 @@ public partial class SuefLab
             b.Pressed+=()=>{_fixedLens=_fixedLens==lens?null:lens;RefreshTerrainLensLegend();RequestMapRedraw();};
         }
         _terrainHoverPanel=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Ignore};
-        _terrainHoverPanel.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        _terrainHoverPanel.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Tooltip));
         _canvas.AddChild(_terrainHoverPanel);
         var info=new VBoxContainer{MouseFilter=MouseFilterEnum.Ignore,CustomMinimumSize=new Vector2(190,0)};
         info.AddThemeConstantOverride("separation",5);
         _terrainHoverPanel.AddChild(info);
         var heading=new Label{Text="Natural / worker-turn",MouseFilter=MouseFilterEnum.Ignore};
-        GaVisualFoundation.StyleHudSectionTitle(heading);info.AddChild(heading);
+        GaAtlasMaterial.Title(heading);info.AddChild(heading);
+        GaAtlasMaterial.Rule(info);
         foreach(var lens in Enum.GetValues<TerrainLens>())
         {
             var line=new HBoxContainer{MouseFilter=MouseFilterEnum.Ignore};info.AddChild(line);
@@ -201,7 +202,7 @@ public partial class SuefLab
             {
                 var at=tile.Center.Round()+new Vector2(0,22);
                 var rect=new Rect2(at-new Vector2(width*.5f,11),new Vector2(width,22));
-                _terrainMarkerSurface??=GaVisualFoundation.HudFlat(new Color("#20282c"),new Color("#657176"),10,0,1);
+                _terrainMarkerSurface??=GaAtlasMaterial.Surface(GaAtlasSurface.Marker);
                 _canvas.DrawStyleBox(_terrainMarkerSurface,rect);
                 _canvas.DrawTextureRect(GaResourceIconography.Get(Glyph(lens)),
                     new Rect2(rect.Position+new Vector2(5,3),new Vector2(16,16)),false,color);
