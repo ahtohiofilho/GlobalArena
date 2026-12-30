@@ -174,6 +174,12 @@ public partial class SuefLab
         bool valid=i>=0&&i<_workerContextChoices.Count;
         _workerContextSummary.Text=w is null?"No selected worker":
             $"{w.DisplayName??$"Worker {w.Worker.Value}"} | {w.Activity}\nTile {w.Tile.FineStrategicCellId.Value}";
+        if(w is not null)
+        {
+            var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
+            _workerContextSummary.Text+=nutrition is null?"\nNutrition efficiency: not yet observed":
+                $"\nNutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x (turn {nutrition.Cycle}"+(nutrition.Inherited?", inherited)":")");
+        }
         if(WorkerContextSession.ActiveProductiveOrder(_selected) is { } projectId&&
             _state.OwnProductiveProjects.SingleOrDefault(p=>p.Id==projectId) is { } active)
             _workerContextSummary.Text+=$"\nAssigned: {ProductiveName(active.Target)} | work {FormatMicro(active.CompletedWorkMicro)}/{FormatMicro(active.RequiredWorkMicro)} (continues on E)";
