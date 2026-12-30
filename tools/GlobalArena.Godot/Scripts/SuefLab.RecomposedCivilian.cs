@@ -218,7 +218,14 @@ public partial class SuefLab
         var actions=HudGroup(true);
         AttachCivilianFlag(top);
         var identity=new Label{Text=GaCivilizationVisualIdentity.EnglishNameFor(_civilian.Owner.Value)};
-        GaVisualFoundation.StyleHudIdentity(identity);top.AddChild(identity);
+        GaVisualFoundation.StyleHudIdentity(identity);
+        if(!_workerContextEnabled||_civilianFlagView is null)top.AddChild(identity);
+        else
+        {
+            top.TooltipText=identity.Text;
+            top.MouseFilter=MouseFilterEnum.Stop;
+            identity.Free();
+        }
         Label Metric(Container parent,string caption)
         {
             var col=new VBoxContainer();
@@ -231,13 +238,35 @@ public partial class SuefLab
             GaVisualFoundation.StyleHudAction(b);parent.AddChild(b);
             b.Pressed+=()=>Execute(action);return b;
         }
-        _treasury=Metric(top,"Treasury");_population=Metric(top,"Population");_turn=Metric(actions,"Turn");
-        _mapMode=ActionButton(actions,"Map (M)",ToggleMap);
-        _civilianInspectorToggle=new Button{Text="Tools (Tab)",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(_civilianInspectorToggle);actions.AddChild(_civilianInspectorToggle);
-        _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
-        _advance=ActionButton(actions,"End Turn (E)",AdvanceRecomposed);
-        if(_workerContextEnabled)_workerContextOpen=ActionButton(actions,"Worker (I)",OpenWorkerContext);
+        if(_workerContextEnabled)
+        {
+            top.AddThemeConstantOverride("separation",10);
+            actions.AddThemeConstantOverride("separation",4);
+            _treasury=GaAtlasIconography.Metric(top,GaAtlasGlyph.Treasury,"Treasury");
+            _population=GaAtlasIconography.Metric(top,GaAtlasGlyph.Population,"Population");
+            _turn=GaAtlasIconography.Metric(actions,GaAtlasGlyph.Turn,"Current turn");
+            Button AtlasAction(GaAtlasGlyph glyph,string help,Action action)
+            {
+                var button=GaAtlasIconography.Action(glyph,help);
+                actions.AddChild(button);button.Pressed+=()=>Execute(action);return button;
+            }
+            _mapMode=AtlasAction(GaAtlasGlyph.Globe,"Strategic map (M)",ToggleMap);
+            _civilianInspectorToggle=GaAtlasIconography.Action(GaAtlasGlyph.Tools,"Tools (Tab)");
+            _civilianInspectorToggle.ToggleMode=true;
+            actions.AddChild(_civilianInspectorToggle);
+            _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
+            _advance=AtlasAction(GaAtlasGlyph.Advance,"End turn (E)",AdvanceRecomposed);
+            _workerContextOpen=AtlasAction(GaAtlasGlyph.Worker,"Selected worker (I)",OpenWorkerContext);
+        }
+        else
+        {
+            _treasury=Metric(top,"Treasury");_population=Metric(top,"Population");_turn=Metric(actions,"Turn");
+            _mapMode=ActionButton(actions,"Map (M)",ToggleMap);
+            _civilianInspectorToggle=new Button{Text="Tools (Tab)",FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(_civilianInspectorToggle);actions.AddChild(_civilianInspectorToggle);
+            _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
+            _advance=ActionButton(actions,"End Turn (E)",AdvanceRecomposed);
+        }
 
         // Transitional access to all existing controls. This is not the
         // final inspector design, nor a permanent reservation of map area.
@@ -311,8 +340,8 @@ public partial class SuefLab
             // present the old arbitrary monetary editor in this profile.
             _civilianBuildSites.Visible=_civilianBuildAmount.Visible=_civilianBuild.Visible=false;
             ComposeWorkerContext();
-            var closeReport=new Button{Text="Last close",FocusMode=FocusModeEnum.None};
-            GaVisualFoundation.StyleHudAction(closeReport);top.AddChild(closeReport);
+            var closeReport=GaAtlasIconography.Action(GaAtlasGlyph.Report,"Last accepted economic close");
+            top.AddChild(closeReport);
             ComposeOwnClosePanel(root,closeReport);
             ComposeTerrainInformation(root);
         }
@@ -321,7 +350,22 @@ public partial class SuefLab
     private void ToggleRecomposedInspector()
     {
         _civilianInspector.Visible=!_civilianInspector.Visible;
-        _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
+        if(_workerContextEnabled)
+        {
+            _civilianInspectorToggle.SetPressedNoSignal(_civilianInspector.Visible);
+            _civilianInspectorToggle.TooltipText=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
+        }
+        else _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
+    }
+
+    private void RefreshAtlasMapAction()
+    {
+        if(RecomposedCivilianPreview&&_workerContextEnabled)
+        {
+            _mapMode.Icon=GaAtlasIconography.Get(_atlas?GaAtlasGlyph.Tactical:GaAtlasGlyph.Globe);
+            _mapMode.TooltipText=_atlas?"Tactical map (M)":"Strategic map (M)";
+        }
+        else _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
     }
 
     private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null||_contextDrafts.Count!=0||_contextMoves.Count!=0;
@@ -446,11 +490,20 @@ public partial class SuefLab
         }
         if(!_actorSelected)_workers.Select(-1);
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        if(_workerContextEnabled)
+        {
+            var cents=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*10_000;
+            var cash=_state.CashScaled;
+            var hundredths=System.Numerics.BigInteger.DivRem(cash,cents,out var remainder);
+            if(remainder*2>=cents)hundredths++;
+            _treasury.Text=cash>0&&cash<cents?"<0.01":$"{hundredths/100}.{hundredths%100:D2}";
+            ((Control)_treasury.GetParent()).TooltipText=$"Treasury: {FormatMicro(cash/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)}";
+        }
         RefreshOwnClosePanel();
         _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
         _purchasePrice.Text=_civilianView.NextWorkerPriceMoneyMicro is { } p?FormatMicro(p):"Unavailable";
         _buy.Disabled=_workerContextEnabled?!CanQueueContextPurchase():HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
-        _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
+        RefreshAtlasMapAction();
         _planetReadout.Text=$"Disclosed: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
         RefreshStrategicControls();
         RefreshRecomposedSelection();
