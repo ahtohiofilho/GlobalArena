@@ -517,9 +517,11 @@ public partial class SuefLab
         GD.Print($"GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads={roadQuotes.Length} exact=true hover=true upgrade=true authority=true");
         // Separate earned single-worker witness: do not perturb the
         // previously qualified purchase and mixed-worker replay.
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE")=="1")
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE") is { } paidMode)
         {
-            await ExercisePaidConstructionPublication(worker.Worker,chosenRoad);
+            if(paidMode is not ("road" or "upgrade"))
+                throw new ArgumentException("Select road or upgrade paid publication witness.");
+            await ExercisePaidConstructionPublication(worker.Worker,paidMode=="road"?chosenRoad:upgrade,paidMode);
             GetTree().Quit();
             return;
         }
