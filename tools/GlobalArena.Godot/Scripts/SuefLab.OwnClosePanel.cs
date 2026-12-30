@@ -17,7 +17,7 @@ public partial class SuefLab
     {
         _ownCloseToggle=toggle;
         _ownClosePanel=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
-        _ownClosePanel.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        _ownClosePanel.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Window));
         root.AddChild(_ownClosePanel);
         _ownClosePanel.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
         _ownClosePanel.GrowVertical=GrowDirection.Begin;
@@ -26,13 +26,15 @@ public partial class SuefLab
         var body=new VBoxContainer();_ownClosePanel.AddChild(body);
         var header=new HBoxContainer();body.AddChild(header);
         var title=new Label{Text="Last accepted economic close",SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        GaVisualFoundation.StyleHudSectionTitle(title);header.AddChild(title);
-        var close=new Button{Text="Close",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(close);header.AddChild(close);
+        GaAtlasMaterial.Title(title);header.AddChild(title);
+        var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close report");
+        header.AddChild(close);
         close.Pressed+=()=>_ownClosePanel.Hide();
+        GaAtlasMaterial.Rule(body);
         var scroll=new ScrollContainer{CustomMinimumSize=new Vector2(344,260),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
         body.AddChild(scroll);
         _ownCloseText=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _ownCloseText.AddThemeColorOverride("font_color",GaAtlasMaterial.Ink);
         scroll.AddChild(_ownCloseText);
         toggle.Pressed+=ToggleOwnClosePanel;
     }
