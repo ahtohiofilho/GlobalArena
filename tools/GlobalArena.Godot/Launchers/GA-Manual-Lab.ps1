@@ -87,6 +87,19 @@ function Sync-World([string]$Root,[string]$Branch,[string]$Checkout){
     return $sha
 }
 function Q([string]$Path){if($Path.Contains('"') -or $Path.EndsWith('\')){throw 'Caminho invalido.'};return '"'+$Path+'"'}
+# Keep Godot's Debug assembly layout. Force rebuild when opting into
+# or out of optimization; MSBuild incremental inputs alone do not prove
+# a change of compiler properties invalidated every project reference.
+function Build-Arguments([string]$Project,[bool]$Optimized){
+    return @('build',$Project,'-c','Debug','--no-incremental',('-p:Optimize='+$Optimized.ToString().ToLowerInvariant()))
+}
+function Wait-ExitCode([System.Diagnostics.Process]$Process){
+    $null=$Process.Handle
+    $Process.WaitForExit()
+    $code=$Process.ExitCode
+    if($null -eq $code){throw 'Processo terminou sem codigo de saida verificavel.'}
+    return [int]$code
+}
 function Open-World($c,[string]$checkout,[string]$sha){
     $seed=Seed-Text ([string]$c.Seed)
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
@@ -97,12 +110,30 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
     Get-ChildItem Env: | Where-Object {$_.Name -like 'GA_SUEF_*' -or $_.Name -like 'GA_NEXT_*' -or $_.Name -like 'GA_FOUNDATION_GODOT_*'} | ForEach-Object {Remove-Item -LiteralPath ('Env:'+$_.Name)}
-    Write-Host "Build $sha"
-    & dotnet build $csproj -c Debug
-    if($LASTEXITCODE -ne 0){throw 'Build falhou.'}
+    $optimized=[bool]$c.OptimizedBuild
+    $buildStamp=Join-Path $project '.godot/ga-manual-build-mode.txt'
+    $modeKey="$sha|Optimize=$optimized"
+    $sameMode=(Test-Path -LiteralPath $buildStamp -PathType Leaf) -and
+        ((Get-Content -LiteralPath $buildStamp -Raw).Trim() -ceq $modeKey)
+    # Always ask MSBuild to verify its own inputs. Rebuild only when
+    # the exact commit/build mode stamp differs or is missing.
+    $buildArgs=@(Build-Arguments $csproj $optimized)
+    if($sameMode){$buildArgs=@($buildArgs | Where-Object {$_ -cne '--no-incremental'})}
+    if(Test-Path -LiteralPath $buildStamp){Remove-Item -LiteralPath $buildStamp}
+    Write-Host "Build $sha | Optimize=$optimized | incremental=$sameMode"
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    & dotnet @buildArgs
+    $buildCode=$LASTEXITCODE
+    Write-Host "GA_MANUAL_BUILD ms=$($clock.ElapsedMilliseconds) exit=$buildCode optimized=$optimized"
+    if($buildCode -ne 0){throw "Build falhou: $buildCode"}
     Write-Host 'Importando recursos...'
-    $p=Start-Process -FilePath $godot -ArgumentList @('--headless','--editor','--path',(Q $project),'--import','--quit','--rendering-method','gl_compatibility','--audio-driver','Dummy') -WorkingDirectory $project -Wait -PassThru
-    if($p.ExitCode -ne 0){throw 'Importacao falhou.'}
+    $clock.Restart()
+    $p=Start-Process -FilePath $godot -ArgumentList @('--headless','--editor','--path',(Q $project),'--import','--quit','--rendering-method','gl_compatibility','--audio-driver','Dummy') -WorkingDirectory $project -PassThru
+    try{$importCode=Wait-ExitCode $p}finally{$p.Dispose()}
+    Write-Host "GA_MANUAL_IMPORT ms=$($clock.ElapsedMilliseconds) exit=$importCode"
+    if($importCode -ne 0){throw "Importacao falhou: $importCode"}
+    $null=New-Item -ItemType Directory -Path (Split-Path -Parent $buildStamp) -Force
+    Set-Content -LiteralPath $buildStamp -Value $modeKey -Encoding ASCII
     $env:GA_SUEF_MILITARY_SEED=$seed
     if($scene -eq 'SuefRecomposedCivilian'){
         if($models -notcontains [string]$c.Model){throw 'Modelo invalido.'}
@@ -148,12 +179,17 @@ function Open-World($c,[string]$checkout,[string]$sha){
     }else{
         $env:GA_SUEF_CONTINUOUS_GEOGRAPHY='1';$env:GA_SUEF_DIFFERENTIATED_CARGO='1';$env:GA_SUEF_GEOGRAPHY_COMPARISON='DenseMicroReliefSparseRivers'
     }
-    Write-Host "ABRINDO: $($c.Mode) | seed=$seed | commit=$sha"
+    if($scene -eq 'SuefRecomposedCivilian'){$env:GA_SUEF_STARTUP_BENCH='1'}
+    Write-Host "ABRINDO: $($c.Mode) | seed=$seed | commit=$sha | Optimize=$optimized"
     Write-Host "Log Godot: $($c.GameLog)"
     $p=Start-Process -FilePath $godot -ArgumentList @('--path',(Q $project),'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',(Q $c.GameLog),"res://Scenes/$scene.tscn") -WorkingDirectory $project -PassThru
-    Write-Host "Jogo iniciado (PID $($p.Id)). Feche-o para trocar a branch ou seed."
-    $p.WaitForExit()
-    if($p.ExitCode -ne 0){throw "Godot encerrou: $($p.ExitCode)"}
+    try{
+        $null=$p.Handle
+        Write-Host "Jogo iniciado (PID $($p.Id)). Feche-o para trocar a branch ou seed."
+        $gameCode=Wait-ExitCode $p
+        Write-Host "GA_MANUAL_GAME_EXIT code=$gameCode"
+        if($gameCode -ne 0){throw "Godot encerrou: $gameCode"}
+    }finally{$p.Dispose()}
 }
 if($WorkerConfig){
     try{
@@ -168,6 +204,20 @@ if($WorkerConfig){
     }catch{Write-Error $_ -ErrorAction Continue;exit 1}
 }
 if($SelfTest){
+    foreach($optimized in @($false,$true)){
+        $argsForBuild=@(Build-Arguments 'project.csproj' $optimized)
+        if($argsForBuild.Count -ne 6 -or $argsForBuild[3] -cne 'Debug' -or
+            $argsForBuild[4] -cne '--no-incremental' -or
+            $argsForBuild[5] -cne ('-p:Optimize='+$optimized.ToString().ToLowerInvariant())){
+            throw 'Optimization build arguments changed.'
+        }
+    }
+    $shell=(Get-Process -Id $PID).Path
+    foreach($expected in @(0,7)){
+        $child=Start-Process -FilePath $shell -ArgumentList @('-NoProfile','-Command',('exit '+$expected)) -PassThru
+        try{if((Wait-ExitCode $child) -ne $expected){throw 'Process exit code was lost.'}}finally{$child.Dispose()}
+    }
+    Write-Host 'GA_MANUAL_STARTUP_SELFTEST_PASS optimize=true exit=true'
     foreach($i in 0..4){if((Relief-Profile $reliefModes[$i]) -cne @('A','B','C','D','E')[$i]){throw 'Relief profile mapping mismatch.'}}
     if(Relief-Profile 'Civil G96/G12'){throw 'Unexpected default relief profile.'}
     foreach($mode in $workerModes){
@@ -255,6 +305,9 @@ $styleBox=Choice-At @('Seeded','Continental','Dispersed','Mixed','Maritime','Leg
 $founderBox=New-Object System.Windows.Forms.CheckBox
 $founderBox.Text='Abrir no mapa estrategico com fundadores';$founderBox.Checked=$true
 $founderBox.SetBounds(155,296,580,26);$form.Controls.Add($founderBox)
+$optimizedBox=New-Object System.Windows.Forms.CheckBox
+$optimizedBox.Text='Compilacao otimizada (experimental)'
+$optimizedBox.SetBounds(530,378,310,26);$form.Controls.Add($optimizedBox)
 Label-At 'Godot .NET' 336
 $godotBox=Text-At 'C:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64.exe' 336
 $pickGodot=Button-At 'Arquivo...' 742 333 100
@@ -271,10 +324,11 @@ if(Test-Path -LiteralPath $settings){
         if($last.Civs -ge 2 -and $last.Civs -le 24){$civBox.Value=$last.Civs}
         if($styleBox.Items.Contains($last.FounderStyle)){$styleBox.SelectedItem=$last.FounderStyle}
         $founderBox.Checked=[bool]$last.FounderReview
+        $optimizedBox.Checked=[bool]$last.OptimizedBuild
     }catch{$state.Text='Configuracao anterior invalida; revise os campos.'}
 }
 $script:job=$null;$script:outPath='';$script:errPath=''
-$inputs=@($repoBox,$pickRepo,$branchBox,$refresh,$seedBox,$random,$modeBox,$modelBox,$civBox,$styleBox,$founderBox,$godotBox,$pickGodot,$sync,$open)
+$inputs=@($repoBox,$pickRepo,$branchBox,$refresh,$seedBox,$random,$modeBox,$modelBox,$civBox,$styleBox,$founderBox,$optimizedBox,$godotBox,$pickGodot,$sync,$open)
 function Civil-Options {
     $enabled=$modeBox.Text -ne 'Militar nativo G48'
     foreach($x in @($modelBox,$civBox,$styleBox,$founderBox)){$x.Enabled=$enabled}
@@ -303,11 +357,12 @@ function Start-Action([bool]$OpenGame){
         $null=New-Item -ItemType Directory -Path $folder -Force
         $id=[DateTime]::Now.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
         $cfg=Join-Path $folder "$id.json";$script:outPath=Join-Path $folder "$id.log";$script:errPath=Join-Path $folder "$id.err.log"
-        $params=@{Repo=$root;Branch=$branchBox.Text;Seed=$seed;Mode=$modeBox.Text;Model=$modelBox.Text;Godot=$godotBox.Text;OpenGame=$OpenGame;GameLog=(Join-Path $folder "$id.godot.log");Civs=[int]$civBox.Value;FounderStyle=$styleBox.Text;FounderReview=$founderBox.Checked}
+        $params=@{Repo=$root;Branch=$branchBox.Text;Seed=$seed;Mode=$modeBox.Text;Model=$modelBox.Text;Godot=$godotBox.Text;OpenGame=$OpenGame;GameLog=(Join-Path $folder "$id.godot.log");Civs=[int]$civBox.Value;FounderStyle=$styleBox.Text;FounderReview=$founderBox.Checked;OptimizedBuild=$optimizedBox.Checked}
         $params | ConvertTo-Json | Set-Content -LiteralPath $cfg -Encoding UTF8
         $params | ConvertTo-Json | Set-Content -LiteralPath $settings -Encoding UTF8
         $shell=(Get-Process -Id $PID).Path
         $script:job=Start-Process -FilePath $shell -ArgumentList @('-NoProfile','-File',(Q $script:Launcher),'-WorkerConfig',(Q $cfg)) -WindowStyle Hidden -RedirectStandardOutput $script:outPath -RedirectStandardError $script:errPath -PassThru
+        $null=$script:job.Handle
         Busy $true;$log.Text="Registro: $script:outPath";$state.Text='Operacao em curso; acompanhe o registro.';$timer.Start()
     }catch{Report-Error $_;Busy $false}
 }
@@ -320,7 +375,19 @@ $timer.Add_Tick({
         $s="Registro: $script:outPath"+[Environment]::NewLine+$a+[Environment]::NewLine+$b
         if($log.Text -ne $s){$log.Text=$s;$log.SelectionStart=$log.TextLength;$log.ScrollToCaret()}
     }catch{}
-    if($script:job.HasExited){$timer.Stop();$state.Text=if($script:job.ExitCode -eq 0){'Concluido. Pronto para outra sessao.'}else{'Falhou. Consulte o registro.'};Busy $false}
+    if($script:job.HasExited){
+        $timer.Stop()
+        # Re-read after exit, avoiding a race with the last redirected lines.
+        try{
+            $code=Wait-ExitCode $script:job
+            $a=Get-Content -LiteralPath $script:outPath -Raw
+            $b=Get-Content -LiteralPath $script:errPath -Raw
+            $log.Text="Registro: $script:outPath"+[Environment]::NewLine+$a+[Environment]::NewLine+$b+[Environment]::NewLine+"GA_MANUAL_WORKER_EXIT code=$code"
+            $log.SelectionStart=$log.TextLength;$log.ScrollToCaret()
+            $state.Text=if($code -eq 0){'Concluido. Pronto para outra sessao.'}else{"Falhou (codigo $code). Consulte o registro."}
+        }catch{Report-Error $_}
+        Busy $false
+    }
 })
 $form.Add_FormClosing({param($sender,$e) if($script:job -and -not $script:job.HasExited){$e.Cancel=$true;$state.Text='Feche o jogo ou aguarde a operacao atual.'}})
 try{[void]$form.ShowDialog()}finally{$timer.Dispose();$form.Dispose()}
