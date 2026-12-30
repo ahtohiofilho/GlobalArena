@@ -548,8 +548,12 @@ public partial class SuefLab
         // The sole-founder diversion is a negative control, not a normal
         // investment qualification. Positive scenarios purchase a worker.
         string? paidMode=System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE");
+        string? primaryMode=paidMode is "team-wood" or "team-stone"?paidMode:null;
+        // Reuse the qualified two-worker farm-upgrade and recovery
+        // opening before committing the second worker to a new sector.
+        if(primaryMode is not null)paidMode="team-upgrade";
         if(paidMode is not (null or "road" or "team-road" or "team-upgrade"))
-            throw new ArgumentException("Select road stress, team-road or team-upgrade witness.");
+            throw new ArgumentException("Select a supported paid publication witness.");
         if(paidMode=="road")
         {
             await ExercisePaidConstructionPublication(worker.Worker,chosenRoad,paidMode);
@@ -610,6 +614,8 @@ public partial class SuefLab
             }
             if(investment is null)throw new InvalidOperationException("Missing earned investment.");
             await ExercisePaidConstructionPublication(child.Worker,investment,paidMode,parent.Worker);
+            if(primaryMode is not null)
+                await ExercisePrimaryDiversification(parent.Worker,child.Worker,primaryMode);
             GetTree().Quit();
             return;
         }
