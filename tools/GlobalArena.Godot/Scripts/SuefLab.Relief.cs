@@ -48,6 +48,7 @@ public partial class SuefLab
     private void EnsurePlayerRelief()
     {
         if(_playerRelief is null)_playerRelief=new PlayerRelief(_canvas,RecomposedCivilianPreview);
+        _playerRelief.SetAtlasUnderlay(AtlasUnknownCanvasActive);
     }
 
     private LocalView ReliefPresentation()=>ReliefPresentationCore(true);
@@ -766,6 +767,11 @@ public partial class SuefLab
         private readonly record struct PickBlock(int First,int Count,Vector3 Min,Vector3 Max);
         private readonly List<PickBlock> _pickBlocks=new();
         internal Texture2D Texture=>_viewport.GetTexture();
+        internal bool AtlasUnderlay=>_viewport.TransparentBg;
+        internal void SetAtlasUnderlay(bool enabled)
+        {
+            if(_viewport.TransparentBg!=enabled)_viewport.TransparentBg=enabled;
+        }
         internal PlayerRelief(Control owner,bool strategicCamera=false)
         {
             _strategicCamera=strategicCamera;

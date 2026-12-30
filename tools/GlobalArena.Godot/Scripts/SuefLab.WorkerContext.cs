@@ -593,6 +593,46 @@ public partial class SuefLab
         if(worker.Activity!=PhysicalWorkerActivity.Other||worker.Occupation!=PhysicalWorkerOccupation.Unassigned)
             throw new InvalidOperationException("Founder must start without an ordinary productive assignment.");
         var point=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
+        if(_map.Physical.M==96)
+        {
+            // Verify the actual rendered composition, not just a flag.
+            // Both probes lie outside the seven disclosed founder tiles.
+            var blank=new Vector2(_canvas.Size.X*.12f,_canvas.Size.Y*.44f);
+            var before=ReliefPresentation().Tiles.Select(t=>t.Tile.State.Tile).ToArray();
+            var underlay=GaAtlasMaterial.UnknownCanvas();
+            if(!AtlasUnknownCanvasActive||_playerRelief?.AtlasUnderlay!=true||
+                !ReferenceEquals(underlay,GaAtlasMaterial.UnknownCanvas())||
+                Hit(blank) is not null||Hit(point)?.Tile.State.Tile!=worker.Tile)
+                throw new InvalidOperationException("Atlas underlay affected scope or hit testing.");
+            ResetMapPointer();
+            RequestMapRedraw();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var raw=_playerRelief.Texture.GetImage();
+            using var composite=GetViewport().GetTexture().GetImage();
+            using var paper=underlay.GetImage();
+            Color At(Image image,Vector2 canvasPoint)
+            {
+                int x=Math.Clamp((int)(canvasPoint.X/_canvas.Size.X*image.GetWidth()),0,image.GetWidth()-1);
+                int y=Math.Clamp((int)(canvasPoint.Y/_canvas.Size.Y*image.GetHeight()),0,image.GetHeight()-1);
+                return image.GetPixel(x,y);
+            }
+            var expected=At(paper,blank);
+            var actual=At(composite,blank);
+            if(At(raw,blank).A>.10f||At(raw,point).A<.90f||
+                Math.Abs(actual.R-expected.R)>.045f||Math.Abs(actual.G-expected.G)>.045f||
+                Math.Abs(actual.B-expected.B)>.045f||
+                !before.SequenceEqual(ReliefPresentation().Tiles.Select(t=>t.Tile.State.Tile))||
+                _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash||HasRecomposedDraft)
+                throw new InvalidOperationException($"Atlas underlay compositing or scope mismatch: raw={At(raw,blank)} ground={At(raw,point)} actual={actual} expected={expected}.");
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } unknownFolder)
+            {
+                System.IO.Directory.CreateDirectory(unknownFolder);
+                if(composite.SavePng(System.IO.Path.Combine(unknownFolder,"meridian-unknown-atlas.png"))!=Error.Ok)
+                    throw new InvalidOperationException("Unknown atlas capture failed.");
+            }
+            GD.Print($"GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites={before.Length} cache=true readonly=true");
+        }
         // Read the world without selecting any worker, then preview a
         // different resource over a pinned lens. No commands or closes.
         bool selectedBeforeTerrain=_actorSelected;
