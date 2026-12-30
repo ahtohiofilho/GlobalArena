@@ -183,7 +183,9 @@ public partial class SuefLab
         if(hit is not null)
         {
             var row=hit.Row;
-            _status.Text=$"{row.Name??$"Province {row.Region.Id.Value}"} | observed tiles {row.Disclosed} | own workers {row.OwnWorkers} | producing {row.Producing} | M: local view";
+            if(_provinceCard is null||_geographyReview)
+                _status.Text=$"{row.Name??$"Province {row.Region.Id.Value}"} | observed tiles {row.Disclosed} | own workers {row.OwnWorkers} | producing {row.Producing} | M: local view";
+            else _status.Text="M: tactical view";
         }
         RecenterStrategic(point);
         RefreshStrategicControls();
@@ -209,6 +211,7 @@ public partial class SuefLab
     private void RefreshStrategicControls()
     {
         RefreshAtlasWorkspace();
+        RefreshProvinceCard();
         if(_strategicThemeButton is null||_strategicInfo is null)return;
         bool show=IndependentStrategic;
         _strategicThemeButton.Visible=_strategicInfo.Visible=show;
