@@ -53,7 +53,7 @@ def parse_plan(message, base):
         raise ValueError("Missing explicit CI plan on exact PR head: " + ", ".join(f for f in FIELDS if f not in values))
     if not re.fullmatch(r"[0-9a-f]{40}", base) or values["Base"] != base:
         raise ValueError("PR base changed; review scope and issue a fresh head plan")
-    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian", "suef-visual-infra", "suef-visual-framing", "suef-province-civilian", "suef-economy-g96", "civ-flag-catalog") or any(
+    if values["Godot"] not in ("run", "skip", "suef", "suef-nutrition", "suef-mineral-nutrition", "suef-territorial", "suef-electrical", "suef-relief", "suef-relief-player", "suef-fault-review", "suef-naming", "suef-recomposed-energy", "suef-worldgen-review", "suef-perf-review", "suef-strategic-review", "suef-ux-civilian", "suef-visual-infra", "suef-visual-framing", "suef-province-civilian", "suef-economy-g96", "suef-startup-perf", "civ-flag-catalog") or any(
             values[k] not in ("run", "skip") for k in ("Depth", "StateHash")):
         raise ValueError("Optional workflows need run or skip; Godot also accepts suef, suef-nutrition, suef-mineral-nutrition, suef-territorial suef-electrical or suef-relief or suef-relief-player")
     if values["Tests"] == "full":
@@ -184,6 +184,7 @@ def self_test():
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-visual-framing"),base)["Godot"] == "suef-visual-framing"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-province-civilian"),base)["Godot"] == "suef-province-civilian"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-economy-g96"),base)["Godot"] == "suef-economy-g96"
+    assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: suef-startup-perf"),base)["Godot"] == "suef-startup-perf"
     assert parse_plan(message.replace("GA-CI-Godot: skip","GA-CI-Godot: civ-flag-catalog"),base)["Godot"] == "civ-flag-catalog"
     skip = parse_plan(message.replace("GlobalArena.Tests.ExampleTests", "skip"), base)
     assert skip["Tests"] == "skip"

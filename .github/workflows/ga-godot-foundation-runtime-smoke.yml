@@ -1335,7 +1335,7 @@ jobs:
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
       - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
-        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96')
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96' || steps.impact.outputs.scope == 'suef-startup-perf')
         shell: bash
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -1355,56 +1355,93 @@ jobs:
           GA_SUEF_RELIEF_PROFILE: E
         run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/ga-godot/suef-economy-g96.log"
-          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
-          grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=920218352 physical=96 regional=12 global=100 compact=false fault=100 compressed=true' "$log"
-          grep -q 'GA_PROVINCE_GODOT_READY revision=0 physical=96 regional=12 hybrid=true' "$log"
-          grep -q 'GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0' "$log"
-          grep -Eq 'GA_UI_PRODUCTION01A_PASS sites=[1-7] hover=true independent=true preview=true pin=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION01B_PASS icons=3 stable_hitboxes=true compact_tooltip=true fixed_scale=true' "$log"
-          grep -q 'GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION04_INTENT_PASS pending=true cancel=true shortcuts=C,F accepted=true readonly=true' "$log"
-          grep -Eq 'GA_UI_PRODUCTION05_MARKERS_PASS near=[1-9][0-9]* near_tints=[0-9]+ wide_tints=[1-9][0-9]* restored=true readonly=true' "$log"
-          grep -q 'GA_UI_VISUAL_FOUNDATION01_PASS directions=3 materials=true states=true lazy=true isolated=true' "$log"
-          grep -q 'GA_UI_VISUAL_FOUNDATION02_PASS roles=4 live=true primary=true stable=true readonly=true' "$log"
-          grep -q 'GA_UI_VISUAL_FOUNDATION03_PASS modes=2 lenses=4 shared=true stable=true geometry=true readonly=true' "$log"
-          grep -q 'GA_UI_VISUAL_FOUNDATION04_GENESIS_PASS disclosed=true unobserved=true readonly=true' "$log"
-          grep -q 'GA_UI_VISUAL_FOUNDATION04_PASS selection=true own_sales=true tools=true drilldown=true readonly=true' "$log"
-          grep -Eq 'GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites=[1-9][0-9]* cache=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION08_CLOUD_PASS opaque=true variation=true composited=true cache=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION09_ORDERS_PASS count=true stable=true cancel=true publish=true move=true readonly=true' "$log"
-          grep -q 'GA_UI_PRODUCTION10_LEDGER_PASS inspect=true costs=true move=true cancel=true publish=true readonly=true' "$log"
-          grep -q 'GA_ECON_GROWTH35_GENESIS_PASS unobserved=true readonly=true' "$log"
-          grep -Eq 'GA_ECON_GROWTH33_PROSPECT_PASS sites=[1-7] scope=true native=true readonly=true cancel=true' "$log"
-          grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
-          grep -q 'GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true' "$log"
-          grep -q 'GA_CIV_FLAG07_READY owner=.* seed=920218352 roster=7 signature=.* textures=1' "$log"
-          grep -q 'GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true' "$log"
-          grep -q 'GA_ECON_GROWTH27_PLACEMENT_PASS arm=true invalid=true cancel=true map=true authority=true' "$log"
-          # Same exact G96 seed/profile/commands as #2047, before this UI change.
-          grep -q 'GA_ECON_GROWTH24_HASH turn=0 hash=EB27CE4F22B9026C057958CC69359B0D53229EFC10F8780547726C913E32C5C2' "$log"
-          grep -q 'GA_ECON_GROWTH24_HASH turn=1 hash=DA69F7FA71B2B97CDD1C632555CAFD2EECDD71F384D500CDC76062996600299A' "$log"
-          grep -q 'GA_ECON_GROWTH24_HASH turn=2 hash=522E6898E22161C559FC22C3869292A04E1CF583784B368B42780F552CD82151' "$log"
-          grep -q 'GA_ECON_GROWTH24_HASH turn=3 hash=399427999228A806C6C7633D3B09D8587C02ABB0194ED2818C623184B2C6BA2D' "$log"
-          test -s "$GA_SUEF_UNIT_CAPTURE/terrain-stone-lens.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/terrain-wide-lens.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/atlas-style-study.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/meridian-window.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/meridian-strategic-workspace.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/meridian-province-inspection.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/meridian-unknown-atlas.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/meridian-prepared-orders.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/terrain-resource-tooltip.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/atlas-hud.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/worker-command-dock.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/worker-prepared-cultivation.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/plantation-2.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/plantation-3.png"
-          for revision in 1 2 3; do
-            grep -Eq "GA_ECON_PERF_TOTAL kind=turn revision=$revision us=[0-9]+ alloc=[0-9]+" "$log"
-          done
-          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+          run_g96() {
+            local log="$1"
+            xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+            grep -q 'GA_WORLDGEN21D_PROFILE profile=E seed=920218352 physical=96 regional=12 global=100 compact=false fault=100 compressed=true' "$log"
+            grep -q 'GA_PROVINCE_GODOT_READY revision=0 physical=96 regional=12 hybrid=true' "$log"
+            grep -q 'GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0' "$log"
+            grep -Eq 'GA_UI_PRODUCTION01A_PASS sites=[1-7] hover=true independent=true preview=true pin=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION01B_PASS icons=3 stable_hitboxes=true compact_tooltip=true fixed_scale=true' "$log"
+            grep -q 'GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION04_INTENT_PASS pending=true cancel=true shortcuts=C,F accepted=true readonly=true' "$log"
+            grep -Eq 'GA_UI_PRODUCTION05_MARKERS_PASS near=[1-9][0-9]* near_tints=[0-9]+ wide_tints=[1-9][0-9]* restored=true readonly=true' "$log"
+            grep -q 'GA_UI_VISUAL_FOUNDATION01_PASS directions=3 materials=true states=true lazy=true isolated=true' "$log"
+            grep -q 'GA_UI_VISUAL_FOUNDATION02_PASS roles=4 live=true primary=true stable=true readonly=true' "$log"
+            grep -q 'GA_UI_VISUAL_FOUNDATION03_PASS modes=2 lenses=4 shared=true stable=true geometry=true readonly=true' "$log"
+            grep -q 'GA_UI_VISUAL_FOUNDATION04_GENESIS_PASS disclosed=true unobserved=true readonly=true' "$log"
+            grep -q 'GA_UI_VISUAL_FOUNDATION04_PASS selection=true own_sales=true tools=true drilldown=true readonly=true' "$log"
+            grep -Eq 'GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites=[1-9][0-9]* cache=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION08_CLOUD_PASS opaque=true variation=true composited=true cache=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION09_ORDERS_PASS count=true stable=true cancel=true publish=true move=true readonly=true' "$log"
+            grep -q 'GA_UI_PRODUCTION10_LEDGER_PASS inspect=true costs=true move=true cancel=true publish=true readonly=true' "$log"
+            grep -q 'GA_ECON_GROWTH35_GENESIS_PASS unobserved=true readonly=true' "$log"
+            grep -Eq 'GA_ECON_GROWTH33_PROSPECT_PASS sites=[1-7] scope=true native=true readonly=true cancel=true' "$log"
+            grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
+            grep -q 'GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true' "$log"
+            grep -q 'GA_CIV_FLAG07_READY owner=.* seed=920218352 roster=7 signature=.* textures=1' "$log"
+            grep -q 'GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true' "$log"
+            grep -q 'GA_ECON_GROWTH27_PLACEMENT_PASS arm=true invalid=true cancel=true map=true authority=true' "$log"
+            # Same exact G96 seed/profile/commands as #2047, before this UI change.
+            grep -q 'GA_ECON_GROWTH24_HASH turn=0 hash=EB27CE4F22B9026C057958CC69359B0D53229EFC10F8780547726C913E32C5C2' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=1 hash=DA69F7FA71B2B97CDD1C632555CAFD2EECDD71F384D500CDC76062996600299A' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=2 hash=522E6898E22161C559FC22C3869292A04E1CF583784B368B42780F552CD82151' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=3 hash=399427999228A806C6C7633D3B09D8587C02ABB0194ED2818C623184B2C6BA2D' "$log"
+            test -s "$GA_SUEF_UNIT_CAPTURE/terrain-stone-lens.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/terrain-wide-lens.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/atlas-style-study.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/meridian-window.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/meridian-strategic-workspace.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/meridian-province-inspection.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/meridian-unknown-atlas.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/meridian-prepared-orders.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/terrain-resource-tooltip.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/atlas-hud.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/worker-command-dock.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/worker-prepared-cultivation.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/plantation-2.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/plantation-3.png"
+            for revision in 1 2 3; do
+              grep -Eq "GA_ECON_PERF_TOTAL kind=turn revision=$revision us=[0-9]+ alloc=[0-9]+" "$log"
+            done
+            if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+          }
+          baseline="$RUNNER_TEMP/ga-godot/suef-economy-g96.log"
+          if [ "${{ steps.impact.outputs.scope }}" != "suef-startup-perf" ]; then
+            run_g96 "$baseline"
+          else
+            export GA_SUEF_STARTUP_BENCH=1
+            run_g96 "$baseline"
+            grep -q 'GA_STARTUP_PERF_BUILD morphology_disabled=1 startup_disabled=1 viewer_disabled=1' "$baseline"
+            # Keep the editor's expected Debug assembly path. Force the
+            # optimized compiler property across all project references.
+            dotnet build tools/GlobalArena.Godot/GlobalArena.Godot.csproj -c Debug --no-incremental -p:Optimize=true
+            export GA_SUEF_UNIT_CAPTURE="$RUNNER_TEMP/ga-godot/suef-startup-optimized"
+            optimized="$RUNNER_TEMP/ga-godot/suef-startup-optimized.log"
+            run_g96 "$optimized"
+            grep -q 'GA_STARTUP_PERF_BUILD morphology_disabled=0 startup_disabled=0 viewer_disabled=0' "$optimized"
+            python3 - "$baseline" "$optimized" <<'PY' | tee "$RUNNER_TEMP/ga-godot/suef-startup-comparison.log" >> "$GITHUB_STEP_SUMMARY"
+          import pathlib, re, sys
+          def read(path):
+              source = pathlib.Path(path).read_text(encoding="utf-8")
+              total = re.findall(r"GA_ECON_PERF_TOTAL kind=startup revision=0 us=(\d+) alloc=(\d+)", source)
+              if len(total) != 1:
+                  raise RuntimeError("Expected one measured startup")
+              phases = {name: (int(us), int(alloc)) for name, us, alloc in re.findall(
+                  r"GA_ECON_PERF_PHASE kind=startup revision=0 phase=(\S+) calls=\d+ us=(\d+) alloc=(\d+)", source)}
+              return dict(phases, total=tuple(map(int, total[0])))
+          a, b = map(read, sys.argv[1:])
+          print("## STARTUP-PERF-01 — matched G96, one sample per build")
+          print("Phase | Debug s | Optimized Debug s | Debug cumulative MB | Optimized cumulative MB")
+          print("---|---:|---:|---:|---:")
+          for phase in ("total", "startup.prepare", "startup.morphology", "startup.fault_world", "startup.lakes", "startup.consumers"):
+              u, x = a[phase]
+              v, y = b[phase]
+              print(f"{phase} | {u/1e6:.3f} | {v/1e6:.3f} | {x/1e6:.3f} | {y/1e6:.3f}")
+          print("One sequential observation per build; inclusive phases, not additive; cumulative thread allocations, not peak RAM. Both runs require the same four exact accepted hashes. No speed threshold.")
+          PY
+          fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-fault-review'
         shell: bash
@@ -1528,6 +1565,9 @@ jobs:
             ${{ runner.temp }}/ga-godot/civ-flags/*
             ${{ runner.temp }}/ga-godot/suef-economy-g96.log
             ${{ runner.temp }}/ga-godot/suef-economy-g96/*.png
+            ${{ runner.temp }}/ga-godot/suef-startup-optimized.log
+            ${{ runner.temp }}/ga-godot/suef-startup-optimized/*.png
+            ${{ runner.temp }}/ga-godot/suef-startup-comparison.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log
             ${{ runner.temp }}/ga-godot/suef-ux-civilian/*.png
             ${{ runner.temp }}/ga-godot/suef-visual-framing.log
