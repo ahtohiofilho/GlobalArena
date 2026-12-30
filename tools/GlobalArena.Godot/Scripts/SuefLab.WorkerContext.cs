@@ -100,6 +100,11 @@ public partial class SuefLab
             AutowrapMode=TextServer.AutowrapMode.WordSmart});
         _workerContextOptions.ItemSelected+=_=>RefreshWorkerContextDetails();
         _workerContextQueue.Pressed+=()=>{
+            int index=_workerContextOptions.Selected;
+            if(index>=0&&index<_workerContextChoices.Count&&IsPlacementChoice(_workerContextChoices[index]))
+            {
+                BeginConstructionPlacement(_workerContextChoices[index]);return;
+            }
             Execute(QueueWorkerContext);
             if(_contextDrafts.TryGetValue(_selected,out var queued)&&
                 _workerContextOptions.Selected>=0&&queued==_workerContextChoices[_workerContextOptions.Selected])
@@ -109,6 +114,7 @@ public partial class SuefLab
 
     private void OpenWorkerContext()
     {
+        CancelConstructionPlacement();
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
         _workerContextChoices=WorkerContextSession.WorkerContextChoices(_selected);
@@ -163,6 +169,7 @@ public partial class SuefLab
         }
         else _workerContextSummary.Text+="\nNo affordable local order.";
         _workerContextSummary.Text+=$"\nDraft total: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}";
+        _workerContextQueue.Text=valid&&IsPlacementChoice(_workerContextChoices[i])?"Place on map":"Queue order";
         _workerContextQueue.Disabled=!valid||!CanQueueContextChoice(_workerContextChoices[i]);
         _workerContextRemove.Disabled=!_contextDrafts.ContainsKey(_selected)&&!_contextMoves.ContainsKey(_selected);
     }
@@ -174,6 +181,13 @@ public partial class SuefLab
             throw new InvalidOperationException("Select a current worker order.");
         var choice=_workerContextChoices[i];
         if(choice.Worker!=_selected)throw new InvalidOperationException("Worker selection changed.");
+        CommitWorkerContextChoice(choice);
+    }
+
+    private void CommitWorkerContextChoice(SuefWorkerContextChoice choice)
+    {
+        if(_atlas||!_actorSelected||choice.Worker!=_selected)
+            throw new InvalidOperationException("Select the current worker in tactical view.");
         WorkerContextSession.ValidateWorkerContext(_civilianView.OpeningHash,choice);
         if(!CanQueueContextChoice(choice))throw new InvalidOperationException("Choice exceeds draft budget or duplicates a new site.");
         _contextMoves.Remove(choice.Worker);
@@ -238,7 +252,18 @@ public partial class SuefLab
             int i=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>_workerContextChoices[i].Action==action);
             _workerContextOptions.Select(i);RefreshWorkerContextDetails();
             if(_workerContextQueue.Disabled)throw new InvalidOperationException("Expected enabled worker action.");
+            var selectedChoice=_workerContextChoices[i];
             _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+            if(IsPlacementChoice(selectedChoice))
+            {
+                if(!ConstructionPlacementActive||_workerContextDialog.Visible)
+                    throw new InvalidOperationException("Construction did not enter placement mode.");
+                var target=selectedChoice.RoadNeighbor??selectedChoice.Target.Node;
+                var tile=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==target);
+                OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=tile.Center});
+                OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=tile.Center});
+                if(ConstructionPlacementActive)throw new InvalidOperationException("Placement did not commit a draft.");
+            }
             if(!_contextDrafts.TryGetValue(_selected,out var choice)||choice.Action!=action||_workerContextDialog.Visible)
                 throw new InvalidOperationException("Context draft not queued.");
         }
@@ -268,6 +293,19 @@ public partial class SuefLab
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
         if(!_workerContextDialog.Visible)throw new InvalidOperationException("Direct map selection did not open worker HUD.");
+        int cultivate=Enumerable.Range(0,_workerContextChoices.Count)
+            .Single(i=>_workerContextChoices[i].Action==SuefWorkerContextAction.Cultivate);
+        _workerContextOptions.Select(cultivate);RefreshWorkerContextDetails();
+        _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+        if(!ConstructionPlacementActive||HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Arming construction changed draft or authority.");
+        ConfirmConstructionPlacement(null);
+        if(!ConstructionPlacementActive||HasRecomposedDraft)
+            throw new InvalidOperationException("Invalid placement changed draft.");
+        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=point});
+        if(ConstructionPlacementActive||HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Right-click did not cancel placement only.");
+        Open();
         Queue(SuefWorkerContextAction.Cultivate);
         ReliefPresentation();
         if(relief.CropTileCount!=0||WorkerBadge(_state.Workers.Single())!="Idle"||
@@ -376,6 +414,7 @@ public partial class SuefLab
                     throw new InvalidOperationException("Seven-owner G96 flag missing or changed.");
                 GD.Print("GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true");
             }
+            GD.Print("GA_ECON_GROWTH27_PLACEMENT_PASS arm=true invalid=true cancel=true map=true authority=true");
             GD.Print("GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true");
             GD.Print("GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true");
             GetTree().Quit();
