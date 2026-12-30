@@ -273,6 +273,10 @@ public partial class SuefLab
             GD.Print($"GA_ECON_GROWTH24_HASH turn={_state.Turn} hash={_civilian.Read().OpeningHash.HexDigest}");
         }
         TraceHash();
+        VerifyOwnClosePanel();
+        _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
+        if(_ownClosePanel!.Visible)throw new InvalidOperationException("Genesis close report did not close.");
+        GD.Print("GA_ECON_GROWTH35_GENESIS_PASS unobserved=true readonly=true");
         var cash=_state.CashScaled;
         void Open()
         {
