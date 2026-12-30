@@ -334,8 +334,9 @@ public partial class SuefLab
             throw new InvalidOperationException("Prospecting changed authority or exceeded disclosed scope.");
         var localProspect=_primaryProspects[worker.Tile];
         OnMapGuiInput(new InputEventMouseMotion{Position=point});
-        if(!PrimaryProspectReading(worker.Tile).Contains("Wood "+FormatMicro(localProspect.WoodMicro))||
-            !PrimaryProspectReading(worker.Tile).Contains("Stone "+FormatMicro(localProspect.StoneMicro)))
+        if(_hoverTile!=worker.Tile||_status.Text!=PrimaryProspectReading(worker.Tile)||
+            !_status.Text.Contains("Wood "+FormatMicro(localProspect.WoodMicro))||
+            !_status.Text.Contains("Stone "+FormatMicro(localProspect.StoneMicro)))
             throw new InvalidOperationException("Prospecting reference mismatch.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
         if(PrimaryProspectingActive||HasRecomposedDraft||!_actorSelected||_civilian.Read().OpeningHash!=opening)
