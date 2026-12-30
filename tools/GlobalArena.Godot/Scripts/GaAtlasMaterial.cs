@@ -20,6 +20,8 @@ internal static class GaAtlasMaterial
     // Pure presentation-space cloud paper. No world coordinates, topology,
     // seed, hidden terrain or simulation RNG. One opaque cached texture;
     // the transparent relief viewport composites known terrain above it.
+    // Intentionally fixed to the viewport for this provisional pass;
+    // neither camera movement nor disclosure regenerates the cloud field.
     internal static Texture2D UnknownCanvas()
     {
         if(_unknownCanvas is not null)return _unknownCanvas;
