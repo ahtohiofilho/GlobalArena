@@ -597,6 +597,12 @@ public partial class SuefLab
             case Key.E:Execute(AdvanceRecomposed);break;
             case Key.M:Execute(ToggleMap);break;
             case Key.G:Execute(ArmRecomposedMove);break;
+            case Key.C:
+                if(!_workerContextEnabled)return;
+                TryWorkerShortcut(SuefWorkerContextAction.Cultivate);break;
+            case Key.F:
+                if(!_workerContextEnabled)return;
+                TryWorkerShortcut(SuefWorkerContextAction.Produce);break;
             case Key.I:
                 if(_workerContextEnabled)Execute(OpenWorkerContext);
                 else if(_civilianEnergyEnabled)Execute(OpenRecomposedEnergy);
