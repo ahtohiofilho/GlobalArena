@@ -246,6 +246,15 @@ public partial class SuefLab
             _treasury=GaAtlasIconography.Metric(top,GaAtlasGlyph.Treasury,"Treasury");
             _population=GaAtlasIconography.Metric(top,GaAtlasGlyph.Population,"Population");
             _turn=GaAtlasIconography.Metric(actions,GaAtlasGlyph.Turn,"Current turn");
+            var scale=new PanelContainer{MouseFilter=MouseFilterEnum.Stop,SizeFlagsVertical=SizeFlags.ShrinkCenter};
+            scale.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Marker));
+            actions.AddChild(scale);
+            _atlasScaleIndicator=new Label{CustomMinimumSize=new Vector2(44,26),
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+                MouseFilter=MouseFilterEnum.Ignore};
+            _atlasScaleIndicator.AddThemeColorOverride("font_color",GaAtlasMaterial.Brass);
+            _atlasScaleIndicator.AddThemeFontSizeOverride("font_size",13);
+            scale.AddChild(_atlasScaleIndicator);
             Button AtlasAction(GaAtlasGlyph glyph,string help,Action action)
             {
                 var button=GaAtlasIconography.Action(glyph,help);
@@ -347,6 +356,7 @@ public partial class SuefLab
             top.AddChild(closeReport);
             ComposeOwnClosePanel(root,closeReport);
             ComposeTerrainInformation(root);
+            ComposeStrategicAtlasRail(root);
         }
     }
 
