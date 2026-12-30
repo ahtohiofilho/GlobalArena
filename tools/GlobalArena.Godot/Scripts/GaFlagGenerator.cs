@@ -210,8 +210,11 @@ internal static class GaFlagGenerator
         for(int i=0;i<n;i++)
         {
             if(i==slot) continue;
-            int ink;
-            do ink=rng.Pick(Palette.Count); while((used&(1<<ink))!=0);
+            int pick=rng.Pick(Palette.Count-i-(i<slot?1:0));
+            int ink=-1;
+            for(int j=0;j<Palette.Count;j++)
+                if((used&(1<<j))==0 && pick--==0) { ink=j; break; }
+            if(ink<0) throw new InvalidOperationException("No unused flag ink.");
             inks[i]=ink;used|=1<<ink;
         }
         return inks;
