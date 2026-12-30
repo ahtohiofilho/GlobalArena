@@ -1262,7 +1262,7 @@ jobs:
           grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
           grep -Eq 'GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads=[1-9][0-9]* exact=true hover=true upgrade=true authority=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
-      - name: Publish earned road and farm upgrade in independent G48 openings
+      - name: Exercise sole-founder stress and second-worker paid construction in G48
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
         shell: bash
         env:
@@ -1279,10 +1279,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GA_SUEF_UNIT_CAPTURE"
-          for mode in road upgrade; do
+          for mode in road team-road team-upgrade; do
             log="$GA_SUEF_UNIT_CAPTURE/$mode.log"
             GA_SUEF_PAID_PUBLICATION_SMOKE="$mode" xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
-            grep -q "GA_ECON_GROWTH29_PUBLICATION_PASS mode=$mode earned=true exact=true atomic=true map=true" "$log"
+            if [ "$mode" = road ]; then
+              grep -q 'GA_ECON_GROWTH31_STRESS_PASS workers=1 commissioning_zero_food=true commissioning_zero_credit=true' "$log"
+              grep -q 'GA_ECON_GROWTH29_PUBLICATION_PASS mode=road earned=true exact=true atomic=true map=true' "$log"
+            else
+              grep -q "GA_ECON_GROWTH31_TEAM_PASS mode=$mode workers=2 earned=true food=true farmer=true exact=true map=true followup=3" "$log"
+              grep -Eq "^GA_ECON_GROWTH31_TEAM_CLOSE mode=$mode turn=[0-9]+ .*farmer_efficiency=[1-9][0-9]* builder_efficiency=[1-9][0-9]* " "$log"
+              grep -Eq "^GA_ECON_GROWTH31_SAVINGS mode=$mode turn=[0-9]+ .*eligible=[1-9][0-9]*" "$log"
+            fi
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
           grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/road.log"
@@ -1291,10 +1298,11 @@ jobs:
           # diagnostics; exact accounting is asserted inside the scene.
           grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=road turn=7 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/road.log"
           grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=road turn=8 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/road.log"
-          grep -Eq '^GA_ECON_GROWTH30_CLOSE mode=upgrade turn=8 .*efficiency_micro=[0-9]+ food=' "$GA_SUEF_UNIT_CAPTURE/upgrade.log"
-          grep -Eq 'GA_ECON_GROWTH29_UPGRADE_PASS tier=2 paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/upgrade.log"
+          grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/team-road.log"
+          grep -Eq 'GA_ECON_GROWTH29_UPGRADE_PASS tier=2 paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/team-upgrade.log"
           test -s "$GA_SUEF_UNIT_CAPTURE/paid-road.png"
-          test -s "$GA_SUEF_UNIT_CAPTURE/paid-upgrade.png"
+          test -s "$GA_SUEF_UNIT_CAPTURE/paid-team-road.png"
+          test -s "$GA_SUEF_UNIT_CAPTURE/paid-team-upgrade.png"
       - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96')
         shell: bash
