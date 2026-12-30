@@ -1,0 +1,70 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.World;
+
+namespace GlobalArena.Simulation.Foundation;
+
+// On-demand owner-scoped evidence of the last accepted close. Monetary
+// quantities remain exact scaled integers. No speculative replay, new
+// treasury ledger, market calculation or canonical state mutation.
+internal sealed record SuefOwnCloseEvidence(ulong Turn,BigInteger CashScaled,
+    BigInteger GrossScaled,BigInteger ProducerNetScaled,BigInteger TaxScaled,
+    BigInteger FreightAndTollScaled,BigInteger TollIncomeScaled,BigInteger CreditScaled,
+    BigInteger InvestmentTotalScaled,BigInteger MaintenanceTotalScaled,
+    BigInteger GrowthDebitsTotalScaled,int DispatchCount);
+
+internal sealed record SuefOwnFoodReceipt(CommodityId Commodity,BigInteger ConsumedMicro);
+internal sealed record SuefOwnNutritionEvidence(ulong Cycle,BigInteger EfficiencyMicro,
+    bool Inherited,IReadOnlyList<SuefOwnFoodReceipt> Food);
+
+internal static class SuefOwnEconomicReading
+{
+    internal static SuefOwnCloseEvidence Close(SuefProvinceStationaryPublication publication,CivilizationId owner)
+    {
+        var state=publication.State;
+        var finance=publication.Finance;
+        var account=state.Treasury.Get(owner);
+        var treasury=finance.Treasuries.SingleOrDefault(row=>row.Owner==owner);
+        BigInteger gross=0,net=0,tax=0;
+        int count=0;
+        foreach(var row in finance.Producers)
+        {
+            if(row.Dispatch.Lot.Owner!=owner)continue;
+            gross+=row.Dispatch.GrossScaled;net+=row.NetScaled;tax+=row.TaxScaled;count++;
+        }
+        var costs=gross-net-tax;
+        var toll=treasury?.TollIncomeScaled??BigInteger.Zero;
+        var credit=publication.Consequences.Credits[owner];
+        if(finance.Cycle!=state.Revision||costs.Sign<0||
+            net!=(treasury?.ProducerNetScaled??BigInteger.Zero)||
+            tax!=(treasury?.TaxScaled??BigInteger.Zero)||credit<net+tax+toll)
+            throw new InvalidOperationException("Owner close evidence does not reconcile.");
+        return new(state.Revision,account.CashScaled,gross,net,tax,costs,toll,credit,
+            account.TotalInfrastructureInvestmentScaled,account.TotalSuefMaintenanceDebitsScaled,
+            account.TotalDemographicPurchaseDebitsScaled,count);
+    }
+
+    internal static SuefOwnNutritionEvidence? Nutrition(SuefProvinceStationaryPublication publication,
+        CivilizationId owner,PhysicalWorkerId worker)
+    {
+        var state=publication.State;
+        if(!state.Workers.Workers.Any(w=>w.Owner==owner&&w.Id==worker)||
+            state.HumanEfficiency is not { } ledger)return null;
+        var record=ledger.Records.SingleOrDefault(r=>r.Owner==owner&&r.Worker==worker);
+        if(record is null)
+        {
+            var inherited=ledger.Inherited.SingleOrDefault(r=>r.Owner==owner&&r.Worker==worker);
+            return inherited is null?null:new(ledger.SourceCycle,inherited.EfficiencyMicro,true,
+                Array.Empty<SuefOwnFoodReceipt>());
+        }
+        var nutrition=publication.Consequences.Consumption.Nutrition;
+        if(nutrition is null||nutrition.SourceCycle!=ledger.SourceCycle||
+            ledger.SourceCycle!=state.Revision)
+            throw new InvalidOperationException("Owner nutrition evidence requires the accepted cycle.");
+        var food=nutrition.Intake.Where(r=>r.Worker==worker).GroupBy(r=>r.Commodity)
+            .OrderBy(g=>g.Key.Value)
+            .Select(g=>new SuefOwnFoodReceipt(g.Key,g.Aggregate(BigInteger.Zero,
+                (sum,row)=>sum+(BigInteger)row.ConsumedMicro))).ToArray();
+        return new(ledger.SourceCycle,record.EfficiencyMicro,false,Array.AsReadOnly(food));
+    }
+}
