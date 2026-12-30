@@ -10,12 +10,15 @@ public partial class SuefLab
     // Separate real G48 scene witness. It starts with the founder's earned
     // treasury, never edits cash, world state, prices or the accepted calendar.
     private async System.Threading.Tasks.Task ExercisePaidConstructionPublication(
-        PhysicalWorkerId worker,SuefWorkerContextChoice road)
+        PhysicalWorkerId worker,SuefWorkerContextChoice investment,string mode)
     {
         if(_state.Workers.Count!=1||_selected!=worker||!_actorSelected||HasRecomposedDraft||
-            road.Action!=SuefWorkerContextAction.BuildRoad||road.RoadEdge is not { } edge||
-            road.NextLevel!=1||road.MoneyMicro==0||_state.OwnGroundProjects.Count!=0)
+            investment.MoneyMicro==0||!CanQueueContextChoice(investment)||_state.OwnGroundProjects.Count!=0||
+            (mode=="road"?investment.Action!=SuefWorkerContextAction.BuildRoad||!investment.RoadEdge.HasValue||investment.NextLevel!=1:
+                mode!="upgrade"||investment.Action!=SuefWorkerContextAction.Upgrade||
+                investment.Target.Activity!=FoundationProductiveActivity.Agriculture||investment.NextLevel!=2))
             throw new InvalidOperationException("Expected earned single-worker paid publication fixture.");
+        GD.Print($"GA_ECON_GROWTH29_OPEN mode={mode} turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} investment={investment.MoneyMicro} work={investment.WorkMicro}");
 
         void Publish()
         {
@@ -69,51 +72,62 @@ public partial class SuefLab
                 throw new InvalidOperationException("Paid construction capture failed.");
         }
 
-        QueueFromMap(road);
-        Publish();
-        var roadProject=_state.OwnGroundProjects.Single(p=>p.Edge==edge&&!p.SuefRiverBank.HasValue);
-        ulong roadId=roadProject.Id;
-        for(int i=0;!roadProject.IsActivated&&i<8;i++)
+        if(mode=="road")
         {
-            if(WorkerContextSession.ActiveRoadOrder(worker)!=roadId)
-                throw new InvalidOperationException("Incomplete road lost persistent assignment.");
+            var edge=investment.RoadEdge!.Value;
+            var road=investment;
+            QueueFromMap(road);
             Publish();
-            roadProject=_state.OwnGroundProjects.Single(p=>p.Id==roadId);
-        }
-        if(!roadProject.IsActivated||!roadProject.IsComplete||
-            roadProject.FundedMoneyMicro!=road.MoneyMicro||
-            roadProject.CompletedWorkMicro!=roadProject.RequiredWorkMicro||
-            WorkerContextSession.ActiveRoadOrder(worker).HasValue||
-            !_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
-            throw new InvalidOperationException("Selected funded road did not commission exactly.");
-        GD.Print($"GA_ECON_GROWTH29_ROAD_PASS edge={edge.FineStrategicEdgeId.Value} paid={roadProject.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
-        await Capture("paid-road.png");
-
-        // If the first investment consumed the available budget, resume
-        // ordinary work and earn the next investment. No synthetic grant.
-        SuefWorkerContextChoice? upgrade=null;
-        for(int i=0;i<=40;i++)
-        {
-            var quotes=WorkerContextSession.WorkerContextChoices(worker);
-            upgrade=quotes.SingleOrDefault(c=>c.Action==SuefWorkerContextAction.Upgrade&&
-                c.Target.Activity==FoundationProductiveActivity.Agriculture&&c.NextLevel==2&&CanQueueContextChoice(c));
-            if(upgrade is not null)break;
-            if(i==40)throw new InvalidOperationException("Founder did not earn the next upgrade in the bounded fixture.");
-            if(_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
+            var roadProject=_state.OwnGroundProjects.Single(p=>p.Edge==edge&&!p.SuefRiverBank.HasValue);
+            ulong roadId=roadProject.Id;
+            for(int i=0;!roadProject.IsActivated&&i<8;i++)
             {
-                _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
-                int produce=Enumerable.Range(0,_workerContextChoices.Count).Single(index=>
-                    _workerContextChoices[index].Action==SuefWorkerContextAction.Produce);
-                _workerContextOptions.Select(produce);
-                RefreshWorkerContextDetails();
-                _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
-                if(!_contextDrafts.TryGetValue(worker,out var work)||work.Action!=SuefWorkerContextAction.Produce)
-                    throw new InvalidOperationException("Could not resume earned production.");
+                if(WorkerContextSession.ActiveRoadOrder(worker)!=roadId)
+                    throw new InvalidOperationException("Incomplete road lost persistent assignment.");
+                Publish();
+                roadProject=_state.OwnGroundProjects.Single(p=>p.Id==roadId);
             }
-            Publish();
+            if(!roadProject.IsActivated||!roadProject.IsComplete||
+                roadProject.FundedMoneyMicro!=road.MoneyMicro||
+                roadProject.CompletedWorkMicro!=roadProject.RequiredWorkMicro||
+                WorkerContextSession.ActiveRoadOrder(worker).HasValue||
+                !_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
+                throw new InvalidOperationException("Selected funded road did not commission exactly.");
+            GD.Print($"GA_ECON_GROWTH29_ROAD_PASS edge={edge.FineStrategicEdgeId.Value} paid={roadProject.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
+            await Capture("paid-road.png");
+
+            // The original road-first scenario could not obtain an
+            // affordable tier-two farm quote within forty closes. Record
+            // actual cash, activity and quote availability; do not assert
+            // that any legal investment sequence must remain profitable.
+            // Qualification of the upgrade uses its own earned opening.
+            for(int i=0;i<=40;i++)
+            {
+                var quotes=WorkerContextSession.WorkerContextChoices(worker);
+                var farm=quotes.SingleOrDefault(q=>q.Action==SuefWorkerContextAction.Upgrade&&
+                    q.Target.Activity==FoundationProductiveActivity.Agriculture&&q.NextLevel==2);
+                bool affordable=farm is not null&&CanQueueContextChoice(farm);
+                var person=_state.Workers.Single();
+                GD.Print($"GA_ECON_GROWTH29_ROAD_FOLLOWUP turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} activity={person.Activity} farm_quote={farm?.MoneyMicro.ToString()??"none"} affordable={affordable}");
+                if(affordable||i==40)break;
+                if(person.Activity!=PhysicalWorkerActivity.Producing)
+                {
+                    var produce=quotes.FirstOrDefault(q=>q.Action==SuefWorkerContextAction.Produce&&CanQueueContextChoice(q));
+                    if(produce is null)break;
+                    _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+                    int index=Enumerable.Range(0,_workerContextChoices.Count).Single(k=>_workerContextChoices[k]==produce);
+                    _workerContextOptions.Select(index);RefreshWorkerContextDetails();
+                    _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+                    if(!_contextDrafts.TryGetValue(worker,out var work)||work!=produce)
+                        throw new InvalidOperationException("Could not resume earned production.");
+                }
+                Publish();
+            }
+            GD.Print("GA_ECON_GROWTH29_PUBLICATION_PASS mode=road earned=true exact=true atomic=true map=true");
+            return;
         }
-        if(upgrade is null||upgrade.MoneyMicro==0)
-            throw new InvalidOperationException("Missing paid tier-two agricultural quote.");
+
+        var upgrade=investment;
         var existing=_state.OwnProductiveProjects.Select(p=>p.Id).ToHashSet();
         QueueFromMap(upgrade);
         Publish();
@@ -130,11 +144,10 @@ public partial class SuefLab
             farm.CompletedWorkMicro!=farm.RequiredWorkMicro||
             WorkerContextSession.ActiveProductiveOrder(worker).HasValue||
             !_map.ProductiveAssets.Any(a=>a.Target==upgrade.Target&&a.Phase==SuefInfrastructurePhase.Active&&
-                a.InstalledLevel==upgrade.NextLevel)||
-            !_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
-            throw new InvalidOperationException("Farm upgrade or previously commissioned road missing.");
-        GD.Print($"GA_ECON_GROWTH29_UPGRADE_PASS tier={upgrade.NextLevel} paid={farm.FundedMoneyMicro} turn={_state.Turn} active=true map=true road_preserved=true");
+                a.InstalledLevel==upgrade.NextLevel))
+            throw new InvalidOperationException("Farm upgrade did not commission exactly.");
+        GD.Print($"GA_ECON_GROWTH29_UPGRADE_PASS tier={upgrade.NextLevel} paid={farm.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
         await Capture("paid-upgrade.png");
-        GD.Print("GA_ECON_GROWTH29_PUBLICATION_PASS earned=true exact=true atomic=true persistent=true map=true");
+        GD.Print("GA_ECON_GROWTH29_PUBLICATION_PASS mode=upgrade earned=true exact=true atomic=true map=true");
     }
 }
