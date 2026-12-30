@@ -1260,6 +1260,7 @@ jobs:
           grep -q 'GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false' "$log"
           grep -q 'GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2' "$log"
           grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
+          grep -Eq 'GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads=[1-9][0-9]* exact=true hover=true upgrade=true authority=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96')

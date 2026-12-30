@@ -2560,7 +2560,12 @@ public partial class SuefLab : Control
             else
             {
                 var hit=Hit(motion.Position)?.Tile.State.Tile;
-                if(hit!=_hoverTile) { _hoverTile=hit; _canvas.QueueRedraw(); }
+                if(hit!=_hoverTile)
+                {
+                    _hoverTile=hit;
+                    if(ConstructionPlacementActive)_status.Text=PlacementQuoteReading(hit);
+                    _canvas.QueueRedraw();
+                }
             }
             _canvas.AcceptEvent();
             return;

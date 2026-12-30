@@ -22,6 +22,22 @@ public partial class SuefLab
         _placementTargets.Clear();
     }
 
+    // A road menu row identifies an action and tier, not an edge or an
+    // estimated price. Each endpoint keeps its own authoritative quote.
+    private static bool SameRoadPlacement(SuefWorkerContextChoice a,SuefWorkerContextChoice b)=>
+        a.RoadNeighbor.HasValue&&b.RoadNeighbor.HasValue&&a.Worker==b.Worker&&
+        a.Action==b.Action&&a.NextLevel==b.NextLevel;
+
+    private IEnumerable<SuefWorkerContextChoice> RoadPlacementChoices(SuefWorkerContextChoice selected)=>
+        _workerContextQuotes.Where(choice=>SameRoadPlacement(choice,selected)&&CanQueueContextChoice(choice));
+
+    private string PlacementQuoteReading(PhysicalTacticalTileId? tile)
+    {
+        if(tile is { } target&&_placementTargets.TryGetValue(target,out var quote))
+            return $"{WorkerContextName(quote)} | cash {FormatMicro(quote.MoneyMicro)} | work {FormatMicro(quote.WorkMicro)} worker-turns | click to queue";
+        return $"Placement: {_placementTargets.Count} available target(s). Hover for exact quote; left-click to queue. Right-click/Esc cancels.";
+    }
+
     private void BeginConstructionPlacement(SuefWorkerContextChoice selected)
     {
         if(_atlas||_geographyReview||!_actorSelected||selected.Worker!=_selected||
@@ -31,20 +47,16 @@ public partial class SuefLab
             return;
         }
         CancelConstructionPlacement();
-        // Roads may be placed on any quoted adjacent endpoint at the same
-        // tier, price and effort. A productive site remains the worker's
-        // current tile. No remote construction or new economic admission.
-        foreach(var choice in _workerContextChoices)
+        // Road placement uses every admitted endpoint for the action/tier,
+        // without projecting the representative row's cost onto other edges.
+        // Productive construction is still restricted to the worker's tile.
+        if(selected.RoadNeighbor.HasValue)
         {
-            if(choice.Worker!=selected.Worker||choice.Action!=selected.Action||
-                choice.NextLevel!=selected.NextLevel||choice.MoneyMicro!=selected.MoneyMicro||
-                choice.WorkMicro!=selected.WorkMicro||!CanQueueContextChoice(choice))continue;
-            if(selected.RoadNeighbor.HasValue)
-            {
-                if(choice.RoadNeighbor is { } neighbor)_placementTargets[neighbor]=choice;
-            }
-            else if(choice==selected)_placementTargets[choice.Target.Node]=choice;
+            foreach(var choice in RoadPlacementChoices(selected))
+                _placementTargets.Add(choice.RoadNeighbor!.Value,choice);
         }
+        else
+            _placementTargets.Add(selected.Target.Node,selected);
         if(!ConstructionPlacementActive)
         {
             _status.Text="No admitted construction target.";
@@ -52,7 +64,7 @@ public partial class SuefLab
         }
         _moveArmed=false;
         _workerContextDialog.Hide();
-        _status.Text="Placement: left-click a highlighted target. Right-click or Esc cancels.";
+        _status.Text=PlacementQuoteReading(_hoverTile);
         RequestMapRedraw();
     }
 

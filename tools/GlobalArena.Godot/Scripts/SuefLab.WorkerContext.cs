@@ -43,6 +43,7 @@ public partial class SuefLab
     private Label _workerContextSummary=null!;
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
+    private IReadOnlyList<SuefWorkerContextChoice> _workerContextQuotes=Array.Empty<SuefWorkerContextChoice>();
     private IReadOnlyList<SuefWorkerContextChoice> _workerContextChoices=Array.Empty<SuefWorkerContextChoice>();
 
     private SuefProvincePlayerSession WorkerContextSession=>_civilian as SuefProvincePlayerSession
@@ -66,6 +67,13 @@ public partial class SuefLab
         return $"{action}: {ProductiveName(choice.Target)}"+
             (choice.Action==SuefWorkerContextAction.Produce?$" / {ItemReading(choice.Commodity)}":"")+
             (choice.NextLevel is { } level?$" | Tier {level}":"");
+    }
+
+    private string WorkerContextMenuName(SuefWorkerContextChoice choice)
+    {
+        if(!choice.RoadNeighbor.HasValue)return WorkerContextName(choice);
+        string title=choice.Action==SuefWorkerContextAction.ContinueRoad?"Continue road":choice.NextLevel==1?"Build road":"Upgrade road";
+        return title+(choice.NextLevel is { } tier?$" | Tier {tier}":"")+$" | {RoadPlacementChoices(choice).Count()} target(s)";
     }
 
     private void ComposeWorkerContext()
@@ -117,12 +125,22 @@ public partial class SuefLab
         CancelConstructionPlacement();
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
-        _workerContextChoices=WorkerContextSession.WorkerContextChoices(_selected);
+        _workerContextQuotes=WorkerContextSession.WorkerContextChoices(_selected);
+        // Keep economic quotes separate from the menu projection. One row
+        // per road action/tier, with an affordable representative if possible.
+        var menu=new List<SuefWorkerContextChoice>();
+        foreach(var quote in _workerContextQuotes)
+        {
+            int existing=quote.RoadNeighbor.HasValue?menu.FindIndex(c=>SameRoadPlacement(c,quote)):-1;
+            if(existing<0)menu.Add(quote);
+            else if(!CanQueueContextChoice(menu[existing])&&CanQueueContextChoice(quote))menu[existing]=quote;
+        }
+        _workerContextChoices=menu.AsReadOnly();
         _workerContextOptions.Clear();
         foreach(var choice in _workerContextChoices)
         {
             bool allowed=CanQueueContextChoice(choice);
-            _workerContextOptions.AddItem(WorkerContextName(choice)+(allowed?"":" | unavailable in draft"));
+            _workerContextOptions.AddItem(WorkerContextMenuName(choice)+(allowed?"":" | unavailable in draft"));
             _workerContextOptions.SetItemDisabled(_workerContextOptions.ItemCount-1,!allowed);
         }
         int first=Enumerable.Range(0,_workerContextChoices.Count)
@@ -165,7 +183,12 @@ public partial class SuefLab
         if(valid)
         {
             var choice=_workerContextChoices[i];
-            _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
+            if(choice.RoadNeighbor.HasValue)
+            {
+                var targets=RoadPlacementChoices(choice).ToArray();
+                _workerContextSummary.Text+=$"\n{targets.Length} available road endpoint(s). Hover over the map for exact cash and work.";
+            }
+            else _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
         }
         else _workerContextSummary.Text+="\nNo affordable local order.";
         _workerContextSummary.Text+=$"\nDraft total: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}";
@@ -439,6 +462,59 @@ public partial class SuefLab
             if(_state.Turn!=prior+1UL)throw new InvalidOperationException("Savings close failed.");
         }
         if(!_civilianView.CanPurchaseWorker)throw new InvalidOperationException("Founder did not earn a worker within the fixture budget.");
+        // At an earned opening (no grants), exercise the paid choices
+        // without publishing them; keep the existing growth witness intact.
+        var paidOpening=_civilian.Read().OpeningHash;
+        var paidCash=_state.CashScaled;
+        Open();
+        var roadQuotes=_workerContextQuotes.Where(q=>q.Action==SuefWorkerContextAction.BuildRoad&&
+            q.NextLevel==1&&q.RoadNeighbor.HasValue&&CanQueueContextChoice(q)).ToArray();
+        if(roadQuotes.Length==0)throw new InvalidOperationException("Earned opening has no affordable road endpoint.");
+        int roadIndex=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>
+            _workerContextChoices[i].Action==SuefWorkerContextAction.BuildRoad&&_workerContextChoices[i].NextLevel==1);
+        var representative=_workerContextChoices[roadIndex];
+        _workerContextOptions.Select(roadIndex);RefreshWorkerContextDetails();
+        _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+        if(!ConstructionPlacementActive||_placementTargets.Count!=roadQuotes.Length||
+            roadQuotes.Any(q=>!_placementTargets.TryGetValue(q.RoadNeighbor!.Value,out var actual)||actual!=q)||
+            HasRecomposedDraft||_civilian.Read().OpeningHash!=paidOpening)
+            throw new InvalidOperationException("Grouped road placement lost exact admitted quotes.");
+        var projected=ReliefPresentation();
+        var visibleRoads=roadQuotes.Where(q=>projected.Tiles.Any(t=>t.Tile.State.Tile==q.RoadNeighbor!.Value)).ToArray();
+        var chosenRoad=visibleRoads.FirstOrDefault(q=>q!=representative)??visibleRoads.First();
+        var roadPoint=projected.Tiles.Single(t=>t.Tile.State.Tile==chosenRoad.RoadNeighbor!.Value).Center;
+        var quoteReading=PlacementQuoteReading(chosenRoad.RoadNeighbor);
+        if(!quoteReading.Contains("cash "+FormatMicro(chosenRoad.MoneyMicro))||
+            !quoteReading.Contains("work "+FormatMicro(chosenRoad.WorkMicro)))
+            throw new InvalidOperationException("Road hover did not preserve endpoint quote.");
+        OnMapGuiInput(new InputEventMouseMotion{Position=roadPoint});
+        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=roadPoint});
+        OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=roadPoint});
+        if(ConstructionPlacementActive||!_contextDrafts.TryGetValue(_selected,out var queuedRoad)||
+            queuedRoad!=chosenRoad||_civilian.Read().OpeningHash!=paidOpening||_state.CashScaled!=paidCash)
+            throw new InvalidOperationException("Road map confirmation did not preserve exact edge quote.");
+        Open();
+        int upgradeIndex=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>
+            _workerContextChoices[i].Action==SuefWorkerContextAction.Upgrade&&
+            _workerContextChoices[i].Target.Activity==FoundationProductiveActivity.Agriculture);
+        var upgrade=_workerContextChoices[upgradeIndex];
+        _workerContextOptions.Select(upgradeIndex);RefreshWorkerContextDetails();
+        if(_workerContextQueue.Disabled)throw new InvalidOperationException("Earned farm upgrade unavailable.");
+        _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+        if(!ConstructionPlacementActive||_placementTargets.Count!=1||
+            !_placementTargets.TryGetValue(upgrade.Target.Node,out var local)||local!=upgrade||
+            _contextDrafts[_selected]!=chosenRoad)
+            throw new InvalidOperationException("Paid upgrade placement replaced draft before confirmation.");
+        var upgradePoint=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==upgrade.Target.Node).Center;
+        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=upgradePoint});
+        OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=upgradePoint});
+        if(ConstructionPlacementActive||_contextDrafts[_selected]!=upgrade||
+            _civilian.Read().OpeningHash!=paidOpening||_state.CashScaled!=paidCash)
+            throw new InvalidOperationException("Paid upgrade did not replace exact road draft.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
+        if(HasRecomposedDraft||_civilian.Read().OpeningHash!=paidOpening||_state.CashScaled!=paidCash)
+            throw new InvalidOperationException("Paid placement probe changed accepted economy.");
+        GD.Print($"GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads={roadQuotes.Length} exact=true hover=true upgrade=true authority=true");
         ulong buyTurn=_state.Turn;
         ToggleRecomposedInspector();
         _buy.EmitSignal(Button.SignalName.Pressed);
