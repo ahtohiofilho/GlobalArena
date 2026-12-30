@@ -2221,6 +2221,7 @@ public partial class SuefLab : Control
     private void DrawMap()
     {
         using var perf=_perf.Measure(PerfPhase.MapDraw);
+        _terrainMarkerDraws=0;_terrainTintDraws=0;
         // The physical strategic TextureRect draws behind the canvas.
         // Other map modes retain the original opaque background.
         if(_map is null||_state is null||_state.Workers.Count==0)

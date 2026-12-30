@@ -536,16 +536,43 @@ public partial class SuefLab
             _terrainInformation[worker.Tile]!=terrain||_civilian.Read().OpeningHash!=opening||
             HasRecomposedDraft||_state.CashScaled!=cash||_terrainHoverPanel.Visible)
             throw new InvalidOperationException("Terrain lens did not populate its visible cache without changing authority.");
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } terrainFolder)
+        RequestMapRedraw();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        int nearMarkers=_terrainMarkerDraws;
+        int nearTints=_terrainTintDraws;
+        if(nearMarkers==0||nearMarkers+nearTints>visibleTerrain.Length)
+            throw new InvalidOperationException("Near resource lens did not draw readable tile markers.");
+        var terrainFolder=System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE");
+        if(terrainFolder is not null)
         {
             System.IO.Directory.CreateDirectory(terrainFolder);
-            RequestMapRedraw();
-            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             using var lensImage=GetViewport().GetTexture().GetImage();
             if(lensImage.SavePng(System.IO.Path.Combine(terrainFolder,"terrain-stone-lens.png"))!=Error.Ok)
                 throw new InvalidOperationException("Resource lens capture failed.");
         }
+        // Zoom out and back within the same accepted opening. The stone
+        // fixture has nonzero resources; wide view must not draw labels.
+        float savedZoom=_tacticalZoom;
+        _tacticalZoom=.45f;RequestMapRedraw();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        int wideTints=_terrainTintDraws;
+        if(_terrainMarkerDraws!=0||wideTints==0||
+            _civilian.Read().OpeningHash!=opening||HasRecomposedDraft||_state.CashScaled!=cash)
+            throw new InvalidOperationException("Wide resource lens did not switch to tint-only presentation.");
+        if(terrainFolder is not null)
+        {
+            using var wideImage=GetViewport().GetTexture().GetImage();
+            if(wideImage.SavePng(System.IO.Path.Combine(terrainFolder,"terrain-wide-lens.png"))!=Error.Ok)
+                throw new InvalidOperationException("Wide resource lens capture failed.");
+        }
+        _tacticalZoom=savedZoom;RequestMapRedraw();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        if(_terrainMarkerDraws==0||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Near lens was not restored.");
+        GD.Print($"GA_UI_PRODUCTION05_MARKERS_PASS near={nearMarkers} near_tints={nearTints} wide_tints={wideTints} restored=true readonly=true");
         stoneLens.EmitSignal(Button.SignalName.Pressed);
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         AssertLensGeometry();
