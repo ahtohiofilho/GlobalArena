@@ -268,7 +268,7 @@ public partial class SuefLab
         var unit=Card("UNIT");
         _workers=new OptionButton();unit.AddChild(_workers);
         _workers.ItemSelected+=index=>{
-            if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();RequestMapRedraw();}
+            if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();if(_workerContextEnabled&&!_atlas)OpenWorkerContext();RequestMapRedraw();}
         };
         _unitReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};unit.AddChild(_unitReadout);
         _move=ActionButton(unit,"Move help (G)",ArmRecomposedMove);
@@ -439,7 +439,13 @@ public partial class SuefLab
         _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
         _planetReadout.Text=$"Disclosed: {_map.Tiles.Count} tiles | {_map.Regions.Count} regions";
         RefreshStrategicControls();
-        RefreshRecomposedSelection();RequestMapRedraw();
+        RefreshRecomposedSelection();
+        if(_workerContextEnabled&&_workerContextDialog.Visible)
+        {
+            if(_atlas||_geographyReview||!_actorSelected)_workerContextDialog.Hide();
+            else OpenWorkerContext();
+        }
+        RequestMapRedraw();
     }
     private void RefreshRecomposedSelection()
     {
@@ -516,7 +522,6 @@ public partial class SuefLab
     private void RecomposedKey(InputEvent @event)
     {
         if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
-        if(_workerContextEnabled&&_workerContextDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
         if(_perfReplayActive){GetViewport().SetInputAsHandled();return;}
         if(_dragging&&JumpNavigationActive)ResetMapPointer();
@@ -532,7 +537,11 @@ public partial class SuefLab
             case Key.X:Execute(ClearRecomposedDraft);break;
             case Key.Escape:
                 Execute(()=>{
-                    if(HasRecomposedDraft||_moveArmed)ClearRecomposedDraft();
+                    if(_workerContextEnabled)
+                    {
+                        _workerContextDialog.Hide();_moveArmed=false;_actorSelected=false;_selectedTile=null;
+                    }
+                    else if(HasRecomposedDraft||_moveArmed)ClearRecomposedDraft();
                     else {_actorSelected=false;_selectedTile=null;}
                 });
                 break;

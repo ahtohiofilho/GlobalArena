@@ -2225,8 +2225,14 @@ public partial class SuefLab : Control
             HideStrategicPhysical();
             _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
         }
-        if(IndependentStrategic){DrawStrategicMap();return;}
+        if(IndependentStrategic){if(_workerContextEnabled)_workerContextDialog.Hide();DrawStrategicMap();return;}
         var view=ReliefActive?ReliefPresentation():Project();
+        if(_workerContextEnabled&&_workerContextDialog.Visible)
+        {
+            var worker=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+            var tile=worker is null?null:view.Tiles.FirstOrDefault(t=>t.Tile.State.Tile==worker.Tile);
+            PositionWorkerContext(tile?.Center);
+        }
         using var submit=_perf.Measure(PerfPhase.MapSubmit);
         if(ReliefActive && _playerRelief is { } relief)
             _canvas.DrawTextureRect(relief.Texture,new Rect2(Vector2.Zero,_canvas.Size),false);
@@ -2583,7 +2589,9 @@ public partial class SuefLab : Control
                             _state.Workers.FirstOrDefault(w=>w.Worker==workerId) is { } ownFigure)
                         {
                             _selected=ownFigure.Worker;_selectedTile=ownFigure.Tile;_actorSelected=true;
-                            Refresh();RequestMapRedraw();_canvas.AcceptEvent();return;
+                            Refresh();
+                            if(_workerContextEnabled&&!_atlas)OpenWorkerContext();
+                            RequestMapRedraw();_canvas.AcceptEvent();return;
                         }
                     }
                     var hit=Hit(click.Position);
@@ -2615,10 +2623,12 @@ public partial class SuefLab : Control
                         {
                             if(MilitaryPreview)SelectMilitaryAt(hit.Tile.State.Tile);
                             var own=_state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile);
-                            if(own is not null) { _selected=own.Worker; _actorSelected=true; Refresh(); }
+                            if(own is not null) { _selected=own.Worker; _actorSelected=true; Refresh();if(_workerContextEnabled)OpenWorkerContext(); }
+                            else if(_workerContextEnabled){_workerContextDialog.Hide();_actorSelected=false;_moveArmed=false;}
                         }
                     }
                 }
+                if(_workerContextEnabled&&!_atlas&&!_geographyReview&&Hit(click.Position) is null){_workerContextDialog.Hide();_actorSelected=false;_moveArmed=false;}
                 if(!_geographyReview)RefreshSelection();
                 RequestMapRedraw();
             }
@@ -2655,13 +2665,13 @@ public partial class SuefLab : Control
                 // an order intent, never an implicit camera jump on failure.
                 var hit=Hit(click.Position);
                 if(hit is null)_status.Text="Choose a known adjacent destination.";
-                else if(_workerContextEnabled&&!_moveArmed&&
+                else if(_workerContextEnabled&&
                     hit.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
-                    Execute(OpenWorkerContext);
+                    _workerContextDialog.Hide();
                 else if(_civilianEnergyEnabled&&!_moveArmed&&
                     hit.Tile.State.Tile==_state.Workers.FirstOrDefault(w=>w.Worker==_selected)?.Tile)
                     Execute(OpenRecomposedEnergy);
-                else Execute(()=>{QueueRecomposedMove(hit.Tile.State.Tile);_moveArmed=false;});
+                else Execute(()=>{QueueRecomposedMove(hit.Tile.State.Tile);_moveArmed=false;if(_workerContextEnabled)_workerContextDialog.Hide();});
             }
             else if(!RecomposedCivilianPreview&&!_atlas && _moveArmed)
             {
