@@ -198,6 +198,24 @@ public sealed class SuefLaborGenesisGrowthTests
                 Assert.Equal(provider.Primary.Quote(row.Tile,PhysicalWorkerOccupation.Forestry,provider.Primary.Wood).WholeTurnOutput,row.WoodMicro);
                 Assert.Equal(provider.Primary.Quote(row.Tile,PhysicalWorkerOccupation.Mining,provider.Primary.Stone).WholeTurnOutput,row.StoneMicro);
             }
+            foreach(var row in prospects)
+                Assert.Equal(row,scoped.ReadPrimaryTerrain(row.Tile));
+            var undisclosed=bought.State.Workers.Workers.Where(w=>w.Owner!=owner)
+                .Select(w=>w.TacticalTileId!.Value).First(t=>!known.Contains(t));
+            Assert.Null(scoped.ReadPrimaryTerrain(undisclosed));
+            Assert.Null(scoped.ReadPrimaryTerrain(default));
+            // Terrain information is scoped by disclosure, not by the
+            // position or occupation of the worker being inspected.
+            foreach(var tile in known.Take(12))
+            {
+                var row=Assert.IsType<SuefPrimaryProspect>(scoped.ReadPrimaryTerrain(tile));
+                var crop=provider.Primary.Crops.Values.Select(item=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,item))
+                    .OrderByDescending(q=>q.WholeTurnOutput).ThenBy(q=>q.Commodity.Value).First();
+                Assert.Equal(tile,row.Tile);Assert.Equal(crop.Commodity,row.BestCrop);
+                Assert.Equal(crop.WholeTurnOutput,row.CropMicro);
+                Assert.Equal(provider.Primary.Quote(tile,PhysicalWorkerOccupation.Forestry,provider.Primary.Wood).WholeTurnOutput,row.WoodMicro);
+                Assert.Equal(provider.Primary.Quote(tile,PhysicalWorkerOccupation.Mining,provider.Primary.Stone).WholeTurnOutput,row.StoneMicro);
+            }
             Assert.Equal(prospects.ToArray(),scoped.ReadPrimaryProspects(parent.Id).ToArray());
             var foreign=bought.State.Workers.Workers.First(w=>w.Owner!=owner);
             Assert.Null(scoped.ReadOwnNutritionEvidence(foreign.Id));

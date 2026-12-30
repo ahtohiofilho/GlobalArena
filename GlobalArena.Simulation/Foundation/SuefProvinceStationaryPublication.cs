@@ -62,6 +62,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         PreparePlayerElectricalConstruction(CivilizationId owner,PhysicalWorkerId worker,SuefPlayerElectricalChoice choice,ulong money)
         =>SuefRecomposedFirstPublication.PreparePlayerElectricalConstructionCore(_accepted,_provider,ElectricalInstallation,owner,worker,choice,money);
 
+    // Only the owner-scoped session calls this after checking disclosure.
+    internal SuefPrimaryProspect ReadNaturalPrimarySite(PhysicalTacticalTileId tile)
+        =>SuefPrimaryProspecting.ReadSite(_provider.Primary,tile);
+
     internal IReadOnlyList<SuefPrimaryProspect> ReadPrimaryProspects(CivilizationId owner,PhysicalWorkerId worker)
         =>State.Workers.Workers.Any(w=>w.Owner==owner&&w.Id==worker)?
             SuefPrimaryProspecting.Read(State,_provider.Primary,owner,worker,ReadPlayerMoveChoices(owner,worker)):

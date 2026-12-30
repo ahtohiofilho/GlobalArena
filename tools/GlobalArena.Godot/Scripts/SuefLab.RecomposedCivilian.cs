@@ -314,6 +314,7 @@ public partial class SuefLab
             var closeReport=new Button{Text="Last close",FocusMode=FocusModeEnum.None};
             GaVisualFoundation.StyleHudAction(closeReport);top.AddChild(closeReport);
             ComposeOwnClosePanel(root,closeReport);
+            ComposeTerrainInformation(root);
         }
     }
 
@@ -432,6 +433,7 @@ public partial class SuefLab
         using(FoundationTurnProfiler.Measure("viewer.refresh.map"))nextMap=_civilian.Map(RiverCutoff);
         if(!ReferenceEquals(nextMap,_map)){_reviewMap=null;_reviewProjectionIndex=null;}
         _map=nextMap;
+        RefreshTerrainInformationContext();
         if(!_state.Workers.Any(w=>w.Worker==_selected))
         {_selected=_state.Workers[0].Worker;_actorSelected=true;follow=true;}
         if(follow)FocusSelected();
@@ -581,7 +583,7 @@ public partial class SuefLab
             case Key.Q:RotateView(15f);break;
             case Key.R:RotateView(-15f);break;
             case Key.N:SetViewBearing(0f);break;
-            case Key.F8:CancelConstructionPlacement();CancelPrimaryProspecting();ToggleRecomposedReview();break;
+            case Key.F8:CancelConstructionPlacement();CancelPrimaryProspecting();ToggleRecomposedReview();RefreshTerrainInformationContext();break;
             case Key.F9:TogglePerformanceProbe();break;
             case Key.F10:_=ReplayTacticalNavigation();break;
             case Key.F11:if(_geographyReview&&ReliefActive)ToggleJumpNavigation();break;

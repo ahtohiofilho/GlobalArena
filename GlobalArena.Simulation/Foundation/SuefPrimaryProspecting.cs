@@ -23,14 +23,18 @@ internal static class SuefPrimaryProspecting
         var sites=admittedMoves.Append(local).Distinct().Where(known.Contains)
             .OrderBy(t=>t.FineStrategicCellId.Value);
         var rows=new List<SuefPrimaryProspect>();
-        foreach(var site in sites)
-        {
-            var crop=primary.Crops.Values.Select(item=>primary.Quote(site,PhysicalWorkerOccupation.Agriculture,item))
-                .OrderByDescending(q=>q.WholeTurnOutput).ThenBy(q=>q.Commodity.Value).First();
-            rows.Add(new(site,crop.Commodity,crop.WholeTurnOutput,
-                primary.Quote(site,PhysicalWorkerOccupation.Forestry,primary.Wood).WholeTurnOutput,
-                primary.Quote(site,PhysicalWorkerOccupation.Mining,primary.Stone).WholeTurnOutput));
-        }
+        foreach(var site in sites)rows.Add(ReadSite(primary,site));
         return rows.AsReadOnly();
+    }
+
+    // Caller must authorize the disclosed site before reading. Reuse the
+    // same geographic reference as worker prospecting; no market forecast.
+    internal static SuefPrimaryProspect ReadSite(SuefPrimaryProduction primary,PhysicalTacticalTileId site)
+    {
+        var crop=primary.Crops.Values.Select(item=>primary.Quote(site,PhysicalWorkerOccupation.Agriculture,item))
+            .OrderByDescending(q=>q.WholeTurnOutput).ThenBy(q=>q.Commodity.Value).First();
+        return new(site,crop.Commodity,crop.WholeTurnOutput,
+            primary.Quote(site,PhysicalWorkerOccupation.Forestry,primary.Wood).WholeTurnOutput,
+            primary.Quote(site,PhysicalWorkerOccupation.Mining,primary.Stone).WholeTurnOutput);
     }
 }
