@@ -62,6 +62,11 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         PreparePlayerElectricalConstruction(CivilizationId owner,PhysicalWorkerId worker,SuefPlayerElectricalChoice choice,ulong money)
         =>SuefRecomposedFirstPublication.PreparePlayerElectricalConstructionCore(_accepted,_provider,ElectricalInstallation,owner,worker,choice,money);
 
+    internal IReadOnlyList<SuefPrimaryProspect> ReadPrimaryProspects(CivilizationId owner,PhysicalWorkerId worker)
+        =>State.Workers.Workers.Any(w=>w.Owner==owner&&w.Id==worker)?
+            SuefPrimaryProspecting.Read(State,_provider.Primary,owner,worker,ReadPlayerMoveChoices(owner,worker)):
+            Array.Empty<SuefPrimaryProspect>();
+
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(CivilizationId owner,PhysicalWorkerId worker)
     {
         var result=SuefWorkerContextChoices.Read(State,_provider,Specialization,owner,worker).ToList();
