@@ -135,6 +135,17 @@ internal static class GaAtlasStyleStudy
         }
         choices[1].SetPressedNoSignal(true);
         var window=Surface(body,d,d.Surface,12,d.WindowRadius,d.RimWidth);
+        window.Name="SampleWindow";
+        // Material is a separate choice from information architecture:
+        // crisp paper, low-relief ocean surface, or a raised slate frame.
+        var material=Box(d,d.Surface,d.Rim,d.WindowRadius,12,d.RimWidth);
+        if(d.Id!="Atlas")
+        {
+            material.ShadowColor=new Color(0,0,0,.28f);
+            material.ShadowSize=d.Id=="Stone"?5:2;
+            material.ShadowOffset=new Vector2(0,2);
+        }
+        window.AddThemeStyleboxOverride("panel",material);
         var content=Stack(window,8);
         var heading=Row(content,5);
         var title=Text("Territory",d,22);title.SizeFlagsHorizontal=Control.SizeFlags.ExpandFill;
@@ -163,7 +174,8 @@ internal static class GaAtlasStyleStudy
         }
         content.AddChild(Text("Units / worker-turn",d,11,true));
         var footer=Row(body,8);
-        var indicator=Text("Ready",d,12,true);indicator.SizeFlagsHorizontal=Control.SizeFlags.ExpandFill;
+        var indicator=Text("Ready",d,12,true);indicator.Name="SampleStatus";
+        indicator.SizeFlagsHorizontal=Control.SizeFlags.ExpandFill;
         footer.AddChild(indicator);
         var primary=new Button{Name="SampleAction",Text="Prepare  [C]",ToggleMode=true,
             FocusMode=Control.FocusModeEnum.None,CustomMinimumSize=new Vector2(124,40),
