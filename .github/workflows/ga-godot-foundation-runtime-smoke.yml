@@ -1287,6 +1287,8 @@ jobs:
               grep -q 'GA_ECON_GROWTH29_PUBLICATION_PASS mode=road earned=true exact=true atomic=true map=true' "$log"
             else
               grep -q "GA_ECON_GROWTH31_TEAM_PASS mode=$mode workers=2 earned=true food=true farmer=true exact=true map=true followup=3" "$log"
+              grep -q "GA_ECON_GROWTH32_RETURN_PASS mode=$mode workers=2 explicit=true closes=12 nutrition=true accounting=true" "$log"
+              grep -Eq "^GA_ECON_GROWTH32_RECOVERY mode=$mode turn=[0-9]+ before_cash_scaled=[0-9]+ after_cash_scaled=[0-9]+ .*after_efficiency_micro=[1-9][0-9]*" "$log"
               grep -Eq "^GA_ECON_GROWTH31_TEAM_CLOSE mode=$mode turn=[0-9]+ .*farmer_efficiency=[1-9][0-9]* builder_efficiency=[1-9][0-9]* " "$log"
               grep -Eq "^GA_ECON_GROWTH31_SAVINGS mode=$mode turn=[0-9]+ .*eligible=[1-9][0-9]*" "$log"
             fi

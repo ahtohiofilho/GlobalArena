@@ -103,6 +103,54 @@ public partial class SuefLab
                 throw new InvalidOperationException("Map confirmation modified accepted economy or quote.");
         }
 
+        // Commissioning does not automatically choose the next job. The
+        // worker explicitly returns to food production through the HUD.
+        void ResumeTeamProduction()
+        {
+            if(!team||farmer is not { } farmerId)
+                throw new InvalidOperationException("Recovery requires two earned workers.");
+            var opening=_civilian.Read().OpeningHash;
+            var cash=_state.CashScaled;
+            var producer=_state.Workers.Single(w=>w.Worker==farmerId);
+            _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+            int index=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>
+                _workerContextChoices[i].Action==SuefWorkerContextAction.Produce&&
+                _workerContextChoices[i].Occupation==PhysicalWorkerOccupation.Agriculture&&
+                _workerContextChoices[i].Commodity==producer.Commodity);
+            var produce=_workerContextChoices[index];
+            _workerContextOptions.Select(index);
+            RefreshWorkerContextDetails();
+            if(_workerContextQueue.Disabled)throw new InvalidOperationException("Return to established crop unavailable.");
+            _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+            if(!_contextDrafts.TryGetValue(worker,out var queued)||queued!=produce||_contextDrafts.Count!=1||
+                _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
+                throw new InvalidOperationException("Return-to-production draft altered accepted authority.");
+            Publish();
+            if(_state.Workers.Any(w=>w.Activity!=PhysicalWorkerActivity.Producing||
+                w.Occupation!=PhysicalWorkerOccupation.Agriculture||w.Commodity!=producer.Commodity))
+                throw new InvalidOperationException("Both workers must actually resume the established crop.");
+        }
+
+        void CheckTeamRecovery()
+        {
+            var openingCash=prior.CashScaled;
+            var openingEfficiency=WorkerContextSession.ReadOwnNutritionEvidence(worker)!.EfficiencyMicro;
+            var openingCredit=prior.CreditScaled;
+            var openingTurn=prior.Turn;
+            ResumeTeamProduction();
+            for(int i=0;i<11;i++)Publish();
+            var finalEfficiency=WorkerContextSession.ReadOwnNutritionEvidence(worker)!.EfficiencyMicro;
+            if(prior.Turn!=openingTurn+12||
+                _state.Workers.Any(w=>w.Activity!=PhysicalWorkerActivity.Producing||
+                    w.Occupation!=PhysicalWorkerOccupation.Agriculture))
+                throw new InvalidOperationException("Recovery replay did not preserve both producers.");
+            GD.Print($"GA_ECON_GROWTH32_RECOVERY mode={mode} turn={prior.Turn} before_cash_scaled={openingCash} after_cash_scaled={prior.CashScaled} before_credit_scaled={openingCredit} after_credit_scaled={prior.CreditScaled} before_efficiency_micro={openingEfficiency} after_efficiency_micro={finalEfficiency}");
+            // This is a selected scenario, not a universal profitability
+            // law. Quantify the outcome; Trace/Publish still require real
+            // food, positive production, and exact ledger reconciliation.
+            GD.Print($"GA_ECON_GROWTH32_RETURN_PASS mode={mode} workers=2 explicit=true closes=12 nutrition=true accounting=true");
+        }
+
         // Optional evidence is captured from the real rendered scene, after
         // the exact economic assertions below have passed.
         async System.Threading.Tasks.Task Capture(string name)
@@ -142,9 +190,10 @@ public partial class SuefLab
             if(team)
             {
                 await Capture("paid-team-road.png");
-                // Preserve the productive assignment and observe several
-                // further real closes after commissioning.
+                // Keep the previous three-close diagnostic, then
+                // explicitly return the idle builder to agriculture.
                 for(int i=0;i<3;i++)Publish();
+                CheckTeamRecovery();
                 if(!_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
                     throw new InvalidOperationException("Commissioned team road disappeared.");
                 GD.Print("GA_ECON_GROWTH31_TEAM_PASS mode=team-road workers=2 earned=true food=true farmer=true exact=true map=true followup=3");
@@ -210,6 +259,7 @@ public partial class SuefLab
         GD.Print($"GA_ECON_GROWTH29_UPGRADE_PASS tier={upgrade.NextLevel} paid={farm.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
         await Capture("paid-team-upgrade.png");
         for(int i=0;i<3;i++)Publish();
+        CheckTeamRecovery();
         if(!_map.ProductiveAssets.Any(a=>a.Target==upgrade.Target&&a.Phase==SuefInfrastructurePhase.Active&&
             a.InstalledLevel==upgrade.NextLevel))
             throw new InvalidOperationException("Commissioned team upgrade disappeared.");
