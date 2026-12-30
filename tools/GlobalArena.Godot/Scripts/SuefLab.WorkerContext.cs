@@ -277,6 +277,41 @@ public partial class SuefLab
         _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
         if(_ownClosePanel!.Visible)throw new InvalidOperationException("Genesis close report did not close.");
         GD.Print("GA_ECON_GROWTH35_GENESIS_PASS unobserved=true readonly=true");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        var hudButtons=new[]{_mapMode,_civilianInspectorToggle,_advance,_workerContextOpen,_ownCloseToggle};
+        var hudRects=hudButtons.Select(b=>b.GetGlobalRect()).ToArray();
+        var hudViewport=_canvas.Size;
+        void CheckAtlasControls()
+        {
+            if(hudButtons.Where((b,i)=>b.Text.Length!=0||b.Icon is null||
+                b.GetGlobalRect()!=hudRects[i]||b.TooltipText.Length==0).Any()||
+                _canvas.Size!=hudViewport||_civilian.Read().OpeningHash!=opening||HasRecomposedDraft)
+                throw new InvalidOperationException("Atlas controls changed hitboxes or accepted authority.");
+        }
+        if(_treasury.Text!="0.00"||_population.Text!="1"||_turn.Text!="0"||
+            !ReferenceEquals(_mapMode.Icon,GaAtlasIconography.Get(GaAtlasGlyph.Globe)))
+            throw new InvalidOperationException("Atlas opening metrics mismatch.");
+        CheckAtlasControls();
+        _civilianInspectorToggle.EmitSignal(Button.SignalName.Pressed);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(!_civilianInspector.Visible||!_civilianInspectorToggle.ButtonPressed)
+            throw new InvalidOperationException("Atlas tools did not open.");
+        CheckAtlasControls();
+        _civilianInspectorToggle.EmitSignal(Button.SignalName.Pressed);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(_civilianInspector.Visible||_civilianInspectorToggle.ButtonPressed)
+            throw new InvalidOperationException("Atlas tools did not close.");
+        CheckAtlasControls();
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } atlasFolder)
+        {
+            System.IO.Directory.CreateDirectory(atlasFolder);
+            RequestMapRedraw();
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var atlasImage=GetViewport().GetTexture().GetImage();
+            if(atlasImage.SavePng(System.IO.Path.Combine(atlasFolder,"atlas-hud.png"))!=Error.Ok)
+                throw new InvalidOperationException("Atlas HUD capture failed.");
+        }
+        GD.Print("GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true");
         var cash=_state.CashScaled;
         void Open()
         {
@@ -533,15 +568,17 @@ public partial class SuefLab
             var acceptedMap=_map;
             var acceptedCash=_state.CashScaled;
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
-            if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview)
-                throw new InvalidOperationException("Strategic view changed economic authority.");
+            if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview||
+                _mapMode.Text.Length!=0||!ReferenceEquals(_mapMode.Icon,GaAtlasIconography.Get(GaAtlasGlyph.Tactical)))
+                throw new InvalidOperationException("Strategic view changed economic authority or atlas command.");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             VerifyCivilianFlagHud();
             if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
                 throw new InvalidOperationException("Strategic view replaced flag texture.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
             if(_atlas||_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(acceptedMap,_map)||
-                _state.CashScaled!=acceptedCash||_state.Turn!=2UL)
+                _state.CashScaled!=acceptedCash||_state.Turn!=2UL||_turn.Text!="2"||
+                _mapMode.Text.Length!=0||!ReferenceEquals(_mapMode.Icon,GaAtlasIconography.Get(GaAtlasGlyph.Globe)))
                 throw new InvalidOperationException("Tactical return changed accepted economy.");
             var g96Destination=_civilian.MoveChoices(worker.Worker).First();
             Execute(()=>QueueRecomposedMove(g96Destination));

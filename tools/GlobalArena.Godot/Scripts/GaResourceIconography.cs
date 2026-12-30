@@ -25,27 +25,34 @@ internal static class GaResourceIconography
             GaResourceGlyph.Stone=>"<path d='M3 25L9 11L18 5L28 15L30 25Z M9 11L17 18L18 5M17 18L28 15M17 18L13 25'/>",
             _=>throw new ArgumentOutOfRangeException(nameof(glyph))
         };
+        var texture=Rasterize(paths);
+        Textures.Add(glyph,texture);
+        return texture;
+    }
+
+    internal static Texture2D Rasterize(string paths)
+    {
         string svg="<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>"+
             "<g fill='none' stroke='#ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'>"+
             paths+"</g></svg>";
         using var image=new Image();
         if(image.LoadSvgFromString(svg)!=Error.Ok||image.IsEmpty())
-            throw new InvalidOperationException("Resource icon could not be rasterized.");
-        var texture=ImageTexture.CreateFromImage(image);
-        Textures.Add(glyph,texture);
-        return texture;
+            throw new InvalidOperationException("HUD icon could not be rasterized.");
+        return ImageTexture.CreateFromImage(image);
     }
 
     // In every state the exact same margins and icon dimensions are used.
     // Pin/hover changes paint only, never geometry or text.
     internal static void StyleLensButton(Button button,GaResourceGlyph glyph)
+        =>StyleIconButton(button,Get(glyph),Ink(glyph),true);
+
+    internal static void StyleIconButton(Button button,Texture2D icon,Color ink,bool toggle=false)
     {
         button.Text="";
-        button.Icon=Get(glyph);
+        button.Icon=icon;
         button.IconAlignment=HorizontalAlignment.Center;
         button.CustomMinimumSize=new Vector2(46,46);
-        button.ToggleMode=true;
-        var ink=Ink(glyph);
+        button.ToggleMode=toggle;
         button.AddThemeColorOverride("icon_normal_color",ink);
         button.AddThemeColorOverride("icon_hover_color",ink);
         button.AddThemeColorOverride("icon_pressed_color",ink);
@@ -53,8 +60,12 @@ internal static class GaResourceIconography
         button.AddThemeColorOverride("icon_focus_color",ink);
         button.AddThemeStyleboxOverride("normal",GaVisualFoundation.HudFlat(new Color("#232a2d"),new Color("#465055"),7,5,1));
         button.AddThemeStyleboxOverride("hover",GaVisualFoundation.HudFlat(new Color("#364147"),ink,7,5,1));
-        button.AddThemeStyleboxOverride("pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,2));
-        button.AddThemeStyleboxOverride("hover_pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,2));
+        // Constant rim width as well as padding: no minimum-size drift
+        // when a previously disabled command becomes available.
+        button.AddThemeStyleboxOverride("pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,1));
+        button.AddThemeStyleboxOverride("hover_pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,1));
+        button.AddThemeStyleboxOverride("disabled",GaVisualFoundation.HudFlat(new Color("#202528"),new Color("#343d40"),7,5,1));
+        button.AddThemeColorOverride("icon_disabled_color",new Color("#657176"));
         button.AddThemeStyleboxOverride("focus",GaVisualFoundation.HudFlat(Colors.Transparent,ink,7,5,1));
     }
 }
