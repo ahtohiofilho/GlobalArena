@@ -53,19 +53,6 @@ internal static class GaResourceIconography
         button.IconAlignment=HorizontalAlignment.Center;
         button.CustomMinimumSize=new Vector2(46,46);
         button.ToggleMode=toggle;
-        button.AddThemeColorOverride("icon_normal_color",ink);
-        button.AddThemeColorOverride("icon_hover_color",ink);
-        button.AddThemeColorOverride("icon_pressed_color",ink);
-        button.AddThemeColorOverride("icon_hover_pressed_color",ink);
-        button.AddThemeColorOverride("icon_focus_color",ink);
-        button.AddThemeStyleboxOverride("normal",GaVisualFoundation.HudFlat(new Color("#232a2d"),new Color("#465055"),7,5,1));
-        button.AddThemeStyleboxOverride("hover",GaVisualFoundation.HudFlat(new Color("#364147"),ink,7,5,1));
-        // Constant rim width as well as padding: no minimum-size drift
-        // when a previously disabled command becomes available.
-        button.AddThemeStyleboxOverride("pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,1));
-        button.AddThemeStyleboxOverride("hover_pressed",GaVisualFoundation.HudFlat(new Color("#414b4e"),ink,7,5,1));
-        button.AddThemeStyleboxOverride("disabled",GaVisualFoundation.HudFlat(new Color("#202528"),new Color("#343d40"),7,5,1));
-        button.AddThemeColorOverride("icon_disabled_color",new Color("#657176"));
-        button.AddThemeStyleboxOverride("focus",GaVisualFoundation.HudFlat(Colors.Transparent,ink,7,5,1));
+        GaAtlasMaterial.PaintButton(button,ink);
     }
 }

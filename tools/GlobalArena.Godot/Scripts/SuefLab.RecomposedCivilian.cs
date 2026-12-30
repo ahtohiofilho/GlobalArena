@@ -206,7 +206,8 @@ public partial class SuefLab
         HBoxContainer HudGroup(bool right)
         {
             var hudSurface=new PanelContainer{MouseFilter=MouseFilterEnum.Stop};
-            hudSurface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+            hudSurface.AddThemeStyleboxOverride("panel",_workerContextEnabled?
+                GaAtlasMaterial.Surface(GaAtlasSurface.Instrument):GaVisualFoundation.HudObjectSurface());
             root.AddChild(hudSurface);
             hudSurface.SetAnchorsAndOffsetsPreset(right?LayoutPreset.TopRight:LayoutPreset.TopLeft);
             hudSurface.GrowHorizontal=right?GrowDirection.Begin:GrowDirection.End;
@@ -256,6 +257,7 @@ public partial class SuefLab
             actions.AddChild(_civilianInspectorToggle);
             _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
             _advance=AtlasAction(GaAtlasGlyph.Advance,"End turn (E)",AdvanceRecomposed);
+            GaAtlasMaterial.PaintButton(_advance,GaAtlasIconography.Ink(GaAtlasGlyph.Advance),primary:true);
             _workerContextOpen=AtlasAction(GaAtlasGlyph.Worker,"Selected worker (I)",OpenWorkerContext);
         }
         else
@@ -271,7 +273,8 @@ public partial class SuefLab
         // Transitional access to all existing controls. This is not the
         // final inspector design, nor a permanent reservation of map area.
         var surface=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
-        surface.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        surface.AddThemeStyleboxOverride("panel",_workerContextEnabled?
+            GaAtlasMaterial.Surface(GaAtlasSurface.Window):GaVisualFoundation.HudObjectSurface());
         root.AddChild(surface);surface.SetAnchorsAndOffsetsPreset(LayoutPreset.RightWide);
         surface.OffsetLeft=-344;surface.OffsetRight=-8;
         surface.OffsetTop=64;surface.OffsetBottom=-64;
