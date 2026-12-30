@@ -343,6 +343,9 @@ public partial class SuefLab
             if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview)
                 throw new InvalidOperationException("Strategic view changed economic authority.");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            VerifyCivilianFlagHud();
+            if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
+                throw new InvalidOperationException("Strategic view replaced flag texture.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
             if(_atlas||_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(acceptedMap,_map)||
                 _state.CashScaled!=acceptedCash||_state.Turn!=2UL)
@@ -366,8 +369,7 @@ public partial class SuefLab
             CheckPlantation(movedFounder.TravelDestination.HasValue?"Move":"Idle");
             await CapturePlantation();
             VerifyCivilianFlagHud();
-            if(SupportsFlagRoster(Enumerable.Range(1,7).Select(i=>(ulong)i).ToArray()) &&
-                System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")=="7")
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")=="7")
             {
                 if(_civilianFlag is null||initialFlagTexture is null||
                     !ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
