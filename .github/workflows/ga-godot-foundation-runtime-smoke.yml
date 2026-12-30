@@ -1291,6 +1291,12 @@ jobs:
           grep -q 'GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true' "$log"
           grep -q 'GA_CIV_FLAG07_READY owner=.* seed=920218352 roster=7 signature=.* textures=1' "$log"
           grep -q 'GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true' "$log"
+          grep -q 'GA_ECON_GROWTH27_PLACEMENT_PASS arm=true invalid=true cancel=true map=true authority=true' "$log"
+          # Same exact G96 seed/profile/commands as #2047, before this UI change.
+          grep -q 'GA_ECON_GROWTH24_HASH turn=0 hash=EB27CE4F22B9026C057958CC69359B0D53229EFC10F8780547726C913E32C5C2' "$log"
+          grep -q 'GA_ECON_GROWTH24_HASH turn=1 hash=DA69F7FA71B2B97CDD1C632555CAFD2EECDD71F384D500CDC76062996600299A' "$log"
+          grep -q 'GA_ECON_GROWTH24_HASH turn=2 hash=522E6898E22161C559FC22C3869292A04E1CF583784B368B42780F552CD82151' "$log"
+          grep -q 'GA_ECON_GROWTH24_HASH turn=3 hash=399427999228A806C6C7633D3B09D8587C02ABB0194ED2818C623184B2C6BA2D' "$log"
           test -s "$GA_SUEF_UNIT_CAPTURE/plantation-2.png"
           test -s "$GA_SUEF_UNIT_CAPTURE/plantation-3.png"
           for revision in 1 2 3; do
