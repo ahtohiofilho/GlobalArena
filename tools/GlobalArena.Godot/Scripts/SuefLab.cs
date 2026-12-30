@@ -2025,6 +2025,7 @@ public partial class SuefLab : Control
         CancelConstructionPlacement();
         CancelPrimaryProspecting();
         _atlas=!_atlas;
+        RefreshTerrainInformationContext();
         if(RecomposedCivilianPreview&&!_atlas&&!_civilianEnteredTactical)
         {
             _civilianEnteredTactical=true;
@@ -2256,6 +2257,7 @@ public partial class SuefLab : Control
                 DrawMineralOccurrence(tile);
             }
             DrawLakeExpansion(tile);
+            DrawTerrainLens(tile);
             bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
             bool placement=ConstructionPlacementActive&&!_atlas&&_placementTargets.ContainsKey(tile.Tile.State.Tile);
             bool prospect=PrimaryProspectingActive&&_primaryProspects.ContainsKey(tile.Tile.State.Tile);
@@ -2513,6 +2515,7 @@ public partial class SuefLab : Control
 
     private void ResetMapPointer()
     {
+        ClearTerrainHover();
         _dragging=false; _dragMoved=false; _hoverTile=null;_strategicHover=null;
         _canvas.MouseDefaultCursorShape=Control.CursorShape.Arrow;
         RequestMapRedraw();
@@ -2566,6 +2569,7 @@ public partial class SuefLab : Control
                 if(hit!=_hoverTile)
                 {
                     _hoverTile=hit;
+                    ScheduleTerrainHover(hit,motion.Position);
                     if(ConstructionPlacementActive)_status.Text=PlacementQuoteReading(hit);
                     else if(PrimaryProspectingActive)_status.Text=PrimaryProspectReading(hit);
                     _canvas.QueueRedraw();
@@ -2575,6 +2579,7 @@ public partial class SuefLab : Control
             return;
         }
         if(@event is not InputEventMouseButton click) return;
+        if(click.Pressed)ClearTerrainHover();
         if(click.ButtonIndex==MouseButton.Left)
         {
             if(click.Pressed) { _dragging=true; _dragMoved=false; _pressPosition=click.Position; }
