@@ -1430,8 +1430,24 @@ jobs:
                   raise RuntimeError("Expected one measured startup")
               phases = {name: (int(us), int(alloc)) for name, us, alloc in re.findall(
                   r"GA_ECON_PERF_PHASE kind=startup revision=0 phase=(\S+) calls=\d+ us=(\d+) alloc=(\d+)", source)}
-              return dict(phases, total=tuple(map(int, total[0])))
-          a, b = map(read, sys.argv[1:])
+              detail = {name: (int(us), int(alloc)) for name, us, alloc in re.findall(
+                  r"GA_STARTUP_PERF_WORLD phase=(\S+) calls=[1-9]\d* us=(\d+) alloc=(\d+)", source)}
+              required = {"donor.physical_topology", "donor.terrain_comparison", "donor.retention_integrated",
+                          "donor.physical_signature", "donor.regional_topology", "donor.regional_boards",
+                          "donor.regional_signature", "lazy.physical_geometry", "fault.relief",
+                          "fault.geography", "fault.retention", "fault.rivers", "fault.soil",
+                          "fault.terrain", "fault.slope-loss", "fault.water", "fault.river_hydraulic",
+                          "fault.river_sections", "fault.digest", "fault.lake_equilibrium", "fault.lake_consumers"}
+              if not required <= detail.keys():
+                  raise RuntimeError(f"Missing worldgen phases: {sorted(required - detail.keys())}")
+              memory = re.findall(r"GA_STARTUP_PERF_MEMORY working_set=(\d+) peak_working_set=(\d+) managed_estimate=(\d+) gc0=(\d+) gc1=(\d+) gc2=(\d+)", source)
+              if len(memory) != 1:
+                  raise RuntimeError("Expected one startup memory observation")
+              memory = tuple(map(int, memory[0]))
+              if not (0 < memory[0] <= memory[1] and memory[2] > 0):
+                  raise RuntimeError("Invalid startup memory observation")
+              return dict(phases, total=tuple(map(int, total[0]))), detail, memory
+          (a, ad, am), (b, bd, bm) = map(read, sys.argv[1:])
           print("## STARTUP-PERF-01 — matched G96, one sample per build")
           print("Phase | Debug s | Optimized Debug s | Debug cumulative MB | Optimized cumulative MB")
           print("---|---:|---:|---:|---:")
@@ -1439,7 +1455,21 @@ jobs:
               u, x = a[phase]
               v, y = b[phase]
               print(f"{phase} | {u/1e6:.3f} | {v/1e6:.3f} | {x/1e6:.3f} | {y/1e6:.3f}")
-          print("One sequential observation per build; inclusive phases, not additive; cumulative thread allocations, not peak RAM. Both runs require the same four exact accepted hashes. No speed threshold.")
+          print("\n### Existing world preparation profiler — detailed phases")
+          print("Phase | Debug s | Optimized Debug s | Debug cumulative MB | Optimized cumulative MB")
+          print("---|---:|---:|---:|---:")
+          if ad.keys() != bd.keys():
+              raise RuntimeError("Worldgen phase sets differ across builds")
+          for phase in sorted(ad, key=lambda name: (-bd[name][0], name)):
+              u, x = ad[phase]
+              v, y = bd[phase]
+              print(f"{phase} | {u/1e6:.3f} | {v/1e6:.3f} | {x/1e6:.3f} | {y/1e6:.3f}")
+          print("\n### Memory observations")
+          print("Metric | Debug | Optimized Debug")
+          print("---|---:|---:")
+          for i, name in enumerate(("Working set MB", "Lifetime peak working set MB", "Managed estimate MB", "Gen0 collections", "Gen1 collections", "Gen2 collections")):
+              print(f"{name} | {am[i]/1e6:.3f} | {bm[i]/1e6:.3f}" if i < 3 else f"{name} | {am[i]} | {bm[i]}")
+          print("One sequential observation per build; inclusive phases, not additive; cumulative thread allocations are distinct from resident memory. Collection counts are not pause durations. Both runs require the same four exact accepted hashes. No speed threshold.")
           PY
           fi
       - name: Play actual recomposed civilian scene through GUI and accepted turns
