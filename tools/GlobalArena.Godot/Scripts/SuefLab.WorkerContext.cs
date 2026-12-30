@@ -515,6 +515,14 @@ public partial class SuefLab
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=paidOpening||_state.CashScaled!=paidCash)
             throw new InvalidOperationException("Paid placement probe changed accepted economy.");
         GD.Print($"GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads={roadQuotes.Length} exact=true hover=true upgrade=true authority=true");
+        // Separate earned single-worker witness: do not perturb the
+        // previously qualified purchase and mixed-worker replay.
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_PAID_PUBLICATION_SMOKE")=="1")
+        {
+            await ExercisePaidConstructionPublication(worker.Worker,chosenRoad);
+            GetTree().Quit();
+            return;
+        }
         ulong buyTurn=_state.Turn;
         ToggleRecomposedInspector();
         _buy.EmitSignal(Button.SignalName.Pressed);
@@ -555,7 +563,6 @@ public partial class SuefLab
             (moved.Tile!=destination&&moved.TravelDestination!=destination))
             throw new InvalidOperationException("Mixed production and movement did not publish together.");
         GD.Print("GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true");
-        await ExercisePaidConstructionPublication(parent.Worker);
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();
     }
