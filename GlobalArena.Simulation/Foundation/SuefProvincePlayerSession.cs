@@ -174,6 +174,14 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     internal SuefOwnNutritionEvidence? ReadOwnNutritionEvidence(PhysicalWorkerId worker)
         =>_genesis is not null?null:SuefOwnEconomicReading.Nutrition(_current,Owner,worker);
 
+    internal IReadOnlyList<SuefPrimaryProspect> ReadPrimaryProspects(PhysicalWorkerId worker)
+    {
+        if(_genesis is not { } g)return _current.ReadPrimaryProspects(Owner,worker);
+        if(!g.Source.Current.Workers.Workers.Any(w=>w.Owner==Owner&&w.Id==worker))
+            return Array.Empty<SuefPrimaryProspect>();
+        return SuefPrimaryProspecting.Read(g.Source.Current,g.Provider.Primary,Owner,worker,MoveChoices(worker));
+    }
+
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(PhysicalWorkerId worker)
         =>_genesis is { } g?SuefWorkerContextChoices.Read(g.Source.Current,g.Provider,
             g.Provider.OpeningSpecialization(g.Source.Current),Owner,worker):_current.WorkerContextChoices(Owner,worker);
