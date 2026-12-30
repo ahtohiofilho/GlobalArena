@@ -34,6 +34,7 @@ public partial class SuefLab
     private Button _civilianConvert=null!,_civilianCancel=null!,_civilianReview=null!;
     private Control _civilianPanel=null!,_civilianInspector=null!;
     private Label _civilianDraftReadout=null!;
+    private Label? _atlasPreparedCount;
     private Button _civilianInspectorToggle=null!;
     private IReadOnlyList<SuefTileConversionNomination> _civilianChoices=Array.Empty<SuefTileConversionNomination>();
 
@@ -265,6 +266,12 @@ public partial class SuefLab
             _civilianInspectorToggle.ToggleMode=true;
             actions.AddChild(_civilianInspectorToggle);
             _civilianInspectorToggle.Pressed+=ToggleRecomposedInspector;
+            // Fixed footprint: pending-order count does not move the
+            // turn button, even when the count changes.
+            _atlasPreparedCount=GaAtlasIconography.Metric(actions,GaAtlasGlyph.Orders,"Prepared orders");
+            _atlasPreparedCount.CustomMinimumSize=new Vector2(36,24);
+            _atlasPreparedCount.HorizontalAlignment=HorizontalAlignment.Center;
+            _atlasPreparedCount.AddThemeFontSizeOverride("font_size",13);
             _advance=AtlasAction(GaAtlasGlyph.Advance,"End turn (E)",AdvanceRecomposed);
             GaAtlasMaterial.PaintButton(_advance,GaAtlasIconography.Ink(GaAtlasGlyph.Advance),primary:true);
             _workerContextOpen=AtlasAction(GaAtlasGlyph.Worker,"Selected worker (I)",OpenWorkerContext);
@@ -557,6 +564,7 @@ public partial class SuefLab
             _civilianConversion is { } c?$"Convert to {ItemReading(c.Commodity)}":
             _civilianPurchase>0?"Purchase one worker":_civilianConstruction is { } b?
                 $"{RecomputedBuildName(b.Site)} | {(b.Site.ProjectId.HasValue?"Assign work":FormatMicro(b.MoneyMicro))}":"None";
+        if(_workerContextEnabled)RefreshPreparedOrderHud(draft);
         _civilianDraftReadout.Text=HasRecomposedDraft?$"Draft: {draft} | E publishes; X cancels.":
             _moveArmed?"Move armed | X cancels.":"";
         _civilianDraftReadout.Visible=HasRecomposedDraft||_moveArmed;

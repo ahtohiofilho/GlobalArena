@@ -30,9 +30,24 @@ public partial class SuefLab
                 ((c.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&
                  (choice.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&c.Target.Node==choice.Target.Node)));
 
+    private int ContextDraftCount=>_contextDrafts.Count+_contextMoves.Count+(_civilianPurchase>0UL?1:0);
+
+    private void RefreshPreparedOrderHud(string draft)
+    {
+        if(_atlasPreparedCount is not { } value)return;
+        int count=ContextDraftCount;
+        value.Text=count>99?"99+":count.ToString();
+        value.AddThemeColorOverride("font_color",count>0?GaAtlasMaterial.Brass:GaAtlasMaterial.Muted);
+        string help=count==0?"No newly prepared orders. E still advances the turn.":
+            $"Prepared orders: {count} | {draft}. E publishes; X cancels.";
+        help+=" Accepted ongoing orders are not counted.";
+        ((Control)value.GetParent()).TooltipText=help;
+        _advance.TooltipText="End turn (E)\n"+help;
+    }
+
     private string ContextDraftReading()
     {
-        int count=_contextDrafts.Count+_contextMoves.Count+(_civilianPurchase>0UL?1:0);
+        int count=ContextDraftCount;
         if(count==0)return "None";
         string selected=_actorSelected&&_contextDrafts.TryGetValue(_selected,out var choice)?WorkerContextName(choice):
             _actorSelected&&_contextMoves.TryGetValue(_selected,out var move)?$"Move to {move.Target.FineStrategicCellId.Value}":"";
@@ -397,6 +412,19 @@ public partial class SuefLab
         var hudButtons=new[]{_mapMode,_civilianInspectorToggle,_advance,_workerContextOpen,_ownCloseToggle};
         var hudRects=hudButtons.Select(b=>b.GetGlobalRect()).ToArray();
         var hudViewport=_canvas.Size;
+        var preparedMetric=_atlasPreparedCount??throw new InvalidOperationException("Missing prepared-order HUD.");
+        var preparedRect=((Control)preparedMetric.GetParent()).GetGlobalRect();
+        var advanceRect=_advance.GetGlobalRect();
+        void CheckPreparedHud(int expected)
+        {
+            if(!preparedMetric.IsVisibleInTree()||preparedMetric.Text!=expected.ToString()||
+                ContextDraftCount!=expected||
+                preparedMetric.GetThemeColor("font_color")!=(expected>0?GaAtlasMaterial.Brass:GaAtlasMaterial.Muted)||
+                !((Control)preparedMetric.GetParent()).TooltipText.Contains(expected==0?"No newly prepared orders":$"Prepared orders: {expected}")||
+                !_advance.TooltipText.Contains(expected==0?"No newly prepared orders":$"Prepared orders: {expected}"))
+                throw new InvalidOperationException("Prepared-order HUD does not reflect actual unpublished orders.");
+        }
+        CheckPreparedHud(0);
         void CheckAtlasControls()
         {
             if(hudButtons.Where((b,i)=>b.Text.Length!=0||b.Icon is null||
@@ -832,6 +860,11 @@ public partial class SuefLab
             !_contextDrafts.TryGetValue(worker.Worker,out var directDraft)||directDraft!=cultivateIcon.Key||
             _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Direct local cultivation failed to prepare exact unpublished order.");
+        CheckPreparedHud(1);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(((Control)preparedMetric.GetParent()).GetGlobalRect()!=preparedRect||
+            _advance.GetGlobalRect()!=advanceRect||_canvas.Size!=hudViewport)
+            throw new InvalidOperationException("Prepared order count shifted the HUD or map.");
         _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
         if(!ReferenceEquals(_workerDockMarkIcon.Texture,GaResourceIconography.Get(GaResourceGlyph.Crop))||
             !_workerDockMarkFrame.TooltipText.StartsWith("Prepared:"))
@@ -850,6 +883,10 @@ public partial class SuefLab
         if(HasRecomposedDraft||ReadWorkerMark(worker)!=AtlasMark(GaAtlasGlyph.Idle)||
             _civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Direct worker draft could not be cancelled.");
+        CheckPreparedHud(0);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(((Control)preparedMetric.GetParent()).GetGlobalRect()!=preparedRect||_advance.GetGlobalRect()!=advanceRect)
+            throw new InvalidOperationException("Cancelling an order shifted the HUD.");
         GD.Print("GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true");
         Open();
         int cultivate=Enumerable.Range(0,_workerContextChoices.Count)
@@ -897,6 +934,7 @@ public partial class SuefLab
         if(_state.Turn!=1UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
             _civilian.Read().OpeningHash==opening)
             throw new InvalidOperationException("Cultivation did not commission through contextual order.");
+        CheckPreparedHud(0);
         var built=_civilian.Read().OpeningHash;
         TraceHash();
         CheckPlantation("Idle");
@@ -913,6 +951,7 @@ public partial class SuefLab
             throw new InvalidOperationException("Explicit production did not reach worker.");
         if(ReadWorkerMark(_state.Workers.Single())!=ResourceMark(PhysicalWorkerOccupation.Agriculture))
             throw new InvalidOperationException("Published production must lose the pending mark.");
+        CheckPreparedHud(0);
         GD.Print("GA_UI_PRODUCTION04_INTENT_PASS pending=true cancel=true shortcuts=C,F accepted=true readonly=true");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
@@ -1081,7 +1120,9 @@ public partial class SuefLab
                 WorkerBadge(_state.Workers.Single())!="Farm"||_contextMoves.Count!=1||
                 _state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("G96 movement draft modified authority.");
+            CheckPreparedHud(1);
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
+            CheckPreparedHud(0);
             if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("G96 cancellation modified authority.");
             Execute(()=>QueueRecomposedMove(g96Destination));
@@ -1091,6 +1132,8 @@ public partial class SuefLab
             if(_state.Turn!=3UL||_map.Turn!=3UL||HasRecomposedDraft||_civilian.Read().OpeningHash==accepted||
                 (movedFounder.Tile!=g96Destination&&movedFounder.TravelDestination!=g96Destination))
                 throw new InvalidOperationException("G96 movement close did not publish.");
+            CheckPreparedHud(0);
+            GD.Print("GA_UI_PRODUCTION09_ORDERS_PASS count=true stable=true cancel=true publish=true move=true readonly=true");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             CheckPlantation(movedFounder.TravelDestination.HasValue?"Move":"Idle");
             await CapturePlantation();
