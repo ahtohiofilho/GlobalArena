@@ -208,6 +208,7 @@ public partial class SuefLab
 
     private void RefreshStrategicControls()
     {
+        RefreshAtlasWorkspace();
         if(_strategicThemeButton is null||_strategicInfo is null)return;
         bool show=IndependentStrategic;
         _strategicThemeButton.Visible=_strategicInfo.Visible=show;

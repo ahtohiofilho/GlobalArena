@@ -467,6 +467,9 @@ public partial class SuefLab
             _canvas.Size!=hudViewport)
             throw new InvalidOperationException("Meridian window affected accepted authority or viewport.");
         GD.Print("GA_UI_VISUAL_FOUNDATION02_PASS roles=4 live=true primary=true stable=true readonly=true");
+        if(_atlasScaleIndicator is null||_atlasScaleIndicator.Text!="G"+_map.Physical.M||
+            _strategicAtlasRail is null||_strategicAtlasRail.Visible||!_terrainLensBar!.Visible)
+            throw new InvalidOperationException("Local opening must expose tactical, not strategic, instruments.");
         if(_atlasStyleStudy is not null)throw new InvalidOperationException("Style lab must be lazy.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
@@ -872,15 +875,65 @@ public partial class SuefLab
             if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview||
                 _mapMode.Text.Length!=0||!ReferenceEquals(_mapMode.Icon,GaAtlasIconography.Get(GaAtlasGlyph.Tactical)))
                 throw new InvalidOperationException("Strategic view changed economic authority or atlas command.");
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             VerifyCivilianFlagHud();
             if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
                 throw new InvalidOperationException("Strategic view replaced flag texture.");
+            if(_atlasScaleIndicator!.Text!="G12"||!_strategicAtlasRail!.IsVisibleInTree()||
+                _terrainLensBar!.Visible||_workerContextDialog.Visible||!_workerContextOpen.Disabled||
+                !ReferenceEquals(_strategicAtlasRail.GetThemeStylebox("panel"),
+                    GaAtlasMaterial.Surface(GaAtlasSurface.Instrument)))
+                throw new InvalidOperationException("Strategic workspace failed to replace local instruments.");
+            var workspaceCenter=_navigation.Center(NorthAxis);
+            var workspaceView=ProjectStrategic();
+            var workspaceSource=StrategicSource();
+            var workspaceRects=_strategicAtlasButtons.Select(b=>b.GetGlobalRect()).ToArray();
+            int initialTheme=_strategicTheme;
+            void VerifyStrategicRail(int theme)
+            {
+                if(_strategicTheme!=theme||_strategicThemeButton!.Selected!=theme||
+                    _strategicAtlasButtons.Where((b,i)=>b.ButtonPressed!=(i==theme)||
+                        b.Text.Length!=0||b.Icon is null||b.GetGlobalRect()!=workspaceRects[i]).Any()||
+                    !ReferenceEquals(workspaceView,ProjectStrategic())||
+                    !ReferenceEquals(workspaceSource,StrategicSource())||
+                    _navigation.Center(NorthAxis)!=workspaceCenter||
+                    _civilian.Read().OpeningHash!=accepted||_state.CashScaled!=acceptedCash||
+                    _state.Turn!=2UL||HasRecomposedDraft||_canvas.Size!=hudViewport)
+                    throw new InvalidOperationException("Strategic lens changed geometry, authority or instrument state.");
+            }
+            VerifyStrategicRail(initialTheme);
+            for(int theme=0;theme<4;theme++)
+            {
+                _strategicAtlasButtons[theme].EmitSignal(Button.SignalName.Pressed);
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                VerifyStrategicRail(theme);
+            }
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.P});
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            VerifyStrategicRail(0);
+            _strategicAtlasButtons[3].EmitSignal(Button.SignalName.Pressed);
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            VerifyStrategicRail(3);
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } atlasWorkspaceFolder)
+            {
+                System.IO.Directory.CreateDirectory(atlasWorkspaceFolder);
+                using var workspaceImage=GetViewport().GetTexture().GetImage();
+                if(workspaceImage.SavePng(System.IO.Path.Combine(atlasWorkspaceFolder,"meridian-strategic-workspace.png"))!=Error.Ok)
+                    throw new InvalidOperationException("Strategic workspace capture failed.");
+            }
+            SetStrategicTheme(initialTheme);
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
             if(_atlas||_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(acceptedMap,_map)||
                 _state.CashScaled!=acceptedCash||_state.Turn!=2UL||_turn.Text!="2"||
                 _mapMode.Text.Length!=0||!ReferenceEquals(_mapMode.Icon,GaAtlasIconography.Get(GaAtlasGlyph.Globe)))
                 throw new InvalidOperationException("Tactical return changed accepted economy.");
+            if(_atlasScaleIndicator.Text!="G96"||_strategicAtlasRail.Visible||
+                !_terrainLensBar.Visible||_workerContextOpen.Disabled||_strategicTheme!=initialTheme||
+                _navigation.Center(NorthAxis)!=workspaceCenter)
+                throw new InvalidOperationException("Tactical workspace did not restore local instruments and focus.");
+            GD.Print("GA_UI_VISUAL_FOUNDATION03_PASS modes=2 lenses=4 shared=true stable=true geometry=true readonly=true");
             var g96Destination=_civilian.MoveChoices(worker.Worker).First();
             Execute(()=>QueueRecomposedMove(g96Destination));
             if(ReadWorkerMark(_state.Workers.Single())!=AtlasMark(GaAtlasGlyph.Move,true)||
