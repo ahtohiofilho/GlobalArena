@@ -4,7 +4,7 @@ namespace GlobalArena.Godot;
 
 // Original map-instrument symbols, using the same rasterizer and stable
 // button material as the terrain lenses. No font glyph or external assets.
-internal enum GaAtlasGlyph { Treasury, Population, Turn, Globe, Tactical, Tools, Advance, Worker, Report, Move, Produce, Build, Road, Info, Close, Cancel, Nutrition, Idle, Mixed }
+internal enum GaAtlasGlyph { Treasury, Population, Turn, Globe, Tactical, Tools, Advance, Worker, Report, Move, Produce, Build, Road, Info, Close, Cancel, Nutrition, Idle, Mixed, Terrain, Commerce }
 
 internal static class GaAtlasIconography
 {
@@ -26,6 +26,8 @@ internal static class GaAtlasIconography
             GaAtlasGlyph.Treasury=>"<ellipse cx='16' cy='8' rx='11' ry='4'/><path d='M5 8V16C5 21 27 21 27 16V8M5 16V24C5 29 27 29 27 24V16'/>",
             GaAtlasGlyph.Population=>"<circle cx='12' cy='9' r='5'/><path d='M3 27V23C3 17 21 17 21 23V27Z M21 5C27 4 29 13 23 15M24 19C29 20 30 23 30 27H25'/>",
             GaAtlasGlyph.Turn=>"<path d='M8 3H24M8 29H24M10 3V8C10 12 13 14 16 16C19 18 22 20 22 24V29M22 3V8C22 12 19 14 16 16C13 18 10 20 10 24V29'/>",
+            GaAtlasGlyph.Terrain=>"<path d='M3 24L12 8L18 18L23 10L30 24Z M8 15L12 8L16 15 M3 29H29'/>",
+            GaAtlasGlyph.Commerce=>"<path d='M4 10H27M21 4L27 10L21 16M28 22H5M11 16L5 22L11 28'/>",
             GaAtlasGlyph.Globe=>"<circle cx='16' cy='16' r='12'/><ellipse cx='16' cy='16' rx='5.5' ry='12'/><path d='M4 16H28M7 9H25M7 23H25'/>",
             GaAtlasGlyph.Tactical=>"<path d='M16 3L27 9V23L16 29L5 23V9Z M5 9L16 16L27 9M16 16V29'/>",
             GaAtlasGlyph.Tools=>"<path d='M5 7H12M18 7H27M5 16H20M26 16H27M5 25H8M14 25H27'/><circle cx='15' cy='7' r='3'/><circle cx='23' cy='16' r='3'/><circle cx='11' cy='25' r='3'/>",
