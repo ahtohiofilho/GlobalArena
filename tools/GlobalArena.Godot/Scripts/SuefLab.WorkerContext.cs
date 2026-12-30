@@ -311,6 +311,16 @@ public partial class SuefLab
         if(relief.CropTileCount!=0||WorkerBadge(_state.Workers.Single())!="Idle"||
             _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Draft changed authority.");
+        var originalDraft=_contextDrafts[_selected];
+        Open();
+        cultivate=Enumerable.Range(0,_workerContextChoices.Count)
+            .Single(i=>_workerContextChoices[i].Action==SuefWorkerContextAction.Cultivate);
+        _workerContextOptions.Select(cultivate);RefreshWorkerContextDetails();
+        _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(ConstructionPlacementActive||_contextDrafts[_selected]!=originalDraft||
+            !_actorSelected||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Escape placement discarded an existing draft or worker selection.");
         Open();
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
         if(_workerContextDialog.Visible||!HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
