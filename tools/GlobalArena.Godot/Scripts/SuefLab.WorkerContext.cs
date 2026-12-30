@@ -43,6 +43,7 @@ public partial class SuefLab
     private Label _workerContextSummary=null!;
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
+    private IReadOnlyList<SuefWorkerContextChoice> _workerContextQuotes=Array.Empty<SuefWorkerContextChoice>();
     private IReadOnlyList<SuefWorkerContextChoice> _workerContextChoices=Array.Empty<SuefWorkerContextChoice>();
 
     private SuefProvincePlayerSession WorkerContextSession=>_civilian as SuefProvincePlayerSession
@@ -66,6 +67,13 @@ public partial class SuefLab
         return $"{action}: {ProductiveName(choice.Target)}"+
             (choice.Action==SuefWorkerContextAction.Produce?$" / {ItemReading(choice.Commodity)}":"")+
             (choice.NextLevel is { } level?$" | Tier {level}":"");
+    }
+
+    private string WorkerContextMenuName(SuefWorkerContextChoice choice)
+    {
+        if(!choice.RoadNeighbor.HasValue)return WorkerContextName(choice);
+        string title=choice.Action==SuefWorkerContextAction.ContinueRoad?"Continue road":choice.NextLevel==1?"Build road":"Upgrade road";
+        return title+(choice.NextLevel is { } tier?$" | Tier {tier}":"")+$" | {RoadPlacementChoices(choice).Count()} target(s)";
     }
 
     private void ComposeWorkerContext()
@@ -117,12 +125,22 @@ public partial class SuefLab
         CancelConstructionPlacement();
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
-        _workerContextChoices=WorkerContextSession.WorkerContextChoices(_selected);
+        _workerContextQuotes=WorkerContextSession.WorkerContextChoices(_selected);
+        // Keep economic quotes separate from the menu projection. One row
+        // per road action/tier, with an affordable representative if possible.
+        var menu=new List<SuefWorkerContextChoice>();
+        foreach(var quote in _workerContextQuotes)
+        {
+            int existing=quote.RoadNeighbor.HasValue?menu.FindIndex(c=>SameRoadPlacement(c,quote)):-1;
+            if(existing<0)menu.Add(quote);
+            else if(!CanQueueContextChoice(menu[existing])&&CanQueueContextChoice(quote))menu[existing]=quote;
+        }
+        _workerContextChoices=menu.AsReadOnly();
         _workerContextOptions.Clear();
         foreach(var choice in _workerContextChoices)
         {
             bool allowed=CanQueueContextChoice(choice);
-            _workerContextOptions.AddItem(WorkerContextName(choice)+(allowed?"":" | unavailable in draft"));
+            _workerContextOptions.AddItem(WorkerContextMenuName(choice)+(allowed?"":" | unavailable in draft"));
             _workerContextOptions.SetItemDisabled(_workerContextOptions.ItemCount-1,!allowed);
         }
         int first=Enumerable.Range(0,_workerContextChoices.Count)
@@ -165,7 +183,12 @@ public partial class SuefLab
         if(valid)
         {
             var choice=_workerContextChoices[i];
-            _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
+            if(choice.RoadNeighbor.HasValue)
+            {
+                var targets=RoadPlacementChoices(choice).ToArray();
+                _workerContextSummary.Text+=$"\n{targets.Length} available road endpoint(s). Hover over the map for exact cash and work.";
+            }
+            else _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
         }
         else _workerContextSummary.Text+="\nNo affordable local order.";
         _workerContextSummary.Text+=$"\nDraft total: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}";
