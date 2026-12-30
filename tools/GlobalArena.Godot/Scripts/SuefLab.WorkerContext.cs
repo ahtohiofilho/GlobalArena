@@ -93,7 +93,7 @@ public partial class SuefLab
         var header=new HBoxContainer();dock.AddChild(header);
         _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
-        _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Produce,"Nutrition efficiency");
+        _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Nutrition,"Nutrition efficiency");
         _workerDockEfficiency.AddThemeFontSizeOverride("font_size",12);
         _workerDockDetails=GaAtlasIconography.Action(GaAtlasGlyph.Info,"Detailed orders, costs and nutrition");
         _workerDockDetails.ToggleMode=true;header.AddChild(_workerDockDetails);
@@ -238,7 +238,11 @@ public partial class SuefLab
         var w=_state.Workers.Single(w=>w.Worker==_selected);
         _workerDockIdentity.Text=$"{w.DisplayName??$"Worker {w.Worker.Value}"} · {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
-        _workerDockEfficiency.Text=nutrition is null?"—":NaturalReading((ulong)nutrition.EfficiencyMicro)+"×";
+        // Exact fixed-point efficiency can exceed one; do not clamp it
+        // to a percentage or cast the canonical integer to a small type.
+        var hundredths=nutrition is null?System.Numerics.BigInteger.Zero:
+            (nutrition.EfficiencyMicro+5000)/10000;
+        _workerDockEfficiency.Text=nutrition is null?"—":$"{hundredths/100}.{hundredths%100:D2}×";
         ((Control)_workerDockEfficiency.GetParent()).TooltipText=nutrition is null?
             "Nutrition efficiency: not yet observed":
             $"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x | turn {nutrition.Cycle}"+(nutrition.Inherited?" | inherited":"");
