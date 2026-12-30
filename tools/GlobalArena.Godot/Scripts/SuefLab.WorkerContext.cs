@@ -86,7 +86,7 @@ public partial class SuefLab
     private void ComposeWorkerContext()
     {
         _workerContextDialog=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
-        _workerContextDialog.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        _workerContextDialog.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Dock));
         _canvas.AddChild(_workerContextDialog);
         _workerContextDialog.CustomMinimumSize=new Vector2(0,0);
         var dock=new VBoxContainer();
@@ -94,7 +94,7 @@ public partial class SuefLab
         _workerContextDialog.AddChild(dock);
         var header=new HBoxContainer();dock.AddChild(header);
         _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        GaAtlasMaterial.Title(_workerDockIdentity);header.AddChild(_workerDockIdentity);
         _workerDockMarkFrame=new PanelContainer{CustomMinimumSize=new Vector2(30,30),
             SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Stop};
         header.AddChild(_workerDockMarkFrame);
@@ -108,6 +108,7 @@ public partial class SuefLab
         _workerDockDetails.ToggleMode=true;header.AddChild(_workerDockDetails);
         var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close (Esc)");header.AddChild(close);
         close.Pressed+=()=>_workerContextDialog.Hide();
+        GaAtlasMaterial.Rule(dock);
         _workerDockActions=new GridContainer{Columns=6};dock.AddChild(_workerDockActions);
         _workerDockActions.AddThemeConstantOverride("h_separation",4);
         _workerDockActions.AddThemeConstantOverride("v_separation",4);
