@@ -132,6 +132,46 @@ public sealed class SuefLaborGenesisGrowthTests
         Assert.Null(rules.Growth.QuoteBatchWithinBudget(next.State.PurchasedDemography.Get(owner),1UL,4*unit-1));
         Assert.Equal(next.Finance.GrossScaled,next.Finance.FreightScaled+
             next.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+        // Read-only owner evidence must not expose a foreign worker or
+        // mistake an inherited birth efficiency for observed food intake.
+        {
+            var scoped=new SuefProvincePlayerSession(bought,owner);
+            var beforeEvidence=scoped.Read().OpeningHash;
+            var account=bought.State.Treasury.Get(owner);
+            var evidence=Assert.IsType<SuefOwnCloseEvidence>(scoped.ReadOwnCloseEvidence());
+            Assert.Equal(bought.State.Revision,evidence.Turn);
+            Assert.Equal(account.CashScaled,evidence.CashScaled);
+            Assert.Equal(bought.Consequences.Credits[owner],evidence.CreditScaled);
+            Assert.Equal(account.TotalInfrastructureInvestmentScaled,evidence.InvestmentTotalScaled);
+            Assert.Equal(account.TotalSuefMaintenanceDebitsScaled,evidence.MaintenanceTotalScaled);
+            Assert.Equal(account.TotalDemographicPurchaseDebitsScaled,evidence.GrowthDebitsTotalScaled);
+            var dispatches=bought.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==owner).ToArray();
+            Assert.Equal(dispatches.Length,evidence.DispatchCount);
+            Assert.Equal(dispatches.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GrossScaled),evidence.GrossScaled);
+            Assert.Equal(dispatches.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled),evidence.ProducerNetScaled);
+            Assert.Equal(evidence.GrossScaled,evidence.ProducerNetScaled+evidence.TaxScaled+evidence.FreightAndTollScaled);
+            var observed=Assert.IsType<SuefOwnNutritionEvidence>(scoped.ReadOwnNutritionEvidence(parent.Id));
+            Assert.False(observed.Inherited);
+            Assert.Equal(bought.State.Revision,observed.Cycle);
+            Assert.Equal(bought.State.HumanEfficiency!.Records.Single(r=>r.Worker==parent.Id).EfficiencyMicro,observed.EfficiencyMicro);
+            var expectedFood=bought.Consequences.Consumption.Nutrition!.Intake.Where(r=>r.Worker==parent.Id)
+                .GroupBy(r=>r.Commodity).OrderBy(g=>g.Key.Value)
+                .Select(g=>new SuefOwnFoodReceipt(g.Key,g.Aggregate(BigInteger.Zero,(sum,r)=>sum+(BigInteger)r.ConsumedMicro))).ToArray();
+            Assert.Equal(expectedFood,observed.Food.ToArray());
+            foreach(var child in children)
+            {
+                var inheritedEvidence=Assert.IsType<SuefOwnNutritionEvidence>(scoped.ReadOwnNutritionEvidence(child.Id));
+                Assert.True(inheritedEvidence.Inherited);
+                Assert.Equal(observed.EfficiencyMicro,inheritedEvidence.EfficiencyMicro);
+                Assert.Empty(inheritedEvidence.Food);
+            }
+            var foreign=bought.State.Workers.Workers.First(w=>w.Owner!=owner);
+            Assert.Null(scoped.ReadOwnNutritionEvidence(foreign.Id));
+            Assert.Null(scoped.ReadOwnNutritionEvidence(default));
+            Assert.Equal(beforeEvidence,scoped.Read().OpeningHash);
+            Assert.Equal(bought.Hash,new CanonicalWorldStateHasher().Compute(bought.State));
+            Console.WriteLine("GA_ECON_GROWTH30_EVIDENCE_PASS scope=true exact=true nutrition=true inherited=true readonly=true");
+        }
         if(explicitAdmission)
         {
             // The same accepted purchase can branch into an explicit order
