@@ -130,6 +130,12 @@ public partial class SuefLab : Control
                 TerritorialPreview && (ApplicationCandidate || _smoke || _nutritionSmoke))
                 throw new InvalidOperationException("Select one compatible SUEF preview or smoke mode.");
             Theme=GaVisualFoundation.BuildTheme();
+            if(RecomposedCivilianPreview &&
+                System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_SMOKE")=="1")
+            {
+                GaCivilizationVisualIdentity.ExerciseSiteColorContract();
+                GD.Print("GA_CIV_FLAG01_PALETTE_PASS owners=7 inks=9");
+            }
             if(RecomposedCivilianPreview){BeginRecomposedPreview();return;}
             if(MilitaryPreview)
             {
