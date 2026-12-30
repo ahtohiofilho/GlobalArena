@@ -1262,7 +1262,7 @@ jobs:
           grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
           grep -Eq 'GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads=[1-9][0-9]* exact=true hover=true upgrade=true authority=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
-      - name: Publish earned road and farm upgrade from map placement in G48
+      - name: Publish earned road and farm upgrade in independent G48 openings
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
         shell: bash
         env:
@@ -1271,7 +1271,6 @@ jobs:
           GA_SUEF_RECOMPOSED_SMOKE: '1'
           GA_SUEF_PROVINCE_CIVILIAN: '1'
           GA_SUEF_WORKER_CONTEXT: '1'
-          GA_SUEF_PAID_PUBLICATION_SMOKE: '1'
           GA_SUEF_UNIT_CAPTURE: ${{ runner.temp }}/ga-godot/suef-paid-publication
           GA_SUEF_CALIBRATED_SHORELINE: '1'
           GA_SUEF_CONSERVED_LAKES: '1'
@@ -1279,14 +1278,18 @@ jobs:
           GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
         run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/ga-godot/suef-paid-publication.log"
-          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
-          grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$log"
-          grep -Eq 'GA_ECON_GROWTH29_UPGRADE_PASS tier=2 paid=[1-9][0-9]* turn=[0-9]+ active=true map=true road_preserved=true' "$log"
-          grep -q 'GA_ECON_GROWTH29_PUBLICATION_PASS earned=true exact=true atomic=true persistent=true map=true' "$log"
+          mkdir -p "$GA_SUEF_UNIT_CAPTURE"
+          for mode in road upgrade; do
+            log="$GA_SUEF_UNIT_CAPTURE/$mode.log"
+            GA_SUEF_PAID_PUBLICATION_SMOKE="$mode" xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+            grep -q "GA_ECON_GROWTH29_PUBLICATION_PASS mode=$mode earned=true exact=true atomic=true map=true" "$log"
+            if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+          done
+          grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -q 'GA_ECON_GROWTH29_ROAD_FOLLOWUP turn=' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -Eq 'GA_ECON_GROWTH29_UPGRADE_PASS tier=2 paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/upgrade.log"
           test -s "$GA_SUEF_UNIT_CAPTURE/paid-road.png"
           test -s "$GA_SUEF_UNIT_CAPTURE/paid-upgrade.png"
-          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96')
         shell: bash
@@ -1444,7 +1447,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-recomposed.log
             ${{ runner.temp }}/ga-godot/suef-province-civilian.log
             ${{ runner.temp }}/ga-godot/suef-worker-context.log
-            ${{ runner.temp }}/ga-godot/suef-paid-publication.log
+            ${{ runner.temp }}/ga-godot/suef-paid-publication/*.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.png
             ${{ runner.temp }}/ga-godot/civ-flag-catalog.log
             ${{ runner.temp }}/ga-godot/civ-flags/*
