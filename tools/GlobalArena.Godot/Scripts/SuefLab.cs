@@ -2316,12 +2316,7 @@ public partial class SuefLab : Control
                 else _canvas.DrawCircle(tile.Center,GaCartographicStyle.SiteDiameter(group.Count())+(_atlas?0f:2f),color);
                 if(ShowEconomicIndicators)
                 {
-                    var first=group.First();
-                    string activity=WorkerBadge(first);
-                    if(group.Count()>1)
-                        foreach(var worker in group)
-                            if(worker!=first&&WorkerBadge(worker)!=activity){activity="Mixed";break;}
-                    DrawEconomicIndicator(tile.Center+new Vector2(-32,4),activity,Colors.White);
+                    DrawWorkerMark(tile.Center+new Vector2(-32,0),GroupWorkerMark(group));
                 }
                 if(_actorSelected && group.Any(w=>w.Worker==_selected))
                     _canvas.DrawArc(tile.Center,12f,0,Mathf.Tau,32,Colors.White,2f,true);
