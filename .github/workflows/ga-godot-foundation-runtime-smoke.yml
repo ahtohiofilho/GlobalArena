@@ -115,6 +115,22 @@ jobs:
           test -s "$GA_CIV_FLAG_CAPTURE_DIR/flags-60x40.png"
           test "$(wc -l < "$GA_CIV_FLAG_CAPTURE_DIR/flags.tsv")" -eq 29
           if grep -E 'GA_CIV_FLAG02_CATALOG_FAIL|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Exercise standalone Flag Lab controls and capture the real gallery
+        if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'civ-flag-catalog' || steps.impact.outputs.scope == 'run')
+        shell: bash
+        env:
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_CIV_FLAG_LAB_SMOKE: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_CIV_FLAG_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/civ-flags
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/civ-flags/flag-lab.log"
+          mkdir -p "$GA_CIV_FLAG_CAPTURE_DIR"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://Scenes/GaFlagLab.tscn 2>&1 | tee "$log"
+          grep -q 'GA_CIV_FLAG05_LAB_PASS batch=28 filters=true seed=true roster=true reuse=true thumbnails=true' "$log"
+          test -s "$GA_CIV_FLAG_CAPTURE_DIR/flag-lab.png"
+          if grep -E 'GA_CIV_FLAG05_LAB_FAIL|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Run actual Main.tscn and Godot GUI callbacks under headless runtime
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'run'
         shell: bash
