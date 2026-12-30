@@ -1372,6 +1372,7 @@ jobs:
           grep -q 'GA_UI_VISUAL_FOUNDATION04_GENESIS_PASS disclosed=true unobserved=true readonly=true' "$log"
           grep -q 'GA_UI_VISUAL_FOUNDATION04_PASS selection=true own_sales=true tools=true drilldown=true readonly=true' "$log"
           grep -Eq 'GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites=[1-9][0-9]* cache=true readonly=true' "$log"
+          grep -q 'GA_UI_PRODUCTION08_CLOUD_PASS opaque=true variation=true composited=true cache=true readonly=true' "$log"
           grep -q 'GA_ECON_GROWTH35_GENESIS_PASS unobserved=true readonly=true' "$log"
           grep -Eq 'GA_ECON_GROWTH33_PROSPECT_PASS sites=[1-7] scope=true native=true readonly=true cancel=true' "$log"
           grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
