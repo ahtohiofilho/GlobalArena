@@ -357,6 +357,7 @@ public partial class SuefLab
             ComposeOwnClosePanel(root,closeReport);
             ComposeTerrainInformation(root);
             ComposeStrategicAtlasRail(root);
+            ComposeProvinceCard(root);
         }
     }
 
@@ -369,6 +370,7 @@ public partial class SuefLab
             _civilianInspectorToggle.TooltipText=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
         }
         else _civilianInspectorToggle.Text=_civilianInspector.Visible?"Hide tools (Tab)":"Tools (Tab)";
+        RefreshProvinceCard();
     }
 
     private void RefreshAtlasMapAction()
@@ -661,6 +663,10 @@ public partial class SuefLab
                 if(_ownClosePanel?.Visible==true)
                 {
                     _ownClosePanel.Hide();break;
+                }
+                if(_provinceCard?.Visible==true)
+                {
+                    CloseProvinceCard();break;
                 }
                 Execute(()=>{
                     if(_workerContextEnabled)

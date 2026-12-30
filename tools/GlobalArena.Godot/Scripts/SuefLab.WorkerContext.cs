@@ -470,6 +470,38 @@ public partial class SuefLab
         if(_atlasScaleIndicator is null||_atlasScaleIndicator.Text!="G"+_map.Physical.M||
             _strategicAtlasRail is null||_strategicAtlasRail.Visible||!_terrainLensBar!.Visible)
             throw new InvalidOperationException("Local opening must expose tactical, not strategic, instruments.");
+        ProvinceRow ClickOwnProvince()
+        {
+            var source=StrategicSource();
+            var id=source.Membership[_state.Workers.Single().Tile];
+            var target=ProjectStrategic().Provinces.Single(p=>p.Row.Region.Id==id);
+            if(HitProvince(target.Center)?.Row.Region.Id!=id)
+                throw new InvalidOperationException("Known province center cannot be selected.");
+            OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=target.Center});
+            OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=target.Center});
+            if(_strategicSelected!=id||_provinceCard?.Visible!=true||
+                _provinceMetrics["known"].Text!=target.Row.Disclosed.ToString()||
+                _provinceMetrics["workers"].Text!=target.Row.OwnWorkers.ToString()||
+                _provinceMetrics["producing"].Text!=target.Row.Producing.ToString()||
+                !ReferenceEquals(_provinceCard.GetThemeStylebox("panel"),GaAtlasMaterial.Surface(GaAtlasSurface.Window)))
+                throw new InvalidOperationException("Province click did not expose disclosed native presence.");
+            return target.Row;
+        }
+        if(_map.Physical.M==96)
+        {
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(_provinceCard!.Visible)throw new InvalidOperationException("Province window opened without selection.");
+            ClickOwnProvince();
+            if(_provinceSalesGrid.Visible||_provinceCloseCaption.Text!="No accepted economic close"||
+                _civilian.Read().OpeningHash!=opening||HasRecomposedDraft)
+                throw new InvalidOperationException("Genesis province inspection invented a financial close.");
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+            if(_provinceCard.Visible||_strategicSelected.HasValue)
+                throw new InvalidOperationException("Escape did not close province selection.");
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            FocusSelected();RequestMapRedraw();
+            GD.Print("GA_UI_VISUAL_FOUNDATION04_GENESIS_PASS disclosed=true unobserved=true readonly=true");
+        }
         if(_atlasStyleStudy is not null)throw new InvalidOperationException("Style lab must be lazy.");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
@@ -934,6 +966,60 @@ public partial class SuefLab
                 _navigation.Center(NorthAxis)!=workspaceCenter)
                 throw new InvalidOperationException("Tactical workspace did not restore local instruments and focus.");
             GD.Print("GA_UI_VISUAL_FOUNDATION03_PASS modes=2 lenses=4 shared=true stable=true geometry=true readonly=true");
+            // Inspect a genuinely producing province with an accepted close.
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            var province=ClickOwnProvince();
+            var provinceId=province.Region.Id;
+            var settled=_state.ProvincialSales.Where(s=>s.Origin==provinceId).ToArray();
+            var gross=settled.Aggregate(System.Numerics.BigInteger.Zero,(sum,s)=>sum+s.GrossScaled);
+            var net=settled.Aggregate(System.Numerics.BigInteger.Zero,(sum,s)=>sum+s.NetScaled);
+            var unit=(System.Numerics.BigInteger)GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*1_000_000;
+            if(!_provinceSalesGrid.Visible||_provinceCloseCaption.Text!="Settled commerce · Turn 2"||
+                _provinceMetrics["gross"].Text!=ProvinceCompact(gross,unit)||
+                _provinceMetrics["net"].Text!=ProvinceCompact(net,unit)||
+                !((Control)_provinceMetrics["gross"].GetParent()).TooltipText.Contains(CommerceMoney(gross))||
+                !((Control)_provinceMetrics["net"].GetParent()).TooltipText.Contains(CommerceMoney(net))||
+                _provinceMetrics["workers"].Text!="1"||_provinceMetrics["producing"].Text!="1")
+                throw new InvalidOperationException("Province card does not match accepted own sales and worker state.");
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            var provinceRect=_provinceCard!.GetGlobalRect();
+            var provinceCenter=_navigation.Center(NorthAxis);
+            SetStrategicTheme(3);
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(!_provinceCard.Visible||_provinceCard.GetGlobalRect()!=provinceRect||
+                _strategicSelected!=provinceId||_canvas.Size!=hudViewport)
+                throw new InvalidOperationException("Province inspection shifted when switching lenses.");
+            _civilianInspectorToggle.EmitSignal(Button.SignalName.Pressed);
+            if(_provinceCard.Visible||_strategicSelected!=provinceId)
+                throw new InvalidOperationException("Tools must temporarily take precedence without clearing selection.");
+            _civilianInspectorToggle.EmitSignal(Button.SignalName.Pressed);
+            if(!_provinceCard.Visible)throw new InvalidOperationException("Province inspection did not restore.");
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } provinceFolder)
+            {
+                System.IO.Directory.CreateDirectory(provinceFolder);
+                RequestMapRedraw();
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                using var provinceImage=GetViewport().GetTexture().GetImage();
+                if(provinceImage.SavePng(System.IO.Path.Combine(provinceFolder,"meridian-province-inspection.png"))!=Error.Ok)
+                    throw new InvalidOperationException("Province inspection capture failed.");
+            }
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(_provinceCard.Visible||_navigation.Center(NorthAxis)!=provinceCenter||
+                _civilian.Read().OpeningHash!=accepted||_state.CashScaled!=acceptedCash||HasRecomposedDraft)
+                throw new InvalidOperationException("Tactical drill-down changed accepted state or selected geographic focus.");
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            if(!_provinceCard.Visible||_strategicSelected!=provinceId)
+                throw new InvalidOperationException("Strategic return lost inspected province.");
+            _provinceCardClose.EmitSignal(Button.SignalName.Pressed);
+            if(_provinceCard.Visible||_strategicSelected.HasValue)
+                throw new InvalidOperationException("Province close did not clear selection.");
+            SetStrategicTheme(initialTheme);
+            RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
+            FocusSelected();RequestMapRedraw();
+            if(_civilian.Read().OpeningHash!=accepted||_state.CashScaled!=acceptedCash||HasRecomposedDraft)
+                throw new InvalidOperationException("Province inspection changed accepted economy.");
+            GD.Print("GA_UI_VISUAL_FOUNDATION04_PASS selection=true own_sales=true tools=true drilldown=true readonly=true");
             var g96Destination=_civilian.MoveChoices(worker.Worker).First();
             Execute(()=>QueueRecomposedMove(g96Destination));
             if(ReadWorkerMark(_state.Workers.Single())!=AtlasMark(GaAtlasGlyph.Move,true)||
