@@ -311,6 +311,9 @@ public partial class SuefLab
             // present the old arbitrary monetary editor in this profile.
             _civilianBuildSites.Visible=_civilianBuildAmount.Visible=_civilianBuild.Visible=false;
             ComposeWorkerContext();
+            var closeReport=new Button{Text="Last close",FocusMode=FocusModeEnum.None};
+            GaVisualFoundation.StyleHudAction(closeReport);top.AddChild(closeReport);
+            ComposeOwnClosePanel(root,closeReport);
         }
     }
 
@@ -441,6 +444,7 @@ public partial class SuefLab
         }
         if(!_actorSelected)_workers.Select(-1);
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
+        RefreshOwnClosePanel();
         _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
         _purchasePrice.Text=_civilianView.NextWorkerPriceMoneyMicro is { } p?FormatMicro(p):"Unavailable";
         _buy.Disabled=_workerContextEnabled?!CanQueueContextPurchase():HasRecomposedDraft||!_civilianView.CanPurchaseWorker;
@@ -553,6 +557,10 @@ public partial class SuefLab
                 {
                     CancelConstructionPlacement();_status.Text="Placement cancelled; pending orders preserved.";
                     RequestMapRedraw();break;
+                }
+                if(_ownClosePanel?.Visible==true)
+                {
+                    _ownClosePanel.Hide();break;
                 }
                 Execute(()=>{
                     if(_workerContextEnabled)
