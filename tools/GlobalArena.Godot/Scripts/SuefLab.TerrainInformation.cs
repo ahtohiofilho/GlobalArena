@@ -15,7 +15,7 @@ public partial class SuefLab
     private TerrainLens? ActiveTerrainLens=>_previewLens??_fixedLens;
     private PanelContainer? _terrainHoverPanel;
     private Label _terrainHoverText=null!;
-    private Godot.Timer _terrainHoverTimer=null!;
+    private global::Godot.Timer _terrainHoverTimer=null!;
     private PhysicalTacticalTileId? _terrainHoverTarget;
     private Vector2 _terrainHoverPoint;
     private ulong _terrainInformationTurn=ulong.MaxValue;
@@ -53,7 +53,7 @@ public partial class SuefLab
         _canvas.AddChild(_terrainHoverPanel);
         _terrainHoverText=new Label{MouseFilter=MouseFilterEnum.Ignore};
         _terrainHoverPanel.AddChild(_terrainHoverText);
-        _terrainHoverTimer=new Godot.Timer{OneShot=true,WaitTime=.3};
+        _terrainHoverTimer=new global::Godot.Timer{OneShot=true,WaitTime=.3};
         AddChild(_terrainHoverTimer);
         _terrainHoverTimer.Timeout+=PublishTerrainHover;
     }
@@ -137,7 +137,7 @@ public partial class SuefLab
     // resource sampling in the draw loop.
     private void DrawTerrainLens(ViewTile tile)
     {
-        if(!TerrainInformationEnabled||ActiveTerrainLens is not { } lens||
+        if(!TerrainInformationEnabled||ConstructionPlacementActive||PrimaryProspectingActive||ActiveTerrainLens is not { } lens||
             !new Rect2(Vector2.Zero,_canvas.Size).HasPoint(tile.Center))return;
         var id=tile.Tile.State.Tile;
         if(!_terrainInformation.TryGetValue(id,out var row))
@@ -170,7 +170,8 @@ public partial class SuefLab
     private void FillTerrainLens()
     {
         _terrainLensFillQueued=false;
-        if(!TerrainInformationEnabled||ActiveTerrainLens is null){_terrainLensPending.Clear();return;}
+        if(!TerrainInformationEnabled||ConstructionPlacementActive||PrimaryProspectingActive||ActiveTerrainLens is null)
+        {_terrainLensPending.Clear();return;}
         foreach(var id in _terrainLensPending)CachedTerrain(id);
         _terrainLensPending.Clear();
         RequestMapRedraw();
