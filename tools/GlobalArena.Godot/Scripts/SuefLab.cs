@@ -2218,12 +2218,15 @@ public partial class SuefLab : Control
         }
     }
 
+    // Visual-only underlay; never changes hit testing or disclosure.
+    private bool AtlasUnknownCanvasActive=>_workerContextEnabled&&!_atlas&&!_geographyReview;
     private void DrawMap()
     {
         using var perf=_perf.Measure(PerfPhase.MapDraw);
         _terrainMarkerDraws=0;_terrainTintDraws=0;
         // The physical strategic TextureRect draws behind the canvas.
-        // Other map modes retain the original opaque background.
+        // The tactical player atlas receives a neutral underlay, while
+        // diagnostic and other profiles retain their original background.
         if(_map is null||_state is null||_state.Workers.Count==0)
         {
             HideStrategicPhysical();
@@ -2233,7 +2236,10 @@ public partial class SuefLab : Control
         if(!IndependentStrategic||_strategicTheme!=0)
         {
             HideStrategicPhysical();
-            _canvas.DrawRect(new Rect2(Vector2.Zero,_canvas.Size),GaGraphiteTokens.Base);
+            var bounds=new Rect2(Vector2.Zero,_canvas.Size);
+            if(AtlasUnknownCanvasActive)
+                _canvas.DrawTextureRect(GaAtlasMaterial.UnknownCanvas(),bounds,false);
+            else _canvas.DrawRect(bounds,GaGraphiteTokens.Base);
         }
         if(IndependentStrategic){if(_workerContextEnabled)_workerContextDialog.Hide();DrawStrategicMap();return;}
         var view=ReliefActive?ReliefPresentation():Project();
