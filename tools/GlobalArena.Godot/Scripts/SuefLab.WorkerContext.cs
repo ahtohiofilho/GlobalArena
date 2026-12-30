@@ -409,11 +409,18 @@ public partial class SuefLab
         }
         GD.Print("GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true");
         var cash=_state.CashScaled;
+        void ShowAdvanced()
+        {
+            if(!_workerAdvanced.Visible)_workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+            if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
+                throw new InvalidOperationException("Explicit advanced worker inspection failed.");
+        }
         void Open()
         {
             _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
-            if(!_workerContextDialog.Visible||_civilianInspector.Visible)
-                throw new InvalidOperationException("Worker context must open independently of inspector.");
+            if(!_workerContextDialog.Visible||_civilianInspector.Visible||_workerAdvanced.Visible)
+                throw new InvalidOperationException("Worker context must open compactly and independently of inspector.");
+            ShowAdvanced();
         }
         void Queue(SuefWorkerContextAction action)
         {
@@ -568,7 +575,34 @@ public partial class SuefLab
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
-        if(!_workerContextDialog.Visible)throw new InvalidOperationException("Direct map selection did not open worker HUD.");
+        if(!_workerContextDialog.Visible||_workerAdvanced.Visible)
+            throw new InvalidOperationException("Direct map selection did not open compact worker HUD.");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        var dockRect=_workerContextDialog.GetRect();
+        var cultivateIcon=_workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Cultivate);
+        if(!cultivateIcon.Value.IsVisibleInTree()||cultivateIcon.Value.Icon is null||
+            cultivateIcon.Value.Text.Length!=0||dockRect.HasPoint(point)||
+            _workerContextDialog.Size.Y>180||_workerDockEfficiency.Text!="—"||
+            _workerDockChoices.Keys.Any(q=>!CanQueueContextChoice(q)))
+            throw new InvalidOperationException("Worker command dock obstructed the map or offered incorrect commands.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } workerDockFolder)
+        {
+            System.IO.Directory.CreateDirectory(workerDockFolder);
+            using var dockImage=GetViewport().GetTexture().GetImage();
+            if(dockImage.SavePng(System.IO.Path.Combine(workerDockFolder,"worker-command-dock.png"))!=Error.Ok)
+                throw new InvalidOperationException("Worker dock capture failed.");
+        }
+        cultivateIcon.Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||_workerContextDialog.Visible||
+            !_contextDrafts.TryGetValue(worker.Worker,out var directDraft)||directDraft!=cultivateIcon.Key||
+            _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
+            throw new InvalidOperationException("Direct local cultivation failed to prepare exact unpublished order.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
+        if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Direct worker draft could not be cancelled.");
+        GD.Print("GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true");
+        Open();
         int cultivate=Enumerable.Range(0,_workerContextChoices.Count)
             .Single(i=>_workerContextChoices[i].Action==SuefWorkerContextAction.Cultivate);
         _workerContextOptions.Select(cultivate);RefreshWorkerContextDetails();
@@ -605,7 +639,10 @@ public partial class SuefLab
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Cancel changed authority.");
-        Open();Queue(SuefWorkerContextAction.Cultivate);
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Cultivate).Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||!_contextDrafts.ContainsKey(_selected)||_workerContextDialog.Visible)
+            throw new InvalidOperationException("Compact cultivate order did not queue directly.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=1UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
             _civilian.Read().OpeningHash==opening)
@@ -613,8 +650,11 @@ public partial class SuefLab
         var built=_civilian.Read().OpeningHash;
         TraceHash();
         CheckPlantation("Idle");
-        Open();Queue(SuefWorkerContextAction.Produce);
-        if(_civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Produce).Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||!_contextDrafts.TryGetValue(_selected,out var produceDraft)||
+            produceDraft.Action!=SuefWorkerContextAction.Produce||_workerContextDialog.Visible||
+            _civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
