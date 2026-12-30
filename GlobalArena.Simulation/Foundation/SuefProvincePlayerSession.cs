@@ -166,6 +166,14 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         using var phase=FoundationTurnProfiler.Measure("province.player.move_choices");
         return _genesis is { } g?SuefRecomposedFirstPublication.ReadPlayerMoveChoicesCore(g.Source,Owner,worker):_current.ReadPlayerMoveChoices(Owner,worker);
     }
+    // The viewer can inspect only its own accepted close, not a foreign
+    // treasury, private state, or a hypothetical future turn.
+    internal SuefOwnCloseEvidence? ReadOwnCloseEvidence()
+        =>_genesis is not null?null:SuefOwnEconomicReading.Close(_current,Owner);
+
+    internal SuefOwnNutritionEvidence? ReadOwnNutritionEvidence(PhysicalWorkerId worker)
+        =>_genesis is not null?null:SuefOwnEconomicReading.Nutrition(_current,Owner,worker);
+
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(PhysicalWorkerId worker)
         =>_genesis is { } g?SuefWorkerContextChoices.Read(g.Source.Current,g.Provider,
             g.Provider.OpeningSpecialization(g.Source.Current),Owner,worker):_current.WorkerContextChoices(Owner,worker);
