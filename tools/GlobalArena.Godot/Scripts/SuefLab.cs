@@ -2022,6 +2022,7 @@ public partial class SuefLab : Control
 
     private void ToggleMap()
     {
+        _preparedOrderPanel?.Hide();
         CancelConstructionPlacement();
         CancelPrimaryProspecting();
         _atlas=!_atlas;

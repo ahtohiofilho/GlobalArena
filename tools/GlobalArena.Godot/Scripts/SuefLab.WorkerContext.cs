@@ -30,6 +30,80 @@ public partial class SuefLab
                 ((c.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&
                  (choice.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.Upgrade)&&c.Target.Node==choice.Target.Node)));
 
+    private PanelContainer? _preparedOrderPanel;
+    private Label _preparedOrderText=null!;
+    private Control _preparedOrderInstrument=null!;
+
+    private void ComposePreparedOrderPanel(Control root)
+    {
+        _preparedOrderInstrument=(Control)_atlasPreparedCount!.GetParent();
+        _preparedOrderInstrument.MouseDefaultCursorShape=Control.CursorShape.PointingHand;
+        _preparedOrderInstrument.GuiInput+=input=>{
+            if(input is not InputEventMouseButton{ButtonIndex:MouseButton.Left,Pressed:true})return;
+            _preparedOrderInstrument.AcceptEvent();
+            TogglePreparedOrderPanel();
+        };
+        _preparedOrderPanel=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
+        _preparedOrderPanel.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Window));
+        root.AddChild(_preparedOrderPanel);
+        _preparedOrderPanel.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomLeft);
+        _preparedOrderPanel.GrowVertical=GrowDirection.Begin;
+        _preparedOrderPanel.OffsetLeft=8;_preparedOrderPanel.OffsetRight=368;
+        _preparedOrderPanel.OffsetTop=-76;_preparedOrderPanel.OffsetBottom=-76;
+        var body=new VBoxContainer();_preparedOrderPanel.AddChild(body);
+        var header=new HBoxContainer();body.AddChild(header);
+        var title=new Label{Text="Prepared orders",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        GaAtlasMaterial.Title(title);header.AddChild(title);
+        var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close prepared orders (Esc)");
+        header.AddChild(close);
+        close.Pressed+=()=>_preparedOrderPanel.Hide();
+        GaAtlasMaterial.Rule(body);
+        var scroll=new ScrollContainer{CustomMinimumSize=new Vector2(344,220),
+            HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
+        body.AddChild(scroll);
+        _preparedOrderText=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _preparedOrderText.AddThemeColorOverride("font_color",GaAtlasMaterial.Ink);
+        scroll.AddChild(_preparedOrderText);
+    }
+
+    private void TogglePreparedOrderPanel()
+    {
+        if(_preparedOrderPanel is null||_geographyReview)return;
+        if(_preparedOrderPanel.Visible){_preparedOrderPanel.Hide();return;}
+        _ownClosePanel?.Hide();
+        _preparedOrderPanel.Show();
+        RefreshPreparedOrderPanel();
+    }
+
+    // Inspect local drafts only. No second command authority or engine
+    // query. Build the reading on demand while the window is visible.
+    private void RefreshPreparedOrderPanel()
+    {
+        if(_preparedOrderPanel?.Visible!=true)return;
+        int count=ContextDraftCount;
+        var names=_state.Workers.ToDictionary(w=>w.Worker,w=>w.DisplayName??$"Worker {w.Worker.Value}");
+        string Name(PhysicalWorkerId id)=>names.TryGetValue(id,out var name)?name:$"Worker {id.Value}";
+        var lines=new List<string>{
+            $"Turn {_state.Turn} | {count} prepared order(s)",
+            $"Reserved for E: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}",
+            "",
+            count==0?"No newly prepared orders.":"",
+        };
+        foreach(var id in _contextDrafts.Keys.Concat(_contextMoves.Keys).Distinct().OrderBy(id=>id.Value))
+        {
+            if(_contextDrafts.TryGetValue(id,out var choice))
+                lines.Add($"{Name(id)} — {WorkerContextName(choice)} | Reserved {FormatMicro(choice.MoneyMicro)}");
+            else if(_contextMoves.TryGetValue(id,out var move))
+                lines.Add($"{Name(id)} — Move to tile {move.Target.FineStrategicCellId.Value}");
+        }
+        if(_civilianPurchase>0UL)
+            lines.Add($"Purchase one worker | Reserved {FormatMicro(ContextPurchaseMoney())}");
+        lines.Add("");
+        lines.Add("E publishes all; X cancels all. Accepted ongoing activities are not listed.");
+        _preparedOrderText.Text=string.Join("\n",lines);
+    }
+
     private int ContextDraftCount=>_contextDrafts.Count+_contextMoves.Count+(_civilianPurchase>0UL?1:0);
 
     private void RefreshPreparedOrderHud(string draft)
@@ -41,8 +115,9 @@ public partial class SuefLab
         string help=count==0?"No newly prepared orders. E still advances the turn.":
             $"Prepared orders: {count} | {draft}. E publishes; X cancels.";
         help+=" Accepted ongoing orders are not counted.";
-        ((Control)value.GetParent()).TooltipText=help;
+        ((Control)value.GetParent()).TooltipText=help+" Click to inspect all drafts.";
         _advance.TooltipText="End turn (E)\n"+help;
+        RefreshPreparedOrderPanel();
     }
 
     private string ContextDraftReading()
@@ -425,6 +500,14 @@ public partial class SuefLab
                 throw new InvalidOperationException("Prepared-order HUD does not reflect actual unpublished orders.");
         }
         CheckPreparedHud(0);
+        void ClickPreparedOrders()=>_preparedOrderInstrument.EmitSignal(Control.SignalName.GuiInput,
+            new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left});
+        ClickPreparedOrders();
+        if(_preparedOrderPanel?.Visible!=true||!_preparedOrderText.Text.Contains("No newly prepared orders.")||
+            _civilian.Read().OpeningHash!=opening||HasRecomposedDraft)
+            throw new InvalidOperationException("Prepared order inspection changed the opening.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(_preparedOrderPanel.Visible)throw new InvalidOperationException("Escape did not close prepared order inspection.");
         void CheckAtlasControls()
         {
             if(hudButtons.Where((b,i)=>b.Text.Length!=0||b.Icon is null||
@@ -861,7 +944,24 @@ public partial class SuefLab
             _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Direct local cultivation failed to prepare exact unpublished order.");
         CheckPreparedHud(1);
+        ClickPreparedOrders();
+        if(_preparedOrderPanel?.Visible!=true||
+            !_preparedOrderText.Text.Contains(WorkerContextName(directDraft))||
+            !_preparedOrderText.Text.Contains($"Reserved for E: {FormatMicro(directDraft.MoneyMicro)}")||
+            _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
+            throw new InvalidOperationException("Prepared ledger does not reflect the real cultivation draft.");
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } preparedFolder)
+        {
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var preparedImage=GetViewport().GetTexture().GetImage();
+            if(preparedImage.SavePng(System.IO.Path.Combine(preparedFolder,"meridian-prepared-orders.png"))!=Error.Ok)
+                throw new InvalidOperationException("Prepared ledger capture failed.");
+        }
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(_preparedOrderPanel.Visible||!HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Closing prepared ledger discarded a draft.");
+        ClickPreparedOrders();
         if(((Control)preparedMetric.GetParent()).GetGlobalRect()!=preparedRect||
             _advance.GetGlobalRect()!=advanceRect||_canvas.Size!=hudViewport)
             throw new InvalidOperationException("Prepared order count shifted the HUD or map.");
@@ -884,6 +984,9 @@ public partial class SuefLab
             _civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Direct worker draft could not be cancelled.");
         CheckPreparedHud(0);
+        if(_preparedOrderPanel?.Visible!=true||!_preparedOrderText.Text.Contains("No newly prepared orders."))
+            throw new InvalidOperationException("Prepared ledger did not refresh on X.");
+        ClickPreparedOrders();
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         if(((Control)preparedMetric.GetParent()).GetGlobalRect()!=preparedRect||_advance.GetGlobalRect()!=advanceRect)
             throw new InvalidOperationException("Cancelling an order shifted the HUD.");
@@ -1121,6 +1224,11 @@ public partial class SuefLab
                 _state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("G96 movement draft modified authority.");
             CheckPreparedHud(1);
+            ClickPreparedOrders();
+            if(_preparedOrderPanel?.Visible!=true||
+                !_preparedOrderText.Text.Contains($"Move to tile {g96Destination.FineStrategicCellId.Value}")||
+                _civilian.Read().OpeningHash!=accepted)
+                throw new InvalidOperationException("Prepared ledger missed the real movement draft.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
             CheckPreparedHud(0);
             if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted)
@@ -1133,6 +1241,10 @@ public partial class SuefLab
                 (movedFounder.Tile!=g96Destination&&movedFounder.TravelDestination!=g96Destination))
                 throw new InvalidOperationException("G96 movement close did not publish.");
             CheckPreparedHud(0);
+            if(_preparedOrderPanel?.Visible!=true||!_preparedOrderText.Text.Contains("No newly prepared orders."))
+                throw new InvalidOperationException("Prepared ledger did not refresh on publication.");
+            ClickPreparedOrders();
+            GD.Print("GA_UI_PRODUCTION10_LEDGER_PASS inspect=true costs=true move=true cancel=true publish=true readonly=true");
             GD.Print("GA_UI_PRODUCTION09_ORDERS_PASS count=true stable=true cancel=true publish=true move=true readonly=true");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             CheckPlantation(movedFounder.TravelDestination.HasValue?"Move":"Idle");
