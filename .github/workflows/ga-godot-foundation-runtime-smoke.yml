@@ -57,7 +57,7 @@ jobs:
           if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
           Write-Host "GA_SUEF_MILITARY_LAUNCHER_PARSE_PASS"
       - name: Verify Manual Lab mode mapping and safe synchronization
-        if: steps.impact.outputs.scope == 'suef-province-civilian'
+        if: steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-startup-perf'
         shell: pwsh
         run: |
           & ./tools/GlobalArena.Godot/Launchers/GA-Manual-Lab.ps1 -SelfTest
