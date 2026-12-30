@@ -70,7 +70,7 @@ internal static class GaAtlasIconography
         var value=new Label{MouseFilter=Control.MouseFilterEnum.Ignore,
             VerticalAlignment=VerticalAlignment.Center};
         value.AddThemeFontSizeOverride("font_size",16);
-        value.AddThemeColorOverride("font_color",GaVisualFoundation.Text);
+        value.AddThemeColorOverride("font_color",GaAtlasMaterial.Ink);
         row.AddChild(value);
         return value;
     }
