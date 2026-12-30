@@ -362,6 +362,8 @@ public partial class SuefLab
             var closeReport=GaAtlasIconography.Action(GaAtlasGlyph.Report,"Last accepted economic close");
             top.AddChild(closeReport);
             ComposeOwnClosePanel(root,closeReport);
+            ComposePreparedOrderPanel(root);
+            closeReport.Pressed+=()=>_preparedOrderPanel?.Hide();
             ComposeTerrainInformation(root);
             ComposeStrategicAtlasRail(root);
             ComposeProvinceCard(root);
@@ -587,6 +589,7 @@ public partial class SuefLab
             catch(Exception e){_status.Text=e.Message;GD.PushError("GA_SUEF_REVIEW_FAIL "+e);return;}
         }
         _geographyReview=!_geographyReview;
+        _preparedOrderPanel?.Hide();
         _reviewHydroTile=null;_hoverTile=null;_dragging=false;_dragMoved=false;_moveArmed=false;
         _civilianReview.Text=_geographyReview?"Player view (F8)":"Reveal (F8)";
         _advance.Disabled=_workers.Disabled=_civilianProducts.Disabled=_civilianBuildSites.Disabled=_geographyReview;
@@ -667,6 +670,10 @@ public partial class SuefLab
                 {
                     CancelConstructionPlacement();_status.Text="Placement cancelled; pending orders preserved.";
                     RequestMapRedraw();break;
+                }
+                if(_preparedOrderPanel?.Visible==true)
+                {
+                    _preparedOrderPanel.Hide();break;
                 }
                 if(_ownClosePanel?.Visible==true)
                 {
