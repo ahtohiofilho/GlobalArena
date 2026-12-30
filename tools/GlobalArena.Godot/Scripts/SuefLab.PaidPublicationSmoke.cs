@@ -10,14 +10,17 @@ public partial class SuefLab
     // Separate real G48 scene witness. It starts with the founder's earned
     // treasury, never edits cash, world state, prices or the accepted calendar.
     private async System.Threading.Tasks.Task ExercisePaidConstructionPublication(
-        PhysicalWorkerId worker,SuefWorkerContextChoice investment,string mode)
+        PhysicalWorkerId worker,SuefWorkerContextChoice investment,string mode,PhysicalWorkerId? farmer=null)
     {
-        if(_state.Workers.Count!=1||_selected!=worker||!_actorSelected||HasRecomposedDraft||
-            investment.MoneyMicro==0||!CanQueueContextChoice(investment)||_state.OwnGroundProjects.Count!=0||
-            (mode=="road"?investment.Action!=SuefWorkerContextAction.BuildRoad||!investment.RoadEdge.HasValue||investment.NextLevel!=1:
-                mode!="upgrade"||investment.Action!=SuefWorkerContextAction.Upgrade||
+        bool team=farmer.HasValue;
+        bool roadMode=mode is "road" or "team-road";
+        if(_state.Workers.Count!=(team?2:1)||_selected!=worker||!_actorSelected||HasRecomposedDraft||
+            (team?(farmer==worker||mode is not ("team-road" or "team-upgrade")):mode!="road")||
+            investment.Worker!=worker||investment.MoneyMicro==0||!CanQueueContextChoice(investment)||_state.OwnGroundProjects.Count!=0||
+            (roadMode?investment.Action!=SuefWorkerContextAction.BuildRoad||!investment.RoadEdge.HasValue||investment.NextLevel!=1:
+                investment.Action!=SuefWorkerContextAction.Upgrade||
                 investment.Target.Activity!=FoundationProductiveActivity.Agriculture||investment.NextLevel!=2))
-            throw new InvalidOperationException("Expected earned single-worker paid publication fixture.");
+            throw new InvalidOperationException("Expected earned paid publication fixture with correct worker roles.");
         GD.Print($"GA_ECON_GROWTH29_OPEN mode={mode} turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} investment={investment.MoneyMicro} work={investment.WorkMicro}");
 
         SuefOwnCloseEvidence Trace()
@@ -25,10 +28,27 @@ public partial class SuefLab
             var close=WorkerContextSession.ReadOwnCloseEvidence()
                 ??throw new InvalidOperationException("Expected an accepted close.");
             var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(worker)
-                ??throw new InvalidOperationException("Expected observed founder nutrition.");
+                ??throw new InvalidOperationException("Expected observed builder nutrition.");
             if(close.Turn!=_state.Turn||close.CashScaled!=_state.CashScaled||nutrition.Cycle!=close.Turn||nutrition.Inherited)
                 throw new InvalidOperationException("Stale or foreign close evidence.");
             GD.Print($"GA_ECON_GROWTH30_CLOSE mode={mode} turn={close.Turn} cash_scaled={close.CashScaled} credit_scaled={close.CreditScaled} gross_scaled={close.GrossScaled} producer_net_scaled={close.ProducerNetScaled} tax_scaled={close.TaxScaled} freight_toll_scaled={close.FreightAndTollScaled} toll_income_scaled={close.TollIncomeScaled} investment_total_scaled={close.InvestmentTotalScaled} maintenance_total_scaled={close.MaintenanceTotalScaled} growth_total_scaled={close.GrowthDebitsTotalScaled} dispatches={close.DispatchCount} efficiency_micro={nutrition.EfficiencyMicro} food={string.Join(",",nutrition.Food.Select(r=>$"{r.Commodity.Value}:{r.ConsumedMicro}"))}");
+            if(farmer is { } farmerId)
+            {
+                var producer=_state.Workers.Single(w=>w.Worker==farmerId);
+                var food=WorkerContextSession.ReadOwnNutritionEvidence(farmerId)
+                    ??throw new InvalidOperationException("Missing farmer nutrition.");
+                if(producer.Activity!=PhysicalWorkerActivity.Producing||
+                    producer.Occupation!=PhysicalWorkerOccupation.Agriculture||food.Cycle!=close.Turn||food.Inherited)
+                    throw new InvalidOperationException("Farmer no longer producing in construction fixture.");
+                // Activity is not output. Require actual settled receipts
+                // and nonzero food/efficiency for both people, not just
+                // an assigned producer or an assumed two-person minimum.
+                GD.Print($"GA_ECON_GROWTH31_TEAM_CLOSE mode={mode} turn={close.Turn} farmer={farmerId.Value} builder={worker.Value} farmer_efficiency={food.EfficiencyMicro} builder_efficiency={nutrition.EfficiencyMicro} farmer_food={string.Join(",",food.Food.Select(r=>$"{r.Commodity.Value}:{r.ConsumedMicro}"))} builder_food={string.Join(",",nutrition.Food.Select(r=>$"{r.Commodity.Value}:{r.ConsumedMicro}"))} gross_scaled={close.GrossScaled}");
+                if(food.EfficiencyMicro.Sign<=0||nutrition.EfficiencyMicro.Sign<=0||
+                    !food.Food.Any(r=>r.ConsumedMicro.Sign>0)||!nutrition.Food.Any(r=>r.ConsumedMicro.Sign>0)||
+                    close.DispatchCount==0||close.GrossScaled.Sign<=0)
+                    throw new InvalidOperationException("Two-worker investment did not sustain actual food and production.");
+            }
             return close;
         }
 
@@ -97,7 +117,7 @@ public partial class SuefLab
                 throw new InvalidOperationException("Paid construction capture failed.");
         }
 
-        if(mode=="road")
+        if(roadMode)
         {
             var edge=investment.RoadEdge!.Value;
             var road=investment;
@@ -119,7 +139,22 @@ public partial class SuefLab
                 !_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
                 throw new InvalidOperationException("Selected funded road did not commission exactly.");
             GD.Print($"GA_ECON_GROWTH29_ROAD_PASS edge={edge.FineStrategicEdgeId.Value} paid={roadProject.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
+            if(team)
+            {
+                await Capture("paid-team-road.png");
+                // Preserve the productive assignment and observe several
+                // further real closes after commissioning.
+                for(int i=0;i<3;i++)Publish();
+                if(!_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
+                    throw new InvalidOperationException("Commissioned team road disappeared.");
+                GD.Print("GA_ECON_GROWTH31_TEAM_PASS mode=team-road workers=2 earned=true food=true farmer=true exact=true map=true followup=3");
+                return;
+            }
             await Capture("paid-road.png");
+            var stopped=WorkerContextSession.ReadOwnNutritionEvidence(worker);
+            if(stopped is null||stopped.EfficiencyMicro.Sign!=0||
+                stopped.Food.Any(r=>r.ConsumedMicro.Sign!=0)||prior.CreditScaled.Sign!=0)
+                throw new InvalidOperationException("Expected zero food and revenue in this known isolated-founder stress fixture.");
 
             // The original road-first scenario could not obtain an
             // affordable tier-two farm quote within forty closes. Record
@@ -148,6 +183,7 @@ public partial class SuefLab
                 }
                 Publish();
             }
+            GD.Print("GA_ECON_GROWTH31_STRESS_PASS workers=1 commissioning_zero_food=true commissioning_zero_credit=true");
             GD.Print("GA_ECON_GROWTH29_PUBLICATION_PASS mode=road earned=true exact=true atomic=true map=true");
             return;
         }
@@ -172,7 +208,11 @@ public partial class SuefLab
                 a.InstalledLevel==upgrade.NextLevel))
             throw new InvalidOperationException("Farm upgrade did not commission exactly.");
         GD.Print($"GA_ECON_GROWTH29_UPGRADE_PASS tier={upgrade.NextLevel} paid={farm.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
-        await Capture("paid-upgrade.png");
-        GD.Print("GA_ECON_GROWTH29_PUBLICATION_PASS mode=upgrade earned=true exact=true atomic=true map=true");
+        await Capture("paid-team-upgrade.png");
+        for(int i=0;i<3;i++)Publish();
+        if(!_map.ProductiveAssets.Any(a=>a.Target==upgrade.Target&&a.Phase==SuefInfrastructurePhase.Active&&
+            a.InstalledLevel==upgrade.NextLevel))
+            throw new InvalidOperationException("Commissioned team upgrade disappeared.");
+        GD.Print("GA_ECON_GROWTH31_TEAM_PASS mode=team-upgrade workers=2 earned=true food=true farmer=true exact=true map=true followup=3");
     }
 }
