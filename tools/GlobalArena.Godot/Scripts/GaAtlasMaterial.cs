@@ -17,31 +17,43 @@ internal static class GaAtlasMaterial
 
     private static Texture2D? _unknownCanvas;
 
-    // Pure screen-space atlas paper: deliberately contains no tile IDs,
-    // positions, terrain data, seed, exploration or world coordinates.
-    // One small opaque texture shared across all turns and camera changes.
+    // Pure presentation-space cloud paper. No world coordinates, topology,
+    // seed, hidden terrain or simulation RNG. One opaque cached texture;
+    // the transparent relief viewport composites known terrain above it.
     internal static Texture2D UnknownCanvas()
     {
         if(_unknownCanvas is not null)return _unknownCanvas;
         const int width=512,height=320;
-        var edge=new Color("#101c24");
-        var center=new Color("#293c45");
-        var ink=new Color("#42606a");
+        var shadow=new Color("#202c33");
+        var mist=new Color("#64777e");
         using var image=Image.CreateEmpty(width,height,false,Image.Format.Rgb8);
+        // Fixed integer hash of a decorative noise lattice only.
+        static float Sample(int x,int y)
+        {
+            unchecked
+            {
+                uint h=(uint)x*374761393u+(uint)y*668265263u+1274126177u;
+                h=(h^(h>>13))*1274126177u;
+                return ((h^(h>>16))&65535u)/65535f;
+            }
+        }
+        static float Smooth(float t)=>t*t*(3f-2f*t);
+        static float Noise(float x,float y)
+        {
+            int ix=(int)MathF.Floor(x),iy=(int)MathF.Floor(y);
+            float tx=Smooth(x-ix),ty=Smooth(y-iy);
+            return Mathf.Lerp(Mathf.Lerp(Sample(ix,iy),Sample(ix+1,iy),tx),
+                Mathf.Lerp(Sample(ix,iy+1),Sample(ix+1,iy+1),tx),ty);
+        }
         for(int y=0;y<height;y++)
         for(int x=0;x<width;x++)
         {
-            float u=(x+.5f)/width*2f-1f,v=(y+.5f)/height*2f-1f;
-            float light=Mathf.Clamp(1f-(u*u+v*v)*.72f,0f,1f);
-            var color=edge.Lerp(center,light);
-            // Delicate registration dots on a regular presentation grid.
-            // Not a geographic graticule, and never projected as tiles.
-            int gx=x%32-16,gy=y%32-16;
-            if(gx*gx+gy*gy<=2)color=color.Lerp(ink,.23f);
-            // Deterministic fine paper grain, unrelated to simulation RNG.
-            int grain=((x*37+y*73+x*y*3)%11)-5;
-            float delta=grain*.0009f;
-            image.SetPixel(x,y,new Color(color.R+delta,color.G+delta,color.B+delta));
+            float u=(x+.5f)/height,v=(y+.5f)/height;
+            float field=.58f*Noise(u*4f+3f,v*4f+7f)
+                +.29f*Noise(u*9f+19f,v*9f+11f)
+                +.13f*Noise(u*19f+31f,v*19f+23f);
+            float density=Smooth(Mathf.Clamp((field-.24f)/.52f,0f,1f));
+            image.SetPixel(x,y,shadow.Lerp(mist,density));
         }
         _unknownCanvas=ImageTexture.CreateFromImage(image);
         return _unknownCanvas;
