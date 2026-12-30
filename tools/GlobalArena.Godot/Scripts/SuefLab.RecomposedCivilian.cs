@@ -586,11 +586,37 @@ public partial class SuefLab
         GD.Print($"GA_SUEF_CIVILIAN_REVIEW enabled={_geographyReview} revision={_state.Turn} displayed={DisplayMap.Tiles.Count} disclosed={_map.Tiles.Count}");
     }
 
+    private PanelContainer? _atlasStyleStudy;
+    private void ToggleAtlasStyleStudy()
+    {
+        if(!_workerContextEnabled)return;
+        if(_atlasStyleStudy?.Visible==true){_atlasStyleStudy.Hide();return;}
+        if(_atlasStyleStudy is null)
+        {
+            _atlasStyleStudy=GaAtlasStyleStudy.Build(()=>_atlasStyleStudy!.Hide());
+            ((Control)_canvas.GetParent()).AddChild(_atlasStyleStudy);
+            _atlasStyleStudy.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+        ResetMapPointer();
+        _atlasStyleStudy.Show();
+    }
+
     private void RecomposedKey(InputEvent @event)
     {
         if(_civilianEnergyEnabled&&_civilianEnergyDialog.Visible)return;
         if(@event is not InputEventKey{Pressed:true,Echo:false} key)return;
         if(_perfReplayActive){GetViewport().SetInputAsHandled();return;}
+        // Study is deliberately isolated from game shortcuts. Its sample
+        // actions cannot prepare orders or publish a turn.
+        if(_atlasStyleStudy?.Visible==true)
+        {
+            if(key.Keycode is Key.F6 or Key.Escape)ToggleAtlasStyleStudy();
+            GetViewport().SetInputAsHandled();return;
+        }
+        if(key.Keycode==Key.F6&&_workerContextEnabled)
+        {
+            ToggleAtlasStyleStudy();GetViewport().SetInputAsHandled();return;
+        }
         if(_dragging&&JumpNavigationActive)ResetMapPointer();
         switch(key.Keycode)
         {
