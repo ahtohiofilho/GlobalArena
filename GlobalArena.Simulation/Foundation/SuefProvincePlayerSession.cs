@@ -171,6 +171,13 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     internal SuefOwnCloseEvidence? ReadOwnCloseEvidence()
         =>_genesis is not null?null:SuefOwnEconomicReading.Close(_current,Owner);
 
+    // Actual settled dispatch quantities, not production estimates or
+    // foreign market volumes. Genesis has no accepted receipts.
+    internal System.Numerics.BigInteger ReadOwnSoldGoods(CommodityId commodity)
+        =>_genesis is not null?System.Numerics.BigInteger.Zero:
+            _current.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==Owner&&r.Dispatch.Lot.Commodity==commodity)
+                .Aggregate(System.Numerics.BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro);
+
     internal SuefOwnNutritionEvidence? ReadOwnNutritionEvidence(PhysicalWorkerId worker)
         =>_genesis is not null?null:SuefOwnEconomicReading.Nutrition(_current,Owner,worker);
 

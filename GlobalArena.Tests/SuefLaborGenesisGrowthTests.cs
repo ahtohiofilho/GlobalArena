@@ -147,6 +147,9 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(account.TotalDemographicPurchaseDebitsScaled,evidence.GrowthDebitsTotalScaled);
             var dispatches=bought.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==owner).ToArray();
             Assert.Equal(dispatches.Length,evidence.DispatchCount);
+            foreach(var commodity in Enumerable.Range(1,8).Select(i=>new CommodityId((uint)i)))
+                Assert.Equal(dispatches.Where(r=>r.Dispatch.Lot.Commodity==commodity)
+                    .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro),scoped.ReadOwnSoldGoods(commodity));
             Assert.Equal(dispatches.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GrossScaled),evidence.GrossScaled);
             Assert.Equal(dispatches.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled),evidence.ProducerNetScaled);
             Assert.Equal(evidence.GrossScaled,evidence.ProducerNetScaled+evidence.TaxScaled+evidence.FreightAndTollScaled);
