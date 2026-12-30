@@ -22,7 +22,7 @@ public partial class SuefLab
         var column=new VBoxContainer();
         column.AddThemeConstantOverride("separation",4);
         _strategicAtlasRail.AddChild(column);
-        var heading=new Label{Text="G12",HorizontalAlignment=HorizontalAlignment.Center,
+        var heading=new Label{Text="LAYERS",HorizontalAlignment=HorizontalAlignment.Center,
             MouseFilter=MouseFilterEnum.Ignore};
         heading.AddThemeColorOverride("font_color",GaAtlasMaterial.Muted);
         heading.AddThemeFontSizeOverride("font_size",12);
@@ -49,7 +49,7 @@ public partial class SuefLab
     {
         if(_atlasScaleIndicator is not null)
         {
-            _atlasScaleIndicator.Text=_atlas?"G12":"G"+_map.Physical.M;
+            _atlasScaleIndicator.Text="G"+(_atlas?_map.Regional.M:_map.Physical.M);
             ((Control)_atlasScaleIndicator.GetParent()).TooltipText=_atlas?
                 "Strategic workspace | regional management":"Tactical workspace | local operations";
         }
