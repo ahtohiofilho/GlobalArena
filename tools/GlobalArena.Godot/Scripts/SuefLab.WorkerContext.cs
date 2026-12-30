@@ -41,6 +41,11 @@ public partial class SuefLab
     }
     private PanelContainer _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
+    private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
+    private VBoxContainer _workerAdvanced=null!;
+    private GridContainer _workerDockActions=null!;
+    private Button _workerDockDetails=null!;
+    private readonly Dictionary<SuefWorkerContextChoice,Button> _workerDockChoices=new();
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
     private IReadOnlyList<SuefWorkerContextChoice> _workerContextQuotes=Array.Empty<SuefWorkerContextChoice>();
@@ -81,14 +86,32 @@ public partial class SuefLab
         _workerContextDialog=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
         _workerContextDialog.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
         _canvas.AddChild(_workerContextDialog);
-        _workerContextDialog.CustomMinimumSize=new Vector2(280,0);
-        var body=new VBoxContainer();
-        _workerContextDialog.AddChild(body);
-        var title=new Label{Text="Worker — local economic orders"};
-        GaVisualFoundation.StyleHudSectionTitle(title);body.AddChild(title);
-        var close=new Button{Text="Close (Esc)",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(close);body.AddChild(close);
+        _workerContextDialog.CustomMinimumSize=new Vector2(0,0);
+        var dock=new VBoxContainer();
+        dock.AddThemeConstantOverride("separation",4);
+        _workerContextDialog.AddChild(dock);
+        var header=new HBoxContainer();dock.AddChild(header);
+        _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Produce,"Nutrition efficiency");
+        _workerDockEfficiency.AddThemeFontSizeOverride("font_size",12);
+        _workerDockDetails=GaAtlasIconography.Action(GaAtlasGlyph.Info,"Detailed orders, costs and nutrition");
+        _workerDockDetails.ToggleMode=true;header.AddChild(_workerDockDetails);
+        var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close (Esc)");header.AddChild(close);
         close.Pressed+=()=>_workerContextDialog.Hide();
+        _workerDockActions=new GridContainer{Columns=6};dock.AddChild(_workerDockActions);
+        _workerDockActions.AddThemeConstantOverride("h_separation",4);
+        _workerDockActions.AddThemeConstantOverride("v_separation",4);
+        // Preserve exact inspection and deliberate map placement in an
+        // optional advanced view; the normal command path has no form.
+        _workerAdvanced=new VBoxContainer{Visible=false,CustomMinimumSize=new Vector2(280,0)};
+        dock.AddChild(_workerAdvanced);
+        _workerDockDetails.Pressed+=()=>{
+            _workerAdvanced.Visible=!_workerAdvanced.Visible;
+            _workerDockDetails.SetPressedNoSignal(_workerAdvanced.Visible);
+            _workerContextDialog.ResetSize();RequestMapRedraw();
+        };
+        var body=_workerAdvanced;
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
         var prospect=new Button{Name="PrimaryProspecting",Text="Prospect local resources",FocusMode=FocusModeEnum.None};
@@ -151,6 +174,9 @@ public partial class SuefLab
             .Where(i=>CanQueueContextChoice(_workerContextChoices[i])).DefaultIfEmpty(-1).First();
         _workerContextOptions.Select(first);
         RefreshWorkerContextDetails();
+        RefreshWorkerDock();
+        _workerAdvanced.Hide();_workerDockDetails.SetPressedNoSignal(false);
+        ClearTerrainHover();
         _workerContextDialog.Show();
         _workerContextDialog.ResetSize();
         RequestMapRedraw();
@@ -164,11 +190,11 @@ public partial class SuefLab
             !new Rect2(Vector2.Zero,_canvas.Size).HasPoint(anchor))
         { _workerContextDialog.Hide();return; }
         var size=_workerContextDialog.Size;
-        float x=anchor.X+24;
-        if(x+size.X>_canvas.Size.X-8)x=anchor.X-size.X-24;
+        // A stable bottom-center command dock, not a panel over the
+        // selected sprite or its neighboring land.
         _workerContextDialog.Position=new Vector2(
-            Mathf.Clamp(x,8,Mathf.Max(8,_canvas.Size.X-size.X-8)),
-            Mathf.Clamp(anchor.Y-size.Y*.5f,8,Mathf.Max(8,_canvas.Size.Y-size.Y-8)));
+            Mathf.Max(8,(_canvas.Size.X-size.X)*.5f),
+            Mathf.Max(8,_canvas.Size.Y-size.Y-76));
     }
 
     private void RefreshWorkerContextDetails()
@@ -205,6 +231,72 @@ public partial class SuefLab
         _workerContextQueue.Text=valid&&IsPlacementChoice(_workerContextChoices[i])?"Place on map":"Queue order";
         _workerContextQueue.Disabled=!valid||!CanQueueContextChoice(_workerContextChoices[i]);
         _workerContextRemove.Disabled=!_contextDrafts.ContainsKey(_selected)&&!_contextMoves.ContainsKey(_selected);
+    }
+
+    private void RefreshWorkerDock()
+    {
+        var w=_state.Workers.Single(w=>w.Worker==_selected);
+        _workerDockIdentity.Text=$"{w.DisplayName??$"Worker {w.Worker.Value}"} · {WorkerBadge(w)}";
+        var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
+        _workerDockEfficiency.Text=nutrition is null?"—":NaturalReading((ulong)nutrition.EfficiencyMicro)+"×";
+        ((Control)_workerDockEfficiency.GetParent()).TooltipText=nutrition is null?
+            "Nutrition efficiency: not yet observed":
+            $"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x | turn {nutrition.Cycle}"+(nutrition.Inherited?" | inherited":"");
+        foreach(var child in _workerDockActions.GetChildren())
+        {
+            _workerDockActions.RemoveChild(child);child.QueueFree();
+        }
+        _workerDockChoices.Clear();
+        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move — right-click a known adjacent destination");
+        move.Disabled=_civilian.MoveChoices(_selected).Count==0;
+        _workerDockActions.AddChild(move);
+        move.Pressed+=()=>{Execute(ArmRecomposedMove);_workerContextDialog.Hide();};
+        foreach(var choice in _workerContextChoices.Where(CanQueueContextChoice))
+        {
+            var glyph=choice.Occupation switch
+            {
+                PhysicalWorkerOccupation.Forestry=>GaResourceGlyph.Wood,
+                PhysicalWorkerOccupation.Mining=>GaResourceGlyph.Stone,
+                _=>GaResourceGlyph.Crop
+            };
+            var button=new Button{FocusMode=FocusModeEnum.None};
+            if(choice.RoadNeighbor.HasValue)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Road),GaAtlasIconography.Neutral);
+            else if(choice.Action==SuefWorkerContextAction.Produce)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Produce),GaResourceIconography.Ink(glyph));
+            else if(choice.Action==SuefWorkerContextAction.ContinueConstruction)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Build),GaResourceIconography.Ink(glyph));
+            else
+                GaResourceIconography.StyleIconButton(button,GaResourceIconography.Get(glyph),GaResourceIconography.Ink(glyph));
+            button.TooltipText=WorkerContextMenuName(choice)+(choice.RoadNeighbor.HasValue?
+                "\nChoose a highlighted endpoint for exact cost and work.":
+                $"\nCash: {FormatMicro(choice.MoneyMicro)} | Work: {FormatMicro(choice.WorkMicro)} worker-turns")+
+                "\nClick to prepare order; E publishes.";
+            button.Pressed+=()=>QueueWorkerDockChoice(choice);
+            _workerDockActions.AddChild(button);_workerDockChoices.Add(choice,button);
+        }
+        if(_contextDrafts.ContainsKey(_selected)||_contextMoves.ContainsKey(_selected))
+        {
+            var remove=GaAtlasIconography.Action(GaAtlasGlyph.Cancel,"Cancel this worker's prepared order");
+            _workerDockActions.AddChild(remove);
+            remove.Pressed+=()=>_workerContextRemove.EmitSignal(Button.SignalName.Pressed);
+        }
+    }
+
+    private void QueueWorkerDockChoice(SuefWorkerContextChoice choice)
+    {
+        // Local productive orders already have an exact tile quote.
+        // Only a genuine spatial choice needs a second map interaction.
+        if(choice.RoadNeighbor.HasValue)
+        {
+            var targets=RoadPlacementChoices(choice).ToArray();
+            if(targets.Length>1){BeginConstructionPlacement(choice);return;}
+            if(targets.Length!=1)return;
+            choice=targets[0];
+        }
+        Execute(()=>CommitWorkerContextChoice(choice));
+        if(_contextDrafts.TryGetValue(choice.Worker,out var queued)&&queued==choice)
+            _workerContextDialog.Hide();
     }
 
     private void QueueWorkerContext()
