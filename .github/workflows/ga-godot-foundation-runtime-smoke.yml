@@ -96,18 +96,24 @@ jobs:
           set -euo pipefail
           timeout 120s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot --editor --import --quit \
             2>&1 | tee "$RUNNER_TEMP/ga-godot/import.log"
-      - name: Qualify procedural flag catalog without generating a world
+      - name: Qualify flag catalog, generator and native textures without generating a world
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'civ-flag-catalog' || steps.impact.outputs.scope == 'run')
         shell: bash
         env:
           GA_FOUNDATION_GODOT_SMOKE: '0'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_CIV_FLAG_CAPTURE_DIR: ${{ runner.temp }}/ga-godot/civ-flags
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/ga-godot/civ-flag-catalog.log"
-          timeout 60s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/GaFlagCatalogSmoke.tscn 2>&1 | tee "$log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 120s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/GaFlagCatalogSmoke.tscn 2>&1 | tee "$log"
           grep -q 'GA_CIV_FLAG02_CATALOG_PASS version=1 recipes=94 families=9 coverage=true slots=true canton=true' "$log"
           grep -Eq 'GA_CIV_FLAG03_GENERATOR_STATS seeds=256 flags=1792 recipes=[0-9]+ families=9 secondary=[0-9]+ colors=[0-9]+,[0-9]+,[0-9]+,[0-9]+' "$log"
           grep -q 'GA_CIV_FLAG03_GENERATOR_PASS deterministic=true identity=true contrast=true distinct=true fallback=true' "$log"
+          grep -Eq 'GA_CIV_FLAG04_RENDER_PASS flags=28 textures=[0-9]+ pixels=true antialias=true reuse=true lru=true' "$log"
+          test -s "$GA_CIV_FLAG_CAPTURE_DIR/flags-180x120.png"
+          test -s "$GA_CIV_FLAG_CAPTURE_DIR/flags-60x40.png"
+          test "$(wc -l < "$GA_CIV_FLAG_CAPTURE_DIR/flags.tsv")" -eq 29
           if grep -E 'GA_CIV_FLAG02_CATALOG_FAIL|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Run actual Main.tscn and Godot GUI callbacks under headless runtime
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'run'
@@ -1389,6 +1395,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-province-civilian.log
             ${{ runner.temp }}/ga-godot/suef-worker-context.log
             ${{ runner.temp }}/ga-godot/civ-flag-catalog.log
+            ${{ runner.temp }}/ga-godot/civ-flags/*
             ${{ runner.temp }}/ga-godot/suef-economy-g96.log
             ${{ runner.temp }}/ga-godot/suef-economy-g96/*.png
             ${{ runner.temp }}/ga-godot/suef-ux-civilian.log

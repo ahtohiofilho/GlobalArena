@@ -6,8 +6,7 @@ using Godot;
 namespace GlobalArena.Godot;
 
 /// <summary>
-/// Dedicated catalog qualification scene: no world, save, economy, textures
-/// or turn engine. A failed assertion fails the process and CI.
+/// Dedicated flag qualification scene: no world, save, economy or turn engine. A failed assertion fails the process and CI.
 /// </summary>
 public partial class GaFlagCatalogSmoke : Node
 {
@@ -19,6 +18,7 @@ public partial class GaFlagCatalogSmoke : Node
             ExerciseCatalog();
             GD.Print($"GA_CIV_FLAG02_CATALOG_PASS version={GaFlagCatalog.Version} recipes={GaFlagCatalog.Recipes.Count} families=9 coverage=true slots=true canton=true");
             ExerciseGenerator();
+            ExerciseRenderer();
             GetTree().Quit(0);
         }
         catch(Exception ex)
@@ -220,6 +220,128 @@ public partial class GaFlagCatalogSmoke : Node
         Reject(()=>GaFlagGenerator.GenerateRoster(0,owners,-1));
         GD.Print($"GA_CIV_FLAG03_GENERATOR_STATS seeds={seedCount} flags={total} recipes={recipesSeen.Count} families={familySeen.Count} secondary={secondary} colors={string.Join(",",countHistogram.Skip(1))}");
         GD.Print("GA_CIV_FLAG03_GENERATOR_PASS deterministic=true identity=true contrast=true distinct=true fallback=true");
+    }
+
+    private static bool SameInk(Color a,Color b)=>
+        Math.Abs(a.R-b.R)<.0021 && Math.Abs(a.G-b.G)<.0021 &&
+        Math.Abs(a.B-b.B)<.0021 && Math.Abs(a.A-1)<.0021;
+
+    private static void ExerciseRenderer()
+    {
+        var plain=GaFlagCatalog.Recipes.Single(r=>r.Id=="plain");
+        var disk=GaFlagCatalog.Recipes.Single(r=>r.Id=="center-disk");
+        var star=GaFlagCatalog.Recipes.Single(r=>r.Id=="center-star");
+        var blue=new GaFlagDescriptor(2,plain,new[]{1});
+        var whiteDisk=new GaFlagDescriptor(2,disk,new[]{1,7});
+        var whiteStar=new GaFlagDescriptor(2,star,new[]{1,7});
+        using(var image=GaFlagRenderer.Render(blue))
+        {
+            Require(image.GetWidth()==180 && image.GetHeight()==120 &&
+                image.GetFormat()==Image.Format.Rgb8 && !image.HasMipmaps(),"Canonical RGB raster");
+            Require(SameInk(image.GetPixel(0,0),blue.ColorForSlot(0)) &&
+                SameInk(image.GetPixel(179,119),blue.ColorForSlot(0)),"Solid field pixels");
+        }
+        using(var a=GaFlagRenderer.Render(whiteDisk))
+        using(var b=GaFlagRenderer.Render(whiteDisk))
+        {
+            Require(a.GetData().SequenceEqual(b.GetData()),"Nondeterministic raster");
+            Require(SameInk(a.GetPixel(90,60),whiteDisk.ColorForSlot(1)) &&
+                SameInk(a.GetPixel(0,0),whiteDisk.ColorForSlot(0)),"Disk geometry/color");
+            bool blended=false;
+            for(int y=0;y<a.GetHeight()&&!blended;y++)
+                for(int x=0;x<a.GetWidth();x++)
+                {
+                    Color p=a.GetPixel(x,y);
+                    if(!SameInk(p,whiteDisk.ColorForSlot(0))&&!SameInk(p,whiteDisk.ColorForSlot(1)))
+                    { blended=true;break; }
+                }
+            Require(blended,"Disk edge antialiasing absent");
+        }
+
+        var smallCache=new GaFlagTextureCache(2);
+        var aTex=smallCache.Get(blue);
+        var bTex=smallCache.Get(whiteDisk);
+        Require(ReferenceEquals(aTex,smallCache.Get(new GaFlagDescriptor(2,plain,new[]{1}))) &&
+            smallCache.RenderCount==2 && smallCache.Count==2,"Texture reuse by content");
+        _=smallCache.Get(whiteStar);
+        Require(smallCache.Count==2 && smallCache.RenderCount==3 &&
+            ReferenceEquals(aTex,smallCache.Get(blue)),"LRU did not retain recently used texture");
+        Require(!ReferenceEquals(bTex,smallCache.Get(whiteDisk)) &&
+            smallCache.Count==2 && smallCache.RenderCount==4,"LRU did not evict older texture");
+        // Eviction must not invalidate a resource still held by a consumer.
+        using(var readback=bTex.GetImage())
+            Require(SameInk(readback.GetPixel(90,60),whiteDisk.ColorForSlot(1)),
+                "Eviction invalidated an active consumer texture");
+        smallCache.Clear();
+        Require(smallCache.Count==0 && !ReferenceEquals(aTex,smallCache.Get(blue)) &&
+            smallCache.RenderCount==5,"Cache reset contract");
+        try
+        {
+            _=smallCache.Get(new GaFlagDescriptor(1,plain,new[]{1}));
+            throw new InvalidOperationException("Unqualified descriptor used cache hit");
+        }
+        catch(ArgumentException) { }
+
+        // Evidence uses real native texture readback, not reconstructed
+        // illustrations. Rows are seeds, columns are sorted owner IDs.
+        ulong[] seeds={0,42,920218352,555555555};
+        ulong[] owners=Enumerable.Range(1,7).Select(n=>(ulong)n).ToArray();
+        const int gap=8,thumbW=60,thumbH=40,thumbGap=4;
+        int w=GaFlagRenderer.Width,h=GaFlagRenderer.Height;
+        using var sheet=Image.CreateEmpty(owners.Length*w+(owners.Length+1)*gap,
+            seeds.Length*h+(seeds.Length+1)*gap,false,Image.Format.Rgb8);
+        using var thumbs=Image.CreateEmpty(owners.Length*thumbW+(owners.Length+1)*thumbGap,
+            seeds.Length*thumbH+(seeds.Length+1)*thumbGap,false,Image.Format.Rgb8);
+        sheet.Fill(new Color("#909399"));
+        thumbs.Fill(new Color("#909399"));
+        var cache=new GaFlagTextureCache();
+        var manifest=new List<string>{"row\tcolumn\tseed\towner\trecipe\tpalette_indices_zero_based"};
+        int count=0;
+        for(int row=0;row<seeds.Length;row++)
+        {
+            var flags=GaFlagGenerator.GenerateRoster(seeds[row],owners);
+            for(int col=0;col<flags.Count;col++)
+            {
+                var flag=flags[col];
+                var texture=cache.Get(flag);
+                Require(ReferenceEquals(texture,cache.Get(flag)),"Roster texture miss on repeat");
+                using var image=texture.GetImage();
+                Require(image.GetWidth()==w && image.GetHeight()==h,"Native texture readback size");
+                image.Convert(Image.Format.Rgb8);
+                using(var expected=GaFlagRenderer.Render(flag))
+                    Require(image.GetData().SequenceEqual(expected.GetData()),"Native texture pixel mismatch");
+                int[] exact=new int[flag.Inks.Count];
+                for(int y=0;y<h;y++)
+                    for(int x=0;x<w;x++)
+                    {
+                        Color p=image.GetPixel(x,y);
+                        for(int slot=0;slot<exact.Length;slot++)
+                            if(SameInk(p,flag.ColorForSlot(slot))) exact[slot]++;
+                    }
+                Require(exact.All(n=>n>=20),"Visible raster lost an ink");
+                sheet.BlitRect(image,new Rect2I(0,0,w,h),
+                    new Vector2I(gap+col*(w+gap),gap+row*(h+gap)));
+                image.Resize(thumbW,thumbH,Image.Interpolation.Lanczos);
+                thumbs.BlitRect(image,new Rect2I(0,0,thumbW,thumbH),
+                    new Vector2I(thumbGap+col*(thumbW+thumbGap),thumbGap+row*(thumbH+thumbGap)));
+                manifest.Add($"{row+1}\t{col+1}\t{seeds[row]}\t{flag.Owner}\t{flag.Recipe.Id}\t{string.Join(",",flag.Inks)}");
+                count++;
+            }
+        }
+        Require(count==28 && cache.Count==cache.RenderCount && cache.Count<=28,
+            "Roster cache rendered repeated descriptors");
+
+        string? output=System.Environment.GetEnvironmentVariable("GA_CIV_FLAG_CAPTURE_DIR");
+        if(!string.IsNullOrWhiteSpace(output))
+        {
+            System.IO.Directory.CreateDirectory(output);
+            Require(sheet.SavePng(System.IO.Path.Combine(output,"flags-180x120.png"))==Error.Ok,
+                "Full-size flag evidence write");
+            Require(thumbs.SavePng(System.IO.Path.Combine(output,"flags-60x40.png"))==Error.Ok,
+                "Thumbnail evidence write");
+            System.IO.File.WriteAllLines(System.IO.Path.Combine(output,"flags.tsv"),manifest);
+        }
+        GD.Print($"GA_CIV_FLAG04_RENDER_PASS flags={count} textures={cache.RenderCount} pixels=true antialias=true reuse=true lru=true");
     }
 
 }
