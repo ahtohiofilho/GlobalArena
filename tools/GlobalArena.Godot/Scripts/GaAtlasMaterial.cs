@@ -24,9 +24,8 @@ internal static class GaAtlasMaterial
     {
         if(_unknownCanvas is not null)return _unknownCanvas;
         const int width=512,height=320;
-        var edge=new Color("#101c24");
-        var center=new Color("#293c45");
-        var ink=new Color("#42606a");
+        var edge=new Color("#252b2d");
+        var center=new Color("#343d3e");
         using var image=Image.CreateEmpty(width,height,false,Image.Format.Rgb8);
         for(int y=0;y<height;y++)
         for(int x=0;x<width;x++)
@@ -34,10 +33,6 @@ internal static class GaAtlasMaterial
             float u=(x+.5f)/width*2f-1f,v=(y+.5f)/height*2f-1f;
             float light=Mathf.Clamp(1f-(u*u+v*v)*.72f,0f,1f);
             var color=edge.Lerp(center,light);
-            // Delicate registration dots on a regular presentation grid.
-            // Not a geographic graticule, and never projected as tiles.
-            int gx=x%32-16,gy=y%32-16;
-            if(gx*gx+gy*gy<=2)color=color.Lerp(ink,.23f);
             // Deterministic fine paper grain, unrelated to simulation RNG.
             int grain=((x*37+y*73+x*y*3)%11)-5;
             float delta=grain*.0009f;
