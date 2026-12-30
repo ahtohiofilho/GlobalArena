@@ -308,6 +308,60 @@ public partial class SuefLab
         if(worker.Activity!=PhysicalWorkerActivity.Other||worker.Occupation!=PhysicalWorkerOccupation.Unassigned)
             throw new InvalidOperationException("Founder must start without an ordinary productive assignment.");
         var point=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==worker.Tile).Center;
+        // Read the world without selecting any worker, then preview a
+        // different resource over a pinned lens. No commands or closes.
+        bool selectedBeforeTerrain=_actorSelected;
+        _actorSelected=false;
+        _workerContextDialog.Hide();ResetMapPointer();
+        OnMapGuiInput(new InputEventMouseMotion{Position=point});
+        if(_terrainHoverTarget!=worker.Tile||_terrainHoverTimer.IsStopped())
+            throw new InvalidOperationException("Ordinary tile hover did not schedule a terrain reading.");
+        await ToSignal(_terrainHoverTimer,global::Godot.Timer.SignalName.Timeout);
+        var terrain=WorkerContextSession.ReadPrimaryTerrain(worker.Tile)!;
+        if(!_terrainHoverPanel!.Visible||_actorSelected||
+            !_terrainHoverText.Text.Contains("Wood  "+FormatMicro(terrain.WoodMicro))||
+            !_terrainHoverText.Text.Contains("Stone  "+FormatMicro(terrain.StoneMicro))||
+            !_terrainHoverText.Text.Contains("Best crop: "+ItemReading(terrain.BestCrop)+"  "+FormatMicro(terrain.CropMicro)))
+            throw new InvalidOperationException("Selection-independent terrain tooltip did not reflect native reference.");
+        ResetMapPointer();
+        var stoneLens=_terrainLensButtons[TerrainLens.Stone];
+        var woodLens=_terrainLensButtons[TerrainLens.Wood];
+        stoneLens.EmitSignal(Control.SignalName.MouseEntered);
+        if(ActiveTerrainLens!=TerrainLens.Stone||_fixedLens.HasValue)
+            throw new InvalidOperationException("Resource hover did not create a transient lens.");
+        stoneLens.EmitSignal(Button.SignalName.Pressed);
+        stoneLens.EmitSignal(Control.SignalName.MouseExited);
+        if(ActiveTerrainLens!=TerrainLens.Stone||_fixedLens!=TerrainLens.Stone)
+            throw new InvalidOperationException("Pinned resource did not survive mouse exit.");
+        woodLens.EmitSignal(Control.SignalName.MouseEntered);
+        if(ActiveTerrainLens!=TerrainLens.Wood)throw new InvalidOperationException("Resource preview did not override pin.");
+        woodLens.EmitSignal(Control.SignalName.MouseExited);
+        if(ActiveTerrainLens!=TerrainLens.Stone)throw new InvalidOperationException("Resource preview did not restore pin.");
+        var visibleTerrain=ReliefPresentation().Tiles.Where(t=>new Rect2(Vector2.Zero,_canvas.Size).HasPoint(t.Center))
+            .Select(t=>t.Tile.State.Tile).ToArray();
+        for(int i=0;i<8&&visibleTerrain.Any(t=>!_terrainInformation.ContainsKey(t));i++)
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        }
+        if(visibleTerrain.Length==0||visibleTerrain.Any(t=>!_terrainInformation.ContainsKey(t))||
+            _terrainInformation[worker.Tile]!=terrain||_civilian.Read().OpeningHash!=opening||
+            HasRecomposedDraft||_state.CashScaled!=cash||_terrainHoverPanel.Visible)
+            throw new InvalidOperationException("Terrain lens did not populate its visible cache without changing authority.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } terrainFolder)
+        {
+            System.IO.Directory.CreateDirectory(terrainFolder);
+            RequestMapRedraw();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var lensImage=GetViewport().GetTexture().GetImage();
+            if(lensImage.SavePng(System.IO.Path.Combine(terrainFolder,"terrain-stone-lens.png"))!=Error.Ok)
+                throw new InvalidOperationException("Resource lens capture failed.");
+        }
+        stoneLens.EmitSignal(Button.SignalName.Pressed);
+        if(ActiveTerrainLens.HasValue)throw new InvalidOperationException("Resource pin did not toggle off.");
+        _actorSelected=selectedBeforeTerrain;
+        GD.Print($"GA_UI_PRODUCTION01A_PASS sites={visibleTerrain.Length} hover=true independent=true preview=true pin=true readonly=true");
         if(!ShowEconomicIndicators||WorkerBadge(worker)!="Idle"||_playerRelief is null||
             _playerRelief.CropTileCount!=0||_playerRelief.CropPatchCount!=0||_playerRelief.CropCardCount!=0)
             throw new InvalidOperationException("Uncapitalized genesis must not display crops.");
