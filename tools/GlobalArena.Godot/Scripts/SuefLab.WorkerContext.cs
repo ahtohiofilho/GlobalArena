@@ -42,6 +42,8 @@ public partial class SuefLab
     private PanelContainer _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
     private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
+    private PanelContainer _workerDockMarkFrame=null!;
+    private TextureRect _workerDockMarkIcon=null!;
     private VBoxContainer _workerAdvanced=null!;
     private GridContainer _workerDockActions=null!;
     private Button _workerDockDetails=null!;
@@ -93,6 +95,13 @@ public partial class SuefLab
         var header=new HBoxContainer();dock.AddChild(header);
         _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        _workerDockMarkFrame=new PanelContainer{CustomMinimumSize=new Vector2(30,30),
+            SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Stop};
+        header.AddChild(_workerDockMarkFrame);
+        _workerDockMarkIcon=new TextureRect{CustomMinimumSize=new Vector2(20,20),
+            ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};
+        _workerDockMarkFrame.AddChild(_workerDockMarkIcon);
         _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Nutrition,"Nutrition efficiency");
         _workerDockEfficiency.AddThemeFontSizeOverride("font_size",12);
         _workerDockDetails=GaAtlasIconography.Action(GaAtlasGlyph.Info,"Detailed orders, costs and nutrition");
@@ -236,7 +245,16 @@ public partial class SuefLab
     private void RefreshWorkerDock()
     {
         var w=_state.Workers.Single(w=>w.Worker==_selected);
-        _workerDockIdentity.Text=$"{w.DisplayName??$"Worker {w.Worker.Value}"} · {WorkerBadge(w)}";
+        _workerDockIdentity.Text=w.DisplayName??$"Worker {w.Worker.Value}";
+        var mark=ReadWorkerMark(w);
+        _workerDockMarkIcon.Texture=mark.Icon;_workerDockMarkIcon.Modulate=mark.Ink;
+        _workerDockMarkFrame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(
+            new Color("#20282c"),mark.Draft?WorkerDraftInk:new Color("#657176"),5,3,1));
+        _workerDockMarkFrame.TooltipText=_contextDrafts.TryGetValue(w.Worker,out var prepared)?
+            $"Prepared: {WorkerContextName(prepared)} | E publishes":
+            _contextMoves.TryGetValue(w.Worker,out var moveIntent)?
+                $"Prepared: move to tile {moveIntent.Target.FineStrategicCellId.Value} | E publishes":
+                $"Accepted activity: {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
         // Exact fixed-point efficiency can exceed one; do not clamp it
         // to a percentage or cast the canonical integer to a small type.
@@ -251,7 +269,7 @@ public partial class SuefLab
             _workerDockActions.RemoveChild(child);child.QueueFree();
         }
         _workerDockChoices.Clear();
-        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move — right-click a known adjacent destination");
+        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move (G) — right-click a known adjacent destination");
         move.Disabled=_civilian.MoveChoices(_selected).Count==0;
         _workerDockActions.AddChild(move);
         move.Pressed+=()=>{Execute(ArmRecomposedMove);_workerContextDialog.Hide();};
@@ -272,7 +290,8 @@ public partial class SuefLab
                 GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Build),GaResourceIconography.Ink(glyph));
             else
                 GaResourceIconography.StyleIconButton(button,GaResourceIconography.Get(glyph),GaResourceIconography.Ink(glyph));
-            button.TooltipText=WorkerContextMenuName(choice)+(choice.RoadNeighbor.HasValue?
+            string key=WorkerShortcut(choice.Action);
+            button.TooltipText=WorkerContextMenuName(choice)+(key.Length==0?"":$" ({key})")+(choice.RoadNeighbor.HasValue?
                 "\nChoose a highlighted endpoint for exact cost and work.":
                 $"\nCash: {FormatMicro(choice.MoneyMicro)} | Work: {FormatMicro(choice.WorkMicro)} worker-turns")+
                 "\nClick to prepare order; E publishes.";
@@ -325,7 +344,7 @@ public partial class SuefLab
 
     private bool ShowEconomicIndicators=>_workerContextEnabled&&!_atlas&&!_geographyReview&&_tacticalZoom>=.65f;
 
-    // Accepted intent only. A continuing assignment can still have the
+    // Accepted activity only. A continuing assignment can still have the
     // worker's previous occupation. A queued replacement is just a draft.
     private string WorkerBadge(SuefPlayerWorker worker)
     {
