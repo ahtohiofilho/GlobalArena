@@ -597,8 +597,30 @@ public partial class SuefLab
         {
             // Verify the actual rendered composition, not just a flag.
             // Both probes lie outside the seven disclosed founder tiles.
+            var neutralView=ReliefPresentation();
+            var lines=UnknownMeshLines(neutralView);
+            int builds=_unknownMeshBuilds;
+            if(lines.Length<12||_unknownMeshCells<=neutralView.Tiles.Count||
+                _unknownMeshCells>UnknownMeshCellBudget||
+                !ReferenceEquals(lines,UnknownMeshLines(neutralView))||_unknownMeshBuilds!=builds)
+                throw new InvalidOperationException("Neutral mesh coverage or cache failed.");
+            float DistanceToGrid(Vector2 p)
+            {
+                float distance=float.PositiveInfinity;
+                for(int i=0;i<lines.Length;i+=2)
+                {
+                    var a=lines[i];var d=lines[i+1]-a;
+                    float t=Mathf.Clamp((p-a).Dot(d)/Math.Max(.0001f,d.LengthSquared()),0f,1f);
+                    distance=Mathf.Min(distance,p.DistanceTo(a+d*t));
+                }
+                return distance;
+            }
+            // Sample a neutral cell interior away from the grid strokes
+            // and the disclosed land. The previous alpha witness remains.
             var blank=new Vector2(_canvas.Size.X*.12f,_canvas.Size.Y*.44f);
-            var before=ReliefPresentation().Tiles.Select(t=>t.Tile.State.Tile).ToArray();
+            for(int i=0;i<32&&DistanceToGrid(blank)<4f;i++)blank.X+=3f;
+            if(DistanceToGrid(blank)<4f)throw new InvalidOperationException("Missing neutral interior probe.");
+            var before=neutralView.Tiles.Select(t=>t.Tile.State.Tile).ToArray();
             var underlay=GaAtlasMaterial.UnknownCanvas();
             if(!AtlasUnknownCanvasActive||_playerRelief?.AtlasUnderlay!=true||
                 !ReferenceEquals(underlay,GaAtlasMaterial.UnknownCanvas())||
@@ -632,6 +654,27 @@ public partial class SuefLab
                     throw new InvalidOperationException("Unknown atlas capture failed.");
             }
             GD.Print($"GA_UI_PRODUCTION06_ATLAS_PASS transparent=true opaque_ground=true composited=true sites={before.Length} cache=true readonly=true");
+            // The actual frame must contain mesh strokes in unknown space,
+            // rather than only reporting that geometry was constructed.
+            bool rendered=false;
+            for(int i=0;i<lines.Length&&!rendered;i+=2)
+            {
+                var mid=(lines[i]+lines[i+1])*.5f;
+                if(mid.X<_canvas.Size.X*.10f||mid.X>_canvas.Size.X*.25f||
+                    mid.Y<_canvas.Size.Y*.25f||mid.Y>_canvas.Size.Y*.75f||
+                    At(raw,mid).A>.10f)continue;
+                var baseColor=At(paper,mid);
+                for(int y=-1;y<=1&&!rendered;y++)
+                    for(int x=-1;x<=1;x++)
+                    {
+                        var pixel=At(composite,mid+new Vector2(x,y));
+                        if(pixel.G-baseColor.G>.055f){rendered=true;break;}
+                    }
+            }
+            if(!rendered||!ReferenceEquals(lines,UnknownMeshLines(ReliefPresentation()))||
+                _unknownMeshBuilds!=builds)
+                throw new InvalidOperationException("Neutral mesh was not rendered or cached on a stable frame.");
+            GD.Print($"GA_UI_PRODUCTION07_MESH_PASS cells={_unknownMeshCells} edges={lines.Length/2} visible=true cache=true readonly=true");
         }
         // Read the world without selecting any worker, then preview a
         // different resource over a pinned lens. No commands or closes.
