@@ -42,6 +42,8 @@ public partial class SuefLab
     private PanelContainer _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
     private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
+    private PanelContainer _workerDockMarkFrame=null!;
+    private TextureRect _workerDockMarkIcon=null!;
     private VBoxContainer _workerAdvanced=null!;
     private GridContainer _workerDockActions=null!;
     private Button _workerDockDetails=null!;
@@ -93,6 +95,13 @@ public partial class SuefLab
         var header=new HBoxContainer();dock.AddChild(header);
         _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        _workerDockMarkFrame=new PanelContainer{CustomMinimumSize=new Vector2(30,30),
+            SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Stop};
+        header.AddChild(_workerDockMarkFrame);
+        _workerDockMarkIcon=new TextureRect{CustomMinimumSize=new Vector2(20,20),
+            ExpandMode=TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode=TextureRect.StretchModeEnum.KeepAspectCentered,MouseFilter=MouseFilterEnum.Ignore};
+        _workerDockMarkFrame.AddChild(_workerDockMarkIcon);
         _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Nutrition,"Nutrition efficiency");
         _workerDockEfficiency.AddThemeFontSizeOverride("font_size",12);
         _workerDockDetails=GaAtlasIconography.Action(GaAtlasGlyph.Info,"Detailed orders, costs and nutrition");
@@ -236,7 +245,16 @@ public partial class SuefLab
     private void RefreshWorkerDock()
     {
         var w=_state.Workers.Single(w=>w.Worker==_selected);
-        _workerDockIdentity.Text=$"{w.DisplayName??$"Worker {w.Worker.Value}"} · {WorkerBadge(w)}";
+        _workerDockIdentity.Text=w.DisplayName??$"Worker {w.Worker.Value}";
+        var mark=ReadWorkerMark(w);
+        _workerDockMarkIcon.Texture=mark.Icon;_workerDockMarkIcon.Modulate=mark.Ink;
+        _workerDockMarkFrame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(
+            new Color("#20282c"),mark.Draft?WorkerDraftInk:new Color("#657176"),5,3,1));
+        _workerDockMarkFrame.TooltipText=_contextDrafts.TryGetValue(w.Worker,out var prepared)?
+            $"Prepared: {WorkerContextName(prepared)} | E publishes":
+            _contextMoves.TryGetValue(w.Worker,out var moveIntent)?
+                $"Prepared: move to tile {moveIntent.Target.FineStrategicCellId.Value} | E publishes":
+                $"Accepted activity: {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
         // Exact fixed-point efficiency can exceed one; do not clamp it
         // to a percentage or cast the canonical integer to a small type.
@@ -251,7 +269,7 @@ public partial class SuefLab
             _workerDockActions.RemoveChild(child);child.QueueFree();
         }
         _workerDockChoices.Clear();
-        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move — right-click a known adjacent destination");
+        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move (G) — right-click a known adjacent destination");
         move.Disabled=_civilian.MoveChoices(_selected).Count==0;
         _workerDockActions.AddChild(move);
         move.Pressed+=()=>{Execute(ArmRecomposedMove);_workerContextDialog.Hide();};
@@ -272,7 +290,8 @@ public partial class SuefLab
                 GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Build),GaResourceIconography.Ink(glyph));
             else
                 GaResourceIconography.StyleIconButton(button,GaResourceIconography.Get(glyph),GaResourceIconography.Ink(glyph));
-            button.TooltipText=WorkerContextMenuName(choice)+(choice.RoadNeighbor.HasValue?
+            string key=WorkerShortcut(choice.Action);
+            button.TooltipText=WorkerContextMenuName(choice)+(key.Length==0?"":$" ({key})")+(choice.RoadNeighbor.HasValue?
                 "\nChoose a highlighted endpoint for exact cost and work.":
                 $"\nCash: {FormatMicro(choice.MoneyMicro)} | Work: {FormatMicro(choice.WorkMicro)} worker-turns")+
                 "\nClick to prepare order; E publishes.";
@@ -325,7 +344,7 @@ public partial class SuefLab
 
     private bool ShowEconomicIndicators=>_workerContextEnabled&&!_atlas&&!_geographyReview&&_tacticalZoom>=.65f;
 
-    // Accepted intent only. A continuing assignment can still have the
+    // Accepted activity only. A continuing assignment can still have the
     // worker's previous occupation. A queued replacement is just a draft.
     private string WorkerBadge(SuefPlayerWorker worker)
     {
@@ -593,13 +612,33 @@ public partial class SuefLab
             if(dockImage.SavePng(System.IO.Path.Combine(workerDockFolder,"worker-command-dock.png"))!=Error.Ok)
                 throw new InvalidOperationException("Worker dock capture failed.");
         }
+        if(ReadWorkerMark(worker)!=AtlasMark(GaAtlasGlyph.Idle)||
+            !ReferenceEquals(_workerDockMarkIcon.Texture,GaAtlasIconography.Get(GaAtlasGlyph.Idle))||
+            _workerDockIdentity.Text.Contains("Idle")||!cultivateIcon.Value.TooltipText.Contains("(C)"))
+            throw new InvalidOperationException("Idle worker mark or cultivate shortcut missing.");
         cultivateIcon.Value.EmitSignal(Button.SignalName.Pressed);
-        if(ConstructionPlacementActive||_workerContextDialog.Visible||
+        if(ReadWorkerMark(worker)!=ResourceMark(PhysicalWorkerOccupation.Agriculture,true)||
+            WorkerBadge(worker)!="Idle"||ConstructionPlacementActive||_workerContextDialog.Visible||
             !_contextDrafts.TryGetValue(worker.Worker,out var directDraft)||directDraft!=cultivateIcon.Key||
             _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Direct local cultivation failed to prepare exact unpublished order.");
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        if(!ReferenceEquals(_workerDockMarkIcon.Texture,GaResourceIconography.Get(GaResourceGlyph.Crop))||
+            !_workerDockMarkFrame.TooltipText.StartsWith("Prepared:"))
+            throw new InvalidOperationException("Dock does not show pending cultivation.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } intentFolder)
+        {
+            System.IO.Directory.CreateDirectory(intentFolder);
+            RequestMapRedraw();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var intentImage=GetViewport().GetTexture().GetImage();
+            if(intentImage.SavePng(System.IO.Path.Combine(intentFolder,"worker-prepared-cultivation.png"))!=Error.Ok)
+                throw new InvalidOperationException("Prepared worker mark capture failed.");
+        }
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
-        if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+        if(HasRecomposedDraft||ReadWorkerMark(worker)!=AtlasMark(GaAtlasGlyph.Idle)||
+            _civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Direct worker draft could not be cancelled.");
         GD.Print("GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true");
         Open();
@@ -639,9 +678,10 @@ public partial class SuefLab
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Cancel changed authority.");
-        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
-        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Cultivate).Value.EmitSignal(Button.SignalName.Pressed);
-        if(ConstructionPlacementActive||!_contextDrafts.ContainsKey(_selected)||_workerContextDialog.Visible)
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.C});
+        if(ReadWorkerMark(worker)!=ResourceMark(PhysicalWorkerOccupation.Agriculture,true)||
+            _civilian.Read().OpeningHash!=opening||ConstructionPlacementActive||
+            !_contextDrafts.ContainsKey(_selected)||_workerContextDialog.Visible)
             throw new InvalidOperationException("Compact cultivate order did not queue directly.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=1UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
@@ -650,15 +690,20 @@ public partial class SuefLab
         var built=_civilian.Read().OpeningHash;
         TraceHash();
         CheckPlantation("Idle");
-        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
-        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Produce).Value.EmitSignal(Button.SignalName.Pressed);
-        if(ConstructionPlacementActive||!_contextDrafts.TryGetValue(_selected,out var produceDraft)||
+        if(ReadWorkerMark(_state.Workers.Single())!=AtlasMark(GaAtlasGlyph.Idle))
+            throw new InvalidOperationException("Commissioned cultivation must not imply ongoing production.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F});
+        if(ReadWorkerMark(_state.Workers.Single())!=ResourceMark(PhysicalWorkerOccupation.Agriculture,true)||
+            ConstructionPlacementActive||!_contextDrafts.TryGetValue(_selected,out var produceDraft)||
             produceDraft.Action!=SuefWorkerContextAction.Produce||_workerContextDialog.Visible||
             _civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Explicit production did not reach worker.");
+        if(ReadWorkerMark(_state.Workers.Single())!=ResourceMark(PhysicalWorkerOccupation.Agriculture))
+            throw new InvalidOperationException("Published production must lose the pending mark.");
+        GD.Print("GA_UI_PRODUCTION04_INTENT_PASS pending=true cancel=true shortcuts=C,F accepted=true readonly=true");
         GD.Print("GA_ECON_GROWTH15_GODOT_PASS genesis=0 cultivation=1 production=2");
         GD.Print("GA_ECON_GROWTH13_GODOT_PASS context=true draft=true cancel=true cultivation=true production=true inspector=false");
         // The full-resolution manual-lab recipe has its own bounded
@@ -718,7 +763,8 @@ public partial class SuefLab
                 throw new InvalidOperationException("Tactical return changed accepted economy.");
             var g96Destination=_civilian.MoveChoices(worker.Worker).First();
             Execute(()=>QueueRecomposedMove(g96Destination));
-            if(WorkerBadge(_state.Workers.Single())!="Farm"||_contextMoves.Count!=1||
+            if(ReadWorkerMark(_state.Workers.Single())!=AtlasMark(GaAtlasGlyph.Move,true)||
+                WorkerBadge(_state.Workers.Single())!="Farm"||_contextMoves.Count!=1||
                 _state.PendingMoves.Count!=1||_civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("G96 movement draft modified authority.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
