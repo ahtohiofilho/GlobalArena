@@ -4,7 +4,7 @@ namespace GlobalArena.Godot;
 
 // Original map-instrument symbols, using the same rasterizer and stable
 // button material as the terrain lenses. No font glyph or external assets.
-internal enum GaAtlasGlyph { Treasury, Population, Turn, Globe, Tactical, Tools, Advance, Worker, Report, Move, Produce, Build, Road, Info, Close, Cancel }
+internal enum GaAtlasGlyph { Treasury, Population, Turn, Globe, Tactical, Tools, Advance, Worker, Report, Move, Produce, Build, Road, Info, Close, Cancel, Nutrition }
 
 internal static class GaAtlasIconography
 {
@@ -35,6 +35,7 @@ internal static class GaAtlasIconography
             GaAtlasGlyph.Produce=>"<path d='M8 5L27 16L8 27Z'/>",
             GaAtlasGlyph.Build=>"<path d='M5 26L19 12M16 5L22 3L29 10L25 16L21 12L18 15L13 10Z'/>",
             GaAtlasGlyph.Road=>"<path d='M8 29L12 3M24 29L20 3M16 5V9M16 14V18M16 23V27'/>",
+            GaAtlasGlyph.Nutrition=>"<path d='M16 28L5 17C-1 9 9 2 16 10C23 2 33 9 27 17Z M7 17H12L15 12L19 20L22 17H27'/>",
             GaAtlasGlyph.Info=>"<circle cx='16' cy='16' r='12'/><path d='M16 14V23M16 9V10'/>",
             GaAtlasGlyph.Close=>"<path d='M8 8L24 24M24 8L8 24'/>",
             GaAtlasGlyph.Cancel=>"<path d='M5 15L12 8M5 15L12 22M5 15H20C29 15 29 27 20 27H15'/>",
