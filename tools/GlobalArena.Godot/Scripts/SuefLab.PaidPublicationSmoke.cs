@@ -20,6 +20,19 @@ public partial class SuefLab
             throw new InvalidOperationException("Expected earned single-worker paid publication fixture.");
         GD.Print($"GA_ECON_GROWTH29_OPEN mode={mode} turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} investment={investment.MoneyMicro} work={investment.WorkMicro}");
 
+        SuefOwnCloseEvidence Trace()
+        {
+            var close=WorkerContextSession.ReadOwnCloseEvidence()
+                ??throw new InvalidOperationException("Expected an accepted close.");
+            var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(worker)
+                ??throw new InvalidOperationException("Expected observed founder nutrition.");
+            if(close.Turn!=_state.Turn||close.CashScaled!=_state.CashScaled||nutrition.Cycle!=close.Turn||nutrition.Inherited)
+                throw new InvalidOperationException("Stale or foreign close evidence.");
+            GD.Print($"GA_ECON_GROWTH30_CLOSE mode={mode} turn={close.Turn} cash_scaled={close.CashScaled} credit_scaled={close.CreditScaled} gross_scaled={close.GrossScaled} producer_net_scaled={close.ProducerNetScaled} tax_scaled={close.TaxScaled} freight_toll_scaled={close.FreightAndTollScaled} toll_income_scaled={close.TollIncomeScaled} investment_total_scaled={close.InvestmentTotalScaled} maintenance_total_scaled={close.MaintenanceTotalScaled} growth_total_scaled={close.GrowthDebitsTotalScaled} dispatches={close.DispatchCount} efficiency_micro={nutrition.EfficiencyMicro} food={string.Join(",",nutrition.Food.Select(r=>$"{r.Commodity.Value}:{r.ConsumedMicro}"))}");
+            return close;
+        }
+
+        var prior=Trace();
         void Publish()
         {
             ulong turn=_state.Turn;
@@ -29,6 +42,14 @@ public partial class SuefLab
                 ConstructionPlacementActive||_map.Turn!=_state.Turn)
                 throw new InvalidOperationException("Expected one accepted economic close.");
             VerifyCivilianFlagHud();
+            var current=Trace();
+            if(current.CashScaled!=prior.CashScaled+current.CreditScaled-
+                (current.InvestmentTotalScaled-prior.InvestmentTotalScaled)-
+                (current.MaintenanceTotalScaled-prior.MaintenanceTotalScaled)-
+                (current.GrowthDebitsTotalScaled-prior.GrowthDebitsTotalScaled))
+                throw new InvalidOperationException("Read-only owner cash evidence failed exact close reconciliation.");
+            prior=current;
+
         }
 
         void QueueFromMap(SuefWorkerContextChoice quote)
@@ -41,6 +62,10 @@ public partial class SuefLab
                     _workerContextChoices[i]==quote);
             _workerContextOptions.Select(index);
             RefreshWorkerContextDetails();
+            var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(worker);
+            if(nutrition is null||!_workerContextSummary.Text.Contains($"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x"))
+                throw new InvalidOperationException("Worker HUD does not show accepted nutrition evidence.");
+
             if(_workerContextQueue.Disabled)
                 throw new InvalidOperationException("Paid publication choice unavailable.");
             _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
