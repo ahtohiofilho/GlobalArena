@@ -104,11 +104,11 @@ public partial class SuefLab
             for(int i=0;i<=40;i++)
             {
                 var quotes=WorkerContextSession.WorkerContextChoices(worker);
-                var farm=quotes.SingleOrDefault(q=>q.Action==SuefWorkerContextAction.Upgrade&&
+                var farmQuote=quotes.SingleOrDefault(q=>q.Action==SuefWorkerContextAction.Upgrade&&
                     q.Target.Activity==FoundationProductiveActivity.Agriculture&&q.NextLevel==2);
-                bool affordable=farm is not null&&CanQueueContextChoice(farm);
+                bool affordable=farmQuote is not null&&CanQueueContextChoice(farmQuote);
                 var person=_state.Workers.Single();
-                GD.Print($"GA_ECON_GROWTH29_ROAD_FOLLOWUP turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} activity={person.Activity} farm_quote={farm?.MoneyMicro.ToString()??"none"} affordable={affordable}");
+                GD.Print($"GA_ECON_GROWTH29_ROAD_FOLLOWUP turn={_state.Turn} cash={FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)} activity={person.Activity} farm_quote={farmQuote?.MoneyMicro.ToString()??"none"} affordable={affordable}");
                 if(affordable||i==40)break;
                 if(person.Activity!=PhysicalWorkerActivity.Producing)
                 {
