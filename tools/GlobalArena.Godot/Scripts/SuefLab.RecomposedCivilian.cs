@@ -158,6 +158,7 @@ public partial class SuefLab
         }
         if(_provincialCivilian)GetWindow().Title+=" | PROVINCIAL HYBRID";
         if(_workerContextEnabled)GetWindow().Title+=" | WORKER CONTEXT EXPERIMENT";
+        PrepareCivilianFlag(seed,config.Roster.Civilizations.Select(owner=>owner.Value).ToArray());
         ComposeRecomposedShell();
         _reliefMode=true;
         RefreshRecomposed();
@@ -215,6 +216,7 @@ public partial class SuefLab
         }
         var top=HudGroup(false);
         var actions=HudGroup(true);
+        AttachCivilianFlag(top);
         var identity=new Label{Text=GaCivilizationVisualIdentity.EnglishNameFor(_civilian.Owner.Value)};
         GaVisualFoundation.StyleHudIdentity(identity);top.AddChild(identity);
         Label Metric(Container parent,string caption)

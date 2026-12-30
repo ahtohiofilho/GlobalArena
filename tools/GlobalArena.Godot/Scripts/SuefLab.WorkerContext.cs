@@ -212,7 +212,19 @@ public partial class SuefLab
             _civilianInspector.Visible||_state.CashScaled!=0||_civilianView.CanPurchaseWorker||_map.Turn!=0UL)
             throw new InvalidOperationException("Expected genuine revision-zero provincial opening without capital or cash.");
         var opening=_civilianView.OpeningHash;
-        void TraceHash()=>GD.Print($"GA_ECON_GROWTH24_HASH turn={_state.Turn} hash={_civilian.Read().OpeningHash.HexDigest}");
+        var initialFlagTexture=_civilianFlagTexture;
+        if(!SupportsFlagRoster(new[]{1UL,7UL}) ||
+            SupportsFlagRoster(Enumerable.Range(1,24).Select(i=>(ulong)i).ToArray()) ||
+            SupportsFlagRoster(new[]{1UL,1UL}) ||
+            SupportsFlagRoster(new[]{0UL,1UL}))
+            throw new InvalidOperationException("Flag roster support contract failed.");
+        void TraceHash()
+        {
+            VerifyCivilianFlagHud();
+            if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
+                throw new InvalidOperationException("Flag changed during accepted turns.");
+            GD.Print($"GA_ECON_GROWTH24_HASH turn={_state.Turn} hash={_civilian.Read().OpeningHash.HexDigest}");
+        }
         TraceHash();
         var cash=_state.CashScaled;
         void Open()
@@ -331,6 +343,9 @@ public partial class SuefLab
             if(!_atlas||_civilian.Read().OpeningHash!=accepted||_geographyReview)
                 throw new InvalidOperationException("Strategic view changed economic authority.");
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            VerifyCivilianFlagHud();
+            if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
+                throw new InvalidOperationException("Strategic view replaced flag texture.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.M});
             if(_atlas||_civilian.Read().OpeningHash!=accepted||!ReferenceEquals(acceptedMap,_map)||
                 _state.CashScaled!=acceptedCash||_state.Turn!=2UL)
@@ -353,6 +368,14 @@ public partial class SuefLab
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
             CheckPlantation(movedFounder.TravelDestination.HasValue?"Move":"Idle");
             await CapturePlantation();
+            VerifyCivilianFlagHud();
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS")=="7")
+            {
+                if(_civilianFlag is null||initialFlagTexture is null||
+                    !ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
+                    throw new InvalidOperationException("Seven-owner G96 flag missing or changed.");
+                GD.Print("GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true");
+            }
             GD.Print("GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true");
             GD.Print("GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true");
             GetTree().Quit();

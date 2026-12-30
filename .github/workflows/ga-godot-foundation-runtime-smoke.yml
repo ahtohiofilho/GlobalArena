@@ -1289,6 +1289,8 @@ jobs:
           grep -q 'GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0' "$log"
           grep -q 'GA_ECON_GROWTH21_GODOT_PASS physical=96 regional=12 genesis=0 cultivation=1 production=2 movement=3 scoped=true modes=true cancel=true' "$log"
           grep -q 'GA_ECON_GROWTH24_GODOT_PASS commissioned=true persistent=true level=true activity=true lod=true reuse=true' "$log"
+          grep -q 'GA_CIV_FLAG07_READY owner=.* seed=920218352 roster=7 signature=.* textures=1' "$log"
+          grep -q 'GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true' "$log"
           test -s "$GA_SUEF_UNIT_CAPTURE/plantation-2.png"
           test -s "$GA_SUEF_UNIT_CAPTURE/plantation-3.png"
           for revision in 1 2 3; do
