@@ -35,6 +35,16 @@ public partial class SuefLab
                     (close.MaintenanceTotalScaled-prior.MaintenanceTotalScaled)-
                     (close.GrowthDebitsTotalScaled-prior.GrowthDebitsTotalScaled))
                 throw new InvalidOperationException("Primary diversification close did not reconcile.");
+            if(_ownClosePanel?.Visible==true)
+            {
+                VerifyOwnClosePanel();
+                var report=WorkerContextSession.ReadOwnCloseReport()!;
+                if(report.BookedMaintenanceScaled!=close.MaintenanceTotalScaled-prior.MaintenanceTotalScaled||
+                    report.OperatingResultScaled!=close.CashScaled-prior.CashScaled+
+                        (close.InvestmentTotalScaled-prior.InvestmentTotalScaled)+
+                        (close.GrowthDebitsTotalScaled-prior.GrowthDebitsTotalScaled))
+                    throw new InvalidOperationException("Displayed operating result differs from accepted cash movement.");
+            }
             prior=close;
             var foodWorker=_state.Workers.Single(w=>w.Worker==farmer);
             var food=WorkerContextSession.ReadOwnNutritionEvidence(farmer)!;
@@ -129,7 +139,9 @@ public partial class SuefLab
             production.Commodity!=item)
             throw new InvalidOperationException("Explicit primary production was not queued.");
         Publish();
+        VerifyOwnClosePanel();
         for(int i=0;i<4;i++)Publish();
+        VerifyOwnClosePanel();
         var actual=_state.Workers.Single(w=>w.Worker==builder);
         var sold=WorkerContextSession.ReadOwnSoldGoods(item);
         if(actual.Tile!=site.Tile||actual.Activity!=PhysicalWorkerActivity.Producing||
@@ -148,6 +160,12 @@ public partial class SuefLab
             if(image.SavePng(System.IO.Path.Combine(folder,mode+".png"))!=Error.Ok)
                 throw new InvalidOperationException("Primary diversification capture failed.");
         }
+        var finalReport=WorkerContextSession.ReadOwnCloseReport()!;
+        if(finalReport.Sales.Single(s=>s.Commodity==item).SoldMicro!=sold)
+            throw new InvalidOperationException("Close report omitted actual primary commodity.");
+        GD.Print($"GA_ECON_GROWTH35_REPORT_PASS mode={mode} turn={finalReport.Close.Turn} credit_scaled={finalReport.Close.CreditScaled} maintenance_scaled={finalReport.BookedMaintenanceScaled} operating_scaled={finalReport.OperatingResultScaled} sales={finalReport.Sales.Count} readonly=true refreshed=true");
+        _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
+        if(_ownClosePanel!.Visible)throw new InvalidOperationException("Report toggle failed to close.");
         GD.Print($"GA_ECON_GROWTH34_PASS mode={mode} workers=2 farmer=true earned=true commissioned=true sold={sold} closes=5 accounting=true");
     }
 }

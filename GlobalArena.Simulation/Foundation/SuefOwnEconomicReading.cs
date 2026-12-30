@@ -13,6 +13,18 @@ internal sealed record SuefOwnCloseEvidence(ulong Turn,BigInteger CashScaled,
     BigInteger InvestmentTotalScaled,BigInteger MaintenanceTotalScaled,
     BigInteger GrowthDebitsTotalScaled,int DispatchCount);
 
+internal sealed record SuefOwnCommoditySale(CommodityId Commodity,BigInteger SoldMicro,
+    BigInteger GrossScaled,BigInteger NetScaled);
+
+internal sealed record SuefOwnCloseReport(SuefOwnCloseEvidence Close,
+    BigInteger RealizedMaintenanceScaled,BigInteger BookedMaintenanceScaled,
+    IReadOnlyList<SuefOwnCommoditySale> Sales)
+{
+    // Current close only; capital investments and population purchases are
+    // excluded. Not a forecast or a change in cash across turns.
+    internal BigInteger OperatingResultScaled=>Close.CreditScaled-BookedMaintenanceScaled;
+}
+
 internal sealed record SuefOwnFoodReceipt(CommodityId Commodity,BigInteger ConsumedMicro);
 internal sealed record SuefOwnNutritionEvidence(ulong Cycle,BigInteger EfficiencyMicro,
     bool Inherited,IReadOnlyList<SuefOwnFoodReceipt> Food);
@@ -42,6 +54,28 @@ internal static class SuefOwnEconomicReading
         return new(state.Revision,account.CashScaled,gross,net,tax,costs,toll,credit,
             account.TotalInfrastructureInvestmentScaled,account.TotalSuefMaintenanceDebitsScaled,
             account.TotalDemographicPurchaseDebitsScaled,count);
+    }
+
+    internal static SuefOwnCloseReport Report(SuefProvinceStationaryPublication publication,CivilizationId owner)
+    {
+        var close=Close(publication,owner);
+        var finance=publication.Consequences.Sustainability;
+        if(finance is not null&&finance.SourceCycle!=close.Turn)
+            throw new InvalidOperationException("Stale maintenance report.");
+        var realized=finance?.Finances.Single(r=>r.Owner==owner).BurdenScaled??BigInteger.Zero;
+        var booked=publication.SettlesMaintenance?realized:BigInteger.Zero;
+        if(publication.SettlesMaintenance&&finance is null)
+            throw new InvalidOperationException("Missing booked maintenance evidence.");
+        var sales=publication.Finance.Producers.Where(r=>r.Dispatch.Lot.Owner==owner)
+            .GroupBy(r=>r.Dispatch.Lot.Commodity).OrderBy(g=>g.Key.Value)
+            .Select(g=>new SuefOwnCommoditySale(g.Key,
+                g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro),
+                g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GrossScaled),
+                g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled))).ToArray();
+        if(sales.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.GrossScaled)!=close.GrossScaled||
+            sales.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.NetScaled)!=close.ProducerNetScaled)
+            throw new InvalidOperationException("Commodity report does not reconcile to accepted sales.");
+        return new(close,realized,booked,Array.AsReadOnly(sales));
     }
 
     internal static SuefOwnNutritionEvidence? Nutrition(SuefProvinceStationaryPublication publication,

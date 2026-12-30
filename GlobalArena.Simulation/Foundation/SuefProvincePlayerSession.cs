@@ -168,6 +168,9 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     }
     // The viewer can inspect only its own accepted close, not a foreign
     // treasury, private state, or a hypothetical future turn.
+    internal SuefOwnCloseReport? ReadOwnCloseReport()
+        =>_genesis is not null?null:SuefOwnEconomicReading.Report(_current,Owner);
+
     internal SuefOwnCloseEvidence? ReadOwnCloseEvidence()
         =>_genesis is not null?null:SuefOwnEconomicReading.Close(_current,Owner);
 
