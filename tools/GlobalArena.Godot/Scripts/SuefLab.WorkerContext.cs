@@ -91,6 +91,9 @@ public partial class SuefLab
         close.Pressed+=()=>_workerContextDialog.Hide();
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
+        var prospect=new Button{Name="PrimaryProspecting",Text="Prospect local resources",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(prospect);body.AddChild(prospect);
+        prospect.Pressed+=BeginPrimaryProspecting;
         _workerContextOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None};body.AddChild(_workerContextOptions);
         _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaVisualFoundation.StyleHudAction(_workerContextQueue);body.AddChild(_workerContextQueue);
         _workerContextRemove=new Button{Text="Remove this worker's draft",FocusMode=FocusModeEnum.None};
@@ -123,6 +126,7 @@ public partial class SuefLab
     private void OpenWorkerContext()
     {
         CancelConstructionPlacement();
+        CancelPrimaryProspecting();
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
             throw new InvalidOperationException("Select an owned worker in tactical view.");
         _workerContextQuotes=WorkerContextSession.WorkerContextChoices(_selected);
@@ -318,6 +322,26 @@ public partial class SuefLab
                 throw new InvalidOperationException($"Lost installed plantation or worker activity at turn {_state.Turn}.");
             GD.Print($"GA_ECON_GROWTH24_FIELD turn={_state.Turn} level=1 activity={activity} patches={relief.CropPatchCount} cards={relief.CropCardCount}");
         }
+        Open();
+        var prospectRows=WorkerContextSession.ReadPrimaryProspects(worker.Worker);
+        var prospectButton=_workerContextDialog.FindChild("PrimaryProspecting",true,false) as Button
+            ??throw new InvalidOperationException("Missing prospecting action.");
+        prospectButton.EmitSignal(Button.SignalName.Pressed);
+        if(!PrimaryProspectingActive||_workerContextDialog.Visible||_primaryProspects.Count!=prospectRows.Count||
+            prospectRows.Count<1||!_primaryProspects.ContainsKey(worker.Tile)||
+            prospectRows.Any(row=>row.Tile!=worker.Tile&&!_civilian.MoveChoices(worker.Worker).Contains(row.Tile))||
+            HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Prospecting changed authority or exceeded disclosed scope.");
+        var localProspect=_primaryProspects[worker.Tile];
+        OnMapGuiInput(new InputEventMouseMotion{Position=point});
+        if(_hoverTile!=worker.Tile||_status.Text!=PrimaryProspectReading(worker.Tile)||
+            !_status.Text.Contains("Wood "+FormatMicro(localProspect.WoodMicro))||
+            !_status.Text.Contains("Stone "+FormatMicro(localProspect.StoneMicro)))
+            throw new InvalidOperationException("Prospecting reference mismatch.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(PrimaryProspectingActive||HasRecomposedDraft||!_actorSelected||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Prospecting cancellation altered accepted state.");
+        GD.Print($"GA_ECON_GROWTH33_PROSPECT_PASS sites={prospectRows.Count} scope=true native=true readonly=true cancel=true");
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});

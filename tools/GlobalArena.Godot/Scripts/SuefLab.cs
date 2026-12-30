@@ -2023,6 +2023,7 @@ public partial class SuefLab : Control
     private void ToggleMap()
     {
         CancelConstructionPlacement();
+        CancelPrimaryProspecting();
         _atlas=!_atlas;
         if(RecomposedCivilianPreview&&!_atlas&&!_civilianEnteredTactical)
         {
@@ -2257,13 +2258,15 @@ public partial class SuefLab : Control
             DrawLakeExpansion(tile);
             bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
             bool placement=ConstructionPlacementActive&&!_atlas&&_placementTargets.ContainsKey(tile.Tile.State.Tile);
-            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover||placement)
+            bool prospect=PrimaryProspectingActive&&_primaryProspects.ContainsKey(tile.Tile.State.Tile);
+            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover||placement||prospect)
             {
                 var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
                 if(batch is null&&!_atlas&&!ReliefActive)_canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
                 if(selected)_canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
                 if(hover)_canvas.DrawPolyline(outline,Colors.White,2f,true);
                 if(placement)_canvas.DrawPolyline(outline,new Color("#73ed99"),3f,true);
+                if(prospect)_canvas.DrawPolyline(outline,new Color("#e8ba6c"),2.5f,true);
             }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
@@ -2564,6 +2567,7 @@ public partial class SuefLab : Control
                 {
                     _hoverTile=hit;
                     if(ConstructionPlacementActive)_status.Text=PlacementQuoteReading(hit);
+                    else if(PrimaryProspectingActive)_status.Text=PrimaryProspectReading(hit);
                     _canvas.QueueRedraw();
                 }
             }
@@ -2601,6 +2605,7 @@ public partial class SuefLab : Control
                         ConfirmConstructionPlacement(Hit(click.Position)?.Tile.State.Tile);
                         RequestMapRedraw();_canvas.AcceptEvent();return;
                     }
+                    CancelPrimaryProspecting();
                     if(RecomposedCivilianPreview&&!_geographyReview&&ReliefActive)
                     {
                         ReliefPresentation();
