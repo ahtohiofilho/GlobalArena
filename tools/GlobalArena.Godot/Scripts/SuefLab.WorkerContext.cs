@@ -427,6 +427,59 @@ public partial class SuefLab
                 throw new InvalidOperationException("Atlas HUD capture failed.");
         }
         GD.Print("GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true");
+        if(_atlasStyleStudy is not null)throw new InvalidOperationException("Style lab must be lazy.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        var study=_atlasStyleStudy??throw new InvalidOperationException("F6 did not open study.");
+        var materials=new List<StyleBoxFlat>();
+        foreach(var id in new[]{"Atlas","Ocean","Stone"})
+        {
+            var card=study.FindChild("Study"+id,true,false) as PanelContainer
+                ??throw new InvalidOperationException("Missing study direction "+id);
+            var window=card.FindChild("SampleWindow",true,false) as PanelContainer
+                ??throw new InvalidOperationException("Missing study window.");
+            var action=card.FindChild("SampleAction",true,false) as Button
+                ??throw new InvalidOperationException("Missing study action.");
+            var reading=card.FindChild("SampleStatus",true,false) as Label
+                ??throw new InvalidOperationException("Missing sample status.");
+            if(!card.IsVisibleInTree()||card.Size.X<290||!action.IsVisibleInTree()||reading.Text!="Ready")
+                throw new InvalidOperationException("Invalid study sample layout.");
+            materials.Add((StyleBoxFlat)window.GetThemeStylebox("panel"));
+            var minimum=action.GetThemeStylebox("normal").GetMinimumSize();
+            foreach(var state in new[]{"hover","pressed","hover_pressed","disabled"})
+                if(action.GetThemeStylebox(state).GetMinimumSize()!=minimum)
+                    throw new InvalidOperationException("Study button geometry changed by state.");
+            action.SetPressedNoSignal(true);action.EmitSignal(Button.SignalName.Pressed);
+            if(reading.Text!="Prepared")throw new InvalidOperationException("Sample control did not react.");
+            action.SetPressedNoSignal(false);action.EmitSignal(Button.SignalName.Pressed);
+        }
+        if(materials.Select(m=>m.BgColor).Distinct().Count()!=3||
+            materials.Select(m=>m.CornerRadiusTopLeft).Distinct().Count()!=3||
+            !study.Visible||_canvas.Size!=hudViewport)
+            throw new InvalidOperationException("Study directions must have distinct materials and unchanged viewport.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.E});
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.C});
+        if(_civilian.Read().OpeningHash!=opening||HasRecomposedDraft||_state.Turn!=0)
+            throw new InvalidOperationException("Game input escaped the style study.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } studyFolder)
+        {
+            System.IO.Directory.CreateDirectory(studyFolder);
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            using var studyImage=GetViewport().GetTexture().GetImage();
+            if(studyImage.SavePng(System.IO.Path.Combine(studyFolder,"atlas-style-study.png"))!=Error.Ok)
+                throw new InvalidOperationException("Style study capture failed.");
+        }
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(study.Visible)throw new InvalidOperationException("Escape did not close study.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
+        if(!ReferenceEquals(study,_atlasStyleStudy)||!study.Visible)
+            throw new InvalidOperationException("Style study was not reused.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.F6});
+        if(study.Visible||_civilian.Read().OpeningHash!=opening||HasRecomposedDraft)
+            throw new InvalidOperationException("Study affected accepted game.");
+        GD.Print("GA_UI_VISUAL_FOUNDATION01_PASS directions=3 materials=true states=true lazy=true isolated=true");
         var cash=_state.CashScaled;
         void ShowAdvanced()
         {
