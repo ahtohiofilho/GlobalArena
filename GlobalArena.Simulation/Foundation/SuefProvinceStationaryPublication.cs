@@ -178,6 +178,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal FoundationTileSpecializationState Specialization {get;}
     internal IReadOnlyList<FoundationPriorNodeWork> ClosedWork {get;}
     internal SuefProvinceFinancialClose Finance {get;}
+    internal bool SettlesMaintenance=>_provider.SettleMaintenance;
     internal SuefProvinceConsequenceReading Consequences {get;}
     internal SuefAquaticResourceScope.Shared.Checkpoint History {get;}
     internal ulong WaterGoods {get;}
