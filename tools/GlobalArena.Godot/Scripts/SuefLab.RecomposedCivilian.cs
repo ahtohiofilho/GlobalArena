@@ -323,6 +323,7 @@ public partial class SuefLab
     private bool HasRecomposedDraft=>_civilianMove.HasValue||_civilianConversion is not null||_civilianPurchase!=0||_civilianConstruction is not null||_civilianEnergyDraft is not null||_contextDrafts.Count!=0||_contextMoves.Count!=0;
     private void ClearRecomposedDraft()
     {
+        CancelConstructionPlacement();
         _civilianMove=null;_civilianConversion=null;_civilianPurchase=0;_civilianConstruction=null;_civilianEnergyDraft=null;_contextDrafts.Clear();_contextMoves.Clear();_moveArmed=false;
     }
     private void RequireEmptyRecomposedDraft()
@@ -331,6 +332,7 @@ public partial class SuefLab
     }
     private void ArmRecomposedMove()
     {
+        CancelConstructionPlacement();
         if(!_workerContextEnabled)RequireEmptyRecomposedDraft();
         if(_atlas||!_actorSelected||_civilian.MoveChoices(_selected).Count==0)
             throw new InvalidOperationException("Select an owned stationary worker in tactical view.");
@@ -394,6 +396,7 @@ public partial class SuefLab
     }
     private void AdvanceRecomposed()
     {
+        CancelConstructionPlacement();
         var watch=System.Diagnostics.Stopwatch.StartNew();
         var moves=_civilianMove is { } m?new[]{m}:Array.Empty<SuefFounderStep>();
         var next=_workerContextEnabled?
@@ -538,6 +541,11 @@ public partial class SuefLab
                 break;
             case Key.X:Execute(ClearRecomposedDraft);break;
             case Key.Escape:
+                if(ConstructionPlacementActive)
+                {
+                    CancelConstructionPlacement();_status.Text="Placement cancelled; pending orders preserved.";
+                    RequestMapRedraw();break;
+                }
                 Execute(()=>{
                     if(_workerContextEnabled)
                     {
@@ -557,7 +565,7 @@ public partial class SuefLab
             case Key.Q:RotateView(15f);break;
             case Key.R:RotateView(-15f);break;
             case Key.N:SetViewBearing(0f);break;
-            case Key.F8:ToggleRecomposedReview();break;
+            case Key.F8:CancelConstructionPlacement();ToggleRecomposedReview();break;
             case Key.F9:TogglePerformanceProbe();break;
             case Key.F10:_=ReplayTacticalNavigation();break;
             case Key.F11:if(_geographyReview&&ReliefActive)ToggleJumpNavigation();break;

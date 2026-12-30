@@ -2022,6 +2022,7 @@ public partial class SuefLab : Control
 
     private void ToggleMap()
     {
+        CancelConstructionPlacement();
         _atlas=!_atlas;
         if(RecomposedCivilianPreview&&!_atlas&&!_civilianEnteredTactical)
         {
@@ -2255,12 +2256,14 @@ public partial class SuefLab : Control
             }
             DrawLakeExpansion(tile);
             bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
-            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover)
+            bool placement=ConstructionPlacementActive&&!_atlas&&_placementTargets.ContainsKey(tile.Tile.State.Tile);
+            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover||placement)
             {
                 var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
                 if(batch is null&&!_atlas&&!ReliefActive)_canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
                 if(selected)_canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
                 if(hover)_canvas.DrawPolyline(outline,Colors.White,2f,true);
+                if(placement)_canvas.DrawPolyline(outline,new Color("#73ed99"),3f,true);
             }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
@@ -2588,6 +2591,11 @@ public partial class SuefLab : Control
                 }
                 if(select)
                 {
+                    if(ConstructionPlacementActive)
+                    {
+                        ConfirmConstructionPlacement(Hit(click.Position)?.Tile.State.Tile);
+                        RequestMapRedraw();_canvas.AcceptEvent();return;
+                    }
                     if(RecomposedCivilianPreview&&!_geographyReview&&ReliefActive)
                     {
                         ReliefPresentation();
@@ -2651,6 +2659,11 @@ public partial class SuefLab : Control
         else if(click.Pressed && click.ButtonIndex==MouseButton.Right)
         {
             if(_dragging&&JumpNavigationActive)ResetMapPointer();
+            if(ConstructionPlacementActive)
+            {
+                CancelConstructionPlacement();_status.Text="Placement cancelled; pending orders preserved.";
+                RequestMapRedraw();_canvas.AcceptEvent();return;
+            }
             if(_geographyReview){RecenterAt(click.Position);RequestMapRedraw();}
             else if(!_atlas && MilitaryPreview && _militaryMoveArmed)
             {
