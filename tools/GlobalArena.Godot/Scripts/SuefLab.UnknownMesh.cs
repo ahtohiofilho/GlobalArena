@@ -27,7 +27,7 @@ public partial class SuefLab
         _unknownMeshView=view;_unknownMeshGeometry=mesh;_unknownMeshRelief=relief;
         _unknownMeshCells=0;_unknownMeshLines=Array.Empty<Vector2>();
         _unknownMeshBuilds++;
-        if(mesh is null||view.Tiles.Count==0)return _unknownMeshLines;
+        if(mesh is null||_map.Tiles.Count==0)return _unknownMeshLines;
 
         float tilePixels=view.Scale*1.1f/_map.Physical.M;
         // When tiles would be tiny, keep the neutral texture instead of
@@ -50,7 +50,7 @@ public partial class SuefLab
         // Walk on pure adjacency to the cell nearest the current focus.
         // A cached seed makes ordinary panning inexpensive. Even a long
         // jump is bounded; if the walk fails, render the neutral paper.
-        var seed=_unknownMeshSeed??view.Tiles[0].Tile.State.Tile.FineStrategicCellId;
+        var seed=_unknownMeshSeed??_map.Tiles[0].State.Tile.FineStrategicCellId;
         bool arrived=false;
         for(int step=0;step<512;step++)
         {
