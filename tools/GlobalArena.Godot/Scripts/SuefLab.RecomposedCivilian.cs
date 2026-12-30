@@ -54,13 +54,20 @@ public partial class SuefLab
             throw new InvalidOperationException("Select only the recomposed civilian scene.");
         // Diagnostic only: prove which assemblies the actual game loaded.
         // Debug output layout is retained for Godot; Optimize is the variable.
-        if(System.Environment.GetEnvironmentVariable("GA_SUEF_STARTUP_BENCH")=="1")
+        bool benchmark=System.Environment.GetEnvironmentVariable("GA_SUEF_STARTUP_BENCH")=="1";
+        if(benchmark)
         {
             static int JitDisabled(Type type)=>
                 Attribute.GetCustomAttribute(type.Assembly,typeof(System.Diagnostics.DebuggableAttribute))
                     is System.Diagnostics.DebuggableAttribute {IsJITOptimizerDisabled:true}?1:0;
             GD.Print($"GA_STARTUP_PERF_BUILD morphology_disabled={JitDisabled(typeof(SuefPlanetMorphologyLab))} startup_disabled={JitDisabled(typeof(SuefExperimentalStartup))} viewer_disabled={JitDisabled(typeof(SuefLab))}");
         }
+        // Reuse the existing world preparation profiler rather than
+        // instrumenting or altering the canonical algorithms.
+        using var worldgenProfile=benchmark?SuefPreparationProfiler.Begin():null;
+        int gc0=benchmark?GC.CollectionCount(0):0;
+        int gc1=benchmark?GC.CollectionCount(1):0;
+        int gc2=benchmark?GC.CollectionCount(2):0;
         using var startupProfile=FoundationTurnProfiler.Begin(_provincialCivilian);
         long startupBefore=startupProfile is null?0:GC.GetAllocatedBytesForCurrentThread();
         long startupStart=startupProfile is null?0:System.Diagnostics.Stopwatch.GetTimestamp();
@@ -188,6 +195,16 @@ public partial class SuefLab
         if(roughness)GD.Print($"GA_SUEF_REGIONAL_ROUGHNESS_READY seed={seed} model={model} land={config.World.LandTargetPercent} revision={_state.Turn}");
         if(_provincialCivilian)GD.Print($"GA_PROVINCE_GODOT_READY revision={_state.Turn} physical={_map.Physical.M} regional={_map.Regional.M} hybrid=true");
         if(startupProfile is not null)LogProvinceProfile(startupProfile,"startup",_state.Turn,startupStart,startupBefore);
+        if(worldgenProfile is not null)
+        {
+            // Observations only: process-wide resident memory and lifetime
+            // peak, approximate managed bytes without a forced collection,
+            // and collection counts during this startup, not pause times.
+            using var process=System.Diagnostics.Process.GetCurrentProcess();
+            GD.Print($"GA_STARTUP_PERF_MEMORY working_set={process.WorkingSet64} peak_working_set={process.PeakWorkingSet64} managed_estimate={GC.GetTotalMemory(false)} gc0={GC.CollectionCount(0)-gc0} gc1={GC.CollectionCount(1)-gc1} gc2={GC.CollectionCount(2)-gc2}");
+            foreach(var sample in worldgenProfile.Read())
+                GD.Print($"GA_STARTUP_PERF_WORLD phase={sample.Phase} calls={sample.Calls} us={sample.Microseconds} alloc={sample.ThreadAllocatedBytes}");
+        }
         if(_recomposedSmoke)Callable.From(RunRecomposedSmoke).CallDeferred();
     }
 
