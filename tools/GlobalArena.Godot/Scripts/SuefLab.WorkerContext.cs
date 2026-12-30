@@ -555,6 +555,7 @@ public partial class SuefLab
             (moved.Tile!=destination&&moved.TravelDestination!=destination))
             throw new InvalidOperationException("Mixed production and movement did not publish together.");
         GD.Print("GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true");
+        await ExercisePaidConstructionPublication(parent.Worker);
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         GetTree().Quit();
     }
