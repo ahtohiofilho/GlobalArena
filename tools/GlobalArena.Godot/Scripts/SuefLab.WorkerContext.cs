@@ -39,7 +39,7 @@ public partial class SuefLab
         return $"{count} order(s) | committed on E: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}"+
             (selected.Length==0?"":$" | Selected: {selected}");
     }
-    private AcceptDialog _workerContextDialog=null!;
+    private PanelContainer _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
@@ -70,14 +70,23 @@ public partial class SuefLab
 
     private void ComposeWorkerContext()
     {
-        _workerContextDialog=new AcceptDialog{Title="Worker — local economic orders",Exclusive=true};
-        AddChild(_workerContextDialog);
-        var body=ComposeConstructionBody(_workerContextDialog);
+        _workerContextDialog=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
+        _workerContextDialog.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
+        _canvas.AddChild(_workerContextDialog);
+        _workerContextDialog.CustomMinimumSize=new Vector2(280,0);
+        var body=new VBoxContainer();
+        _workerContextDialog.AddChild(body);
+        var title=new Label{Text="Worker — local economic orders"};
+        GaVisualFoundation.StyleHudSectionTitle(title);body.AddChild(title);
+        var close=new Button{Text="Close (Esc)",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(close);body.AddChild(close);
+        close.Pressed+=()=>_workerContextDialog.Hide();
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
-        _workerContextOptions=new OptionButton{FitToLongestItem=false};body.AddChild(_workerContextOptions);
-        _workerContextQueue=new Button{Text="Queue order"};body.AddChild(_workerContextQueue);
-        _workerContextRemove=new Button{Text="Remove this worker's draft"};
+        _workerContextOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None};body.AddChild(_workerContextOptions);
+        _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaVisualFoundation.StyleHudAction(_workerContextQueue);body.AddChild(_workerContextQueue);
+        _workerContextRemove=new Button{Text="Remove this worker's draft",FocusMode=FocusModeEnum.None};
+        GaVisualFoundation.StyleHudAction(_workerContextRemove);
         body.AddChild(_workerContextRemove);
         _workerContextRemove.Pressed+=()=>{
             Execute(()=>{
@@ -114,7 +123,24 @@ public partial class SuefLab
             .Where(i=>CanQueueContextChoice(_workerContextChoices[i])).DefaultIfEmpty(-1).First();
         _workerContextOptions.Select(first);
         RefreshWorkerContextDetails();
-        OpenConstructionDialog(_workerContextDialog,460);
+        _workerContextDialog.Show();
+        _workerContextDialog.ResetSize();
+        RequestMapRedraw();
+    }
+
+    // Called only when the map redraws; never queries the economic engine.
+    private void PositionWorkerContext(Vector2? point)
+    {
+        if(_workerContextDialog is null||!_workerContextDialog.Visible)return;
+        if(_atlas||_geographyReview||!_actorSelected||point is not { } anchor||
+            !new Rect2(Vector2.Zero,_canvas.Size).HasPoint(anchor))
+        { _workerContextDialog.Hide();return; }
+        var size=_workerContextDialog.Size;
+        float x=anchor.X+24;
+        if(x+size.X>_canvas.Size.X-8)x=anchor.X-size.X-24;
+        _workerContextDialog.Position=new Vector2(
+            Mathf.Clamp(x,8,Mathf.Max(8,_canvas.Size.X-size.X-8)),
+            Mathf.Clamp(anchor.Y-size.Y*.5f,8,Mathf.Max(8,_canvas.Size.Y-size.Y-8)));
     }
 
     private void RefreshWorkerContextDetails()
@@ -227,13 +253,19 @@ public partial class SuefLab
             GD.Print($"GA_ECON_GROWTH24_FIELD turn={_state.Turn} level=1 activity={activity} patches={relief.CropPatchCount} cards={relief.CropCardCount}");
         }
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
-        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Right,Position=point});
-        if(!_workerContextDialog.Visible)throw new InvalidOperationException("Map context did not open worker window.");
+        OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
+        OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
+        if(!_workerContextDialog.Visible)throw new InvalidOperationException("Direct map selection did not open worker HUD.");
         Queue(SuefWorkerContextAction.Cultivate);
         ReliefPresentation();
         if(relief.CropTileCount!=0||WorkerBadge(_state.Workers.Single())!="Idle"||
             _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
             throw new InvalidOperationException("Draft changed authority.");
+        Open();
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
+        if(_workerContextDialog.Visible||!HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Escape must preserve draft authority.");
+        _actorSelected=true;
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Cancel changed authority.");
