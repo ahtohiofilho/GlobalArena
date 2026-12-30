@@ -41,6 +41,11 @@ public partial class SuefLab
     }
     private PanelContainer _workerContextDialog=null!;
     private Label _workerContextSummary=null!;
+    private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
+    private VBoxContainer _workerAdvanced=null!;
+    private GridContainer _workerDockActions=null!;
+    private Button _workerDockDetails=null!;
+    private readonly Dictionary<SuefWorkerContextChoice,Button> _workerDockChoices=new();
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
     private IReadOnlyList<SuefWorkerContextChoice> _workerContextQuotes=Array.Empty<SuefWorkerContextChoice>();
@@ -81,14 +86,32 @@ public partial class SuefLab
         _workerContextDialog=new PanelContainer{Visible=false,MouseFilter=MouseFilterEnum.Stop};
         _workerContextDialog.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudObjectSurface());
         _canvas.AddChild(_workerContextDialog);
-        _workerContextDialog.CustomMinimumSize=new Vector2(280,0);
-        var body=new VBoxContainer();
-        _workerContextDialog.AddChild(body);
-        var title=new Label{Text="Worker — local economic orders"};
-        GaVisualFoundation.StyleHudSectionTitle(title);body.AddChild(title);
-        var close=new Button{Text="Close (Esc)",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(close);body.AddChild(close);
+        _workerContextDialog.CustomMinimumSize=new Vector2(0,0);
+        var dock=new VBoxContainer();
+        dock.AddThemeConstantOverride("separation",4);
+        _workerContextDialog.AddChild(dock);
+        var header=new HBoxContainer();dock.AddChild(header);
+        _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        GaVisualFoundation.StyleHudIdentity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        _workerDockEfficiency=GaAtlasIconography.Metric(header,GaAtlasGlyph.Nutrition,"Nutrition efficiency");
+        _workerDockEfficiency.AddThemeFontSizeOverride("font_size",12);
+        _workerDockDetails=GaAtlasIconography.Action(GaAtlasGlyph.Info,"Detailed orders, costs and nutrition");
+        _workerDockDetails.ToggleMode=true;header.AddChild(_workerDockDetails);
+        var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close (Esc)");header.AddChild(close);
         close.Pressed+=()=>_workerContextDialog.Hide();
+        _workerDockActions=new GridContainer{Columns=6};dock.AddChild(_workerDockActions);
+        _workerDockActions.AddThemeConstantOverride("h_separation",4);
+        _workerDockActions.AddThemeConstantOverride("v_separation",4);
+        // Preserve exact inspection and deliberate map placement in an
+        // optional advanced view; the normal command path has no form.
+        _workerAdvanced=new VBoxContainer{Visible=false,CustomMinimumSize=new Vector2(280,0)};
+        dock.AddChild(_workerAdvanced);
+        _workerDockDetails.Pressed+=()=>{
+            _workerAdvanced.Visible=!_workerAdvanced.Visible;
+            _workerDockDetails.SetPressedNoSignal(_workerAdvanced.Visible);
+            _workerContextDialog.ResetSize();RequestMapRedraw();
+        };
+        var body=_workerAdvanced;
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
         var prospect=new Button{Name="PrimaryProspecting",Text="Prospect local resources",FocusMode=FocusModeEnum.None};
@@ -151,6 +174,9 @@ public partial class SuefLab
             .Where(i=>CanQueueContextChoice(_workerContextChoices[i])).DefaultIfEmpty(-1).First();
         _workerContextOptions.Select(first);
         RefreshWorkerContextDetails();
+        RefreshWorkerDock();
+        _workerAdvanced.Hide();_workerDockDetails.SetPressedNoSignal(false);
+        ClearTerrainHover();
         _workerContextDialog.Show();
         _workerContextDialog.ResetSize();
         RequestMapRedraw();
@@ -164,11 +190,11 @@ public partial class SuefLab
             !new Rect2(Vector2.Zero,_canvas.Size).HasPoint(anchor))
         { _workerContextDialog.Hide();return; }
         var size=_workerContextDialog.Size;
-        float x=anchor.X+24;
-        if(x+size.X>_canvas.Size.X-8)x=anchor.X-size.X-24;
+        // A stable bottom-center command dock, not a panel over the
+        // selected sprite or its neighboring land.
         _workerContextDialog.Position=new Vector2(
-            Mathf.Clamp(x,8,Mathf.Max(8,_canvas.Size.X-size.X-8)),
-            Mathf.Clamp(anchor.Y-size.Y*.5f,8,Mathf.Max(8,_canvas.Size.Y-size.Y-8)));
+            Mathf.Max(8,(_canvas.Size.X-size.X)*.5f),
+            Mathf.Max(8,_canvas.Size.Y-size.Y-76));
     }
 
     private void RefreshWorkerContextDetails()
@@ -205,6 +231,76 @@ public partial class SuefLab
         _workerContextQueue.Text=valid&&IsPlacementChoice(_workerContextChoices[i])?"Place on map":"Queue order";
         _workerContextQueue.Disabled=!valid||!CanQueueContextChoice(_workerContextChoices[i]);
         _workerContextRemove.Disabled=!_contextDrafts.ContainsKey(_selected)&&!_contextMoves.ContainsKey(_selected);
+    }
+
+    private void RefreshWorkerDock()
+    {
+        var w=_state.Workers.Single(w=>w.Worker==_selected);
+        _workerDockIdentity.Text=$"{w.DisplayName??$"Worker {w.Worker.Value}"} · {WorkerBadge(w)}";
+        var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
+        // Exact fixed-point efficiency can exceed one; do not clamp it
+        // to a percentage or cast the canonical integer to a small type.
+        var hundredths=nutrition is null?System.Numerics.BigInteger.Zero:
+            (nutrition.EfficiencyMicro+5000)/10000;
+        _workerDockEfficiency.Text=nutrition is null?"—":$"{hundredths/100}.{hundredths%100:D2}×";
+        ((Control)_workerDockEfficiency.GetParent()).TooltipText=nutrition is null?
+            "Nutrition efficiency: not yet observed":
+            $"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x | turn {nutrition.Cycle}"+(nutrition.Inherited?" | inherited":"");
+        foreach(var child in _workerDockActions.GetChildren())
+        {
+            _workerDockActions.RemoveChild(child);child.QueueFree();
+        }
+        _workerDockChoices.Clear();
+        var move=GaAtlasIconography.Action(GaAtlasGlyph.Move,"Move — right-click a known adjacent destination");
+        move.Disabled=_civilian.MoveChoices(_selected).Count==0;
+        _workerDockActions.AddChild(move);
+        move.Pressed+=()=>{Execute(ArmRecomposedMove);_workerContextDialog.Hide();};
+        foreach(var choice in _workerContextChoices.Where(CanQueueContextChoice))
+        {
+            var glyph=choice.Occupation switch
+            {
+                PhysicalWorkerOccupation.Forestry=>GaResourceGlyph.Wood,
+                PhysicalWorkerOccupation.Mining=>GaResourceGlyph.Stone,
+                _=>GaResourceGlyph.Crop
+            };
+            var button=new Button{FocusMode=FocusModeEnum.None};
+            if(choice.RoadNeighbor.HasValue)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Road),GaAtlasIconography.Neutral);
+            else if(choice.Action==SuefWorkerContextAction.Produce)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Produce),GaResourceIconography.Ink(glyph));
+            else if(choice.Action==SuefWorkerContextAction.ContinueConstruction)
+                GaResourceIconography.StyleIconButton(button,GaAtlasIconography.Get(GaAtlasGlyph.Build),GaResourceIconography.Ink(glyph));
+            else
+                GaResourceIconography.StyleIconButton(button,GaResourceIconography.Get(glyph),GaResourceIconography.Ink(glyph));
+            button.TooltipText=WorkerContextMenuName(choice)+(choice.RoadNeighbor.HasValue?
+                "\nChoose a highlighted endpoint for exact cost and work.":
+                $"\nCash: {FormatMicro(choice.MoneyMicro)} | Work: {FormatMicro(choice.WorkMicro)} worker-turns")+
+                "\nClick to prepare order; E publishes.";
+            button.Pressed+=()=>QueueWorkerDockChoice(choice);
+            _workerDockActions.AddChild(button);_workerDockChoices.Add(choice,button);
+        }
+        if(_contextDrafts.ContainsKey(_selected)||_contextMoves.ContainsKey(_selected))
+        {
+            var remove=GaAtlasIconography.Action(GaAtlasGlyph.Cancel,"Cancel this worker's prepared order");
+            _workerDockActions.AddChild(remove);
+            remove.Pressed+=()=>_workerContextRemove.EmitSignal(Button.SignalName.Pressed);
+        }
+    }
+
+    private void QueueWorkerDockChoice(SuefWorkerContextChoice choice)
+    {
+        // Local productive orders already have an exact tile quote.
+        // Only a genuine spatial choice needs a second map interaction.
+        if(choice.RoadNeighbor.HasValue)
+        {
+            var targets=RoadPlacementChoices(choice).ToArray();
+            if(targets.Length>1){BeginConstructionPlacement(choice);return;}
+            if(targets.Length!=1)return;
+            choice=targets[0];
+        }
+        Execute(()=>CommitWorkerContextChoice(choice));
+        if(_contextDrafts.TryGetValue(choice.Worker,out var queued)&&queued==choice)
+            _workerContextDialog.Hide();
     }
 
     private void QueueWorkerContext()
@@ -313,11 +409,18 @@ public partial class SuefLab
         }
         GD.Print("GA_UI_PRODUCTION02_HUD_PASS icons=5 metrics=3 stable=true tools=true readonly=true");
         var cash=_state.CashScaled;
+        void ShowAdvanced()
+        {
+            if(!_workerAdvanced.Visible)_workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+            if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
+                throw new InvalidOperationException("Explicit advanced worker inspection failed.");
+        }
         void Open()
         {
             _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
-            if(!_workerContextDialog.Visible||_civilianInspector.Visible)
-                throw new InvalidOperationException("Worker context must open independently of inspector.");
+            if(!_workerContextDialog.Visible||_civilianInspector.Visible||_workerAdvanced.Visible)
+                throw new InvalidOperationException("Worker context must open compactly and independently of inspector.");
+            ShowAdvanced();
         }
         void Queue(SuefWorkerContextAction action)
         {
@@ -472,7 +575,34 @@ public partial class SuefLab
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
-        if(!_workerContextDialog.Visible)throw new InvalidOperationException("Direct map selection did not open worker HUD.");
+        if(!_workerContextDialog.Visible||_workerAdvanced.Visible)
+            throw new InvalidOperationException("Direct map selection did not open compact worker HUD.");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        var dockRect=_workerContextDialog.GetRect();
+        var cultivateIcon=_workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Cultivate);
+        if(!cultivateIcon.Value.IsVisibleInTree()||cultivateIcon.Value.Icon is null||
+            cultivateIcon.Value.Text.Length!=0||dockRect.HasPoint(point)||
+            _workerContextDialog.Size.Y>180||_workerDockEfficiency.Text!="—"||
+            _workerDockChoices.Keys.Any(q=>!CanQueueContextChoice(q)))
+            throw new InvalidOperationException("Worker command dock obstructed the map or offered incorrect commands.");
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } workerDockFolder)
+        {
+            System.IO.Directory.CreateDirectory(workerDockFolder);
+            using var dockImage=GetViewport().GetTexture().GetImage();
+            if(dockImage.SavePng(System.IO.Path.Combine(workerDockFolder,"worker-command-dock.png"))!=Error.Ok)
+                throw new InvalidOperationException("Worker dock capture failed.");
+        }
+        cultivateIcon.Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||_workerContextDialog.Visible||
+            !_contextDrafts.TryGetValue(worker.Worker,out var directDraft)||directDraft!=cultivateIcon.Key||
+            _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash)
+            throw new InvalidOperationException("Direct local cultivation failed to prepare exact unpublished order.");
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
+        if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
+            throw new InvalidOperationException("Direct worker draft could not be cancelled.");
+        GD.Print("GA_UI_PRODUCTION03_DOCK_PASS compact=true direct=true cancel=true readonly=true");
+        Open();
         int cultivate=Enumerable.Range(0,_workerContextChoices.Count)
             .Single(i=>_workerContextChoices[i].Action==SuefWorkerContextAction.Cultivate);
         _workerContextOptions.Select(cultivate);RefreshWorkerContextDetails();
@@ -509,7 +639,10 @@ public partial class SuefLab
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
         if(HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Cancel changed authority.");
-        Open();Queue(SuefWorkerContextAction.Cultivate);
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Cultivate).Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||!_contextDrafts.ContainsKey(_selected)||_workerContextDialog.Visible)
+            throw new InvalidOperationException("Compact cultivate order did not queue directly.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=1UL||HasRecomposedDraft||!_state.OwnProductiveProjects.Single().IsActivated||
             _civilian.Read().OpeningHash==opening)
@@ -517,8 +650,11 @@ public partial class SuefLab
         var built=_civilian.Read().OpeningHash;
         TraceHash();
         CheckPlantation("Idle");
-        Open();Queue(SuefWorkerContextAction.Produce);
-        if(_civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        _workerDockChoices.Single(p=>p.Key.Action==SuefWorkerContextAction.Produce).Value.EmitSignal(Button.SignalName.Pressed);
+        if(ConstructionPlacementActive||!_contextDrafts.TryGetValue(_selected,out var produceDraft)||
+            produceDraft.Action!=SuefWorkerContextAction.Produce||_workerContextDialog.Visible||
+            _civilian.Read().OpeningHash!=built||WorkerBadge(_state.Workers.Single())!="Idle")
             throw new InvalidOperationException("Production draft changed authority.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
