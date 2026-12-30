@@ -25,6 +25,8 @@ public partial class SuefLab
     private readonly HashSet<PhysicalTacticalTileId> _terrainLensPending=new();
     private bool _terrainLensFillQueued;
     private const int TerrainLensBatch=128;
+    private StyleBoxFlat? _terrainMarkerSurface;
+    private int _terrainMarkerDraws,_terrainTintDraws;
     private bool TerrainInformationEnabled=>_terrainLensBar is not null&&_workerContextEnabled&&
         !_atlas&&!_geographyReview&&_state is not null;
 
@@ -44,7 +46,7 @@ public partial class SuefLab
         foreach(var lens in Enum.GetValues<TerrainLens>())
         {
             var b=new Button{FocusMode=FocusModeEnum.None,
-                TooltipText=$"{LensName(lens)} | natural units / worker-turn\nHover to preview; click to pin. Full tint = 2+."};
+                TooltipText=$"{LensName(lens)} | natural units / worker-turn\nHover to preview; click to pin. Wide view: full tint = 2+."};
             GaResourceIconography.StyleLensButton(b,Glyph(lens));
             actions.AddChild(b);_terrainLensButtons.Add(lens,b);
             b.MouseEntered+=()=>{_previewLens=lens;RefreshTerrainLensLegend();RequestMapRedraw();};
@@ -187,18 +189,49 @@ public partial class SuefLab
         if(row is null)return;
         ulong value=LensValue(row,lens);
         var color=LensColor(lens);
-        float fraction=(float)Math.Min(1d,value/(1_000_000d*TerrainFullReference));
-        if(value>0)
-            _canvas.DrawColoredPolygon(tile.Polygon,new Color(color.R,color.G,color.B,.12f+.50f*fraction));
-        // At close zoom retain a readable numeric witness, including zero
-        // and values above the fixed two-unit tint reference.
+        // A near-view marker conveys the quantity without painting over
+        // trees, buildings or the worker. Wide views keep a light heatmap.
         if(_tacticalZoom>=.65f)
         {
             var label=NaturalReading(value);
-            var at=tile.Center.Round()+new Vector2(-20,22);
-            _canvas.DrawStringOutline(ThemeDB.FallbackFont,at,label,HorizontalAlignment.Center,40,12,4,Colors.Black);
-            _canvas.DrawString(ThemeDB.FallbackFont,at,label,HorizontalAlignment.Center,40,12,Colors.White);
+            var font=ThemeDB.FallbackFont;
+            float textWidth=Mathf.Ceil(font.GetStringSize(label,HorizontalAlignment.Left,-1,12).X);
+            float width=Mathf.Max(54f,textWidth+30f);
+            if(TerrainMarkerFits(tile,width))
+            {
+                var at=tile.Center.Round()+new Vector2(0,22);
+                var rect=new Rect2(at-new Vector2(width*.5f,11),new Vector2(width,22));
+                _terrainMarkerSurface??=GaVisualFoundation.HudFlat(new Color("#20282c"),new Color("#657176"),10,0,1);
+                _canvas.DrawStyleBox(_terrainMarkerSurface,rect);
+                _canvas.DrawTextureRect(GaResourceIconography.Get(Glyph(lens)),
+                    new Rect2(rect.Position+new Vector2(5,3),new Vector2(16,16)),false,color);
+                _canvas.DrawString(font,rect.Position+new Vector2(25,15),label,
+                    HorizontalAlignment.Left,-1,12,Colors.White);
+                _terrainMarkerDraws++;
+                return;
+            }
         }
+        if(value>0)
+        {
+            float fraction=(float)Math.Min(1d,value/(1_000_000d*TerrainFullReference));
+            _canvas.DrawColoredPolygon(tile.Polygon,new Color(color.R,color.G,color.B,.06f+.24f*fraction));
+            _terrainTintDraws++;
+        }
+    }
+
+    private static bool TerrainMarkerFits(ViewTile tile,float width)
+    {
+        // Screen-space LOD: small or heavily foreshortened tiles must
+        // not accumulate unreadable labels. No new projection or query.
+        float minX=float.PositiveInfinity,minY=float.PositiveInfinity;
+        float maxX=float.NegativeInfinity,maxY=float.NegativeInfinity;
+        foreach(var point in tile.Polygon)
+        {
+            minX=Mathf.Min(minX,point.X);maxX=Mathf.Max(maxX,point.X);
+            minY=Mathf.Min(minY,point.Y);maxY=Mathf.Max(maxY,point.Y);
+        }
+        return tile.Center.X-minX>=width*.5f+2f&&maxX-tile.Center.X>=width*.5f+2f&&
+            maxY-tile.Center.Y>=35f&&maxY-minY>=58f;
     }
 
     private void FillTerrainLens()
