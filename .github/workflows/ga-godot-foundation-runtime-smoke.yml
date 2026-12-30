@@ -106,6 +106,8 @@ jobs:
           log="$RUNNER_TEMP/ga-godot/civ-flag-catalog.log"
           timeout 60s "$GODOT_BIN" --headless --path tools/GlobalArena.Godot res://Scenes/GaFlagCatalogSmoke.tscn 2>&1 | tee "$log"
           grep -q 'GA_CIV_FLAG02_CATALOG_PASS version=1 recipes=94 families=9 coverage=true slots=true canton=true' "$log"
+          grep -Eq 'GA_CIV_FLAG03_GENERATOR_STATS seeds=256 flags=1792 recipes=[0-9]+ families=9 secondary=[0-9]+ colors=[0-9]+,[0-9]+,[0-9]+,[0-9]+' "$log"
+          grep -q 'GA_CIV_FLAG03_GENERATOR_PASS deterministic=true identity=true contrast=true distinct=true fallback=true' "$log"
           if grep -E 'GA_CIV_FLAG02_CATALOG_FAIL|SCRIPT ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Run actual Main.tscn and Godot GUI callbacks under headless runtime
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'run'
