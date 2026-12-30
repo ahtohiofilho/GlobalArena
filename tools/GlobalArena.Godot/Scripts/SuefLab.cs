@@ -2033,7 +2033,7 @@ public partial class SuefLab : Control
         } _moveArmed=false; _militaryMoveArmed=false; _dragging=false; _hoverTile=null;
         _strategicHover=null;
         RefreshStrategicControls();
-        _mapMode.Text=_atlas?"Tactical (M)":"Map (M)";
+        RefreshAtlasMapAction();
         // No reanchor or change of selected worker; both modes use the
         // exact same geographical center and meridian.
         RequestMapRedraw();
