@@ -768,6 +768,17 @@ public partial class SuefLab
         private readonly List<PickBlock> _pickBlocks=new();
         internal Texture2D Texture=>_viewport.GetTexture();
         internal bool AtlasUnderlay=>_viewport.TransparentBg;
+        // The neutral grid shares the resident mesh tangent plane and
+        // actual camera, but uses a single disclosed focus height.
+        internal Vector2 ProjectNeutralGround(SphericalPoint3 p)
+        {
+            float pixels=Math.Max(2f,_meshScale*1.1f/_source!.Physical.M);
+            float units=_meshScale/pixels;
+            var v=V(p);
+            var right=_meshNorth.Cross(_meshCenter).Normalized();
+            return ToCanvas(_camera.UnprojectPosition(new Vector3(
+                v.Dot(right)*units,_focusY,-v.Dot(_meshNorth)*units)));
+        }
         internal void SetAtlasUnderlay(bool enabled)
         {
             if(_viewport.TransparentBg!=enabled)_viewport.TransparentBg=enabled;

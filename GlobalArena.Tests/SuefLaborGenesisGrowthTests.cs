@@ -203,6 +203,19 @@ public sealed class SuefLaborGenesisGrowthTests
             var undisclosed=bought.State.Workers.Workers.Where(w=>w.Owner!=owner)
                 .Select(w=>w.TacticalTileId!.Value).First(t=>!known.Contains(t));
             Assert.Null(scoped.ReadPrimaryTerrain(undisclosed));
+            // Neutral geometry is an immutable, terrain-free mesh. It
+            // does not extend the disclosed terrain rows or observations.
+            // Use the same positive cutoff as the playable cartography.
+            const long riverCutoff=1_000_000L;
+            var playerMap=scoped.Map(riverCutoff);
+            var neutral=Assert.IsType<SuefNeutralAtlasGeometry>(playerMap.NeutralGeometry);
+            Assert.Equal(playerMap.Physical,neutral.Topology.Parameters);
+            Assert.Equal(neutral.Topology.Cells.Count,neutral.Geometry.Cells.Count);
+            Assert.All(playerMap.Tiles,t=>Assert.Contains(t.State.Tile,known));
+            Assert.DoesNotContain(playerMap.Tiles,t=>t.State.Tile==undisclosed);
+            Assert.Equal(neutral.Geometry.GetCell(undisclosed.FineStrategicCellId).CellId,undisclosed.FineStrategicCellId);
+            Assert.Same(neutral,scoped.Map(riverCutoff).NeutralGeometry);
+            Assert.Null(scoped.ReadPrimaryTerrain(undisclosed));
             Assert.Null(scoped.ReadPrimaryTerrain(default));
             // Terrain information is scoped by disclosure, not by the
             // position or occupation of the worker being inspected.
