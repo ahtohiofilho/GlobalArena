@@ -2,6 +2,7 @@ using Godot;
 using System.Numerics;
 using Vector2=Godot.Vector2;
 using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Godot;
 
@@ -110,6 +111,7 @@ public partial class SuefLab
         var row=StrategicSource().Rows.FirstOrDefault(r=>r.Region.Id==selected);
         if(row is null){_provinceCard.Hide();return;}
         _provinceCardTitle.Text=row.Name??"Province";
+        _provinceCardTitle.TooltipText=_provinceCardTitle.Text;
         _provinceCardCaption.Text=$"G12 · {row.Region.Id.Value}";
         _provinceMetrics["known"].Text=row.Disclosed.ToString();
         _provinceMetrics["workers"].Text=row.OwnWorkers.ToString();
