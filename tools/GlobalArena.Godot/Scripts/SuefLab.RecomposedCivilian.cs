@@ -598,10 +598,10 @@ public partial class SuefLab
             case Key.M:Execute(ToggleMap);break;
             case Key.G:Execute(ArmRecomposedMove);break;
             case Key.C:
-                if(!_workerContextEnabled)return;
+                if(!_workerContextEnabled||key.CtrlPressed||key.AltPressed||key.MetaPressed||key.ShiftPressed)return;
                 TryWorkerShortcut(SuefWorkerContextAction.Cultivate);break;
             case Key.F:
-                if(!_workerContextEnabled)return;
+                if(!_workerContextEnabled||key.CtrlPressed||key.AltPressed||key.MetaPressed||key.ShiftPressed)return;
                 TryWorkerShortcut(SuefWorkerContextAction.Produce);break;
             case Key.I:
                 if(_workerContextEnabled)Execute(OpenWorkerContext);
