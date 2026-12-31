@@ -37,6 +37,12 @@ public static class SuefGeometricIncidenceProbe
     /// assignment, state duplication or movement rule is introduced.</summary>
     public static IReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>> BoardTiles(
         StrategicTopology physical, StrategicTopology regions, IReadOnlyList<StrategicCellId> selected)
+        =>BoardTilesForAudit(physical,regions,selected,true);
+
+    // Same positive-area predicate and canonical member order. Keep the
+    // exhaustive cap scan as the independent matched reference.
+    public static IReadOnlyDictionary<StrategicCellId,IReadOnlyList<StrategicCellId>> BoardTilesForAudit(
+        StrategicTopology physical,StrategicTopology regions,IReadOnlyList<StrategicCellId> selected,bool indexed)
     {
         ArgumentNullException.ThrowIfNull(physical);
         ArgumentNullException.ThrowIfNull(regions);
@@ -47,22 +53,54 @@ public static class SuefGeometricIncidenceProbe
         var coarse = Polygons(StrategicSphericalGeometryGenerator.Generate(regions));
         double maxFineRadius = fine.Max(p => p.ChordRadius);
         var boards = new Dictionary<StrategicCellId, IReadOnlyList<StrategicCellId>>();
-        foreach (var id in selected.Distinct().OrderBy(id => id.Value))
+        var selection=selected.Distinct().OrderBy(id=>id.Value).ToArray();
+        // For small selections the linear scan avoids the index setup.
+        // This is a performance policy only, never a membership rule.
+        var byX=indexed&&selection.Length>=32?
+            Enumerable.Range(0,fine.Length).OrderBy(t=>fine[t].Center.X).ThenBy(t=>t).ToArray():null;
+        foreach (var id in selection)
         {
             if (!id.IsValid || id.Value > (ulong)coarse.Length)
                 throw new ArgumentOutOfRangeException(nameof(selected));
             var region = coarse[checked((int)id.Value - 1)];
             double maxDistance = region.ChordRadius + maxFineRadius + Epsilon;
-            var members = new List<StrategicCellId>();
-            for (int t = 0; t < fine.Length; t++)
+            double limit=maxDistance*maxDistance;
+            int first=0,last=fine.Length;
+            if(byX is not null)
             {
-                if (DistanceSquared(region.Center, fine[t].Center) > maxDistance * maxDistance ||
+                first=AxisBound(fine,byX,region.Center.X,limit,false);
+                last=AxisBound(fine,byX,region.Center.X,limit,true);
+            }
+            var members = new List<StrategicCellId>();
+            for (int i=first;i<last;i++)
+            {
+                int t=byX is null?i:byX[i];
+                if (DistanceSquared(region.Center, fine[t].Center) > limit ||
                     !PositiveOverlap(region, fine[t])) continue;
                 members.Add(physical.Cells[t].Id);
             }
+            // The reference enumerates canonical tile IDs, not X order.
+            if(byX is not null)members.Sort((a,b)=>a.Value.CompareTo(b.Value));
             boards.Add(id, Array.AsReadOnly(members.ToArray()));
         }
         return new System.Collections.ObjectModel.ReadOnlyDictionary<StrategicCellId, IReadOnlyList<StrategicCellId>>(boards);
+    }
+
+    // Binary search a conservative slab using the SAME subtraction
+    // and squared X term as DistanceSquared. Nonnegative Y/Z terms
+    // cannot reduce that sum. Do not round a center +/- radius bound;
+    // equal-to-limit points are retained, including at the poles.
+    private static int AxisBound(Polygon[] fine,int[] byX,double centerX,double limit,bool upper)
+    {
+        int lo=0,hi=byX.Length;
+        while(lo<hi)
+        {
+            int mid=lo+(hi-lo)/2;
+            double dx=centerX-fine[byX[mid]].Center.X;
+            bool before=upper?!(dx<0d&&dx*dx>limit):dx>0d&&dx*dx>limit;
+            if(before)lo=mid+1;else hi=mid;
+        }
+        return lo;
     }
 
     private static (Observation Summary, OverlayAudit? Audit) Analyze(
