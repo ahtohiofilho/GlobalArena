@@ -22,10 +22,15 @@ internal static class SuefLevelTerritorialClaimAudit
 
     internal static IReadOnlyList<Tile> Read(SuefPhysicalCalendar calendar,SuefRecomposedCalendarProvider provider,
         FoundationCapitalInvestmentLadder ladder,BigInteger referenceFullCellArea)
+        =>ReadAtDensity(calendar,provider,ladder,referenceFullCellArea,TrialDensity,TrialExtentMicro);
+
+    // Explicit experiment only; preserve the previous reference profile.
+    internal static IReadOnlyList<Tile> ReadAtDensity(SuefPhysicalCalendar calendar,SuefRecomposedCalendarProvider provider,
+        FoundationCapitalInvestmentLadder ladder,BigInteger referenceFullCellArea,ulong density,uint extent)
     {
         var inputs=SuefTerritorialClaimAudit.ReadInputs(calendar,provider);
-        return Evaluate(ladder,FoundationTerritorialFootprintProxy.ReferenceWorkerArea(referenceFullCellArea,TrialDensity),
-            TrialExtentMicro,inputs.Stocks,inputs.Uses,
+        return Evaluate(ladder,FoundationTerritorialFootprintProxy.ReferenceWorkerArea(referenceFullCellArea,density),
+            extent,inputs.Stocks,inputs.Uses,
             node=>SuefSharedSurfaceGeography.Read(provider.World,node.FineStrategicCellId).Dry);
     }
 
