@@ -155,6 +155,7 @@ internal sealed class SuefRecomposedCalendarProvider
 
     internal ulong? ConstructionRate=>_constructionRate;
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
+    internal PhysicalTransportEdgeRuntimeRecord NaturalGroundStock(PhysicalTacticalEdgeId edge)=>_ground.NaturalStock(edge);
     internal SuefInstalledDemand.Reading? ReadInstalled(WorldState opening)
         =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
             Logistics.HasNavigableRiverBank):null;
