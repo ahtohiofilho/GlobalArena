@@ -5,7 +5,12 @@ using Session=GlobalArena.Runtime.WorldState.SuefGenesisExploration;
 
 namespace GlobalArena.Simulation.Foundation;
 
-internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,ulong LossWeight=1UL);
+internal sealed record SuefMilitaryUnitNeed(CommodityId Item,ulong PerTurnMicro,ulong LossWeight=1UL)
+{
+    // Audit metadata only. Not a transition or policy identity input.
+    // Historical/custom catalogues remain unclassified until explicitly reviewed.
+    internal SuefMilitaryNeedUse CausalUse {get;init;}
+}
 internal sealed record SuefMilitaryUnitDefinition(uint Id,SuefIndustrialFamily Family,ulong PriceMoneyMicro,
     ulong RequiredIndustryMoneyMicro,IReadOnlyList<SuefMilitaryUnitNeed> Needs,SuefMilitaryTacticalProfile? TacticalProfile=null,ulong TransportLoadMicro=1_000_000UL);
 internal sealed record SuefMilitaryPurchaseOrder(CivilizationId Owner,PhysicalTacticalTileId Node,StrategicCellId Province,uint Type);
