@@ -93,10 +93,10 @@ public sealed class SuefTerritorialTrialCalibrationTests
                     gradual.Sites.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.OccupiedNumerator));
                 foreach(var c in claims)
                 {
-                    var g=gradual.Sites.Single(s=>s.Activity==c.Activity);
-                    var s=scarcity.Sites.Single(r=>r.Activity==c.Activity);
-                    Assert.True(g.OutputMicro<=s.OutputMicro&&s.OutputMicro<=Native(c));
-                    if(request<=site.Dry)Assert.Equal(Native(c),s.OutputMicro);
+                    var gradualSite=gradual.Sites.Single(row=>row.Activity==c.Activity);
+                    var scarcitySite=scarcity.Sites.Single(row=>row.Activity==c.Activity);
+                    Assert.True(gradualSite.OutputMicro<=scarcitySite.OutputMicro&&scarcitySite.OutputMicro<=Native(c));
+                    if(request<=site.Dry)Assert.Equal(Native(c),scarcitySite.OutputMicro);
                 }
                 if(density==SuefTerritorialTrialCalibration.PlanADensity)
                 {
