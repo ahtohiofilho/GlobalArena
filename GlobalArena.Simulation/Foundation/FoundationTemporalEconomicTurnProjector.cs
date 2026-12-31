@@ -147,8 +147,12 @@ public static class FoundationTemporalEconomicTurnProjector
         WorldState? verifiedCalendarOpening = null, bool retainWorkerDemand = false,
         SuefPrimaryProduction? suefProduction = null,FoundationTerritorialProjection? territorial = null,bool tileProductivity=false,
         IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord>? tileProductionPeople=null,
-        IReadOnlyList<SuefNaturalFoodCollectionReading>? naturalCollection=null,bool allowTravelCollection=false)
+        IReadOnlyList<SuefNaturalFoodCollectionReading>? naturalCollection=null,bool allowTravelCollection=false,
+        SuefRecomposedCalendarProvider? continuousProvider=null)
     {
+        if(continuousProvider is not null&&(!tileProductivity||naturalCollection is null||!continuousProvider.ContinuousTerritorialExperiment||
+            !ReferenceEquals(suefProduction,continuousProvider.Primary)))
+            throw new ArgumentException("Continuous pressure requires the bound explicit installed-primary calendar.");
         if(naturalCollection is not null&&!tileProductivity)
             throw new ArgumentException("Collection requires installed tile productivity candidate.");
         if(tileProductivity&&(suefProduction is null||territorial is not null))
@@ -232,7 +236,8 @@ public static class FoundationTemporalEconomicTurnProjector
             var census=tileProductionPeople??people;
             if(naturalCollection is null)return new FoundationTemporalEconomicTurnInputs(presence,schedule,
                 SuefTileProductivityProjection.Project(start,suefProduction!,census,timeline));
-            var ordinary=SuefTileProductivityProjection.ProjectInstalled(start,suefProduction!,census,timeline);
+            var ordinary=continuousProvider is null?SuefTileProductivityProjection.ProjectInstalled(start,suefProduction!,census,timeline):
+                SuefContinuousTerritorialClaimAudit.Project(start,continuousProvider,census,timeline);
             var verified=allowTravelCollection?
                 SuefNaturalFoodCollection.ReadIntervals(start,suefProduction!,census,timeline,
                     naturalCollection.Select(r=>(r.Worker,r.StartMicro)).ToHashSet(),true):

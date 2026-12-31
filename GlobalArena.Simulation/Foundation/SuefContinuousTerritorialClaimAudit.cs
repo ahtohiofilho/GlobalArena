@@ -22,6 +22,21 @@ internal static class SuefContinuousTerritorialClaimAudit
             node=>SuefSharedSurfaceGeography.Read(provider.World,node.FineStrategicCellId).Dry);
     }
 
+    // Opt-in calendar projection, before market formation. Actual opening
+    // inventory and verified productive slices, never caller-provided goods.
+    internal static FoundationTemporalPhysicalProduction[] Project(WorldState opening,
+        SuefRecomposedCalendarProvider provider,IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline)
+    {
+        if(!provider.ContinuousTerritorialExperiment)throw new ArgumentException("Require explicit experiment.");
+        var inputs=SuefTerritorialClaimAudit.ReadInputs(opening,provider,people,timeline);
+        return Evaluate(provider.AgriculturalLadder!,provider.TerritorialReferenceArea,provider.TerritorialIntensity!,
+            inputs.Stocks,inputs.Uses,node=>SuefSharedSurfaceGeography.Read(provider.World,node.FineStrategicCellId).Dry)
+            .SelectMany(t=>t.Workers).Select(w=>new FoundationTemporalPhysicalProduction(w.Worker,w.Owner,w.Node,w.Item,
+                checked((uint)w.Effort),checked((ulong)w.Goods),w.Occupation))
+            .OrderBy(r=>r.Worker.Value).ThenBy(r=>r.Node.FineStrategicCellId.Value).ToArray();
+    }
+
     internal static IReadOnlyList<Tile> Evaluate(FoundationCapitalInvestmentLadder ladder,BigInteger referenceArea,
         FoundationTerritorialProductionPolicy intensity,IEnumerable<SuefTerritorialClaimAudit.Stock> stocks,
         IEnumerable<SuefTerritorialClaimAudit.Use> uses,Func<PhysicalTacticalTileId,BigInteger> dryAt)

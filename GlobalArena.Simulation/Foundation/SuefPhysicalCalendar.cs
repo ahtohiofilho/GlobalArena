@@ -199,6 +199,8 @@ internal sealed class SuefPhysicalCalendar
             (previous is not null&&!ReferenceEquals(previous.State,session.Current)))
             throw new ArgumentException("Calendar requires exact prior civilian publication.");
         var specialization=previous?.Specialization??provider.OpeningSpecialization(session.Current);
+        if(specialization.MultipleTargets!=provider.ContinuousTerritorialExperiment)
+            throw new ArgumentException("Cannot change the territorial experiment during an accepted session.");
         if(provider.NaturalCollectionCandidate&&!provider.ExplicitProductionAdmission&&occupationOrders is {Count:>0})
             throw new ArgumentException("Explicit occupation conversion not qualified for collection candidate.");
         return Evaluate(session,commands,policy,demand,tileProductivity:true,
@@ -378,7 +380,7 @@ internal sealed class SuefPhysicalCalendar
             {
                 foreach(var order in productiveFunding)
                 {
-                    if(tileSpecialization!.Read(order.Target.Node) is not null&&!tileSpecialization.UsesCapital(order.Target))
+                    if(!bound.ContinuousTerritorialExperiment&&tileSpecialization!.Read(order.Target.Node) is not null&&!tileSpecialization.UsesCapital(order.Target))
                         throw new InvalidOperationException("Funding conflicts with opening tile specialization.");
                     bound.ReserveProductive(fork,order);
                 }
@@ -656,8 +658,14 @@ internal sealed class SuefPhysicalCalendar
                         var admitted=people.Where(w=>!arrived.Contains(w.Id)&&w.Activity==PhysicalWorkerActivity.Producing&&
                             SuefProductiveInfrastructureAdmission.Allows(beginning,primary,w.Owner,group.Key,w.Occupation!.Value,w.Commodity))
                             .Select(w=>w.Id).ToHashSet();
-                        if(people.Where(w=>admitted.Contains(w.Id)&&cursor[w.Id]<whole)
-                            .Select(w=>(w.Occupation,w.Commodity)).Distinct().Skip(1).Any())
+                        var active=people.Where(w=>admitted.Contains(w.Id)&&cursor[w.Id]<whole).ToArray();
+                        if(recomposed.ContinuousTerritorialExperiment)
+                        {
+                            if(active.GroupBy(w=>FoundationTerritorialProductionPolicy.Target(group.Key,w.Occupation!.Value,w.Commodity))
+                                .Any(g=>g.Select(w=>w.Commodity).Distinct().Skip(1).Any()))
+                                throw new InvalidOperationException("A shared productive asset still requires one commodity.");
+                        }
+                        else if(active.Select(w=>(w.Occupation,w.Commodity)).Distinct().Skip(1).Any())
                             throw new InvalidOperationException("Explicit productive intents on one tile must be compatible.");
                         foreach(var w in people)
                         {
@@ -754,7 +762,8 @@ internal sealed class SuefPhysicalCalendar
             retainWorkerDemand:installedReading is not null,suefProduction:boundPrimary,
             territorial:fundingProvider?.TerritorialProduction,tileProductivity:tileProductivity,
             tileProductionPeople:tileProductivity?fork.Current.Workers.Workers.ToDictionary(w=>w.Id):null,
-            naturalCollection:collection,allowTravelCollection:wildTravel);
+            naturalCollection:collection,allowTravelCollection:wildTravel,
+            continuousProvider:recomposed?.ContinuousTerritorialExperiment==true?recomposed:null);
         var market=FoundationTemporalNativeMarketInputs.FromTemporal(productionOpening,calendar,demand,installed);
         if (!ReferenceEquals(beginning,session.Current))
             throw new InvalidOperationException("Source changed during calendar proposal.");

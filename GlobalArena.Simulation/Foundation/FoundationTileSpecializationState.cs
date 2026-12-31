@@ -22,23 +22,32 @@ internal sealed class FoundationTileSpecializationState
     internal GoldbergParameters Parameters {get;}
     internal IReadOnlyList<FoundationTileSpecialization> Rows {get;}
     private readonly Dictionary<PhysicalTacticalTileId,FoundationTileSpecialization> _byNode;
+    private readonly Dictionary<FoundationProductiveTarget,FoundationTileSpecialization> _byTarget;
+    internal bool MultipleTargets {get;}
 
     internal FoundationTileSpecializationState(GoldbergParameters parameters,
-        IEnumerable<FoundationTileSpecialization> rows)
+        IEnumerable<FoundationTileSpecialization> rows,bool multipleTargets=false)
     {
         if(!parameters.IsValid)throw new ArgumentException("Require valid physical topology.");
         ArgumentNullException.ThrowIfNull(rows);
         Parameters=parameters;
-        _byNode=new();
+        _byNode=new();_byTarget=new();MultipleTargets=multipleTargets;
         foreach(var row in rows)
         {
             ArgumentNullException.ThrowIfNull(row);
             RequireNode(row.Node);
-            _=FoundationTerritorialProductionPolicy.Target(row.Node,row.Occupation,row.Item);
-            if(!_byNode.TryAdd(row.Node,row))
+            var target=FoundationTerritorialProductionPolicy.Target(row.Node,row.Occupation,row.Item);
+            if(!_byTarget.TryAdd(target,row))
+                throw new ArgumentException("Duplicate productive target specialization.");
+            if(!_byNode.TryAdd(row.Node,row)&&!multipleTargets)
                 throw new ArgumentException("Duplicate tile specialization.");
         }
-        Rows=Array.AsReadOnly(_byNode.Values.OrderBy(r=>r.Node.FineStrategicCellId.Value).ToArray());
+        Rows=Array.AsReadOnly(_byTarget.Values.OrderBy(r=>r.Node.FineStrategicCellId.Value).ThenBy(r=>r.Item.Value).ToArray());
+        if(multipleTargets)
+        {
+            _byNode.Clear();
+            foreach(var row in Rows)_byNode.TryAdd(row.Node,row); // legacy display fallback, not admission
+        }
     }
 
     private void RequireNode(PhysicalTacticalTileId node)
@@ -53,6 +62,13 @@ internal sealed class FoundationTileSpecializationState
         return _byNode.GetValueOrDefault(node);
     }
 
+    internal FoundationTileSpecialization? ReadTarget(FoundationProductiveTarget target)
+    {
+        if(!target.IsValid)throw new ArgumentException("Invalid productive target.");
+        RequireNode(target.Node);
+        return _byTarget.GetValueOrDefault(target);
+    }
+
     // For a selected commodity, identify the existing capital pool. Crop
     // switches retain the shared agricultural pool; distinct minerals,
     // forestry and stone do not acquire each other's capital by switching.
@@ -61,9 +77,7 @@ internal sealed class FoundationTileSpecializationState
     internal bool UsesCapital(FoundationProductiveTarget target)
     {
         if(!target.IsValid)throw new ArgumentException("Invalid productive target.");
-        var selected=Read(target.Node);
-        return selected is not null&&
-            FoundationTerritorialProductionPolicy.Target(selected.Node,selected.Occupation,selected.Item)==target;
+        return ReadTarget(target) is not null;
     }
 
     // Candidate selection for a complete, already-authorized close. First
@@ -77,6 +91,7 @@ internal sealed class FoundationTileSpecializationState
     {
         ArgumentNullException.ThrowIfNull(changes);
         ArgumentNullException.ThrowIfNull(uses);
+        if(MultipleTargets)throw new InvalidOperationException("Use the verified multi-target calendar.");
         var next=new Dictionary<PhysicalTacticalTileId,FoundationTileSpecialization>(_byNode);
         var changed=new HashSet<PhysicalTacticalTileId>();
         foreach(var change in changes)
@@ -163,6 +178,14 @@ internal sealed class FoundationTileSpecializationState
                 throw new ArgumentException("Incomplete worker calendar.");
         }
         if(people.Count!=0)throw new ArgumentException("Missing worker calendar.");
-        return Advance(changes,uses);
+        if(!MultipleTargets)return Advance(changes,uses);
+        if(changes.Any())throw new ArgumentException("Multi-target selection derives from actual work.");
+        var next=new Dictionary<FoundationProductiveTarget,FoundationTileSpecialization>(_byTarget);
+        foreach(var group in uses.GroupBy(u=>FoundationTerritorialProductionPolicy.Target(u.Node,u.Occupation,u.Item)))
+        {
+            var selection=group.Select(u=>new FoundationTileSpecialization(u.Node,u.Occupation,u.Item)).Distinct().Single();
+            next[group.Key]=selection;
+        }
+        return new(Parameters,next.Values,true);
     }
 }

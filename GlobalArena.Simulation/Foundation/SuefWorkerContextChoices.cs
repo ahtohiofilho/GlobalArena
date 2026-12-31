@@ -33,7 +33,7 @@ internal static class SuefWorkerContextChoices
         var primary=provider.Primary;
         var projects=opening.ProductiveInfrastructure.Projects.Where(p=>p.Target.Node==node).ToArray();
         var residents=opening.Workers.Workers.Where(w=>w.TacticalTileId==node).ToArray();
-        var selection=specialization.Read(node);
+        var selection=provider.ContinuousTerritorialExperiment?specialization.ReadTarget(new(node,FoundationProductiveActivity.Agriculture)):specialization.Read(node);
         bool ownSite=residents.All(w=>w.Owner==owner);
         var cash=opening.Treasury.HasClosedEconomicCycle?opening.Treasury.Get(owner).CashScaled:System.Numerics.BigInteger.Zero;
 
@@ -58,12 +58,13 @@ internal static class SuefWorkerContextChoices
             if(opening.ProductiveInfrastructure.IsInitialized&&
                 SuefProductiveInfrastructureAdmission.Allows(opening,primary,owner,node,role,item)&&
                 residents.Where(w=>w.Id!=worker&&w.Activity==PhysicalWorkerActivity.Producing)
-                    .All(w=>w.Occupation==role&&w.Commodity==item))
+                    .All(w=>w.Occupation==role&&w.Commodity==item||
+                        provider.ContinuousTerritorialExperiment&&FoundationTerritorialProductionPolicy.Target(node,w.Occupation!.Value,w.Commodity)!=target))
                 result.Add(new(worker,SuefWorkerContextAction.Produce,target,role,item,null,0UL,0UL,null,true));
 
             // Preserve existing specialization and foreign-site restrictions
             // for construction, independently from individual work intent.
-            if(!ownSite||(selection is not null&&!specialization.UsesCapital(target)))continue;
+            if(!ownSite||(!provider.ContinuousTerritorialExperiment&&selection is not null&&!specialization.UsesCapital(target)))continue;
             var local=projects.Where(p=>p.Target==target).ToArray();
             if(local.Any(p=>p.Investor!=owner))continue;
             var pending=local.SingleOrDefault(p=>!p.IsActivated);

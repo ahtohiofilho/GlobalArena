@@ -1,0 +1,106 @@
+using System.Numerics;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation;
+using GlobalArena.Simulation.Foundation;
+using GlobalArena.World;
+
+namespace GlobalArena.Tests;
+
+public sealed class SuefContinuousTerritorialCalendarTests
+{
+    [Fact]
+    public void OptInProvinceClosesActualFarmAndWoodOnSameTileWithEarnedCapital()
+    {
+        const ulong seed=104729UL,u=1_000_000UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var rules=config.Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(config.Rules.Logistics)};
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var aquatic=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,aquatic).PrepareConservedLakes();
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var ladder=SuefBasicStructuralCalibration.Ladder(4);
+        var provider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+            naturalCollectionCandidate:true,laborCultivation:new(u,u/2),agriculturalLadder:ladder,groundLadder:ladder,
+            paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>{{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
+            passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
+            continuousTerritorialExperiment:true);
+        Assert.True(provider.TerritorialReferenceArea>0);
+        var time=rules.Time with {PhysicalGroundEffort=true};
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:source.Current.Workers.Workers.Select(w=>w.Id).ToArray());
+        Assert.True(first.Specialization.MultipleTargets);
+        var orders=first.State.Workers.Workers.Select(w=>{
+            var tile=w.TacticalTileId!.Value;
+            var crop=provider.Primary.Crops.Values.OrderByDescending(c=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+                .ThenBy(c=>c.Value).First();
+            return new SuefLocalOccupationOrder(w.Owner,w.Id,tile,PhysicalWorkerOccupation.Agriculture,crop);
+        }).ToArray();
+        var opening=first.Advance(occupationOrders:orders);
+        Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders.Reverse().ToArray()).Hash);
+        var threshold=GlobalArenaMoneyScale.FromMoneyMicro(checked(rules.Growth.InitialMoneyMicro+2*u));
+        var wood=new CommodityId(1U);
+        bool Candidate(PhysicalWorkerRuntimeRecord w,WorldState state)
+            =>state.Treasury.Get(w.Owner).CashScaled>=threshold&&
+              provider.Primary.SupportsTarget(new(w.TacticalTileId!.Value,FoundationProductiveActivity.Forestry))&&
+              provider.Primary.Quote(w.TacticalTileId!.Value,PhysicalWorkerOccupation.Forestry,wood).WholeTurnOutput>0;
+        for(int turn=0;turn<80&&!opening.State.Workers.Workers.Any(w=>Candidate(w,opening.State));turn++)
+            opening=opening.Advance();
+        var parent=opening.State.Workers.Workers.Where(w=>Candidate(w,opening.State)).OrderBy(w=>w.Id.Value).First();
+        var owner=parent.Owner;
+        var node=parent.TacticalTileId!.Value;
+        var farm=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
+        var forest=new FoundationProductiveTarget(node,FoundationProductiveActivity.Forestry);
+        var bought=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        var child=bought.State.Workers.Workers.Single(w=>w.Owner==owner&&w.Id!=parent.Id);
+        Assert.Equal(node,child.TacticalTileId!.Value);
+        var choice=Assert.Single(bought.WorkerContextChoices(owner,child.Id),c=>c.Action==SuefWorkerContextAction.Upgrade&&c.Target==forest);
+        Assert.True(choice.Affordable);
+        Assert.Equal(1,choice.NextLevel);
+        Assert.Equal(u,choice.MoneyMicro);
+        var funding=new SuefProductiveFundingOrder(owner,forest,choice.MoneyMicro);
+        var projectId=checked(bought.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+        var assignment=new FoundationProductiveWorkerAssignment(child.Id,projectId);
+        var woodOrder=new SuefLocalOccupationOrder(owner,child.Id,node,PhysicalWorkerOccupation.Forestry,wood);
+        // Funding does not authorize productive output before commissioning.
+        var before=bought.Hash;
+        Assert.Throws<InvalidOperationException>(()=>bought.Advance(occupationOrders:new[]{woodOrder}));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        var building=bought.Advance(productiveFunding:new[]{funding},productiveConstruction:new[]{assignment});
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),
+            building.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled-bought.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+        for(int i=0;i<8&&!building.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==projectId).IsActivated;i++)
+            building=building.Advance(productiveConstruction:new[]{assignment});
+        Assert.True(building.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==projectId).IsActivated);
+        Assert.Contains(building.WorkerContextChoices(owner,child.Id),c=>c.Action==SuefWorkerContextAction.Produce&&c.Target==forest);
+        var physical=SuefPhysicalCalendar.EvaluateRecomposed(building.Fork(),Array.Empty<SuefFounderStep>(),time,
+            rules.Settlement.Demand,provider,building,occupationOrders:new[]{woodOrder});
+        var rows=physical.Calendar.Production.Where(r=>r.Node==node).ToArray();
+        Assert.Contains(rows,r=>r.Worker==parent.Id&&r.ProducedMicro>0&&r.Commodity!=wood);
+        Assert.Contains(rows,r=>r.Worker==child.Id&&r.ProducedMicro>0&&r.Commodity==wood);
+        Assert.DoesNotContain(physical.NaturalCollection,r=>r.Worker==parent.Id||r.Worker==child.Id);
+        var audit=SuefContinuousTerritorialClaimAudit.Read(physical,provider,ladder,provider.TerritorialReferenceArea,provider.TerritorialIntensity!);
+        var mixed=Assert.Single(audit,t=>t.Node==node);
+        Assert.Equal(2,mixed.Groups.Count);
+        Assert.Equal(2,mixed.Workers.Count);
+        foreach(var worker in mixed.Workers)
+            Assert.Equal(worker.Goods,new BigInteger(Assert.Single(rows,r=>r.Worker==worker.Worker).ProducedMicro));
+        var closed=building.Advance(occupationOrders:new[]{woodOrder});
+        Assert.Equal(closed.Hash,building.Advance(occupationOrders:new[]{woodOrder}).Hash);
+        Assert.Equal(closed.Hash,new CanonicalWorldStateHasher().Compute(closed.State));
+        Assert.True(closed.Specialization.UsesCapital(farm));
+        Assert.True(closed.Specialization.UsesCapital(forest));
+        Assert.Equal(2,closed.Specialization.Rows.Count(r=>r.Node==node));
+        Assert.Equal(closed.Finance.GrossScaled,closed.Finance.FreightScaled+
+            closed.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+        Assert.Contains(closed.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&r.Dispatch.Lot.Commodity==wood&&r.Dispatch.GoodsMicro>0);
+        var next=closed.Advance();
+        Assert.Equal(2,next.Specialization.Rows.Count(r=>r.Node==node));
+        Assert.Equal(next.Hash,closed.Advance().Hash);
+        Console.WriteLine($"GA_TERRITORIAL13_CLOSE owner={owner.Value} tile={node.FineStrategicCellId.Value} turn={closed.State.Revision} farm={rows.Single(r=>r.Worker==parent.Id).ProducedMicro} wood={rows.Single(r=>r.Worker==child.Id).ProducedMicro} pressure_bp={mixed.Response.TotalPressureNumerator*10000/mixed.Response.PressureDenominator} gross={closed.Finance.GrossScaled} freight={closed.Finance.FreightScaled} cash={closed.State.Treasury.Get(owner).CashScaled} earned=true replay=true accounting=true");
+    }
+}

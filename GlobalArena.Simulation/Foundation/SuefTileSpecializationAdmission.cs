@@ -76,7 +76,7 @@ internal static class SuefTileSpecializationAdmission
             throw new ArgumentException("Foreign recomposed specialization.");
         // Actual productive slices have already been admitted against
         // the bound primary and land provider. Retain dormant selections.
-        return prior.AdvanceCalendar(ActualChanges(prior,physical),physical.ProductionWorkers,physical.Timeline);
+        return prior.AdvanceCalendar(prior.MultipleTargets?Array.Empty<FoundationTileSpecializationChange>():ActualChanges(prior,physical),physical.ProductionWorkers,physical.Timeline);
     }
 
     private static void RequireLand(FoundationTileSpecializationState state,SuefPreparedWorldGeography geography)
