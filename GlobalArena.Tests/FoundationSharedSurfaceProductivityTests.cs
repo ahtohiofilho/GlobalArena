@@ -62,7 +62,7 @@ public sealed class FoundationSharedSurfaceProductivityTests
     [Fact]
     public void SharedRemainderFitsOrApportionsWithoutRoundingAndIsOrderIndependent()
     {
-        var a=Use(1,20,10,2),b=Use(2,10,20,1);
+        var a=Use(1,20,10,2);var b=Use(2,10,20,1);
         var fit=Read(a,b);
         Conserves(100,fit);
         Assert.Equal(40*fit.AreaDenominator,fit.UnusedNumerator);
@@ -83,7 +83,7 @@ public sealed class FoundationSharedSurfaceProductivityTests
     [Fact]
     public void CompetingWorkReducesAvailableAreaWithoutChangingOtherCapitalOrNutrition()
     {
-        var a=Use(1,20,20,2,3*U),b=Use(2,10,10,1);
+        var a=Use(1,20,20,2,3*U);var b=Use(2,10,10,1);
         BigInteger prior=Native(a);
         for(int claim=0;claim<=200;claim+=10)
         {
@@ -105,7 +105,7 @@ public sealed class FoundationSharedSurfaceProductivityTests
     [Fact]
     public void ExactGeneralizedSquareBoundsAndNoOutputWithoutAvailableSurface()
     {
-        var a=Use(1,20,80,3,7*U,1234567,765432),b=Use(2,30,60,2);
+        var a=Use(1,20,80,3,7*U,1234567,765432);var b=Use(2,30,60,2);
         var reading=Read(a,b);
         var site=reading.Sites[0];
         BigInteger u=U,u2=u*u,r=a.CapitalReferenceMoneyMicro,k=r+a.SurvivingCapitalMoneyMicro;
