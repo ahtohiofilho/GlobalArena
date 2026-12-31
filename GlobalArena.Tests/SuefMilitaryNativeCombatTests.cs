@@ -378,10 +378,10 @@ public sealed class SuefMilitaryNativeCombatTests
             Assert.True(readiness.HadOpeningClaim);
             Assert.Equal(declared.State.Revision,readiness.SourceCycle);
             var input=Assert.Single(readiness.Inputs);
-            var actual=Assert.Single(declared.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==unit.Id);
-            Assert.Equal(actual.FulfilledNumerator,input.FulfilledNumerator);
-            Assert.Equal(actual.Denominator,input.Denominator);
-            Assert.Equal((ulong)(1_000_000*actual.FulfilledNumerator/actual.Denominator),input.Limit(1_000_000UL));
+            var settledInput=Assert.Single(declared.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==unit.Id);
+            Assert.Equal(settledInput.FulfilledNumerator,input.FulfilledNumerator);
+            Assert.Equal(settledInput.Denominator,input.Denominator);
+            Assert.Equal((ulong)(1_000_000*settledInput.FulfilledNumerator/settledInput.Denominator),input.Limit(1_000_000UL));
         }
         Assert.Equal(declared.Hash,new CanonicalWorldStateHasher().Compute(session.Current));
         Assert.Equal(BaselineDiplomacyRelationKind.Enemy,declared.State.Diplomacy.GetRelation(owners[1],owners[0]));
