@@ -224,8 +224,65 @@ public sealed class SuefContinuousTerritorialCalendarTests
         // only the counterfactual control policy.
         var existingJob=Assert.Single(bought.WorkerContextChoices(owner,child.Id),
             c=>c.Action==SuefWorkerContextAction.Produce&&c.Target==farm);
+        var quick=SuefLocalMarginalProduction.CompareInvestments(bought,provider,owner,child.Id,new[]{choice});
+        var quickOpportunity=SuefLocalMarginalProduction.CompareInvestments(bought,provider,owner,child.Id,new[]{choice},existingJob);
+        var signal=Assert.Single(quick.Alternatives);
+        var opportunitySignal=Assert.Single(quickOpportunity.Alternatives);
+        Assert.Equal(bought.Hash,quick.Opening);
+        Assert.Equal(node,quick.Node);
+        Assert.Equal(existingJob,quickOpportunity.BaselineOccupation);
+        Assert.Equal(choice.MoneyMicro,signal.FundingMoneyMicro);
+        Assert.Equal(choice.WorkMicro,signal.RequiredWorkMicro);
+        Assert.Equal((ulong)commissioning,signal.ConstructionTurns);
+        Assert.Equal((ulong)commissioning+1UL,signal.FirstOperationTurn);
+        Assert.True(signal.WorkerConsumptionContinues&&opportunitySignal.WorkerConsumptionContinues);
+        Assert.All(signal.DuringConstructionPerTurn,g=>Assert.Equal(BigInteger.Zero,g.Delta));
+        Assert.Contains(opportunitySignal.DuringConstructionPerTurn,g=>g.Item==existingJob.Commodity&&g.Delta<0);
+        Assert.True(opportunitySignal.DuringPressureNumerator<opportunitySignal.BaselinePressureNumerator);
+        Assert.True(signal.CompletedPressureNumerator>signal.BaselinePressureNumerator);
+        Assert.Equal(signal.CompletedPressureNumerator,opportunitySignal.CompletedPressureNumerator);
+        Assert.Equal(signal.CompletedPerTurn.Select(g=>(g.Item,g.After)).ToArray(),
+            opportunitySignal.CompletedPerTurn.Select(g=>(g.Item,g.After)).ToArray());
+        Assert.True(signal.CompletedPerTurn.Single(g=>g.Item==wood).Delta>0);
+        Assert.Null(signal.CompletedPerTurn.Single(g=>g.Item==wood).ObservedGrossDeltaNumerator);
+        // Actual funding close: work replaces production, not presence
+        // or demand. Compare stationary local lost goods to the exact
+        // counterfactual, not to an invented wage or cash debit.
+        var constructionPhysical=SuefPhysicalCalendar.EvaluateRecomposed(bought.Fork(),Array.Empty<SuefFounderStep>(),
+            time,rules.Settlement.Demand,provider,bought,productiveFunding:new[]{funding},productiveConstruction:new[]{assignment});
+        Assert.Equal(u,constructionPhysical.Timeline.Where(r=>r.Worker==child.Id)
+            .Aggregate(0UL,(sum,r)=>sum+r.DurationMicro));
+        Assert.DoesNotContain(constructionPhysical.Calendar.Production,r=>r.Worker==child.Id);
+        Assert.Contains(constructionPhysical.Calendar.Presence.WorkerDemandContributions!,
+            r=>r.Worker==child.Id&&r.DemandMicro>0);
+        var currentJob=Assert.Single(bought.WorkerContextChoices(owner,parent.Id),c=>
+            c.Action==SuefWorkerContextAction.Produce&&c.Target==farm);
+        // A currently producing worker has the same construction
+        // opportunity cost without needing an explicit alternate job.
+        var parentUpgrade=Assert.Single(bought.WorkerContextChoices(owner,parent.Id),c=>
+            c.Action==SuefWorkerContextAction.Upgrade&&c.Target==forest);
+        var activeBuilder=Assert.Single(SuefLocalMarginalProduction.CompareInvestments(bought,provider,
+            owner,parent.Id,new[]{parentUpgrade}).Alternatives);
+        Assert.Contains(activeBuilder.DuringConstructionPerTurn,g=>g.Item==currentJob.Commodity&&g.Delta<0);
+        Assert.True(activeBuilder.WorkerConsumptionContinues);
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.CompareInvestments(bought,provider,
+            owner,child.Id,new[]{choice with {MoneyMicro=u-1}}));
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.CompareInvestments(bought,provider,
+            owner,child.Id,new[]{existingJob}));
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.CompareInvestments(bought,provider,
+            owner,child.Id,new[]{choice},currentJob));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        Console.WriteLine($"GA_TERRITORIAL17_SIGNAL funding={signal.FundingMoneyMicro} work={signal.RequiredWorkMicro} construction_turns={signal.ConstructionTurns} operation_turn={signal.FirstOperationTurn} idle_opportunity=0 farm_opportunity={opportunitySignal.DuringConstructionPerTurn.Single(g=>g.Item==existingJob.Commodity).Delta} active_builder_opportunity={activeBuilder.DuringConstructionPerTurn.Single(g=>g.Item==currentJob.Commodity).Delta} completed_wood={signal.CompletedPerTurn.Single(g=>g.Item==wood).Delta} consumption_continues=true unknown_wood_value=true readonly=true");
         var opportunity=SuefMarginalInvestmentOracle.Compare(bought,owner,choice,horizon,existingJob);
         Assert.Equal(bought.AdvanceWorkerContext(owner,existingJob).Hash,opportunity.Baseline[0].Hash);
+        foreach(var good in opportunitySignal.DuringConstructionPerTurn)
+        {
+            var actual=opportunity.Steps[0].Outcome.Report.Sales.SingleOrDefault(r=>r.Commodity==good.Item)?.SoldMicro??BigInteger.Zero;
+            var control=opportunity.Baseline[0].Report.Sales.SingleOrDefault(r=>r.Commodity==good.Item)?.SoldMicro??BigInteger.Zero;
+            Assert.Equal(actual-control,good.Delta);
+        }
+        var actualWood=trajectory.Steps[commissioning].Outcome.Report.Sales.Single(r=>r.Commodity==wood).SoldMicro;
+        Console.WriteLine($"GA_TERRITORIAL17_COMMISSIONED frozen_wood={signal.CompletedPerTurn.Single(g=>g.Item==wood).After} actual_wood={actualWood} forecast_exact=false during_goods_parity=true");
         Assert.Equal(trajectory.Steps.Select(s=>s.Outcome.Hash).ToArray(),opportunity.Steps.Select(s=>s.Outcome.Hash).ToArray());
         Assert.Equal(trajectory.CommissionedTurn,opportunity.CommissionedTurn);
         var shortTrial=SuefMarginalInvestmentOracle.Compare(bought,owner,choice,1);
