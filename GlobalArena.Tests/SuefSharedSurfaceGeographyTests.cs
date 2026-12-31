@@ -92,7 +92,7 @@ public sealed class SuefSharedSurfaceGeographyTests
         var site=rows[index];
         var viableSites=Enumerable.Range(0,rows.Length).Where(i=>rows[i].Dry>0&&
             natural[i].Crops.Max()>0&&natural[i].Wood>0).ToArray();
-        const ulong u=1_000_000;
+        const ulong effortScale=1_000_000;
         // The actual current ladder's first four tiers, plus a separately
         // identified high-capital stress beyond the present manual host.
         var ladder=SuefBasicStructuralCalibration.Ladder(8);
@@ -107,9 +107,9 @@ public sealed class SuefSharedSurfaceGeographyTests
             var farmCapital=ladder.Levels[levels.Farm-1];
             var woodCapital=ladder.Levels[levels.Wood-1];
             var farm=FoundationTerritorialFootprintProxy.Project(1,a,farmCapital,farmCapital,cropRef,
-                3*u,(BigInteger)3*u*u,natural[index].Crops.Max(),extent);
+                3*effortScale,(BigInteger)3*effortScale*effortScale,natural[index].Crops.Max(),extent);
             var wood=FoundationTerritorialFootprintProxy.Project(2,a,woodCapital,woodCapital,woodRef,
-                u,(BigInteger)u*u,natural[index].Wood,extent);
+                effortScale,(BigInteger)effortScale*effortScale,natural[index].Wood,extent);
             var fixedArea=farm.InstalledArea+wood.InstalledArea;
             var requested=fixedArea+farm.AdditionalOperatingArea+wood.AdditionalOperatingArea;
             int admissible=viableSites.Count(i=>rows[i].Dry>=fixedArea);
