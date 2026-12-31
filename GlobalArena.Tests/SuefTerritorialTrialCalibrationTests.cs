@@ -126,6 +126,112 @@ public sealed class SuefTerritorialTrialCalibrationTests
             }
         }
         Assert.Equal(15,trials);
+
+        // Revised #2095 response: equal capital and effective work.
+        // Separate homogeneous reference clones from real adjacent
+        // tiles with distinct geography. Do not select a density here.
+        var dryOrdered=eligible.OrderBy(i=>areas[i].Dry).ThenBy(i=>i).ToArray();
+        var drySamples=new[]{(Name:"p10",Area:areas[dryOrdered[dryOrdered.Length/10]].Dry),
+            (Name:"p50",Area:areas[dryOrdered[dryOrdered.Length/2]].Dry),
+            (Name:"p90",Area:areas[dryOrdered[dryOrdered.Length*9/10]].Dry),
+            (Name:"full",Area:site.Dry)};
+        var eligibleSet=eligible.ToHashSet();
+        var edges=world.Topology.Edges.Where(e=>{
+            int left=checked((int)e.IncidentCellIds[0].Value-1),right=checked((int)e.IncidentCellIds[1].Value-1);
+            return eligibleSet.Contains(left)&&eligibleSet.Contains(right);
+        }).OrderBy(e=>e.Id.Value).ToArray();
+        Assert.True(edges.Length>=96);
+        var adjacent=Enumerable.Range(0,96).Select(i=>edges[(int)((long)i*edges.Length/96)]).ToArray();
+        FoundationMatchedTerritorialTrial.Site LayoutSite(ulong tile,BigInteger dry,int level,int workers,
+            CommodityId commodity,ulong natural)
+        {
+            ulong stock=ladder.Levels[level-1];
+            BigInteger effort=(BigInteger)workers*U;
+            return new(tile,dry,commodity,new(tile,stock,stock,cropRef,natural,effort,effort*U));
+        }
+        string Ratio(FoundationMatchedTerritorialTrial.Reading reading)
+            =>reading.Concentrated.Output is { } a&&reading.Dispersed.Output is { } b&&b>0?
+                (a*10000/b).ToString():"na";
+        int matchedCases=0,actualCases=0,diverseCases=0;
+        foreach(ulong density in new ulong[]{4,8,16,32})
+        foreach(uint extent in new uint[]{250_000,500_000,1_000_000})
+        {
+            var workerArea=FoundationTerritorialFootprintProxy.ReferenceWorkerArea(mean,density);
+            foreach(var sample in drySamples)
+            foreach(int level in new[]{2,3,4})
+            {
+                int count=1<<(level-1);
+                var crop=new CommodityId(3);
+                var concentrated=new[]{LayoutSite(1,sample.Area,level,count,crop,U)};
+                var dispersed=Enumerable.Range(1,count).Select(i=>LayoutSite((ulong)i,sample.Area,1,1,crop,U)).ToArray();
+                var result=FoundationMatchedTerritorialTrial.Compare(ladder,workerArea,extent,concentrated,dispersed);
+                Assert.Equal(result.Concentrated.Budget,result.Dispersed.Budget);
+                var intermediate=new[]{LayoutSite(1,sample.Area,level-1,count/2,crop,U),
+                    LayoutSite(2,sample.Area,level-1,count/2,crop,U)};
+                var pair=FoundationMatchedTerritorialTrial.Compare(ladder,workerArea,extent,concentrated,intermediate);
+                Console.WriteLine($"GA_TERRITORIAL08_MATCH density={density} extent={extent} surface={sample.Name} level={level} workers={count} dry_bp={sample.Area*10000/mean} ratio_bp={Ratio(result)} pair_ratio_bp={Ratio(pair)} concentrated_conflicts={result.Concentrated.FootprintConflicts} dispersed_conflicts={result.Dispersed.FootprintConflicts} concentrated_shortage={result.Concentrated.OperationalShortages}");
+                matchedCases++;
+            }
+
+            // Test both endpoints, same viable crop chosen by largest
+            // combined native yield. No preferred concentrated endpoint.
+            int wins=0,losses=0,ties=0,conflicts=0,skipped=0;
+            foreach(var edge in adjacent)
+            {
+                int left=checked((int)edge.IncidentCellIds[0].Value-1),right=checked((int)edge.IncidentCellIds[1].Value-1);
+                var crops=Enumerable.Range(0,native[left].Crops.Count)
+                    .Where(i=>native[left].Crops[i]>0&&native[right].Crops[i]>0)
+                    .OrderByDescending(i=>(BigInteger)native[left].Crops[i]+native[right].Crops[i]).ThenBy(i=>i).ToArray();
+                if(crops.Length==0){skipped++;continue;}
+                int choice=crops[0];
+                // Commodity identity is a comparison label for this
+                // exact common crop index; both sides share the label.
+                var crop=new CommodityId((uint)(3+choice));
+                var dispersed=new[]{LayoutSite(areas[left].Cell.Value,areas[left].Dry,1,1,crop,native[left].Crops[choice]),
+                    LayoutSite(areas[right].Cell.Value,areas[right].Dry,1,1,crop,native[right].Crops[choice])};
+                foreach(int endpoint in new[]{left,right})
+                {
+                    var concentrated=new[]{LayoutSite(areas[endpoint].Cell.Value,areas[endpoint].Dry,2,2,crop,native[endpoint].Crops[choice])};
+                    var result=FoundationMatchedTerritorialTrial.Compare(ladder,workerArea,extent,concentrated,dispersed);
+                    if(result.Concentrated.Output is not { } a||result.Dispersed.Output is not { } b)conflicts++;
+                    else if(a>b)wins++;
+                    else if(a<b)losses++;
+                    else ties++;
+                    actualCases++;
+                }
+            }
+            Assert.Equal(2*(adjacent.Length-skipped),wins+losses+ties+conflicts);
+            Console.WriteLine($"GA_TERRITORIAL08_ADJACENT density={density} extent={extent} wins={wins} losses={losses} ties={ties} conflicts={conflicts} skipped_edges={skipped}");
+
+            // Same capital/work and G in both placements, cloned dry
+            // geometry. Distinct goods are never summed.
+            foreach(int farmWorkers in new[]{1,3})
+            {
+                int farmLevel=farmWorkers==1?1:2;
+                var farm=LayoutSite(3,site.Dry,farmLevel,farmWorkers,new CommodityId(3),native[index].Crops.Max()).Asset;
+                var logger=LayoutSite(1,site.Dry,1,1,new CommodityId(1),native[index].Wood).Asset with {Reference=woodRef};
+                var farmClaim=FoundationLevelTerritorialProductivity.Claim(ladder,workerArea,extent,farm);
+                var logClaim=FoundationLevelTerritorialProductivity.Claim(ladder,workerArea,extent,logger);
+                var fixedArea=farmClaim.InstalledArea+logClaim.InstalledArea;
+                var need=fixedArea+farmClaim.AdditionalOperatingArea+logClaim.AdditionalOperatingArea;
+                if(fixedArea<=site.Dry)
+                {
+                    var together=FoundationLevelTerritorialProductivity.EvaluateMonotone(ladder,workerArea,extent,site.Dry,new[]{farm,logger});
+                    var farmAlone=FoundationLevelTerritorialProductivity.EvaluateMonotone(ladder,workerArea,extent,site.Dry,new[]{farm}).Sites[0];
+                    var loggerAlone=FoundationLevelTerritorialProductivity.EvaluateMonotone(ladder,workerArea,extent,site.Dry,new[]{logger}).Sites[0];
+                    var actualFarm=together.Sites.Single(x=>x.Activity==farm.Activity);
+                    var actualLog=together.Sites.Single(x=>x.Activity==logger.Activity);
+                    Assert.True(actualFarm.Output<=farmAlone.Output&&actualLog.Output<=loggerAlone.Output);
+                    Console.WriteLine($"GA_TERRITORIAL08_DIVERSE density={density} extent={extent} farm_workers={farmWorkers} requested_bp={need*10000/site.Dry} farm_ratio_bp={actualFarm.Output*10000/farmAlone.Output} wood_ratio_bp={actualLog.Output*10000/loggerAlone.Output}");
+                }
+                else Console.WriteLine($"GA_TERRITORIAL08_DIVERSE density={density} extent={extent} farm_workers={farmWorkers} requested_bp={need*10000/site.Dry} blocked=true");
+                diverseCases++;
+            }
+        }
+        Assert.Equal(144,matchedCases);
+        Assert.Equal(24,diverseCases);
+        Assert.True(actualCases>0);
+        Console.WriteLine($"GA_TERRITORIAL08_PASS matched={matchedCases} adjacent={actualCases} diverse={diverseCases} calibration_selected=false readonly=true");
         Assert.Equal(digest,world.Sha256Hex);
         Console.WriteLine($"GA_TERRITORIAL04_PASS seed={seed} tiles={areas.Length} tile={site.Cell.Value} density={SuefTerritorialTrialCalibration.PlanADensity} extent={SuefTerritorialTrialCalibration.PlanAExtentMicro} trials={trials} reference={mean} no_runtime=true");
     }
