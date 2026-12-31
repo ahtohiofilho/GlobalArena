@@ -9,7 +9,7 @@ public static class SuefHistoricalTerrainAudit
 
     public static SuefEdgeDrainageCandidate Generate(StrategicTopology topology,ulong seed,Mode mode,int landTargetPercent=35,
         SuefRetentionProjectionProfile? maturationRetention=null,long? maturationLossRaw=null,bool reuseMaturationSamples=true,
-        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false,bool reuseControlMoisture=true,bool regionalRoughness=false,bool compactMicroRelief=false)
+        SuefPlanetMorphologyLab.Model? morphology=null,bool broadRegionalMaturity=false,bool reuseControlMoisture=true,bool regionalRoughness=false,bool compactMicroRelief=false,bool reuseDatumCenters=true)
     {
         ArgumentNullException.ThrowIfNull(topology);
         if(!Enum.IsDefined(mode))throw new ArgumentOutOfRangeException(nameof(mode));
@@ -94,8 +94,19 @@ public static class SuefHistoricalTerrainAudit
         }
         // Keep the previous modes on their original one-pass sampling path.
         var baselineField=mountains?null:SuefPhysicalReliefProjection.Sample(topology,geometry,Sample);
-        var sorted=Phase("terrain.background_datum",()=>(baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):
-            baselineField.Tiles.Select(t=>t.CenterRaw)).OrderBy(h=>h).ToArray());
+        // The calibrated path observes the same cell centers at both
+        // sea datums and again in the final fan. Keep the exact sampled
+        // raw integers by cell order; sort a separate percentile array.
+        // Restrict the reuse to the volcanic/calibrated path.
+        bool reuse=reuseDatumCenters&&calibrated&&volcanic&&baselineField is null;
+        long[]? backgroundCenters=null;
+        var sorted=Phase("terrain.background_datum",()=>
+        {
+            if(reuse)backgroundCenters=geometry.Cells.Select(c=>Sample(c.Center)).ToArray();
+            IEnumerable<long> rows=backgroundCenters is not null?backgroundCenters:
+                baselineField is null?geometry.Cells.Select(c=>Sample(c.Center)):baselineField.Tiles.Select(t=>t.CenterRaw);
+            return rows.OrderBy(h=>h).ToArray();
+        });
         long sea=sorted[Math.Clamp((int)Math.Floor(sorted.Length*(100.0-landTargetPercent)/100.0),0,sorted.Length-1)];
         long PhysicalSample(SphericalPoint3 p)
         {
@@ -123,9 +134,23 @@ public static class SuefHistoricalTerrainAudit
         // The already observed 1.8x land-height presentation is a
         // calibration candidate, not a runtime rendering multiplier.
         // Determine the original composed sea datum before transforming.
+        long[]? composedCenters=null;
         if(calibrated)
         {
-            var composed=Phase("terrain.composed_datum",()=>geometry.Cells.Select(c=>ComposedSample(c.Center)).OrderBy(h=>h).ToArray());
+            var composed=Phase("terrain.composed_datum",()=>
+            {
+                if(reuse&&volcanicSample is not null)
+                {
+                    composedCenters=new long[geometry.Cells.Count];
+                    for(int i=0;i<composedCenters.Length;i++)
+                    {
+                        var v=volcanicSample(geometry.Cells[i].Center);
+                        composedCenters[i]=checked(AmplifyMountainHeight(backgroundCenters![i],backgroundSea,true)+v.UpliftRaw-v.DepressionRaw);
+                    }
+                    return composedCenters.OrderBy(h=>h).ToArray();
+                }
+                return geometry.Cells.Select(c=>ComposedSample(c.Center)).OrderBy(h=>h).ToArray();
+            });
             sea=composed[Math.Clamp((int)Math.Floor(composed.Length*(100.0-landTargetPercent)/100.0),0,composed.Length-1)];
         }
         long FinalSample(SphericalPoint3 p)
@@ -133,7 +158,12 @@ public static class SuefHistoricalTerrainAudit
             long h=ComposedSample(p);
             return calibrated?CalibrateLandHeight(h,sea):h;
         }
-        var field=baselineField??Phase("terrain.final_sampling",()=>SuefPhysicalReliefProjection.Sample(topology,geometry,FinalSample));
+        var field=baselineField??Phase("terrain.final_sampling",()=>
+        {
+            if(composedCenters is not null)
+                for(int i=0;i<composedCenters.Length;i++)composedCenters[i]=CalibrateLandHeight(composedCenters[i],sea);
+            return SuefPhysicalReliefProjection.Sample(topology,geometry,FinalSample,sampledCenters:composedCenters);
+        });
         if(volcanic&&!calibrated)
         {
             var composed=field.Tiles.Select(t=>t.CenterRaw).OrderBy(h=>h).ToArray();
