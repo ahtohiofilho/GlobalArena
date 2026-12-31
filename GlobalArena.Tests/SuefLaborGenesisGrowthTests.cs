@@ -139,6 +139,32 @@ public sealed class SuefLaborGenesisGrowthTests
             Console.WriteLine($"GA_TERRITORIAL10_NATIVE groups={densityOne.Count} feasible={densityOneFeasible} conflicts={densityOneConflicts} readonly=true");
 
 
+            var continuous=SuefContinuousTerritorialClaimAudit.Read(calendar,provider,ladder,fullArea,
+                FoundationTerritorialProductionPolicy.SurfaceCandidate());
+            Assert.Equal(territorial.Count,continuous.Count);
+            BigInteger oldGoods=0,newGoods=0;
+            foreach(var pressureTile in continuous)
+            {
+                var pressureGroup=Assert.Single(pressureTile.Groups);
+                var oldGroup=Assert.Single(territorial.Single(t=>t.Node==pressureTile.Node).Groups);
+                Assert.Equal(oldGroup.Asset,pressureGroup.Stock);
+                Assert.Equal(oldGroup.Claim.EffortMicro,pressureGroup.Use.Asset.Effort);
+                Assert.Equal(oldGroup.Claim.WorkNumerator,pressureGroup.Use.Asset.Work);
+                var quote=Assert.Single(pressureTile.Response.Sites);
+                var attributed=Assert.Single(pressureTile.Workers);
+                Assert.Equal(quote.Output,attributed.Goods);
+                Assert.Equal(pressureGroup.Use.Asset.Work,attributed.Work);
+                Assert.True(quote.Output<=quote.TechnicalOutput);
+                var priorGoods=calendar.Calendar.Production.Where(r=>r.Node==pressureTile.Node)
+                    .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.ProducedMicro);
+                oldGoods+=priorGoods;
+                newGoods+=quote.Output;
+                Console.WriteLine($"GA_TERRITORIAL12_FOUNDER tile={pressureTile.Node.FineStrategicCellId.Value} pressure_bp={pressureTile.Response.TotalPressureNumerator*10000/pressureTile.Response.PressureDenominator} old_goods={priorGoods} revised_goods={quote.Output}");
+            }
+            Assert.True(oldGoods>0&&newGoods>0);
+            Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
+            Console.WriteLine($"GA_TERRITORIAL12_NATIVE groups={continuous.Count} old_goods={oldGoods} new_goods={newGoods} readonly=true attributed=true");
+
             opening=first.Advance(occupationOrders:orders);
             Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders).Hash);
         }
