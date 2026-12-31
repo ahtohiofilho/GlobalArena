@@ -528,6 +528,25 @@ public partial class SuefLab
             throw new InvalidOperationException("Expected genuine revision-zero provincial opening without capital or cash.");
         var opening=_civilianView.OpeningHash;
         var initialFlagTexture=_civilianFlagTexture;
+        // Pure display boundary fixtures, never mutate the accepted treasury.
+        var treasuryCent=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*10_000;
+        var treasuryLarge=System.Numerics.BigInteger.Pow(10,30);
+        var treasuryCases=new (System.Numerics.BigInteger Cash,string Expected)[]{
+            (0,"0.00"),(161*treasuryCent,"1.61"),(-161*treasuryCent,"-1.61"),
+            (-61*treasuryCent,"-0.61"),(-100*treasuryCent,"-1.00"),
+            (161*treasuryCent+treasuryCent/2,"1.62"),(-161*treasuryCent-treasuryCent/2,"-1.62"),
+            (161*treasuryCent+treasuryCent/2-1,"1.61"),(-161*treasuryCent-treasuryCent/2+1,"-1.61"),
+            (199*treasuryCent+treasuryCent/2,"2.00"),(-199*treasuryCent-treasuryCent/2,"-2.00"),
+            (1,"<0.01"),(-1,"-<0.01"),(treasuryCent-1,"<0.01"),(1-treasuryCent,"-<0.01"),
+            (treasuryCent,"0.01"),(-treasuryCent,"-0.01"),
+            (-(treasuryLarge*100+61)*treasuryCent,"-"+treasuryLarge.ToString(System.Globalization.CultureInfo.InvariantCulture)+".61")
+        };
+        foreach(var treasuryCase in treasuryCases)
+            if(CompactTreasuryReading(treasuryCase.Cash)!=treasuryCase.Expected)
+                throw new InvalidOperationException($"Signed treasury reading mismatch: {treasuryCase.Cash} -> {CompactTreasuryReading(treasuryCase.Cash)}; expected {treasuryCase.Expected}.");
+        if(_treasury.Text!="0.00"||_civilian.Read().OpeningHash!=opening||_state.CashScaled!=0||HasRecomposedDraft)
+            throw new InvalidOperationException("Treasury presentation changed accepted opening.");
+        GD.Print("GA_PLAYABILITY07_TREASURY_PASS sign=true rounding=true subcent=true large=true readonly=true");
         if(!SupportsFlagRoster(new[]{1UL,7UL}) ||
             SupportsFlagRoster(Enumerable.Range(1,24).Select(i=>(ulong)i).ToArray()) ||
             SupportsFlagRoster(new[]{1UL,1UL}) ||
@@ -536,6 +555,9 @@ public partial class SuefLab
         void TraceHash()
         {
             VerifyCivilianFlagHud();
+            if(_treasury.Text!=CompactTreasuryReading(_state.CashScaled)||
+                ((Control)_treasury.GetParent()).TooltipText!=$"Treasury: {MoneyReading(_state.CashScaled)}")
+                throw new InvalidOperationException("Treasury HUD does not match accepted cash.");
             if(!ReferenceEquals(initialFlagTexture,_civilianFlagTexture))
                 throw new InvalidOperationException("Flag changed during accepted turns.");
             GD.Print($"GA_ECON_GROWTH24_HASH turn={_state.Turn} hash={_civilian.Read().OpeningHash.HexDigest}");
