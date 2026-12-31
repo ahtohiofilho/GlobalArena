@@ -28,6 +28,26 @@ public partial class SuefLab
     private bool BestLocalCropSite(PhysicalTacticalTileId tile)
         =>_primaryProspects.TryGetValue(tile,out var row)&&BestLocalCrop(row.CropMicro,_prospectingBestCrop);
 
+    // Neighbour polygons share projected boundaries. Paint ordinary
+    // candidates first and the best positive sites last, independently
+    // of tile enumeration order. All tied best sites have equal priority.
+    private static IEnumerable<SuefPrimaryProspect> ProspectOutlineOrder(
+        IEnumerable<SuefPrimaryProspect> rows,ulong maximum)
+        =>rows.OrderBy(row=>BestLocalCrop(row.CropMicro,maximum))
+            .ThenBy(row=>row.Tile.FineStrategicCellId.Value);
+
+    private void DrawPrimaryProspectOutlines(IReadOnlyDictionary<PhysicalTacticalTileId,ViewTile> visible)
+    {
+        if(!PrimaryProspectingActive)return;
+        foreach(var row in ProspectOutlineOrder(_primaryProspects.Values,_prospectingBestCrop))
+        {
+            if(!visible.TryGetValue(row.Tile,out var tile))continue;
+            var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
+            _canvas.DrawPolyline(outline,
+                BestLocalCropSite(row.Tile)?new Color("#87c49a"):new Color("#e8ba6c"),2.5f,true);
+        }
+    }
+
     private string PrimaryProspectReading(PhysicalTacticalTileId? tile)
     {
         if(tile is { } target&&_primaryProspects.TryGetValue(target,out var row)&&_prospectingOrigin is { } origin)
