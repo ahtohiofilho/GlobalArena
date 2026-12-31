@@ -302,7 +302,7 @@ internal sealed class SuefPhysicalCalendar
         var nauticalTraversals=groundTraversals is null?null:new List<SuefMilitaryNauticalTraversal>();
         if(militaryMoves is {Count:>0} || beginning.Warfare.Units.Any(u=>u.PendingPositionTravel is not null))
             militaryDemand=(fundingProvider?.MilitaryUnits??throw new InvalidOperationException("Military movement disabled."))
-                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory,coastalTraversals,nauticalTraversals);
+                .Move(fork,beginning,militaryMoves??Array.Empty<SuefMilitaryMoveOrder>(),out militaryContacts,out deferredAdvances,fundingProvider,groundTraversals,priorLogisticsHistory,coastalTraversals,nauticalTraversals,previous:aquaticSupplyPrevious);
         var deferredGround=new List<SuefMilitaryGroundTraversal>();
         if(groundTraversals is not null&&deferredAdvances.Count!=0)
         {

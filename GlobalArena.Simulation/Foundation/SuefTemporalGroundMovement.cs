@@ -30,7 +30,7 @@ internal static class SuefTemporalGroundMovement
 {
     private sealed record Flight(SuefTimedPositionLeg Leg,ulong End);
     internal static SuefTemporalGroundResult Resolve(IReadOnlyList<MilitaryUnitRuntimeState> opening,
-        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false,bool carryGround=false)
+        IReadOnlyList<SuefTimedGroundLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,bool fixedDomains=false,bool carryGround=false,IReadOnlyDictionary<MilitaryUnitId,ulong>? operatingTimeLimits=null)
     {
         var positioned=opening.Where(u=>u.IsActiveSuefUnit).Select(u=>
             new SuefPositionedMilitaryUnit(u,u.Position!.Value)).ToArray();
@@ -39,7 +39,7 @@ internal static class SuefTemporalGroundMovement
         SuefMilitaryMoveOrder TileOrder(SuefPositionedMilitaryMove o)=>new(o.Owner,o.Unit,o.Origin.Tile!.Value,o.Target.Tile!.Value);
         var result=ResolvePositions(positioned,legs.Select(l=>new SuefTimedPositionLeg(
             new(l.Order.Owner,l.Order.Unit,SuefMilitaryPosition.AtTile(l.Order.Origin),SuefMilitaryPosition.AtTile(l.Order.Target)),
-            l.DurationMicro,l.CoastalArrival)).ToArray(),capacity,diplomacy,fixedDomains,carryGround,carried:carried);
+            l.DurationMicro,l.CoastalArrival)).ToArray(),capacity,diplomacy,fixedDomains,carryGround,carried:carried,operatingTimeLimits:operatingTimeLimits);
         return new(result.Arrivals.Select(b=>new SuefGroundArrivalBatch(b.AtMicro,Array.AsReadOnly(b.Legs.Select(l=>
             new SuefTimedGroundLeg(TileOrder(l.Order),l.DurationMicro,l.CoastalArrival)).ToArray()))).ToArray(),result.Contacts)
         {
@@ -52,12 +52,29 @@ internal static class SuefTemporalGroundMovement
     internal static SuefTemporalPositionResult ResolvePositions(IReadOnlyList<SuefPositionedMilitaryUnit> opening,
         IReadOnlyList<SuefTimedPositionLeg> legs,int capacity,BaselineDiplomacyRuntimeState diplomacy,
         bool fixedDomains=false,bool carryGround=false,bool carryNautical=false,
-        IReadOnlyDictionary<MilitaryUnitId,SuefPendingPositionTravel>? carried=null)
+        IReadOnlyDictionary<MilitaryUnitId,SuefPendingPositionTravel>? carried=null,
+        IReadOnlyDictionary<MilitaryUnitId,ulong>? operatingTimeLimits=null)
     {
         var units=opening.Where(u=>u.Unit.IsActiveSuefUnit).ToDictionary(u=>u.Unit.Id);
         if(units.Values.Any(u=>!u.Position.IsValid||u.Position.River.HasValue&&!u.Unit.IsAtSea))
             throw new InvalidOperationException("Invalid opening military position.");
         var routes=legs.GroupBy(l=>l.Order.Unit).ToDictionary(g=>g.Key,g=>new Queue<SuefTimedPositionLeg>(g));
+        // First operating-clock scope: self-propelled terrestrial routes
+        // with physical carry. Never budget a transported passenger.
+        if(operatingTimeLimits is not null)
+            foreach(var (id,limit) in operatingTimeLimits)
+                if(limit>SuefMilitaryPresenceCalendar.Whole||!carryGround||!units.TryGetValue(id,out var mover)||
+                    mover.Unit.IsAtSea||mover.Unit.IsAir||!WarfareRuntimeState.IsGroundFamily(mover.Unit.Family)||
+                    !routes.TryGetValue(id,out var bounded)||bounded.Any(l=>l.CoastalArrival is not null||
+                        !l.Order.Origin.Tile.HasValue||!l.Order.Target.Tile.HasValue))
+                    throw new InvalidOperationException("Operating clock requires a carried terrestrial route.");
+        ulong Deadline(MilitaryUnitId id)=>operatingTimeLimits is not null&&operatingTimeLimits.TryGetValue(id,out var limit)
+            ?limit:SuefMilitaryPresenceCalendar.Whole;
+        var cutoffs=new PriorityQueue<MilitaryUnitId,ulong>();
+        if(operatingTimeLimits is not null)
+            foreach(var (id,limit) in operatingTimeLimits.Where(p=>p.Value>0UL&&p.Value<SuefMilitaryPresenceCalendar.Whole))
+                cutoffs.Enqueue(id,limit);
+        var paused=new Dictionary<MilitaryUnitId,SuefPendingPositionTravel>();
         if(carried is not null)
             foreach(var (id,p) in carried)
                 if(!units.TryGetValue(id,out var at)||!p.Target.IsValid||p.Target==at.Position||
@@ -118,7 +135,15 @@ internal static class SuefTemporalGroundMovement
             var set=edges[edge];set.Remove(id);
             if(set.Count==0)edges.Remove(edge);
         }
-        void Stop(MilitaryUnitId id){stopped.Add(id);Remove(id);}
+        void Stop(MilitaryUnitId id){stopped.Add(id);Remove(id);paused.Remove(id);}
+        SuefPendingPositionTravel Remaining(MilitaryUnitId id,Flight flight,ulong boundary)
+        {
+            var original=carried?.GetValueOrDefault(id);
+            ulong duration=original is not null&&original.Target==flight.Leg.Order.Target&&
+                original.RemainingMicro==flight.Leg.DurationMicro&&flight.End==flight.Leg.DurationMicro
+                ?original.OriginalDurationMicro:flight.Leg.DurationMicro;
+            return new(flight.Leg.Order.Target,duration,flight.End-boundary);
+        }
         void Contact(MilitaryUnitId a,MilitaryUnitId b)
         {
             // Opposed coastal operations are not amphibious combat orders.
@@ -132,7 +157,15 @@ internal static class SuefTemporalGroundMovement
             var started=new List<Flight>();
             foreach(var id in ids.OrderBy(i=>i.Value))
             {
-                if(now==SuefMilitaryPresenceCalendar.Whole || stopped.Contains(id) || !routes.TryGetValue(id,out var route) || route.Count==0)continue;
+                if(stopped.Contains(id)||!routes.TryGetValue(id,out var route)||route.Count==0)continue;
+                if(now>=Deadline(id))
+                {
+                    // At zero supply an already-carried journey retains its
+                    // exact remainder; an unstarted leg creates no progress.
+                    if(now==0UL&&carried?.GetValueOrDefault(id) is { } prior)
+                        paused[id]=prior;
+                    continue;
+                }
                 var leg=route.Dequeue();
                 var f=new Flight(leg,checked(now+leg.DurationMicro));
                 active.Add(id,f);queue.Enqueue(f,f.End);started.Add(f);
@@ -153,8 +186,25 @@ internal static class SuefTemporalGroundMovement
             foreach(var id in conflicts)Stop(id);
         }
         Start(routes.Keys,0UL);
-        while(queue.TryPeek(out _,out var now) && now<=SuefMilitaryPresenceCalendar.Whole)
+        while(true)
         {
+            bool arrival=queue.TryPeek(out _,out var now)&&now<=SuefMilitaryPresenceCalendar.Whole;
+            if(cutoffs.TryPeek(out _,out var cutoff)&&(!arrival||cutoff<now))
+            {
+                // Equal-tick arrivals complete before the cutoff. Remove
+                // an exhausted flight from contact edges immediately.
+                while(cutoffs.TryPeek(out var id,out var at)&&at==cutoff)
+                {
+                    cutoffs.Dequeue();
+                    if(active.TryGetValue(id,out var flight))
+                    {
+                        paused[id]=Remaining(id,flight,cutoff);
+                        Remove(id);
+                    }
+                }
+                continue;
+            }
+            if(!arrival)break;
             var due=new List<Flight>();
             while(queue.TryPeek(out _,out var time) && time==now)
             {
@@ -187,15 +237,8 @@ internal static class SuefTemporalGroundMovement
             if(arrived.Length!=0)batches.Add(new(now,Array.AsReadOnly(arrived)));
             Start(arrived.Select(l=>l.Order.Unit),now);
         }
-        var pending=active.ToDictionary(p=>p.Key,p=>
-        {
-            var flight=p.Value;
-            var original=carried?.GetValueOrDefault(p.Key);
-            ulong duration=original is not null && original.Target==flight.Leg.Order.Target &&
-                original.RemainingMicro==flight.Leg.DurationMicro && flight.End==flight.Leg.DurationMicro
-                ?original.OriginalDurationMicro:flight.Leg.DurationMicro;
-            return new SuefPendingPositionTravel(flight.Leg.Order.Target,duration,flight.End-SuefMilitaryPresenceCalendar.Whole);
-        });
+        var pending=active.ToDictionary(p=>p.Key,p=>Remaining(p.Key,p.Value,SuefMilitaryPresenceCalendar.Whole));
+        foreach(var (id,travel) in paused)pending.Add(id,travel);
         return new(batches.AsReadOnly(),Array.AsReadOnly(contacts.OrderBy(c=>c.First.Value)
             .ThenBy(c=>c.Second.Value).ToArray()),pending,Array.AsReadOnly(contestedArrivals.OrderBy(o=>o.Unit.Value).ToArray()));
     }
