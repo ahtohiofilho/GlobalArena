@@ -114,6 +114,30 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.True(revisedFeasible>0);
             Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
             Console.WriteLine($"GA_TERRITORIAL09_NATIVE groups={revised.Count} feasible={revisedFeasible} conflicts={revisedConflicts} readonly=true attributed=true");
+            var densityOne= SuefLevelTerritorialClaimAudit.ReadAtDensity(calendar,provider,ladder,fullArea,1,500_000);
+            Assert.Equal(revised.Count,densityOne.Count);
+            int densityOneFeasible=0,densityOneConflicts=0;
+            foreach(var densityOneTile in densityOne)
+            {
+                var densityOneGroup=Assert.Single(densityOneTile.Groups);
+                var baselineGroup=Assert.Single(revised.Single(t=>t.Node==densityOneTile.Node).Groups);
+                Assert.Equal(baselineGroup.Stock,densityOneGroup.Stock);
+                Assert.Equal(baselineGroup.Asset,densityOneGroup.Asset);
+                Assert.True(densityOneGroup.Claim.InstalledArea>=baselineGroup.Claim.InstalledArea);
+                if(densityOneTile.Response is null)
+                {
+                    densityOneConflicts++;
+                    Assert.Empty(densityOneTile.Workers);
+                    continue;
+                }
+                densityOneFeasible++;
+                Assert.Equal(Assert.Single(densityOneTile.Response.Sites).Output,
+                    densityOneTile.Workers.Aggregate(BigInteger.Zero,(sum,w)=>sum+w.Goods));
+            }
+            Assert.Equal(densityOne.Count,densityOneFeasible+densityOneConflicts);
+            Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
+            Console.WriteLine($"GA_TERRITORIAL10_NATIVE groups={densityOne.Count} feasible={densityOneFeasible} conflicts={densityOneConflicts} readonly=true");
+
 
             opening=first.Advance(occupationOrders:orders);
             Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders).Hash);

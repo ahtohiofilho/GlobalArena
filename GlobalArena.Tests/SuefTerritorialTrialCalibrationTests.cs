@@ -232,6 +232,58 @@ public sealed class SuefTerritorialTrialCalibrationTests
         Assert.Equal(24,diverseCases);
         Assert.True(actualCases>0);
         Console.WriteLine($"GA_TERRITORIAL08_PASS matched={matchedCases} adjacent={actualCases} diverse={diverseCases} calibration_selected=false readonly=true");
+        // Operator-requested density 1, literal existing footprint rule.
+        // Do not shrink the fixed footprint to make the trial admissible.
+        // Compare against density 8 with identical natural viability sets.
+        var agriculturalSites=Enumerable.Range(0,areas.Length)
+            .Where(i=>areas[i].Dry>0&&native[i].Crops.Max()>0).ToArray();
+        Assert.NotEmpty(agriculturalSites);
+        int densityOneCases=0;
+        foreach(ulong trialDensity in new ulong[]{1,8})
+        {
+            var areaPerWorker=FoundationTerritorialFootprintProxy.ReferenceWorkerArea(mean,trialDensity);
+            if(trialDensity==1)Assert.Equal(mean,areaPerWorker);
+            foreach(var scenario in new[]{
+                (Name:"L1_idle",Level:1,Farm:0,Wood:0),
+                (Name:"L1_one",Level:1,Farm:1,Wood:0),
+                (Name:"L1_two",Level:1,Farm:2,Wood:0),
+                (Name:"L2_one",Level:2,Farm:1,Wood:0),
+                (Name:"L2_optimum",Level:2,Farm:2,Wood:0),
+                (Name:"L3_optimum",Level:3,Farm:3,Wood:0),
+                (Name:"L4_optimum",Level:4,Farm:4,Wood:0),
+                (Name:"L1_plus_wood",Level:1,Farm:1,Wood:1),
+                (Name:"L2_plus_wood",Level:2,Farm:2,Wood:1)})
+            {
+                var agriculture=LayoutSite(3,site.Dry,scenario.Level,scenario.Farm,new CommodityId(3),native[index].Crops.Max()).Asset;
+                var assets=new List<FoundationLevelTerritorialProductivity.Asset>{agriculture};
+                if(scenario.Wood>0)assets.Add(LayoutSite(1,site.Dry,1,scenario.Wood,new CommodityId(1),native[index].Wood).Asset with {Reference=woodRef});
+                var claims=assets.Select(asset=>FoundationLevelTerritorialProductivity.Claim(ladder,areaPerWorker,500_000,asset)).ToArray();
+                var fixedDemand=claims.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.InstalledArea);
+                var totalDemand=claims.Aggregate(BigInteger.Zero,(sum,c)=>sum+c.InstalledArea+c.AdditionalOperatingArea);
+                var candidates=scenario.Wood>0?eligible:agriculturalSites;
+                int admitted=candidates.Count(i=>areas[i].Dry>=fixedDemand);
+                int fullFit=candidates.Count(i=>areas[i].Dry>=totalDemand);
+                Assert.InRange(fullFit,0,admitted);
+                Assert.InRange(admitted,0,candidates.Length);
+                var maxDry=candidates.Max(i=>areas[i].Dry);
+                if(fixedDemand>maxDry)Assert.Equal(0,admitted);
+                string status="footprint_conflict";
+                string output="na",unconstrained="na";
+                if(site.Dry>=fixedDemand)
+                {
+                    var response=FoundationLevelTerritorialProductivity.EvaluateMonotone(ladder,areaPerWorker,500_000,site.Dry,assets);
+                    var farmSite=response.Sites.Single(s=>s.Activity==3);
+                    output=farmSite.Output.ToString();
+                    unconstrained=farmSite.UnconstrainedOutput.ToString();
+                    status=site.Dry>=totalDemand?"fit":"operational_shortage";
+                    Assert.True(farmSite.Output<=farmSite.UnconstrainedOutput);
+                }
+                Console.WriteLine($"GA_TERRITORIAL10_DENSITY density={trialDensity} extent=500000 scenario={scenario.Name} fixed_ref_bp={fixedDemand*10000/mean} requested_ref_bp={totalDemand*10000/mean} eligible={candidates.Length} admitted={admitted} fit={fullFit} max_dry_ref_bp={maxDry*10000/mean} sample_status={status} farm_output={output} farm_unconstrained={unconstrained}");
+                densityOneCases++;
+            }
+        }
+        Assert.Equal(18,densityOneCases);
+        Console.WriteLine($"GA_TERRITORIAL10_G96_PASS cases={densityOneCases} seed={seed} tiles={areas.Length} no_runtime=true");
         Assert.Equal(digest,world.Sha256Hex);
         Console.WriteLine($"GA_TERRITORIAL04_PASS seed={seed} tiles={areas.Length} tile={site.Cell.Value} density={SuefTerritorialTrialCalibration.PlanADensity} extent={SuefTerritorialTrialCalibration.PlanAExtentMicro} trials={trials} reference={mean} no_runtime=true");
     }
