@@ -34,7 +34,7 @@ public sealed class SuefMilitaryNeedCausalityTests
         var reading=SuefMilitaryNeedCausality.Partition(type,unit,owner,rows.Reverse());
         Assert.Equal(6,reading.HumanNutrition.Count);
         Assert.True(Assert.Single(reading.OperationalInputs).FulfilledNumerator.IsZero);
-        Assert.Equal(1,reading.PhysicalMaintenance.Count);
+        Assert.Single(reading.PhysicalMaintenance);
         Assert.Equal(rows.OrderBy(r=>r.Item.Value).ToArray(),
             reading.HumanNutrition.Concat(reading.OperationalInputs).Concat(reading.PhysicalMaintenance).OrderBy(r=>r.Item.Value).ToArray());
         Assert.Throws<ArgumentException>(()=>SuefMilitaryNeedCausality.Partition(type,unit,owner,rows.Skip(1)));
