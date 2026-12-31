@@ -128,8 +128,8 @@ public partial class SuefLab
             GD.Print($"GA_PLAYABILITY04_INVESTMENT_PASS mode={mode} retained={expectedRetained} exact=true readonly=true");
         }
 
-        // Commissioning does not automatically choose the next job. The
-        // worker explicitly returns to food production through the HUD.
+        // Explicit reaffirmation remains available after automatic return.
+        // The three-close diagnostic now verifies real resumed production.
         void ResumeTeamProduction()
         {
             if(!team||farmer is not { } farmerId)
@@ -154,6 +154,22 @@ public partial class SuefLab
             if(_state.Workers.Any(w=>w.Activity!=PhysicalWorkerActivity.Producing||
                 w.Occupation!=PhysicalWorkerOccupation.Agriculture||w.Commodity!=producer.Commodity))
                 throw new InvalidOperationException("Both workers must actually resume the established crop.");
+        }
+
+        void CheckAutomaticReturn()
+        {
+            var follow=WorkerContextSession.PendingProductionFollowup(worker);
+            if(follow is null||follow.Action!=SuefWorkerContextAction.Produce||
+                follow.Occupation!=PhysicalWorkerOccupation.Agriculture||
+                _state.Workers.Single(w=>w.Worker==worker).Activity!=PhysicalWorkerActivity.Other||
+                HasRecomposedDraft)
+                throw new InvalidOperationException("Commissioning lost the prior production follow-up.");
+            Publish();
+            var actual=_state.Workers.Single(w=>w.Worker==worker);
+            if(actual.Activity!=PhysicalWorkerActivity.Producing||actual.Occupation!=follow.Occupation||
+                actual.Commodity!=follow.Commodity||WorkerContextSession.PendingProductionFollowup(worker) is not null)
+                throw new InvalidOperationException("Automatic return did not resume the admitted prior production.");
+            GD.Print($"GA_PLAYABILITY05_RETURN_PASS mode={mode} next_E=true prior=true no_extra_click=true");
         }
 
         void CheckTeamRecovery()
@@ -215,9 +231,10 @@ public partial class SuefLab
             if(team)
             {
                 await Capture("paid-team-road.png");
-                // Keep the previous three-close diagnostic, then
-                // explicitly return the idle builder to agriculture.
-                for(int i=0;i<3;i++)Publish();
+                CheckAutomaticReturn();
+                // Preserve the three-close interval, now with the
+                // resumed builder. Then reaffirm the existing activity.
+                for(int i=0;i<2;i++)Publish();
                 CheckTeamRecovery();
                 if(!_map.EdgeAssets.Any(a=>a.Edge==edge&&!a.RiverBank.HasValue&&a.Phase==SuefInfrastructurePhase.Active))
                     throw new InvalidOperationException("Commissioned team road disappeared.");
@@ -235,6 +252,7 @@ public partial class SuefLab
             // actual cash, activity and quote availability; do not assert
             // that any legal investment sequence must remain profitable.
             // Qualification of the upgrade uses its own earned opening.
+            CheckAutomaticReturn();
             for(int i=0;i<=40;i++)
             {
                 var quotes=WorkerContextSession.WorkerContextChoices(worker);
@@ -283,7 +301,8 @@ public partial class SuefLab
             throw new InvalidOperationException("Farm upgrade did not commission exactly.");
         GD.Print($"GA_ECON_GROWTH29_UPGRADE_PASS tier={upgrade.NextLevel} paid={farm.FundedMoneyMicro} turn={_state.Turn} active=true map=true");
         await Capture("paid-team-upgrade.png");
-        for(int i=0;i<3;i++)Publish();
+        CheckAutomaticReturn();
+        for(int i=0;i<2;i++)Publish();
         CheckTeamRecovery();
         if(!_map.ProductiveAssets.Any(a=>a.Target==upgrade.Target&&a.Phase==SuefInfrastructurePhase.Active&&
             a.InstalledLevel==upgrade.NextLevel))

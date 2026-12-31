@@ -1287,6 +1287,7 @@ jobs:
           for mode in road team-road team-upgrade; do
             log="$GA_SUEF_UNIT_CAPTURE/$mode.log"
             GA_SUEF_PAID_PUBLICATION_SMOKE="$mode" xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+            grep -q "GA_PLAYABILITY05_RETURN_PASS mode=$mode next_E=true prior=true no_extra_click=true" "$log"
             if [ "$mode" = road ]; then
               grep -q 'GA_ECON_GROWTH31_STRESS_PASS workers=1 commissioning_zero_food=true commissioning_zero_credit=true' "$log"
               grep -q 'GA_ECON_GROWTH29_PUBLICATION_PASS mode=road earned=true exact=true atomic=true map=true' "$log"

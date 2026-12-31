@@ -359,7 +359,7 @@ public partial class SuefLab
         if(WorkerContextSession.ActiveProductiveOrder(_selected) is { } projectId&&
             _state.OwnProductiveProjects.SingleOrDefault(p=>p.Id==projectId) is { } active)
             _workerContextSummary.Text+=$"\nAssigned: {ProductiveName(active.Target)} | work {FormatMicro(active.CompletedWorkMicro)}/{FormatMicro(active.RequiredWorkMicro)} (continues on E)";
-        if(WorkerContextSession.PendingCultivationProduction(_selected) is { } automatic)
+        if(WorkerContextSession.PendingProductionFollowup(_selected) is { } automatic)
             _workerContextSummary.Text+=$"\nAccepted: produce {ItemReading(automatic.Commodity)} on next E (new orders override).";
         if(WorkerContextSession.ActiveRoadOrder(_selected) is { } roadId&&
             _state.OwnGroundProjects.SingleOrDefault(p=>p.Id==roadId) is { } road)
@@ -395,7 +395,7 @@ public partial class SuefLab
             $"Prepared: {WorkerContextName(prepared)} | E publishes":
             _contextMoves.TryGetValue(w.Worker,out var moveIntent)?
                 $"Prepared: move to tile {moveIntent.Target.FineStrategicCellId.Value} | E publishes":
-                WorkerContextSession.PendingCultivationProduction(w.Worker) is { } automatic?
+                WorkerContextSession.PendingProductionFollowup(w.Worker) is { } automatic?
                     $"Accepted follow-up: produce {ItemReading(automatic.Commodity)} on next E; new orders override.":
                     $"Accepted activity: {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
@@ -442,7 +442,10 @@ public partial class SuefLab
                 $"\nCash: {FormatMicro(choice.MoneyMicro)} | Work: {FormatMicro(choice.WorkMicro)} worker-turns")+
                 "\nClick to prepare order; E publishes."+
                 (choice.Action==SuefWorkerContextAction.Cultivate?
-                    "\nAfter commissioning, production starts on the next turn automatically.":string.Empty);
+                    "\nAfter commissioning, production starts on the next turn automatically.":
+                    w.Activity==PhysicalWorkerActivity.Producing&&
+                    (choice.Action is SuefWorkerContextAction.Upgrade or SuefWorkerContextAction.BuildRoad or SuefWorkerContextAction.ContinueRoad or SuefWorkerContextAction.ContinueConstruction)?
+                    "\nAfter completion, prior production resumes next turn if still admitted.":string.Empty);
             var impact=FoodAssignmentImpact(choice);
             if(impact.Length!=0)button.TooltipText+="\n"+impact;
             button.Pressed+=()=>QueueWorkerDockChoice(choice);
@@ -1127,7 +1130,7 @@ public partial class SuefLab
         var built=_civilian.Read().OpeningHash;
         TraceHash();
         CheckPlantation("Idle");
-        if(WorkerContextSession.PendingCultivationProduction(_selected) is null||
+        if(WorkerContextSession.PendingProductionFollowup(_selected) is null||
             ReadWorkerMark(_state.Workers.Single())!=ResourceMark(PhysicalWorkerOccupation.Agriculture,true)||
             _state.Workers.Single().Activity==PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("Commissioned cultivation requires a pending next-turn follow-up, not current production.");
@@ -1140,12 +1143,12 @@ public partial class SuefLab
         // F remains available as an explicit replacement. Cancel the
         // draft and prove that E alone consumes the accepted follow-up.
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
-        if(HasRecomposedDraft||WorkerContextSession.PendingCultivationProduction(_selected) is null||
+        if(HasRecomposedDraft||WorkerContextSession.PendingProductionFollowup(_selected) is null||
             _civilian.Read().OpeningHash!=built)
             throw new InvalidOperationException("Draft cancellation must preserve accepted cultivation follow-up.");
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2UL||HasRecomposedDraft||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing||
-            WorkerContextSession.PendingCultivationProduction(_selected) is not null)
+            WorkerContextSession.PendingProductionFollowup(_selected) is not null)
             throw new InvalidOperationException("Automatic next-turn production did not reach worker.");
         GD.Print("GA_PLAYABILITY01_GODOT_PASS cultivate=true next_E=true no_extra_click=true cancel_draft=true");
         // Distinguish true zero, positive sub-hundredth, unit baseline,

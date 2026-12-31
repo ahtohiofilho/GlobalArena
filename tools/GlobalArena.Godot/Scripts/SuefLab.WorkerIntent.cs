@@ -38,7 +38,7 @@ public partial class SuefLab
         }
         // Accepted follow-up starts only on the next E. The pending
         // resource mark must not depict already settled production.
-        if(WorkerContextSession.PendingCultivationProduction(worker.Worker) is { } automatic)
+        if(WorkerContextSession.PendingProductionFollowup(worker.Worker) is { } automatic)
             return ResourceMark(automatic.Occupation,true);
         return WorkerBadge(worker) switch
         {
