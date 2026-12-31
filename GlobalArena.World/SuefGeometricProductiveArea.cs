@@ -209,6 +209,107 @@ public static class SuefGeometricProductiveArea
 
     public static IReadOnlyList<int> Read(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief)
+        =>ReadForAudit(topology,geometry,relief,true);
+
+    // Keep the accepted BigInteger implementation as an independent
+    // reference. The optimized path below changes no quantization,
+    // rounding, saturation, face weight or quartic response.
+    public static IReadOnlyList<int> ReadForAudit(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefFaultBankRelief relief,bool optimize)
+        =>optimize?ReadExact(topology,geometry,relief):ReadReference(topology,geometry,relief);
+
+    // Unit-sphere coordinates quantized at 1e9 and their chord
+    // triple products fit checked Int128. The larger squared
+    // cross products and quartic rational retain BigInteger.
+    private readonly record struct InlineV(Int128 X,Int128 Y,Int128 Z)
+    {
+        internal static InlineV From(SphericalPoint3 p)=>new(Q(p.X),Q(p.Y),Q(p.Z));
+        private static long Q(double d)=>checked((long)Math.Round(d*CoordinateScale,MidpointRounding.ToEven));
+        public static InlineV operator +(InlineV a,InlineV b)=>new(checked(a.X+b.X),checked(a.Y+b.Y),checked(a.Z+b.Z));
+        public static InlineV operator -(InlineV a,InlineV b)=>new(checked(a.X-b.X),checked(a.Y-b.Y),checked(a.Z-b.Z));
+        public static InlineV operator *(InlineV a,long k)=>new(checked(a.X*k),checked(a.Y*k),checked(a.Z*k));
+        internal Int128 Dot(InlineV b)=>checked(X*b.X+Y*b.Y+Z*b.Z);
+        internal InlineV Cross(InlineV b)=>new(checked(Y*b.Z-Z*b.Y),checked(Z*b.X-X*b.Z),checked(X*b.Y-Y*b.X));
+        internal (BigInteger X,BigInteger Y,BigInteger Z) Wide()=>((BigInteger)X,(BigInteger)Y,(BigInteger)Z);
+    }
+
+    private static int ExactFace(InlineV c1,InlineV c2,long h1,long h2,BigInteger denominator,BigInteger denominatorSquared)
+    {
+        // Lagrange identity: |l|²|a|²-(l·a)²=|l×a|².
+        // c1=d1×a, c2=d2×a. Distributivity holds exactly for integers.
+        if(h1==0&&h2==0)return 0;
+        BigInteger squared;
+        try
+        {
+            var cross=c2*h1-c1*h2;
+            const long bound=7_000_000_000_000_000_000L;
+            if(cross.X>=-bound&&cross.X<=bound&&cross.Y>=-bound&&cross.Y<=bound&&cross.Z>=-bound&&cross.Z<=bound)
+                squared=(BigInteger)cross.Dot(cross);
+            else
+            {
+                var (x,y,z)=cross.Wide();
+                squared=x*x+y*y+z*z;
+            }
+        }
+        catch(OverflowException)
+        {
+            // Preserve the original arbitrary-precision domain even
+            // when unusually large height products exceed Int128.
+            var (x1,y1,z1)=c1.Wide();var (x2,y2,z2)=c2.Wide();
+            BigInteger x=x2*h1-x1*h2,y=y2*h1-y1*h2,z=z2*h1-z1*h2;
+            squared=x*x+y*y+z*z;
+        }
+        var numerator=squared*NumeratorScale;
+        if(numerator>=denominator)return Scale;
+        return checked((int)(numerator*numerator*Scale/denominatorSquared));
+    }
+
+    private static IReadOnlyList<int> ReadExact(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefFaultBankRelief relief)
+    {
+        var vertices=geometry.Vertices.Select(v=>InlineV.From(v.Position)).ToArray();
+        var result=new int[topology.Cells.Count];
+        foreach(var cell in topology.Cells)
+        {
+            var a=InlineV.From(geometry.GetCell(cell.Id).Center);
+            long center=relief.Center(cell.Id);
+            Int128 area=0,loss=0;
+            foreach(var eid in cell.IncidentEdgeIds)
+            {
+                var e=topology.Edges[checked((int)eid.Value-1)];
+                var u=vertices[checked((int)e.IncidentVertexIds[0].Value-1)];
+                var v=vertices[checked((int)e.IncidentVertexIds[1].Value-1)];
+                var bank=relief.Bank(eid,cell.Id);
+                var d=(u-a)*4;var step=v-u;
+                Int128 signed=a.Dot(d.Cross(step));
+                Int128 weight=checked(signed<0?-signed:signed);
+                if(weight==0)throw new InvalidOperationException("Degenerate quantized terrain fan.");
+                BigInteger wideWeight=(BigInteger)weight;
+                var denominator=wideWeight*wideWeight*Length*Length;
+                var denominatorSquared=denominator*denominator;
+                var c=d.Cross(a);var increment=step.Cross(a);
+                long h1=checked(bank.At(0)-center);
+                int lost=0;
+                for(int i=0;i<4;i++)
+                {
+                    var next=c+increment;
+                    long h2=checked(bank.At(i+1)-center);
+                    lost+=ExactFace(c,next,h1,h2,denominator,denominatorSquared);
+                    c=next;h1=h2;
+                }
+                // Bound: unit-sphere integer coordinates <=1e9,
+                // |d| components <=8e9, |step|<=2e9; even the
+                // conservative triple-product bound times 24*1e6
+                // is below signed Int128 for a canonical 5/6 fan.
+                area=checked(area+weight*4);loss=checked(loss+weight*lost);
+            }
+            result[checked((int)cell.Id.Value-1)]=checked((int)(checked(loss+area/2)/area));
+        }
+        return Array.AsReadOnly(result);
+    }
+
+    private static IReadOnlyList<int> ReadReference(StrategicTopology topology,StrategicSphericalGeometry geometry,
+        SuefFaultBankRelief relief)
     {
         var vertices=geometry.Vertices.Select(v=>V.From(v.Position)).ToArray();
         var result=new int[topology.Cells.Count];

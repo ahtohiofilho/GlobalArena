@@ -220,6 +220,38 @@ public sealed class SuefPlanetPreparationPerformanceTests
         Console.WriteLine($"GA_STARTUP_RADIAL_CUT_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} reference_median_alloc={oldBytes.OrderBy(v=>v).ElementAt(1)} optimized_median_alloc={newBytes.OrderBy(v=>v).ElementAt(1)} parity=true");
     }
 
+    [Theory]
+    [InlineData(104729UL,false)]
+    [InlineData(920218352UL,true)]
+    public void ExactSlopeReusePreservesEveryTile(ulong seed,bool history)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
+            history?SuefPlanetMorphologyLab.Model.GeologicalHistory:SuefPlanetMorphologyLab.Model.CurrentParent);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,compressHighRelief:history);
+        var topology=world.Topology;var geometry=world.Geometry;var relief=world.Relief;
+        IReadOnlyList<int> Read(bool optimize)=>SuefGeometricProductiveArea.ReadForAudit(topology,geometry,relief,optimize);
+        var expected=Read(false).ToArray();
+        Assert.Equal(expected,Read(true).ToArray());
+        Assert.Equal(expected,world.SlopeLossMicro.ToArray());
+        Assert.Contains(expected,x=>x>0&&x<SuefGeometricProductiveArea.Scale);
+        var times=new[]{new List<long>(),new List<long>()};
+        var allocations=new[]{new List<long>(),new List<long>()};
+        for(int i=0;i<3;i++)
+        foreach(int mode in i%2==0?new[]{0,1}:new[]{1,0})
+        {
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+            var actual=Read(mode==1);
+            long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            Assert.Equal(expected,actual.ToArray());
+            times[mode].Add(elapsed);allocations[mode].Add(allocated);
+        }
+        long Median(List<long> values)=>values.OrderBy(v=>v).ElementAt(1);
+        Console.WriteLine($"GA_STARTUP_SLOPE_TOTAL seed={seed} history={history} tiles={expected.Length} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
+    }
+
     [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
