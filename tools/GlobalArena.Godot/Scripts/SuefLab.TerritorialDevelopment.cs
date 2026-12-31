@@ -1,5 +1,6 @@
 using Godot;
 using GlobalArena.Runtime;
+using GlobalArena.World;
 using GlobalArena.Simulation.Foundation;
 
 namespace GlobalArena.Godot;
