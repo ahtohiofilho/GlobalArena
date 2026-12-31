@@ -287,6 +287,37 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.True(Assert.Single(capitalizedRoad.Snapshot.OwnGroundProjects).IsActivated);
             Assert.Null(roadOriginHost.ActiveRoadOrder(parent.Id));
             Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(capitalizedRoad.Snapshot.Workers).Activity);
+
+            // Opt-in temporary work continuation must be identical to
+            // the manual construction and explicit prior production flow.
+            foreach(var temporary in new[]{upgrade,outbound})
+            {
+                var auto=new SuefProvincePlayerSession(opening,owner,autoCultivationProduction:true);
+                var manual=new SuefProvincePlayerSession(opening,owner);
+                var completedAuto=auto.SubmitWorkerContext(opening.Hash,temporary);
+                var completedManual=manual.SubmitWorkerContext(opening.Hash,temporary);
+                Assert.Equal(completedManual.OpeningHash,completedAuto.OpeningHash);
+                Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(completedAuto.Snapshot.Workers).Activity);
+                var resume=Assert.IsType<SuefWorkerContextChoice>(auto.PendingProductionFollowup(parent.Id));
+                Assert.Equal(parent.Commodity,resume.Commodity);
+                Assert.Equal(parent.Occupation,resume.Occupation);
+                Assert.Equal(node,resume.Target.Node);
+                Assert.Throws<InvalidOperationException>(()=>auto.SubmitWorkerContexts(opening.Hash,Array.Empty<SuefWorkerContextChoice>()));
+                Assert.Equal(resume,auto.PendingProductionFollowup(parent.Id));
+                var resumed=auto.SubmitWorkerContexts(completedAuto.OpeningHash,Array.Empty<SuefWorkerContextChoice>());
+                Assert.Equal(manual.SubmitWorkerContext(completedManual.OpeningHash,resume).OpeningHash,resumed.OpeningHash);
+                Assert.Null(auto.PendingProductionFollowup(parent.Id));
+                Assert.Equal(PhysicalWorkerActivity.Producing,Assert.Single(resumed.Snapshot.Workers).Activity);
+                var overrideHost=new SuefProvincePlayerSession(opening,owner,autoCultivationProduction:true);
+                var overrideBuilt=overrideHost.SubmitWorkerContext(opening.Hash,temporary);
+                var manualOverride=new SuefProvincePlayerSession(opening,owner);
+                var manualBuilt=manualOverride.SubmitWorkerContext(opening.Hash,temporary);
+                var departure=new SuefFounderStep(owner,parent.Id,node,wild);
+                Assert.Equal(manualOverride.Submit(manualBuilt.OpeningHash,new[]{departure}).OpeningHash,
+                    overrideHost.Submit(overrideBuilt.OpeningHash,new[]{departure}).OpeningHash);
+                Assert.Null(overrideHost.PendingProductionFollowup(parent.Id));
+            }
+            Console.WriteLine("GA_PLAYABILITY05_RESUME road=true upgrade=true parity=true override=true rollback=true");
             var away=opening.Advance(new[]{new SuefFounderStep(owner,parent.Id,node,wild)});
             Assert.DoesNotContain(wild,SuefProductiveInfrastructureAdmission.CapitalizedTiles(away.State));
             var roadHost=new SuefProvincePlayerSession(away,owner);
