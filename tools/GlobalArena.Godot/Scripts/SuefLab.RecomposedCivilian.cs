@@ -92,7 +92,9 @@ public partial class SuefLab
         string? countText=System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_CIVS");
         int civilizationCount=countText is null?7:int.Parse(countText,System.Globalization.CultureInfo.InvariantCulture);
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,namingProduction?96:48,civilizationCount,true,
-            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true,manualRoster:countText is not null);
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,true,manualRoster:countText is not null)
+            .WithCurrentMaritimeLaw();
+        GD.Print($"GA_SUEF_MARITIME_LAW law={config.Rules.Cycle.AutonomyLaw} current=true");
         // Explicit G12 naming preview, without changing legacy world recipes.
         if(_provincialCivilian||namingProduction||System.Environment.GetEnvironmentVariable("GA_SUEF_NAMING_G12")=="1")
             config=config with {World=config.World with {Regional=new GoldbergParameters(12,0)}};

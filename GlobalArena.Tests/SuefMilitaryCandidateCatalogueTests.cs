@@ -54,11 +54,19 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         Assert.Equal(Identity(policy),Identity(SuefMilitaryCandidateCatalogue.Create()));
     }
 
-    [Fact]
-    public void MilitaryStartupIsExplicitAndUsesTheExistingNewGameContracts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MilitaryStartupIsExplicitAndUsesTheExistingNewGameContracts(bool currentLaw)
     {
         var old=SuefExperimentalStartup.ElectricalCandidate(20261013UL,48,2);
-        var config=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2);
+        var historical=SuefExperimentalStartup.MilitaryCandidate(20261013UL,48,2);
+        var current=historical.WithCurrentMaritimeLaw();
+        Assert.Equal(FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,historical.Rules.Cycle.AutonomyLaw);
+        Assert.Equal(FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly,current.Rules.Cycle.AutonomyLaw);
+        Assert.Equal(historical,current with {Rules=current.Rules with
+            {Cycle=current.Rules.Cycle with {AutonomyLaw=historical.Rules.Cycle.AutonomyLaw}}});
+        var config=currentLaw?current:historical;
         Assert.Null(old.Rules.MilitaryUnits);
         Assert.NotNull(config.Rules.MilitaryUnits);
         Assert.True(SuefIndustrialFamilies.Military.All(config.Rules.IndustrialMaintenance!.Supports));
@@ -71,7 +79,11 @@ public sealed class SuefMilitaryCandidateCatalogueTests
         SuefEconomicReplayArchive.Write(archive,game.Session);archive.Position=0;
         var restored=config.RestoreAcceptedPrepared(archive,game.Geography);
         Assert.Equal(first.Hash,restored.Session.LatestAccepted!.Hash);
+        Assert.Equal(config.Rules.Cycle.AutonomyLaw,first.Economic.Policy.AutonomyLaw);
         Assert.Empty(restored.Session.Current.Warfare.Units);
+        archive.Position=0;
+        var other=currentLaw?historical:current;
+        Assert.Throws<InvalidDataException>(()=>other.RestoreAcceptedPrepared(archive,game.Geography));
     }
 
     [Fact]

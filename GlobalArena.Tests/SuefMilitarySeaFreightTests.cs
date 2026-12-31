@@ -21,6 +21,20 @@ public sealed class SuefMilitarySeaFreightTests
     }
 
     [Fact]
+    public void CurrentRemoteFreightUsesTheSameSingleCapitalMultiplierAsCommercialSeaFreight()
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,2).WithCurrentMaritimeLaw();
+        var law=config.Rules.Cycle.AutonomyLaw;
+        Assert.Equal(FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly,law);
+        const ulong sea=100_000UL,autonomy=4UL,distance=20UL,departure=250_000UL;
+        ulong capability=4UL*FoundationMaritimeAutonomyPreview.CapabilityScale;
+        ulong commercial=FoundationMaritimeAutonomyPreview.Quote(sea,distance,autonomy,capability,law);
+        Assert.Equal(3_000_000UL,commercial);
+        Assert.Equal(2UL*departure+commercial,
+            SuefMilitarySeaFreight.RateHalfMicro(departure,sea,11U,autonomy,capability,law));
+    }
+
+    [Fact]
     public void SeaPathIsValueEqualAndUsesNativeUndirectedMemoryKeys()
     {
         PhysicalTacticalTileId Tile(ulong id)=>new(new GoldbergParameters(3,0),new StrategicCellId(id));
