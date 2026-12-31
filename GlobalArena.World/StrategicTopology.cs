@@ -13,6 +13,18 @@ public sealed class StrategicTopology
     internal IReadOnlyList<StrategicCellConstructionProvenance>
         CellConstructionProvenance { get; }
 
+    // Geometry is a pure function of this immutable topology, including
+    // construction provenance. Bind the lazy value to the actual object,
+    // not just Goldberg parameters. No global or persistent cache.
+    private readonly Lazy<StrategicSphericalGeometry> _sphericalGeometry;
+    internal StrategicSphericalGeometry SphericalGeometry=>_sphericalGeometry.Value;
+
+    // Detached reference for exact geometry and reuse audits; neither
+    // path carries terrain, seed, ownership or other session state.
+    public StrategicSphericalGeometry ReadSphericalGeometryForAudit(bool reuse)
+        =>reuse?StrategicSphericalGeometryGenerator.Generate(this):
+            StrategicSphericalGeometryGenerator.GenerateUncached(this);
+
     internal StrategicTopology(
         GoldbergParameters parameters,
         IEnumerable<StrategicCell> cells,
@@ -102,5 +114,8 @@ public sealed class StrategicTopology
         CellConstructionProvenance =
             Array.AsReadOnly(
                 constructionProvenanceArray);
+        // Default Lazy execution/publication constructs one value even
+        // when independent consumers request this topology concurrently.
+        _sphericalGeometry=new(()=>StrategicSphericalGeometryGenerator.GenerateUncached(this));
     }
 }
