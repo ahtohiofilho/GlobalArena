@@ -998,9 +998,9 @@ public partial class SuefLab
         // Test the exact ordering consumed by the renderer, including
         // adversarial best-first input, ties and an all-zero neighbourhood.
         var ordered=ProspectOutlineOrder(prospectRows,_prospectingBestCrop).ToArray();
-        var expected=prospectRows.Where(r=>!BestLocalCropSite(r.Tile)).OrderBy(r=>r.Tile.FineStrategicCellId.Value)
+        var expectedProspectOrder=prospectRows.Where(r=>!BestLocalCropSite(r.Tile)).OrderBy(r=>r.Tile.FineStrategicCellId.Value)
             .Concat(prospectRows.Where(r=>BestLocalCropSite(r.Tile)).OrderBy(r=>r.Tile.FineStrategicCellId.Value)).ToArray();
-        if(!ordered.SequenceEqual(expected)||
+        if(!ordered.SequenceEqual(expectedProspectOrder)||
             !ordered.SequenceEqual(ProspectOutlineOrder(prospectRows.Reverse(),_prospectingBestCrop)))
             throw new InvalidOperationException("Prospecting overlay priority depends on tile enumeration.");
         var sample=prospectRows.Take(3).Select((r,i)=>r with {CropMicro=i==1?1UL:2UL}).ToArray();
