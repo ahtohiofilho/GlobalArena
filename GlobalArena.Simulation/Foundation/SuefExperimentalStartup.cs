@@ -68,8 +68,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,
         SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,
         SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,
-        bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false)
+        bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false,
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
     {
+        if(humanConditionInertia is not null&&!continuousTerritorialExperiment)
+            throw new ArgumentException("Human condition experiment requires territorial D1.");
         if(continuousTerritorialExperiment&&!workerContext)
             throw new ArgumentException("Territorial experiment requires worker context.");
         if(workerContext)
@@ -80,7 +83,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             var (genesis,contextProvider,contextCycle)=configuration.PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
                 calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,false,false,null,reliefAmplitudePercent,
                 compactMicroRelief,faultAmplitudePercent,compressHighRelief,workerContext:true,
-                continuousTerritorialExperiment:continuousTerritorialExperiment);
+                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia);
             return new SuefProvincePlayerSession(genesis,configuration.Rules.Time,contextProvider,
                 configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,Human,autoCultivationProduction:true);
         }
@@ -98,8 +101,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal (WorldState.SuefGenesisExploration Source,SuefRecomposedCalendarProvider Provider,SuefEconomicCyclePolicy Cycle)
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
-        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false)
+        bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false,
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
     {
+        if(humanConditionInertia is not null&&!continuousTerritorialExperiment)
+            throw new ArgumentException("Human condition experiment requires territorial D1.");
         if(continuousTerritorialExperiment&&(!workerContext||!conservedLakes))
             throw new ArgumentException("Territorial experiment requires worker context and conserved lakes.");
         if(workerContext&&(!calibratedShoreline||electricalOperation||industrialOperation||energyExtensions is not null))
@@ -148,7 +154,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
                 paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
                     {{new CommodityId(1U),ladder!},{new CommodityId(2U),ladder!}},
                 passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true,
-                continuousTerritorialExperiment:continuousTerritorialExperiment):
+                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia):
             consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:electricalOperation,
             industrialConstructionRate:industrialOperation?Rules.IndustrialWorkMoneyMicro:null,

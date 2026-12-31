@@ -64,6 +64,16 @@ public partial class SuefLab
             throw new InvalidOperationException("D1 ordinary production did not start.");
         var opening=_civilian.Read().OpeningHash;
         OpenWorkerContext();
+        if(_humanConditionInertia)
+        {
+            var evidence=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
+            if(evidence is null||evidence.PriorConditionMicro is not { } prior||evidence.DietTargetMicro is not { } target||
+                evidence.EfficiencyMicro!=FoundationHumanConditionResponse.Advance(prior,target,new(1,10))||
+                !_workerDockEfficiency.Text.Contains(FormatMicro(evidence.EfficiencyMicro))||
+                !NutritionDetail(evidence).Contains("Diet target")||!NutritionDetail(evidence).Contains("last change"))
+                throw new InvalidOperationException("Missing accepted human condition evidence.");
+            GD.Print($"GA_SUSTAINABILITY02_GODOT_PASS prior={prior} target={target} current={evidence.EfficiencyMicro} readonly=true");
+        }
         int produce=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>
             _workerContextChoices[i].Action==SuefWorkerContextAction.Produce);
         _workerContextOptions.Select(produce);

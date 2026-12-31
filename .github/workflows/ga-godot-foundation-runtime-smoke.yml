@@ -1290,6 +1290,30 @@ jobs:
           grep -q 'GA_TERRITORIAL19_READY density=1 experimental=true' "$log"
           grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+      - name: Play opt-in human condition H10 and inspect accepted diet in G48
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_PROVINCE_CIVILIAN: '1'
+          GA_SUEF_WORKER_CONTEXT: '1'
+          GA_SUEF_CONTINUOUS_TERRITORIAL: '1'
+          GA_SUEF_HUMAN_CONDITION_INERTIA: '1'
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+          GA_SUEF_MILITARY_SEED: '104729'
+          GA_SUEF_MORPHOLOGY_MODEL: CurrentParent
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ga-godot/suef-human-h10.log"
+          xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+          grep -q 'GA_TERRITORIAL19_READY density=1 experimental=true' "$log"
+          grep -q 'GA_SUSTAINABILITY02_READY inertia=1/10 experimental=true' "$log"
+          grep -Eq 'GA_SUSTAINABILITY02_GODOT_PASS prior=[0-9]+ target=[0-9]+ current=[0-9]+ readonly=true' "$log"
+          grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
+          if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
       - name: Exercise sole-founder stress and second-worker paid construction in G48
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
         shell: bash
@@ -1624,6 +1648,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-province-civilian.log
             ${{ runner.temp }}/ga-godot/suef-worker-context.log
             ${{ runner.temp }}/ga-godot/suef-territorial-d1.log
+            ${{ runner.temp }}/ga-godot/suef-human-h10.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.png
             ${{ runner.temp }}/ga-godot/suef-paid-publication/team-*/run.log

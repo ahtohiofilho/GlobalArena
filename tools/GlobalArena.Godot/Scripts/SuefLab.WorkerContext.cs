@@ -339,6 +339,11 @@ public partial class SuefLab
     {
         if(nutrition is null)return "Nutrition: not yet observed. End a turn to see accepted evidence.";
         string detail=$"Nutrition: {NutritionStatus(nutrition.EfficiencyMicro)} | exact efficiency {FormatMicro(nutrition.EfficiencyMicro)}x (turn {nutrition.Cycle})";
+        if(nutrition.PriorConditionMicro is { } prior&&nutrition.DietTargetMicro is { } target)
+        {
+            var change=nutrition.EfficiencyMicro-prior;
+            detail+=$"\nDiet target {FormatMicro(target)}x | last change {(change.Sign>0?"+":"")}{FormatMicro(change)}x";
+        }
         if(nutrition.EfficiencyMicro.IsZero)
             detail+="\nNutrition efficiency is zero; assigning production alone cannot restore this multiplier.";
         else if(nutrition.EfficiencyMicro<1_000_000)
@@ -405,6 +410,11 @@ public partial class SuefLab
                     $"Accepted activity: {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
         _workerDockEfficiency.Text=NutritionStatus(nutrition?.EfficiencyMicro);
+        if(_humanConditionInertia&&nutrition is not null)
+        {
+            var change=nutrition.PriorConditionMicro is { } prior?(nutrition.EfficiencyMicro-prior).Sign:0;
+            _workerDockEfficiency.Text=$"{FormatMicro(nutrition.EfficiencyMicro)}x"+(nutrition.PriorConditionMicro is null?"":change<0?" ↓":change>0?" ↑":" →");
+        }
         _workerDockEfficiency.AddThemeColorOverride("font_color",nutrition is null?GaAtlasMaterial.Muted:
             nutrition.EfficiencyMicro.IsZero?new Color("#e6a29a"):
             nutrition.EfficiencyMicro<1_000_000?GaAtlasMaterial.Brass:GaAtlasMaterial.Ink);

@@ -27,7 +27,11 @@ internal sealed record SuefOwnCloseReport(SuefOwnCloseEvidence Close,
 
 internal sealed record SuefOwnFoodReceipt(CommodityId Commodity,BigInteger ConsumedMicro);
 internal sealed record SuefOwnNutritionEvidence(ulong Cycle,BigInteger EfficiencyMicro,
-    bool Inherited,IReadOnlyList<SuefOwnFoodReceipt> Food);
+    bool Inherited,IReadOnlyList<SuefOwnFoodReceipt> Food)
+{
+    internal BigInteger? PriorConditionMicro {get;init;}
+    internal BigInteger? DietTargetMicro {get;init;}
+}
 
 internal static class SuefOwnEconomicReading
 {
@@ -99,6 +103,12 @@ internal static class SuefOwnEconomicReading
             .OrderBy(g=>g.Key.Value)
             .Select(g=>new SuefOwnFoodReceipt(g.Key,g.Aggregate(BigInteger.Zero,
                 (sum,row)=>sum+(BigInteger)row.ConsumedMicro))).ToArray();
-        return new(ledger.SourceCycle,record.EfficiencyMicro,false,Array.AsReadOnly(food));
+        var evidence=new SuefOwnNutritionEvidence(ledger.SourceCycle,record.EfficiencyMicro,false,Array.AsReadOnly(food));
+        if(publication.Consequences.Consumption.HumanCondition is { } conditions)
+        {
+            var condition=conditions.Single(r=>r.Worker==worker&&r.Owner==owner);
+            evidence=evidence with {PriorConditionMicro=condition.PriorMicro,DietTargetMicro=condition.TargetMicro};
+        }
+        return evidence;
     }
 }
