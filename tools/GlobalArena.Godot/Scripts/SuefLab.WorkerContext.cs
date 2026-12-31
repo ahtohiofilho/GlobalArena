@@ -214,10 +214,7 @@ public partial class SuefLab
         var body=_workerAdvanced;
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
-        var prospect=new Button{Name="PrimaryProspecting",Text="Prospect local resources",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(prospect);body.AddChild(prospect);
-        prospect.Pressed+=BeginPrimaryProspecting;
-        _workerContextOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None};body.AddChild(_workerContextOptions);
+         _workerContextOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None};body.AddChild(_workerContextOptions);
         _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaVisualFoundation.StyleHudAction(_workerContextQueue);body.AddChild(_workerContextQueue);
         _workerContextRemove=new Button{Text="Remove this worker's draft",FocusMode=FocusModeEnum.None};
         GaVisualFoundation.StyleHudAction(_workerContextRemove);
@@ -385,6 +382,12 @@ public partial class SuefLab
         move.Disabled=_civilian.MoveChoices(_selected).Count==0;
         _workerDockActions.AddChild(move);
         move.Pressed+=()=>{Execute(ArmRecomposedMove);_workerContextDialog.Hide();};
+        // Exploration is a primary decision, not an advanced form.
+        var prospect=GaAtlasIconography.Action(GaAtlasGlyph.Terrain,
+            "Compare local natural resources | green = highest positive crop yield among disclosed sites");
+        prospect.Name="PrimaryProspecting";
+        _workerDockActions.AddChild(prospect);
+        prospect.Pressed+=BeginPrimaryProspecting;
         foreach(var choice in _workerContextChoices.Where(CanQueueContextChoice))
         {
             var glyph=choice.Occupation switch
@@ -915,10 +918,15 @@ public partial class SuefLab
                 throw new InvalidOperationException($"Lost installed plantation or worker activity at turn {_state.Turn}.");
             GD.Print($"GA_ECON_GROWTH24_FIELD turn={_state.Turn} level=1 activity={activity} patches={relief.CropPatchCount} cards={relief.CropCardCount}");
         }
-        Open();
+        _workerContextOpen.EmitSignal(Button.SignalName.Pressed);
+        if(!_workerContextDialog.Visible||_workerAdvanced.Visible)
+            throw new InvalidOperationException("Prospecting requires direct compact access.");
         var prospectRows=WorkerContextSession.ReadPrimaryProspects(worker.Worker);
         var prospectButton=_workerContextDialog.FindChild("PrimaryProspecting",true,false) as Button
             ??throw new InvalidOperationException("Missing prospecting action.");
+        if(!prospectButton.IsVisibleInTree()||prospectButton.Icon is null||prospectButton.Text.Length!=0||
+            prospectButton.GetParent()!=_workerDockActions)
+            throw new InvalidOperationException("Prospecting is not a compact primary action.");
         prospectButton.EmitSignal(Button.SignalName.Pressed);
         if(!PrimaryProspectingActive||_workerContextDialog.Visible||_primaryProspects.Count!=prospectRows.Count||
             prospectRows.Count<1||!_primaryProspects.ContainsKey(worker.Tile)||
@@ -931,10 +939,32 @@ public partial class SuefLab
             !_status.Text.Contains("Wood "+FormatMicro(localProspect.WoodMicro))||
             !_status.Text.Contains("Stone "+FormatMicro(localProspect.StoneMicro)))
             throw new InvalidOperationException("Prospecting reference mismatch.");
+        if(ProspectComparison(ulong.MaxValue,0)!="higher"||
+            ProspectComparison(0,ulong.MaxValue)!="lower"||ProspectComparison(1,1)!="same"||
+            BestLocalCrop(0,0)||!BestLocalCrop(1,1)||BestLocalCrop(1,2)||
+            _prospectingOrigin!=localProspect||!_status.Text.Contains("Current site")||
+            _prospectingBestCrop!=prospectRows.Max(r=>r.CropMicro))
+            throw new InvalidOperationException("Natural prospect comparison lost exact baseline.");
+        foreach(var row in prospectRows)
+        {
+            var reading=PrimaryProspectReading(row.Tile);
+            bool best=row.CropMicro>0&&row.CropMicro==prospectRows.Max(r=>r.CropMicro);
+            if(BestLocalCropSite(row.Tile)!=best||reading.Contains("Best local crop")!=best||
+                !reading.Contains("Wood "+FormatMicro(row.WoodMicro))||
+                !reading.Contains("Stone "+FormatMicro(row.StoneMicro)))
+                throw new InvalidOperationException("Prospecting must retain exact disclosed natural evidence.");
+            if(row.Tile!=worker.Tile&&(!reading.Contains("vs current site")||
+                !reading.Contains($"{FormatMicro(row.CropMicro)} ({ProspectComparison(row.CropMicro,localProspect.CropMicro)})")||
+                !reading.Contains($"Wood {FormatMicro(row.WoodMicro)} ({ProspectComparison(row.WoodMicro,localProspect.WoodMicro)})")||
+                !reading.Contains($"Stone {FormatMicro(row.StoneMicro)} ({ProspectComparison(row.StoneMicro,localProspect.StoneMicro)})")))
+                throw new InvalidOperationException("Prospecting comparison is not relative to the worker origin.");
+        }
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
-        if(PrimaryProspectingActive||HasRecomposedDraft||!_actorSelected||_civilian.Read().OpeningHash!=opening)
+        if(PrimaryProspectingActive||_prospectingOrigin is not null||_prospectingBestCrop!=0||
+            HasRecomposedDraft||!_actorSelected||_civilian.Read().OpeningHash!=opening)
             throw new InvalidOperationException("Prospecting cancellation altered accepted state.");
         GD.Print($"GA_ECON_GROWTH33_PROSPECT_PASS sites={prospectRows.Count} scope=true native=true readonly=true cancel=true");
+        GD.Print("GA_PLAYABILITY03_PROSPECT_PASS compact=true origin=true ties=true exact=true readonly=true");
         GD.Print("GA_ECON_GROWTH23_GENESIS_PASS unassigned=true crop=false capital=false cash=0");
         OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
         OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
