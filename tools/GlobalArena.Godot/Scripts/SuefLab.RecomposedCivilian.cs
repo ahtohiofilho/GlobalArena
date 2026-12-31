@@ -10,6 +10,7 @@ public partial class SuefLab
     [Export] public bool RecomposedCivilianPreview {get;set;}
     private bool _recomposedSmoke;
     private bool _provincialCivilian;
+    private bool _continuousTerritorial;
     private bool _civilianEnteredTactical;
     private long _civilianFocusRaw;
 
@@ -44,6 +45,9 @@ public partial class SuefLab
         _civilianEnergyEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_RECOMPOSED_ENERGY")=="1";
         _provincialCivilian=System.Environment.GetEnvironmentVariable("GA_SUEF_PROVINCE_CIVILIAN")=="1";
         _workerContextEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_WORKER_CONTEXT")=="1";
+        _continuousTerritorial=System.Environment.GetEnvironmentVariable("GA_SUEF_CONTINUOUS_TERRITORIAL")=="1";
+        if(_continuousTerritorial&&!_workerContextEnabled)
+            throw new ArgumentException("Territorial experiment requires worker context.");
         if(_workerContextEnabled&&(!_provincialCivilian||_civilianEnergyEnabled))
             throw new ArgumentException("Worker context requires the provincial civilian profile without energy.");
         if(_provincialCivilian&&System.Environment.GetEnvironmentVariable("GA_SUEF_MANUAL_FOUNDER_REVIEW")=="1")
@@ -131,7 +135,7 @@ public partial class SuefLab
                 calibratedShoreline:shoreline,regionalRoughness:roughness,conservedLakes:conservedLakes,
                 founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
                 compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief,
-                workerContext:_workerContextEnabled);
+                workerContext:_workerContextEnabled,continuousTerritorialExperiment:_continuousTerritorial);
             if(_civilian.Capabilities.CollectiveConversion||_civilian.Capabilities.GeographyReview||
                 _civilian.Capabilities.AutonomousStrategicOrders)
                 throw new InvalidOperationException("Unexpected provincial player capabilities.");
@@ -175,6 +179,12 @@ public partial class SuefLab
         }
         if(_provincialCivilian)GetWindow().Title+=" | PROVINCIAL HYBRID";
         if(_workerContextEnabled)GetWindow().Title+=" | WORKER CONTEXT EXPERIMENT";
+        if(_continuousTerritorial)
+        {
+            if(!WorkerContextSession.ContinuousTerritorialEnabled)throw new InvalidOperationException("Territorial profile not bound.");
+            GetWindow().Title+=" | TERRITORIAL D1";
+            GD.Print("GA_TERRITORIAL19_READY density=1 experimental=true");
+        }
         PrepareCivilianFlag(seed,config.Roster.Civilizations.Select(owner=>owner.Value).ToArray());
         ComposeRecomposedShell();
         _reliefMode=true;
@@ -922,6 +932,7 @@ public partial class SuefLab
         try
         {
             for(int i=0;i<3;i++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            if(_continuousTerritorial){await RunContinuousTerritorialSmoke();return;}
             if(_workerContextEnabled){await RunWorkerContextSmoke();return;}
             if(_provincialCivilian){await RunProvinceCivilianSmoke();return;}
             if(_civilianEnergyEnabled){await RunRecomposedEnergySmoke();return;}
