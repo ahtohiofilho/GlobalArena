@@ -4,12 +4,10 @@ $ErrorActionPreference='Stop'
 $script:Launcher=$PSCommandPath
 $models=@('CurrentParent','BalancedMultiscale','RiftedMultiscale','ArcBelts','IslandChains','EllipticalMultiscale','GeologicalHistory')
 $reliefModes=@('Relevo A - Original','Relevo B - Microrrelevo','Relevo C - Escarpas 2x','Relevo D - Penhascos 3x','Relevo E - Altitudes comprimidas')
-$humanModes=@('Economia G96/G12 H10','Economia G48/G12 H10')
-$workerModes=@('Economia G96/G12','Economia G48/G12')+$humanModes
-function Is-HumanConditionMode([string]$Mode){return ($humanModes -contains $Mode)}
+$workerModes=@('Economia G96/G12','Economia G48/G12')
 function Is-WorkerContextMode([string]$Mode){return ($workerModes -contains $Mode)}
 function Is-ProvincialMode([string]$Mode){return ($Mode -eq 'Provincial G96/G12' -or (Is-WorkerContextMode $Mode))}
-function Is-G96Mode([string]$Mode){return ($Mode -in @('Civil G96/G12','Energia G96/G12','Provincial G96/G12','Economia G96/G12','Economia G96/G12 H10'))}
+function Is-G96Mode([string]$Mode){return ($Mode -in @('Civil G96/G12','Energia G96/G12','Provincial G96/G12','Economia G96/G12'))}
 function Relief-Profile([string]$Mode){
     $i=[Array]::IndexOf($reliefModes,$Mode)
     if($i -lt 0){return ''}
@@ -107,7 +105,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
     $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
     $profile=Relief-Profile $c.Mode
-    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Provincial G96/G12'{'SuefRecomposedCivilian'} 'Economia G96/G12'{'SuefRecomposedCivilian'} 'Economia G48/G12'{'SuefRecomposedCivilian'} 'Economia G96/G12 H10'{'SuefRecomposedCivilian'} 'Economia G48/G12 H10'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
+    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Provincial G96/G12'{'SuefRecomposedCivilian'} 'Economia G96/G12'{'SuefRecomposedCivilian'} 'Economia G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
     if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
@@ -158,11 +156,10 @@ function Open-World($c,[string]$checkout,[string]$sha){
                 if((Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_CONTINUOUS_TERRITORIAL')){
                     $env:GA_SUEF_CONTINUOUS_TERRITORIAL='1'
                     Write-Host 'TERRITORIO D1: pressao continua e desenvolvimento local experimental.'
-                }
-                if(Is-HumanConditionMode $c.Mode){
-                    if($env:GA_SUEF_CONTINUOUS_TERRITORIAL -ne '1' -or -not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_HUMAN_CONDITION_INERTIA')){throw 'Branch sem experimento humano H10.'}
-                    $env:GA_SUEF_HUMAN_CONDITION_INERTIA='1'
-                    Write-Host 'H10: inercia humana experimental, 1/10 por turno.'
+                    if((Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_HUMAN_CONDITION_INERTIA')){
+                        $env:GA_SUEF_HUMAN_CONDITION_INERTIA='1'
+                        Write-Host 'H10: condicao humana oficial, convergencia de 1/10 por turno.'
+                    }
                 }
                 Write-Host "ECONOMIA CONTEXTUAL: clique direito no trabalhador selecionado ou I; E publica, X cancela."
             }
@@ -232,9 +229,6 @@ if($SelfTest){
     Write-Host 'GA_MANUAL_STARTUP_SELFTEST_PASS optimize=true exit=true'
     foreach($i in 0..4){if((Relief-Profile $reliefModes[$i]) -cne @('A','B','C','D','E')[$i]){throw 'Relief profile mapping mismatch.'}}
     if(Relief-Profile 'Civil G96/G12'){throw 'Unexpected default relief profile.'}
-    if(-not (Is-HumanConditionMode 'Economia G96/G12 H10') -or -not (Is-HumanConditionMode 'Economia G48/G12 H10') -or
-        -not (Is-G96Mode 'Economia G96/G12 H10') -or (Is-G96Mode 'Economia G48/G12 H10') -or
-        (Is-HumanConditionMode 'Economia G96/G12')){throw 'H10 profile isolation mismatch.'}
     foreach($mode in $workerModes){
         if(-not (Is-WorkerContextMode $mode) -or -not (Is-ProvincialMode $mode) -or (Relief-Profile $mode)){throw 'Worker context mapping mismatch.'}
     }

@@ -47,9 +47,12 @@ public partial class SuefLab
         _provincialCivilian=System.Environment.GetEnvironmentVariable("GA_SUEF_PROVINCE_CIVILIAN")=="1";
         _workerContextEnabled=System.Environment.GetEnvironmentVariable("GA_SUEF_WORKER_CONTEXT")=="1";
         _continuousTerritorial=System.Environment.GetEnvironmentVariable("GA_SUEF_CONTINUOUS_TERRITORIAL")=="1";
-        _humanConditionInertia=System.Environment.GetEnvironmentVariable("GA_SUEF_HUMAN_CONDITION_INERTIA")=="1";
-        if(_humanConditionInertia&&!_continuousTerritorial)
-            throw new ArgumentException("Human condition experiment requires territorial D1.");
+        var humanProfile=System.Environment.GetEnvironmentVariable("GA_SUEF_HUMAN_CONDITION_INERTIA");
+        if(humanProfile is not (null or "0" or "1"))throw new ArgumentException("Invalid human condition profile.");
+        if(humanProfile=="1"&&!_continuousTerritorial)
+            throw new ArgumentException("Human condition requires territorial D1.");
+        // Official D1 law. Explicit zero is reserved for historical regression/replay recipes.
+        _humanConditionInertia=_continuousTerritorial&&humanProfile!="0";
         if(_continuousTerritorial&&!_workerContextEnabled)
             throw new ArgumentException("Territorial experiment requires worker context.");
         if(_workerContextEnabled&&(!_provincialCivilian||_civilianEnergyEnabled))
@@ -194,7 +197,7 @@ public partial class SuefLab
             if(_humanConditionInertia)
             {
                 GetWindow().Title+=" | HUMAN H10";
-                GD.Print("GA_SUSTAINABILITY02_READY inertia=1/10 experimental=true");
+                GD.Print("GA_SUSTAINABILITY02_READY inertia=1/10 official=true");
             }
         }
         PrepareCivilianFlag(seed,config.Roster.Civilizations.Select(owner=>owner.Value).ToArray());

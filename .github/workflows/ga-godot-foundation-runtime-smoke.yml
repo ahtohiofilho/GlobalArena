@@ -1269,7 +1269,7 @@ jobs:
           grep -q 'GA_ECON_GROWTH20_GODOT_PASS batch=true earned=true individual_cancel=true single_close=true' "$log"
           grep -Eq 'GA_ECON_GROWTH28_PAID_PLACEMENT_PASS roads=[1-9][0-9]* exact=true hover=true upgrade=true authority=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
-      - name: Play density-one territorial experiment and decision inspection in G48
+      - name: Regress historical density-one territorial experiment in G48
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
         shell: bash
         env:
@@ -1279,6 +1279,7 @@ jobs:
           GA_SUEF_PROVINCE_CIVILIAN: '1'
           GA_SUEF_WORKER_CONTEXT: '1'
           GA_SUEF_CONTINUOUS_TERRITORIAL: '1'
+          GA_SUEF_HUMAN_CONDITION_INERTIA: '0'
           GA_SUEF_CALIBRATED_SHORELINE: '1'
           GA_SUEF_CONSERVED_LAKES: '1'
           GA_SUEF_MILITARY_SEED: '104729'
@@ -1290,7 +1291,7 @@ jobs:
           grep -q 'GA_TERRITORIAL19_READY density=1 experimental=true' "$log"
           grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
-      - name: Play opt-in human condition H10 and inspect accepted diet in G48
+      - name: Play official default H10 and inspect accepted diet in G48
         if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-province-civilian'
         shell: bash
         env:
@@ -1300,7 +1301,6 @@ jobs:
           GA_SUEF_PROVINCE_CIVILIAN: '1'
           GA_SUEF_WORKER_CONTEXT: '1'
           GA_SUEF_CONTINUOUS_TERRITORIAL: '1'
-          GA_SUEF_HUMAN_CONDITION_INERTIA: '1'
           GA_SUEF_CALIBRATED_SHORELINE: '1'
           GA_SUEF_CONSERVED_LAKES: '1'
           GA_SUEF_MILITARY_SEED: '104729'
@@ -1310,7 +1310,7 @@ jobs:
           log="$RUNNER_TEMP/ga-godot/suef-human-h10.log"
           xvfb-run -a -s "-screen 0 1600x1000x24" timeout 300s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
           grep -q 'GA_TERRITORIAL19_READY density=1 experimental=true' "$log"
-          grep -q 'GA_SUSTAINABILITY02_READY inertia=1/10 experimental=true' "$log"
+          grep -q 'GA_SUSTAINABILITY02_READY inertia=1/10 official=true' "$log"
           grep -Eq 'GA_SUSTAINABILITY02_GODOT_PASS prior=[0-9]+ target=[0-9]+ current=[0-9]+ readonly=true' "$log"
           grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
           if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
