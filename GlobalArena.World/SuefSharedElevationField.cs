@@ -38,9 +38,13 @@ public sealed class SuefSharedElevationField
         return Sample(topology,geometry,sample);
     }
 
-    internal static SuefSharedElevationField Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample)
+    internal static SuefSharedElevationField Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample,
+        IReadOnlyList<long>? sampledCenters=null)
     {
-        var centers=geometry.Cells.Select(c=>sample(c.Center)).ToArray();
+        // Only trusted generation-local rows in canonical cell order.
+        if(sampledCenters is not null&&sampledCenters.Count!=geometry.Cells.Count)
+            throw new ArgumentException("Mismatched precomputed center count.",nameof(sampledCenters));
+        var centers=sampledCenters?.ToArray()??geometry.Cells.Select(c=>sample(c.Center)).ToArray();
         var vertices=geometry.Vertices.Select(v=>sample(v.Position)).ToArray();
         int Index(ulong id)=>checked((int)id-1);
         var edges=new Edge[topology.Edges.Count];
