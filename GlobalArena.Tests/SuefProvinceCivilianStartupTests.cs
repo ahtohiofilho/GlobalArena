@@ -6,15 +6,20 @@ namespace GlobalArena.Tests;
 
 public sealed class SuefProvinceCivilianStartupTests
 {
-    [Fact]
-    public void ExplicitHostStartsHybridPublicationAndAdvancesOnlyItsOwnCalendar()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitHostStartsHybridPublicationAndAdvancesOnlyItsOwnCalendar(bool currentLaw)
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        if(currentLaw)config=config.WithCurrentMaritimeLaw();
         config=config with {World=config.World with {LandTargetPercent=35,Regional=new GoldbergParameters(12,0)}};
         var model=SuefPlanetMorphologyLab.Model.CurrentParent;
         Assert.Throws<ArgumentOutOfRangeException>(()=>config.StartProvinceCivilian(model,true,100_000,-1));
         var (source,provider,cycle)=config.PrepareRecomposedCivilian(model,true,100_000);
+        Assert.Equal(currentLaw?FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly:
+            FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy,cycle.AutonomyLaw);
         var genesis=source.Current;
         var direct=SuefProvinceStationaryPublication.Publish(source,config.Rules.Time,provider,
             config.Rules.Settlement,cycle with {ExactCivilianMarket=true},4096,hybridRegional:true);

@@ -166,7 +166,9 @@ public partial class SuefLab : Control
                 };
                 var startupClock=System.Diagnostics.Stopwatch.StartNew();
                 bool differentiatedCargo=System.Environment.GetEnvironmentVariable("GA_SUEF_DIFFERENTIATED_CARGO")=="1";
-                var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo);
+                var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuous,comparison,differentiatedCargo)
+                    .WithCurrentMaritimeLaw();
+                GD.Print($"GA_SUEF_MARITIME_LAW law={config.Rules.Cycle.AutonomyLaw} current=true");
                 var morphologyText=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MODEL");
                 string maturity=System.Environment.GetEnvironmentVariable("GA_SUEF_MORPHOLOGY_MATURITY")??"off";
                 if(maturity is not ("off" or "broad")||maturity=="broad"&&string.IsNullOrEmpty(morphologyText))

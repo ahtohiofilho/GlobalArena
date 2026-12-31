@@ -16,6 +16,13 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     SuefNewGameRules Rules,CivilizationRuntimeState Roster,CivilizationId Human,
     IReadOnlyList<SuefAiGrowthRequest> Ai)
 {
+    // Current fresh in-memory game policy, common to civilian and military
+    // startup. Keep historical recipe composition intact for saved replay.
+    // The shared cycle law, not the type of buyer, controls every sea quote.
+    internal SuefExperimentalStartConfiguration WithCurrentMaritimeLaw()
+        =>this with {Rules=Rules with {Cycle=Rules.Cycle with
+            {AutonomyLaw=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly}}};
+
     internal SuefNewGameSession Start()
     {
         var game=SuefNewGame.Create(World,Rules,Roster,Human,Ai);
