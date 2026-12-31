@@ -1444,11 +1444,16 @@ jobs:
             grep -q 'GA_CIV_FLAG07_READY owner=.* seed=920218352 roster=7 signature=.* textures=1' "$log"
             grep -q 'GA_CIV_FLAG07_HUD_PASS owner=true seed_roster=true turns=0-3 modes=true reuse=true map=true' "$log"
             grep -q 'GA_ECON_GROWTH27_PLACEMENT_PASS arm=true invalid=true cancel=true map=true authority=true' "$log"
-            # Same exact G96 seed/profile/commands as #2047, before this UI change.
+            # Same G96 seed/profile/commands as #2047, now with the
+            # approved shared rate-only maritime policy. Genesis is unchanged;
+            # accepted close digests bind AutonomyLaw. Exact observations from
+            # run 53037075433 / job 164227243336, head 6708454f.
+            # Historical recipe replay remains covered by focused kernel tests.
+            grep -q 'GA_SUEF_MARITIME_LAW law=OriginCapabilityInRateOnly current=true' "$log"
             grep -q 'GA_ECON_GROWTH24_HASH turn=0 hash=EB27CE4F22B9026C057958CC69359B0D53229EFC10F8780547726C913E32C5C2' "$log"
-            grep -q 'GA_ECON_GROWTH24_HASH turn=1 hash=DA69F7FA71B2B97CDD1C632555CAFD2EECDD71F384D500CDC76062996600299A' "$log"
-            grep -q 'GA_ECON_GROWTH24_HASH turn=2 hash=522E6898E22161C559FC22C3869292A04E1CF583784B368B42780F552CD82151' "$log"
-            grep -q 'GA_ECON_GROWTH24_HASH turn=3 hash=399427999228A806C6C7633D3B09D8587C02ABB0194ED2818C623184B2C6BA2D' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=1 hash=63A58D20C6F016FD3219E785D473CD98A82070A807FADE4A844F3C877119493F' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=2 hash=AFCBC0052789B5503DF9695A4C36BFCAAA6E38CD226827B411508848D6C39576' "$log"
+            grep -q 'GA_ECON_GROWTH24_HASH turn=3 hash=ADA6D0F24FB2C345D20226C8554485C68EE6AFD8E7D9217D2C2712CBAD552866' "$log"
             test -s "$GA_SUEF_UNIT_CAPTURE/terrain-stone-lens.png"
             test -s "$GA_SUEF_UNIT_CAPTURE/terrain-wide-lens.png"
             test -s "$GA_SUEF_UNIT_CAPTURE/atlas-style-study.png"
