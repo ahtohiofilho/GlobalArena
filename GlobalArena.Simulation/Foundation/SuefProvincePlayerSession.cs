@@ -19,6 +19,52 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     // Session-local persistent command intent. Every close still submits
     // concrete native work; the canonical project remains the authority.
     private Dictionary<PhysicalWorkerId,ulong> _productiveOrders=new();
+    // Accepted player intent, not an extra economic ledger. Completing
+    // a first cultivation schedules an ordinary validated Produce order
+    // at the next opening. Never add output to the construction close.
+    private readonly bool _autoCultivationProduction;
+    private Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> _cultivationProduction=new();
+    internal SuefWorkerContextChoice? PendingCultivationProduction(PhysicalWorkerId worker)
+        =>_cultivationProduction.GetValueOrDefault(worker);
+
+    private SuefWorkerContextChoice[] AutomaticCultivationChoices(SuefProvinceStationaryPublication opening,
+        IReadOnlySet<PhysicalWorkerId> replaced,IReadOnlyList<SuefWorkerContextChoice>? explicitChoices=null)
+        =>_cultivationProduction.Values.Where(c=>!replaced.Contains(c.Worker)&&
+            opening.WorkerContextChoices(Owner,c.Worker).Contains(c)&&
+            !(explicitChoices??Array.Empty<SuefWorkerContextChoice>()).Any(e=>
+                e.Action==SuefWorkerContextAction.Produce&&e.Target.Node==c.Target.Node&&
+                (e.Occupation!=c.Occupation||e.Commodity!=c.Commodity)))
+            .OrderBy(c=>c.Worker.Value).ToArray();
+
+    private Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> CompletedCultivations(WorldState beginning,
+        SuefProvinceStationaryPublication next,IReadOnlySet<PhysicalWorkerId> replaced,
+        IReadOnlyList<SuefWorkerContextChoice>? newChoices=null)
+    {
+        var result=new Dictionary<PhysicalWorkerId,SuefWorkerContextChoice>();
+        if(!_autoCultivationProduction)return result;
+        var targets=new Dictionary<PhysicalWorkerId,FoundationProductiveTarget>();
+        foreach(var pair in _productiveOrders.Where(p=>!replaced.Contains(p.Key)))
+        {
+            var project=beginning.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Id==pair.Value);
+            if(project is not null)targets.Add(pair.Key,project.Target);
+        }
+        foreach(var choice in newChoices??Array.Empty<SuefWorkerContextChoice>())
+            if(choice.Action is SuefWorkerContextAction.Cultivate or SuefWorkerContextAction.ContinueConstruction)
+                targets[choice.Worker]=choice.Target;
+        foreach(var pair in targets.OrderBy(p=>p.Key.Value))
+        {
+            var target=pair.Value;
+            if(target.Activity!=FoundationProductiveActivity.Agriculture||
+                beginning.ProductiveInfrastructure.Projects.Any(p=>p.Target==target&&p.IsActivated)||
+                !next.State.ProductiveInfrastructure.Projects.Any(p=>p.Target==target&&p.Investor==Owner&&p.IsActivated))continue;
+            // Reuse the existing viable, owned, compatible local choice.
+            // A completed asset with no legal production order stays idle.
+            var produce=next.WorkerContextChoices(Owner,pair.Key).SingleOrDefault(c=>
+                c.Action==SuefWorkerContextAction.Produce&&c.Target==target);
+            if(produce is not null)result.Add(pair.Key,produce);
+        }
+        return result;
+    }
     private Dictionary<PhysicalWorkerId,ulong> _roadOrders=new();
     internal ulong? ActiveRoadOrder(PhysicalWorkerId worker)
         =>_roadOrders.TryGetValue(worker,out var project)?project:null;
@@ -83,8 +129,9 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     private long _mapCutoff;
     public CivilizationId Owner {get;}
     public SuefCivilianSessionCapabilities Capabilities {get;}=new(false,false,false);
-    internal SuefProvincePlayerSession(SuefProvinceStationaryPublication opening,CivilizationId owner)
+    internal SuefProvincePlayerSession(SuefProvinceStationaryPublication opening,CivilizationId owner,bool autoCultivationProduction=false)
     {
+        _autoCultivationProduction=autoCultivationProduction;
         ArgumentNullException.ThrowIfNull(opening);
         if(!opening.State.Civilizations.Civilizations.Contains(owner)||opening.State.Revision==0UL)
             throw new ArgumentException("Require an accepted provincial opening and a roster owner.");
@@ -94,8 +141,9 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     internal SuefProvincePlayerSession(WorldState.SuefGenesisExploration source,
         SuefPhysicalCalendarPolicy time,SuefRecomposedCalendarProvider provider,
         FoundationAuthoritativeEconomicSettlementPolicy settlement,SuefEconomicCyclePolicy policy,
-        long budget,CivilizationId owner)
+        long budget,CivilizationId owner,bool autoCultivationProduction=false)
     {
+        _autoCultivationProduction=autoCultivationProduction;
         if(source.Current.Revision!=0UL||source.Current.WorldBinding!=provider.Binding||
             !source.Current.Civilizations.Civilizations.Contains(owner)||!provider.ExplicitProductionAdmission||
             !policy.ExactCivilianMarket||budget<0)
@@ -120,13 +168,15 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     private SuefRecomposedPlayerView PublishGenesis(GenesisOpening genesis,IReadOnlyList<SuefFounderStep> moves,
         IReadOnlyList<PhysicalWorkerId>? cultivate=null,SuefWorkerContextChoice? choice=null)
     {
+        var beginning=genesis.Source.Current;
         var next=SuefProvinceStationaryPublication.Publish(genesis.Source,genesis.Time,genesis.Provider,
             genesis.Settlement,genesis.Policy,genesis.Budget,moves,hybridRegional:true,laborCultivation:cultivate);
         if(!ReferenceEquals(_genesis,genesis)||next.State.Revision!=1UL)
             throw new InvalidOperationException("Require exactly the first accepted close.");
         var view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,new HashSet<PhysicalWorkerId>(),choice is null?null:new[]{choice});
-        _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;
+        var automatic=CompletedCultivations(beginning,next,new HashSet<PhysicalWorkerId>(),choice is null?null:new[]{choice});
+        _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;_cultivationProduction=automatic;
         return view;
     }
 
@@ -246,13 +296,18 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         }
         var opening=_current;
         var replacedSet=replaced.ToHashSet();
-        var next=opening.AdvanceWorkerContexts(Owner,intents,Continuing(replacedSet),ContinuingRoads(replacedSet),steps,purchases);
+        var automatic=AutomaticCultivationChoices(opening,replacedSet,intents);
+        // Canonical worker order makes automatic and equivalent explicit
+        // batches identical, including the publication receipt.
+        var effective=automatic.Length==0?intents:intents.Concat(automatic).OrderBy(c=>c.Worker.Value).ToArray();
+        var next=opening.AdvanceWorkerContexts(Owner,effective,Continuing(replacedSet),ContinuingRoads(replacedSet),steps,purchases);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted contextual worker close.");
         var view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,replacedSet,intents);
         var roadOrders=RemainingRoadOrders(next,replacedSet,intents);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;
+        var followups=CompletedCultivations(opening.State,next,replacedSet,intents);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_cultivationProduction=followups;
         return view;
     }
 
@@ -348,15 +403,19 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             .Concat(factoryWork.Select(a=>a.Worker)).ToHashSet();
         var combined=work.Concat(Continuing(replaced)).ToArray();
         var combinedRoads=roadWork.Concat(ContinuingRoads(replaced)).ToArray();
+        var automatic=AutomaticCultivationChoices(opening,replaced)
+            .Select(c=>new SuefLocalOccupationOrder(Owner,c.Worker,c.Target.Node,c.Occupation,c.Commodity)).ToArray();
         var next=opening.Advance(steps,funding,combined,roads,combinedRoads,
-            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork);
+            purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork,
+            occupationOrders:automatic);
         if(!ReferenceEquals(_current,opening)||next.State.Revision!=checked(opening.State.Revision+1UL))
             throw new InvalidOperationException("Require exactly one accepted next provincial close.");
         SuefRecomposedPlayerView view;
         using(FoundationTurnProfiler.Measure("province.player.next_view"))view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,replaced);
         var roadOrders=RemainingRoadOrders(next,replaced);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;
+        var followups=CompletedCultivations(opening.State,next,replaced);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_cultivationProduction=followups;
         return view;
     }
 }

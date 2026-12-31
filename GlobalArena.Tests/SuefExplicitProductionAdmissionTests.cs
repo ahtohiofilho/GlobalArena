@@ -102,6 +102,41 @@ public sealed class SuefExplicitProductionAdmissionTests
             new[]{firstMove},hybridRegional:true).Hash,movedFirst.OpeningHash);
         Assert.Same(genesis,source.Current);
         Assert.Equal(initialHash,new CanonicalWorldStateHasher().Compute(genesis));
+
+        // Gameplay opt-in: same construction close and same native
+        // Produce receipt as the manual two-command flow. No extra turn
+        // or work is synthesized. Movement supersedes the follow-up.
+        SuefProvincePlayerSession OpenAutomatic(SuefRecomposedCalendarProvider p)
+            =>new(source,time,p,rules.Settlement,policy,4096,owner,autoCultivationProduction:true);
+        var automatic=OpenAutomatic(provider);
+        var overrideMove=OpenAutomatic(provider);
+        var manual=OpenGenesis();
+        var autoBuilt=automatic.SubmitWorkerContext(initialHash,cultivation);
+        var overrideBuilt=overrideMove.SubmitWorkerContext(initialHash,cultivation);
+        var manualBuilt=manual.SubmitWorkerContext(initialHash,cultivation);
+        Assert.Equal(directCultivated.Hash,autoBuilt.OpeningHash);
+        Assert.Equal(autoBuilt.OpeningHash,manualBuilt.OpeningHash);
+        Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(autoBuilt.Snapshot.Workers).Activity);
+        var autoChoice=Assert.IsType<SuefWorkerContextChoice>(automatic.PendingCultivationProduction(worker.Id));
+        Assert.Equal(SuefWorkerContextAction.Produce,autoChoice.Action);
+        Assert.Contains(autoChoice,automatic.WorkerContextChoices(worker.Id));
+        Assert.Throws<InvalidOperationException>(()=>automatic.SubmitWorkerContexts(initialHash,Array.Empty<SuefWorkerContextChoice>()));
+        Assert.Throws<ArgumentException>(()=>automatic.SubmitWorkerContext(autoBuilt.OpeningHash,autoChoice with {MoneyMicro=1UL}));
+        Assert.Same(autoBuilt,automatic.Read());
+        Assert.Equal(autoChoice,automatic.PendingCultivationProduction(worker.Id));
+        var autoOperating=automatic.SubmitWorkerContexts(autoBuilt.OpeningHash,Array.Empty<SuefWorkerContextChoice>());
+        var manualOperating=manual.SubmitWorkerContext(manualBuilt.OpeningHash,autoChoice);
+        Assert.Equal(manualOperating.OpeningHash,autoOperating.OpeningHash);
+        Assert.Equal(2UL,autoOperating.Snapshot.Turn);
+        Assert.Equal(PhysicalWorkerActivity.Producing,Assert.Single(autoOperating.Snapshot.Workers).Activity);
+        Assert.Null(automatic.PendingCultivationProduction(worker.Id));
+        var autoNext=automatic.SubmitWorkerContexts(autoOperating.OpeningHash,Array.Empty<SuefWorkerContextChoice>());
+        Assert.Equal(manual.SubmitWorkerContexts(manualOperating.OpeningHash,Array.Empty<SuefWorkerContextChoice>()).OpeningHash,autoNext.OpeningHash);
+        var left=overrideMove.SubmitWorkerContexts(overrideBuilt.OpeningHash,Array.Empty<SuefWorkerContextChoice>(),new[]{firstMove});
+        Assert.Equal(directCultivated.Advance(new[]{firstMove}).Hash,left.OpeningHash);
+        Assert.Null(overrideMove.PendingCultivationProduction(worker.Id));
+        Console.WriteLine("GA_PLAYABILITY01_CULTIVATION construction_parity=true production_parity=true override=true rollback=true");
+
         Console.WriteLine($"GA_ECON_GROWTH15_GENESIS seed={seed} owner={owner.Value} initial=0 cultivation=1 collection=1 movement=1 replay=true");
 
         // Deliberately longer first cultivation: force a pending project
@@ -112,6 +147,7 @@ public sealed class SuefExplicitProductionAdmissionTests
             passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true);
         SuefProvincePlayerSession OpenLong()=>new(source,time,longProvider,rules.Settlement,policy,4096,owner);
         var persistent=OpenLong();var interrupted=OpenLong();
+        var autoLong=OpenAutomatic(longProvider);
         var start=Assert.Single(persistent.WorkerContextChoices(worker.Id),c=>c.Action==SuefWorkerContextAction.Cultivate);
         var partial=persistent.SubmitWorkerContext(initialHash,start);
         Assert.Equal(partial.OpeningHash,interrupted.SubmitWorkerContext(initialHash,start).OpeningHash);
@@ -123,6 +159,9 @@ public sealed class SuefExplicitProductionAdmissionTests
         var directPartial=SuefProvinceStationaryPublication.Publish(source,time,longProvider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:new[]{worker.Id});
         Assert.Equal(directPartial.Hash,partial.OpeningHash);
+        var autoPartial=autoLong.SubmitWorkerContext(initialHash,start);
+        Assert.Equal(partial.OpeningHash,autoPartial.OpeningHash);
+        Assert.Null(autoLong.PendingCultivationProduction(worker.Id));
         // A stale request must not cancel the continuing assignment.
         Assert.Throws<InvalidOperationException>(()=>persistent.Submit(initialHash,Array.Empty<SuefFounderStep>()));
         Assert.Equal(pendingProject.Id,persistent.ActiveProductiveOrder(worker.Id)!.Value);
@@ -134,6 +173,13 @@ public sealed class SuefExplicitProductionAdmissionTests
         Assert.Equal(PhysicalWorkerActivity.Other,Assert.Single(completed.Snapshot.Workers).Activity);
         var stationary=persistent.Submit(completed.OpeningHash,Array.Empty<SuefFounderStep>());
         Assert.Equal(directComplete.Advance().Hash,stationary.OpeningHash);
+        var autoComplete=autoLong.SubmitWorkerContexts(autoPartial.OpeningHash,Array.Empty<SuefWorkerContextChoice>());
+        Assert.Equal(completed.OpeningHash,autoComplete.OpeningHash);
+        var afterLong=Assert.IsType<SuefWorkerContextChoice>(autoLong.PendingCultivationProduction(worker.Id));
+        var autoLongOperating=autoLong.Submit(autoComplete.OpeningHash,Array.Empty<SuefFounderStep>());
+        Assert.Equal(directComplete.Advance(occupationOrders:new[]{new SuefLocalOccupationOrder(owner,worker.Id,
+            afterLong.Target.Node,afterLong.Occupation,afterLong.Commodity)}).Hash,autoLongOperating.OpeningHash);
+        Assert.Null(autoLong.PendingCultivationProduction(worker.Id));
 
         // Replacing construction by movement leaves a real unfinished
         // project in the world; return does not silently resume the order.
