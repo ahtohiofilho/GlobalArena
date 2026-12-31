@@ -70,7 +70,21 @@ public sealed class SuefContinuousTerritorialCalendarTests
         var before=bought.Hash;
         Assert.Throws<InvalidOperationException>(()=>bought.Advance(occupationOrders:new[]{woodOrder}));
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        var investmentQuote=SuefMarginalActionOracle.Compare(bought,owner,child.Id,new[]{choice});
+        Assert.Equal(bought.Hash,investmentQuote.Opening);
+        var investmentDelta=Assert.Single(investmentQuote.Alternatives);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),investmentDelta.InvestmentDelta);
+        Assert.Equal(investmentDelta.OperatingDelta-investmentDelta.InvestmentDelta,investmentDelta.CashDelta);
         var building=bought.Advance(productiveFunding:new[]{funding},productiveConstruction:new[]{assignment});
+        Assert.Equal(building.Hash,investmentDelta.Result.Hash);
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalActionOracle.Compare(bought,owner,child.Id,new[]{choice with {MoneyMicro=u-1}}));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalActionOracle.Compare(bought,owner,child.Id,new[]{choice,choice}));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalActionOracle.Compare(bought,owner,child.Id,
+            Enumerable.Repeat(choice,SuefMarginalActionOracle.MaximumAlternatives+1)));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalActionOracle.Compare(bought,
+            bought.State.Workers.Workers.First(w=>w.Owner!=owner).Owner,child.Id,new[]{choice}));
+        Console.WriteLine($"GA_TERRITORIAL14_INVEST investment={investmentDelta.InvestmentDelta} operating_delta={investmentDelta.OperatingDelta} cash_delta={investmentDelta.CashDelta} replay=true");
         Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),
             building.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled-bought.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         for(int i=0;i<8&&!building.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==projectId).IsActivated;i++)
@@ -89,7 +103,31 @@ public sealed class SuefContinuousTerritorialCalendarTests
         Assert.Equal(2,mixed.Workers.Count);
         foreach(var worker in mixed.Workers)
             Assert.Equal(worker.Goods,new BigInteger(Assert.Single(rows,r=>r.Worker==worker.Worker).ProducedMicro));
+        // Same opening and same worker: compare genuine local alternatives.
+        // No automatic ranking of cash versus food, no fabricated prices.
+        var produceWood=Assert.Single(building.WorkerContextChoices(owner,child.Id),c=>
+            c.Action==SuefWorkerContextAction.Produce&&c.Target==forest);
+        var produceFarm=Assert.Single(building.WorkerContextChoices(owner,child.Id),c=>
+            c.Action==SuefWorkerContextAction.Produce&&c.Target==farm);
+        var quote=SuefMarginalActionOracle.Compare(building,owner,child.Id,new[]{produceWood,produceFarm});
+        Assert.Equal(building.Hash,quote.Opening);
+        Assert.Equal(building.Advance().Hash,quote.Baseline.Hash);
+        Assert.Equal(2,quote.Alternatives.Count);
+        var woodDelta=quote.Alternatives.Single(r=>r.Choice==produceWood);
+        var farmDelta=quote.Alternatives.Single(r=>r.Choice==produceFarm);
+        Assert.Equal(BigInteger.Zero,woodDelta.InvestmentDelta);
+        Assert.Equal(BigInteger.Zero,farmDelta.InvestmentDelta);
+        Assert.True(woodDelta.Sales.Single(r=>r.Item==wood).GoodsMicro>0);
+        Assert.DoesNotContain(woodDelta.Efficiency,r=>r.Worker!=child.Id&&r.Worker!=parent.Id);
+        Assert.Equal(2,woodDelta.Efficiency.Count);
+        Assert.Equal(building.AdvanceWorkerContext(owner,produceFarm).Hash,farmDelta.Result.Hash);
         var closed=building.Advance(occupationOrders:new[]{woodOrder});
+        Assert.Equal(closed.Hash,woodDelta.Result.Hash);
+        Assert.Equal(closed.State.Treasury.Get(owner).CashScaled-quote.Baseline.Report.Close.CashScaled,woodDelta.CashDelta);
+        Assert.Equal(woodDelta.CreditDelta-woodDelta.MaintenanceDelta,woodDelta.OperatingDelta);
+        Assert.Equal(woodDelta.OperatingDelta,woodDelta.CashDelta);
+        Assert.Equal(building.Hash,new CanonicalWorldStateHasher().Compute(building.State));
+        Console.WriteLine($"GA_TERRITORIAL14_ACTION wood_cash_delta={woodDelta.CashDelta} farm_cash_delta={farmDelta.CashDelta} wood_goods_delta={woodDelta.Sales.Single(r=>r.Item==wood).GoodsMicro} wood_freight_toll_delta={woodDelta.FreightAndTollDelta} wood_maintenance_delta={woodDelta.MaintenanceDelta} nutrition_workers={woodDelta.Efficiency.Count} readonly=true replay=true");
         Assert.Equal(closed.Hash,building.Advance(occupationOrders:new[]{woodOrder}).Hash);
         Assert.Equal(closed.Hash,new CanonicalWorldStateHasher().Compute(closed.State));
         Assert.True(closed.Specialization.UsesCapital(farm));
