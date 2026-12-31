@@ -83,7 +83,15 @@ public partial class SuefLab
             _workerContextOptions.Select(index);
             RefreshWorkerContextDetails();
             var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(worker);
-            if(nutrition is null||!_workerContextSummary.Text.Contains($"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x"))
+            // The compact HUD is qualitative; the advanced reading must
+            // still expose the exact accepted coefficient and cycle for
+            // this builder. Check both surfaces, not the retired caption.
+            if(nutrition is null||nutrition.Cycle!=_state.Turn||
+                _workerDockEfficiency.Text!=NutritionStatus(nutrition.EfficiencyMicro)||
+                !_workerContextSummary.Text.Contains($"exact efficiency {FormatMicro(nutrition.EfficiencyMicro)}x (turn {nutrition.Cycle})")||
+                !_workerContextSummary.Text.Contains(NutritionDetail(nutrition))||
+                ((Control)_workerDockEfficiency.GetParent()).TooltipText!=NutritionDetail(nutrition)||
+                _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash||HasRecomposedDraft)
                 throw new InvalidOperationException("Worker HUD does not show accepted nutrition evidence.");
 
             if(_workerContextQueue.Disabled)
