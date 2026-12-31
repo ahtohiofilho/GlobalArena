@@ -34,7 +34,11 @@ public partial class SuefLab
     private string PlacementQuoteReading(PhysicalTacticalTileId? tile)
     {
         if(tile is { } target&&_placementTargets.TryGetValue(target,out var quote))
-            return $"{WorkerContextName(quote)} | cash {FormatMicro(quote.MoneyMicro)} | work {FormatMicro(quote.WorkMicro)} worker-turns | click to queue";
+        {
+            var impact=FoodAssignmentImpact(quote);
+            return $"{WorkerContextName(quote)} | cash {FormatMicro(quote.MoneyMicro)} | work {FormatMicro(quote.WorkMicro)} worker-turns | click to queue"+
+                (impact.Length==0?"":" | "+impact);
+        }
         return $"Placement: {_placementTargets.Count} available target(s). Hover for exact quote; left-click to queue. Right-click/Esc cancels.";
     }
 
