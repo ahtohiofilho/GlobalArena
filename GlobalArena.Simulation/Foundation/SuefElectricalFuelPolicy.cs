@@ -65,7 +65,7 @@ internal sealed class SuefElectricalFuelPolicy
             demand<=0||receipt.MaintainedNumerator<0||receipt.UnmetNumerator<0||
             receipt.MaintainedNumerator+receipt.UnmetNumerator!=demand)
             throw new InvalidOperationException("Require actual matching prior operating receipt.");
-        return checked((ulong)((BigInteger)natural*receipt.MaintainedNumerator/demand));
+        return SuefOperatingInputAvailability.Limit(natural,receipt.MaintainedNumerator,receipt.UnmetNumerator,demand);
     }
 
     internal void WriteIdentity(BinaryWriter w)

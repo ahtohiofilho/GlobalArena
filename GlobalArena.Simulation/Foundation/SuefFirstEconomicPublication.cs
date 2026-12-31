@@ -26,6 +26,21 @@ internal sealed class SuefFirstEconomicPublication
     internal IReadOnlyList<SuefMilitaryGroundTraversal> PostCombatGroundTraversals {get;private init;}=Array.Empty<SuefMilitaryGroundTraversal>();
     internal SuefRealizedMaintenance.Reading? Maintenance { get; }
     internal SuefSustainabilityPressure.Reading? Sustainability { get; }
+
+    // On-demand read of accepted unit/item availability, not a movement
+    // authority or a stock. Newly acquired units have no opening claim.
+    internal SuefMilitaryOperatingReceipts.Reading? ReadMilitaryOperatingReceipts(CivilizationId owner,MilitaryUnitId unit)
+    {
+        var person=State.Warfare.Units.SingleOrDefault(u=>u.Id==unit&&u.Owner==owner&&u.IsActiveSuefUnit);
+        if(person is null||Witness.Provider.MilitaryUnits is not { } catalogue)return null;
+        var type=catalogue.Definitions.Single(d=>d.Id==person.UnitType&&d.Family==person.Family);
+        if(type.Needs.Any(n=>n.CausalUse==SuefMilitaryNeedUse.Unclassified))return null;
+        if(Sustainability is not { } settled||settled.SourceCycle!=State.Revision)
+            throw new InvalidOperationException("Require matching accepted military supply close.");
+        bool openingClaim=Witness.MilitaryDemand.Any(d=>d.Unit==unit&&d.Owner==owner);
+        return SuefMilitaryOperatingReceipts.Read(State.Revision,type,unit,owner,openingClaim,
+            settled.Materials.Where(m=>m.Asset.MilitaryUnit==unit));
+    }
     internal SuefInstalledDemand.Reading? OpeningInstalledDemand { get; }
     // Post-close assignments for the next cycle, never orders in the
     // settled timeline or a second economic publication.

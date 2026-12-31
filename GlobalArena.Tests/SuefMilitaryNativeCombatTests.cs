@@ -63,7 +63,9 @@ public sealed class SuefMilitaryNativeCombatTests
         var environment=new SuefMilitaryEnvironmentPolicy(physicalMovement?Array.Empty<SuefTerrainProtection>():new[]{new SuefTerrainProtection(
             game.Geography.Surface.TerrainAt(target.FineStrategicCellId),1_500_000U)},1000UL,victoryScenario && !unified?500_000U:0U,continuousGroundCapital:!victoryScenario || unified,physicalGroundEffort:physicalMovement,physicalCover:physicalMovement);
         var military=new SuefMilitaryUnitPolicy(new[]{new SuefMilitaryUnitDefinition(1U,SuefIndustrialFamily.Infantry,1UL,1UL,
-            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL)},
+            // Synthetic fixture: designate its existing crop input as an operational
+            // input to exercise receipt provenance without changing market amounts.
+            new[]{new SuefMilitaryUnitNeed(a.Commodity,500_000UL){CausalUse=SuefMilitaryNeedUse.OperationalInput}},
              new SuefMilitaryTacticalProfile(SuefMilitaryDomain.Land,SuefMilitaryDomain.Land,10U,10U,1U,sharedVictory?1000U:10U))},new SuefCapitalDegradationResponse.Inertia(1UL,10UL),groundEffortUnitsPerTurn:1U,combat:combat,groundCapacity:unified?WarfareRuntimeState.UnboundedFriendlyCapacity:3,simultaneousGroundMovement:true,simultaneousCombat:true,groundRangeEnabled:true,environment:environment,advanceAfterVictory:true,detection:new SuefMilitaryDetectionPolicy(Array.Empty<uint>()),militaryExploration:victoryScenario,multiStepGround:!victoryScenario || unified,temporalGroundContacts:!victoryScenario || unified,unifiedTemporalMovement:unified,singleCombatTarget:unified,persistentConquest:unified,captureWorkers:unified,captureIndustry:unified,captureProductive:unified,captureGenerators:unified,captureEdges:unified,territorialTitles:unified,hostileBorderAccess:unified,sharedIndustrialThroughput:unified);
         SuefBoundNaturalLogistics Provider(SuefMilitaryUnitPolicy policy)=>new SuefBoundNaturalLogistics(game.Geography,rules.Logistics,
             primaryProduction:primary,purchasedGrowth:rules.Growth,inventoryDemand:rules.InventoryDemand,
@@ -91,6 +93,13 @@ public sealed class SuefMilitaryNativeCombatTests
             new SuefMilitaryPurchaseOrder(owners[1],target,province,1U)});
         var units=acquired.State.Warfare.Units.OrderBy(u=>u.Owner.Value).ToArray();
         Assert.Equal(2,units.Length);
+        foreach(var unit in units)
+        {
+            var readiness=acquired.ReadMilitaryOperatingReceipts(unit.Owner,unit.Id)!;
+            Assert.False(readiness.HadOpeningClaim);
+            Assert.Equal(0UL,Assert.Single(readiness.Inputs).Limit(1_000_000UL));
+            Assert.Null(acquired.ReadMilitaryOperatingReceipts(units.Single(u=>u.Owner!=unit.Owner).Owner,unit.Id));
+        }
         if(mandatoryRing)
         {
             var player=new SuefPlayerSession(session,config.Human,config.Ai);
@@ -363,6 +372,18 @@ public sealed class SuefMilitaryNativeCombatTests
         Assert.Throws<InvalidOperationException>(()=>session.Advance(moves,militaryEngagements:new[]{order},militaryHostility:new[]{declaration}));
         Assert.Same(acquired.State,session.Current);
         var declared=session.Advance(moves,militaryHostility:new[]{declaration});
+        foreach(var unit in declared.State.Warfare.Units.Where(u=>u.IsActiveSuefUnit))
+        {
+            var readiness=declared.ReadMilitaryOperatingReceipts(unit.Owner,unit.Id)!;
+            Assert.True(readiness.HadOpeningClaim);
+            Assert.Equal(declared.State.Revision,readiness.SourceCycle);
+            var input=Assert.Single(readiness.Inputs);
+            var settledInput=Assert.Single(declared.Sustainability!.Materials,m=>m.Asset.MilitaryUnit==unit.Id);
+            Assert.Equal(settledInput.FulfilledNumerator,input.FulfilledNumerator);
+            Assert.Equal(settledInput.Denominator,input.Denominator);
+            Assert.Equal((ulong)(1_000_000*settledInput.FulfilledNumerator/settledInput.Denominator),input.Limit(1_000_000UL));
+        }
+        Assert.Equal(declared.Hash,new CanonicalWorldStateHasher().Compute(session.Current));
         Assert.Equal(BaselineDiplomacyRelationKind.Enemy,declared.State.Diplomacy.GetRelation(owners[1],owners[0]));
         Assert.Single(declared.Witness.MilitaryHostility);
         Assert.Empty(declared.Witness.MilitaryEngagements);
