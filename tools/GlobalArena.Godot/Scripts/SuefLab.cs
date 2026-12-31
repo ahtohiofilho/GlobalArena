@@ -2276,7 +2276,8 @@ public partial class SuefLab : Control
                 if(selected)_canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
                 if(hover)_canvas.DrawPolyline(outline,Colors.White,2f,true);
                 if(placement)_canvas.DrawPolyline(outline,new Color("#73ed99"),3f,true);
-                if(prospect)_canvas.DrawPolyline(outline,new Color("#e8ba6c"),2.5f,true);
+                if(prospect)_canvas.DrawPolyline(outline,
+                    BestLocalCropSite(tile.Tile.State.Tile)?new Color("#87c49a"):new Color("#e8ba6c"),2.5f,true);
             }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
