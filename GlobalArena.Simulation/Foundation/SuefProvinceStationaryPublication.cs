@@ -385,7 +385,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         using var publicationPhase=FoundationTurnProfiler.Measure("province.verified_publication");
         var specialization=SuefTileSpecializationAdmission.AdvanceRecomposed(previous?.Specialization??
             provider.OpeningSpecialization(beginning),physical);
-        if(funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
+        if(!provider.ContinuousTerritorialExperiment&&funding.Any(order=>specialization.Read(order.Target.Node) is not null&&!specialization.UsesCapital(order.Target)))
             throw new InvalidOperationException("New funding conflicts with verified closing specialization.");
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
         string digest;
@@ -467,6 +467,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(provider.PassiveExploration)w.Write("GA-SUEF-PASSIVE-EXPLORATION-V1");
         if(provider.WildConstructionCollection)w.Write("GA-SUEF-WILD-CONSTRUCTION-HALF-RESIDUAL-V1");
         if(provider.WildTravelCollection)w.Write("GA-SUEF-WILD-TRAVEL-HALF-RESIDUAL-V1");
+        if(provider.ContinuousTerritorialExperiment)
+            w.Write("GA-SUEF-CONTINUOUS-TERRITORIAL-DENSITY-ONE-V1");
         if(provider.ExplicitProductionAdmission)
         {
             w.Write("GA-SUEF-EXPLICIT-PRODUCTION-ADMISSION-V1");
