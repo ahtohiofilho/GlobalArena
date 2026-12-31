@@ -299,6 +299,94 @@ public sealed class SuefContinuousTerritorialCalendarTests
         Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
         Console.WriteLine($"GA_TERRITORIAL16_PASS horizon={horizon} commissioned_turn={trajectory.CommissionedTurn} recovery_turn={trajectory.FirstRecoveryTurn?.ToString()??"none"} cash_delta={trajectory.Steps[^1].CashDelta} opportunity_cash_delta={opportunity.Steps[^1].CashDelta} readonly=true replay=true");
 
+        // Same earned opening and worker budget: a real adjacent
+        // dispersed installation, not an assumed freight penalty.
+        var spatial=bought.ReadSpatialDevelopment(owner,child.Id)!;
+        Assert.NotNull(spatial);
+        Assert.Equal(bought.Hash,spatial.Opening);
+        Assert.Equal(node,spatial.Origin.Tile);
+        Assert.True(spatial.ConsumptionContinues);
+        Assert.False(spatial.CurrentProductionInterrupted);
+        Assert.True(bought.ReadSpatialDevelopment(owner,parent.Id)!.CurrentProductionInterrupted);
+        Assert.Null(bought.ReadSpatialDevelopment(bought.State.Workers.Workers.First(w=>w.Owner!=owner).Owner,child.Id));
+        var known=bought.State.SuefExploration!.KnownByOwner(owner).ToHashSet();
+        var moves=bought.ReadPlayerMoveChoices(owner,child.Id).ToHashSet();
+        Assert.NotEmpty(spatial.Neighbors);
+        Assert.All(spatial.Neighbors,n=>{
+            Assert.Contains(n.Natural.Tile,known);
+            Assert.Contains(n.Natural.Tile,moves);
+            Assert.True(n.CrossingTimeMicro>0&&n.NaturalFreightMicroPerWholeCargo>0);
+            Assert.Equal((n.CrossingTimeMicro+u-1)/u,n.EstimatedArrivalTurn);
+            Assert.Equal(n.EstimatedArrivalTurn+1,n.FirstPossibleOperationTurn);
+            Assert.True(n.OwnCapitalFreightMicroPerWholeCargo<=n.NaturalFreightMicroPerWholeCargo);
+            if(n.CompletedOwnRoadFreightMicroPerWholeCargo is { } improved)
+            {
+                Assert.NotNull(n.RoadChoice);
+                Assert.True(improved<=n.OwnCapitalFreightMicroPerWholeCargo);
+            }
+        });
+        var occupied=bought.State.Workers.Workers.Select(w=>w.TacticalTileId).ToHashSet();
+        var destination=spatial.Neighbors.Where(n=>!occupied.Contains(n.Natural.Tile)&&
+            n.Natural.WoodMicro>0&&n.Natural.CropMicro>0&&n.EstimatedArrivalTurn<=8)
+            .OrderBy(n=>n.EstimatedArrivalTurn).ThenByDescending(n=>n.Natural.WoodMicro)
+            .ThenBy(n=>n.Natural.Tile.FineStrategicCellId.Value).First();
+        var move=new SuefFounderStep(owner,child.Id,node,destination.Natural.Tile);
+        var movingPhysical=SuefPhysicalCalendar.EvaluateRecomposed(bought.Fork(),new[]{move},time,
+            rules.Settlement.Demand,provider,bought);
+        Assert.Equal(Math.Min(u,destination.CrossingTimeMicro),movingPhysical.Timeline
+            .Where(r=>r.Worker==child.Id&&r.Activity==PhysicalWorkerActivity.Traveling)
+            .Aggregate(0UL,(sum,r)=>sum+r.DurationMicro));
+        Assert.DoesNotContain(movingPhysical.Calendar.Production,r=>r.Worker==child.Id&&r.Node==node);
+        Assert.Equal(u,movingPhysical.Timeline.Where(r=>r.Worker==child.Id)
+            .Aggregate(0UL,(sum,r)=>sum+r.DurationMicro));
+        var dispersed=bought.Advance(new[]{move});
+        Assert.Equal(dispersed.Hash,bought.Advance(new[]{move}).Hash);
+        ulong travelCloses=1;
+        while(dispersed.State.EdgeTravels.Pending.Any(p=>p.Worker==child.Id))
+        {
+            Assert.True(travelCloses<destination.EstimatedArrivalTurn);
+            Assert.Null(dispersed.ReadSpatialDevelopment(owner,child.Id));
+            dispersed=dispersed.Advance();
+            travelCloses++;
+        }
+        Assert.Equal(destination.EstimatedArrivalTurn,travelCloses);
+        Assert.Equal(destination.Natural.Tile,dispersed.State.Workers.Workers.Single(w=>w.Id==child.Id).TacticalTileId!.Value);
+        var distantForest=new FoundationProductiveTarget(destination.Natural.Tile,FoundationProductiveActivity.Forestry);
+        var distantChoice=Assert.Single(dispersed.WorkerContextChoices(owner,child.Id),c=>
+            c.Action==SuefWorkerContextAction.Upgrade&&c.Target==distantForest);
+        Assert.True(distantChoice.Affordable);
+        Assert.Equal(choice.MoneyMicro,distantChoice.MoneyMicro);
+        dispersed=dispersed.AdvanceWorkerContext(owner,distantChoice);
+        var distantProject=Assert.Single(dispersed.State.ProductiveInfrastructure.Projects,p=>p.Target==distantForest);
+        int constructionCloses=1;
+        while(!dispersed.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==distantProject.Id).IsActivated)
+        {
+            Assert.True(constructionCloses<8);
+            dispersed=dispersed.Advance(productiveConstruction:new[]{
+                new FoundationProductiveWorkerAssignment(child.Id,distantProject.Id)});
+            constructionCloses++;
+        }
+        var distantOrder=new SuefLocalOccupationOrder(owner,child.Id,destination.Natural.Tile,PhysicalWorkerOccupation.Forestry,wood);
+        dispersed=dispersed.Advance(occupationOrders:new[]{distantOrder});
+        for(int i=0;i<3;i++)dispersed=dispersed.Advance();
+        var concentrated=closed;
+        while(concentrated.State.Revision<dispersed.State.Revision)concentrated=concentrated.Advance();
+        Assert.Equal(concentrated.State.Revision,dispersed.State.Revision);
+        Assert.Equal(concentrated.State.Workers.Workers.Count(w=>w.Owner==owner),
+            dispersed.State.Workers.Workers.Count(w=>w.Owner==owner));
+        var combinedReport=SuefOwnEconomicReading.Report(concentrated,owner);
+        var dispersedReport=SuefOwnEconomicReading.Report(dispersed,owner);
+        Assert.Equal(combinedReport.Close.InvestmentTotalScaled,dispersedReport.Close.InvestmentTotalScaled);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),dispersedReport.Close.InvestmentTotalScaled-
+            bought.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+        Assert.True(dispersed.Specialization.UsesCapital(farm));
+        Assert.True(dispersed.Specialization.UsesCapital(distantForest));
+        Assert.Equal(dispersed.Finance.GrossScaled,dispersed.Finance.FreightScaled+
+            dispersed.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        Console.WriteLine($"GA_TERRITORIAL18_NEIGHBOR origin={node.FineStrategicCellId.Value} destination={destination.Natural.Tile.FineStrategicCellId.Value} neighbors={spatial.Neighbors.Count} travel_micro={destination.CrossingTimeMicro} travel_closes={travelCloses} natural_freight={destination.NaturalFreightMicroPerWholeCargo} road_freight={destination.CompletedOwnRoadFreightMicroPerWholeCargo?.ToString()??"unknown"} origin_wood={spatial.Origin.WoodMicro} destination_wood={destination.Natural.WoodMicro} readonly=true");
+        Console.WriteLine($"GA_TERRITORIAL18_LAYOUT horizon={dispersed.State.Revision-bought.State.Revision} construction_closes={constructionCloses} concentrated_cash={combinedReport.Close.CashScaled} dispersed_cash={dispersedReport.Close.CashScaled} concentrated_freight_toll={combinedReport.Close.FreightAndTollScaled} dispersed_freight_toll={dispersedReport.Close.FreightAndTollScaled} concentrated_wood={combinedReport.Sales.SingleOrDefault(s=>s.Commodity==wood)?.SoldMicro??BigInteger.Zero} dispersed_wood={dispersedReport.Sales.SingleOrDefault(s=>s.Commodity==wood)?.SoldMicro??BigInteger.Zero} same_population=true same_investment=true");
+
         var next=closed.Advance();
         Assert.Equal(2,next.Specialization.Rows.Count(r=>r.Node==node));
         Assert.Equal(next.Hash,closed.Advance().Hash);
