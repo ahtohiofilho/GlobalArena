@@ -19,8 +19,18 @@ internal static class SuefTerritorialClaimAudit
         IReadOnlyList<Group> Groups,FoundationSharedSurfaceProductivity.Reading? Gradual,
         FoundationSharedSurfaceProductivity.Reading? Scarcity);
 
+    internal sealed record Team(Stock Asset,IReadOnlyList<Use> Uses);
+
     internal static IReadOnlyList<Tile> Read(SuefPhysicalCalendar calendar,SuefRecomposedCalendarProvider provider,
         SuefTerritorialTrialCalibration profile)
+    {
+        var inputs=ReadInputs(calendar,provider);
+        return Evaluate(profile,inputs.Stocks,inputs.Uses,
+            node=>SuefSharedSurfaceGeography.Read(provider.World,node.FineStrategicCellId).Dry);
+    }
+
+    internal static (IReadOnlyList<Stock> Stocks,IReadOnlyList<Use> Uses) ReadInputs(
+        SuefPhysicalCalendar calendar,SuefRecomposedCalendarProvider provider)
     {
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(provider);
@@ -53,7 +63,7 @@ internal static class SuefTerritorialClaimAudit
             uses.Add(new(worker.Id,worker.Owner,target,slice.Occupation,worker.Commodity,slice.DurationMicro,
                 slice.DurationMicro*h,input.Natural));
         }
-        return Evaluate(profile,stock,uses,node=>SuefSharedSurfaceGeography.Read(provider.World,node.FineStrategicCellId).Dry);
+        return (stock.AsReadOnly(),uses.AsReadOnly());
     }
 
     // Same grouping boundary for detached mixed-asset tests. All stock is
@@ -61,13 +71,10 @@ internal static class SuefTerritorialClaimAudit
     // One group per physical target; crops share the agricultural target.
     // Simultaneous different crops and mineral surface extent are not
     // yet qualified; fail explicitly rather than duplicating footprints.
-    internal static IReadOnlyList<Tile> Evaluate(SuefTerritorialTrialCalibration profile,
-        IEnumerable<Stock> stocks,IEnumerable<Use> uses,Func<PhysicalTacticalTileId,BigInteger> dryAt)
+    internal static IReadOnlyList<Team> GroupInputs(IEnumerable<Stock> stocks,IEnumerable<Use> uses)
     {
-        ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(stocks);
         ArgumentNullException.ThrowIfNull(uses);
-        ArgumentNullException.ThrowIfNull(dryAt);
         var assets=stocks.ToArray();
         var rows=uses.ToArray();
         if(assets.Any(a=>!a.Owner.IsValid||!a.Target.IsValid||a.Target.Mineral.HasValue||
@@ -82,21 +89,36 @@ internal static class SuefTerritorialClaimAudit
                 g.Select(r=>r.Owner).Distinct().Count()!=1))
             throw new ArgumentException("Require admitted productive effort and matching asset title.");
         var work=rows.ToLookup(r=>r.Target);
+        var teams=new List<Team>();
+        foreach(var asset in assets.OrderBy(a=>a.Target.Node.FineStrategicCellId.Value).ThenBy(a=>a.Target.Activity))
+        {
+            var team=work[asset.Target].ToArray();
+            if(team.Select(r=>(r.Item,r.Occupation,r.Natural)).Distinct().Count()>1)
+                throw new ArgumentException("Mixed commodities sharing one physical asset require a separate production law.");
+            teams.Add(new(asset,Array.AsReadOnly(team)));
+        }
+        return teams.AsReadOnly();
+    }
+
+    internal static IReadOnlyList<Tile> Evaluate(SuefTerritorialTrialCalibration profile,
+        IEnumerable<Stock> stocks,IEnumerable<Use> uses,Func<PhysicalTacticalTileId,BigInteger> dryAt)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(dryAt);
         var result=new List<Tile>();
-        foreach(var tile in assets.GroupBy(a=>a.Target.Node).OrderBy(g=>g.Key.FineStrategicCellId.Value))
+        foreach(var tile in GroupInputs(stocks,uses).GroupBy(a=>a.Asset.Target.Node))
         {
             var groups=new List<Group>();
             ulong ordinal=0;
-            foreach(var asset in tile.OrderBy(a=>a.Target.Activity))
+            foreach(var entry in tile)
             {
-                var team=work[asset.Target].ToArray();
-                if(team.Select(r=>(r.Item,r.Occupation,r.Natural)).Distinct().Count()>1)
-                    throw new ArgumentException("Mixed commodities sharing one physical asset require a separate production law.");
+                var asset=entry.Asset;
+                var team=entry.Uses;
                 var effort=team.Aggregate(BigInteger.Zero,(s,r)=>s+r.Effort);
                 var effective=team.Aggregate(BigInteger.Zero,(s,r)=>s+r.Work);
                 var claim=profile.Project(++ordinal,asset.Commissioned,asset.Surviving,asset.Reference,
-                    effort,effective,team.Length==0?0UL:team[0].Natural);
-                groups.Add(new(asset,team.Length==0?null:team[0].Item,claim));
+                    effort,effective,team.Count==0?0UL:team[0].Natural);
+                groups.Add(new(asset,team.Count==0?null:team[0].Item,claim));
             }
             var dry=dryAt(tile.Key);
             if(dry.Sign<0)throw new ArgumentException("Negative physical surface.");
