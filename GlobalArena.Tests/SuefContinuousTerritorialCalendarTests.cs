@@ -80,8 +80,8 @@ public sealed class SuefContinuousTerritorialCalendarTests
         var physical=SuefPhysicalCalendar.EvaluateRecomposed(building.Fork(),Array.Empty<SuefFounderStep>(),time,
             rules.Settlement.Demand,provider,building,occupationOrders:new[]{woodOrder});
         var rows=physical.Calendar.Production.Where(r=>r.Node==node).ToArray();
-        Assert.Contains(rows,r=>r.Worker==parent.Id&&r.ProducedMicro>0&&r.Item!=wood);
-        Assert.Contains(rows,r=>r.Worker==child.Id&&r.ProducedMicro>0&&r.Item==wood);
+        Assert.Contains(rows,r=>r.Worker==parent.Id&&r.ProducedMicro>0&&r.Commodity!=wood);
+        Assert.Contains(rows,r=>r.Worker==child.Id&&r.ProducedMicro>0&&r.Commodity==wood);
         Assert.DoesNotContain(physical.NaturalCollection,r=>r.Worker==parent.Id||r.Worker==child.Id);
         var audit=SuefContinuousTerritorialClaimAudit.Read(physical,provider,ladder,provider.TerritorialReferenceArea,provider.TerritorialIntensity!);
         var mixed=Assert.Single(audit,t=>t.Node==node);
