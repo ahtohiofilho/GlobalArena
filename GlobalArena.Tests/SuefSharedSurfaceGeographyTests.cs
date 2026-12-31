@@ -83,6 +83,67 @@ public sealed class SuefSharedSurfaceGeographyTests
             double weight=(double)(row.Whole/SuefGeometricProductiveArea.Scale)/unit;
             Assert.InRange(weight/sum,0.99999,1.00001);
         }
+        // Matched sensitivity on one actual viable, fully dry reference-like
+        // tile. Explicit trial densities, not a selected G96 coefficient.
+        var mean=rows.Aggregate(BigInteger.Zero,(sum,row)=>sum+row.Whole)/rows.Length;
+        var index=Enumerable.Range(0,rows.Length).Where(i=>rows[i].Dry==rows[i].Whole&&
+            natural[i].Crops.Max()>0&&natural[i].Wood>0)
+            .OrderBy(i=>BigInteger.Abs(rows[i].Whole-mean)).ThenBy(i=>i).First();
+        var site=rows[index];
+        var viableSites=Enumerable.Range(0,rows.Length).Where(i=>rows[i].Dry>0&&
+            natural[i].Crops.Max()>0&&natural[i].Wood>0).ToArray();
+        const ulong u=1_000_000;
+        // The actual current ladder's first four tiers, plus a separately
+        // identified high-capital stress beyond the present manual host.
+        var ladder=SuefBasicStructuralCalibration.Ladder(8);
+        var cropRef=FoundationTechnicalProductionCatalog.For(new GlobalArena.Runtime.CommodityId(3U)).ReferenceCapitalMoneyMicro;
+        var woodRef=FoundationTechnicalProductionCatalog.For(new GlobalArena.Runtime.CommodityId(1U)).ReferenceCapitalMoneyMicro;
+        int tested=0,blocked=0,fit=0;
+        foreach(ulong density in new ulong[]{4,8,16,32})
+        foreach(uint extent in new uint[]{0,500_000,1_000_000})
+        foreach(var levels in new[]{(Farm:2,Wood:1),(Farm:4,Wood:4),(Farm:8,Wood:4)})
+        {
+            var a=FoundationTerritorialFootprintProxy.ReferenceWorkerArea(mean,density);
+            var farmCapital=ladder.Levels[levels.Farm-1];
+            var woodCapital=ladder.Levels[levels.Wood-1];
+            var farm=FoundationTerritorialFootprintProxy.Project(1,a,farmCapital,farmCapital,cropRef,
+                3*u,(BigInteger)3*u*u,natural[index].Crops.Max(),extent);
+            var wood=FoundationTerritorialFootprintProxy.Project(2,a,woodCapital,woodCapital,woodRef,
+                u,(BigInteger)u*u,natural[index].Wood,extent);
+            var fixedArea=farm.InstalledArea+wood.InstalledArea;
+            var requested=fixedArea+farm.AdditionalOperatingArea+wood.AdditionalOperatingArea;
+            int admissible=viableSites.Count(i=>rows[i].Dry>=fixedArea);
+            int sufficient=viableSites.Count(i=>rows[i].Dry>=requested);
+            Assert.True(sufficient<=admissible&&admissible<=viableSites.Length);
+            tested++;
+            if(fixedArea>site.Dry)
+            {
+                blocked++;
+                Assert.Throws<ArgumentException>(()=>FoundationSharedSurfaceProductivity.Evaluate(site.Dry,new[]{farm,wood}));
+                Console.WriteLine($"GA_TERRITORIAL03_SENSITIVITY density={density} extent={extent} farm_l={levels.Farm} wood_l={levels.Wood} fixed_bp={fixedArea*10000/site.Dry} requested_bp={requested*10000/site.Dry} admissible={admissible} sufficient={sufficient} eligible={viableSites.Length} blocked=true");
+                continue;
+            }
+            var gradual=FoundationSharedSurfaceProductivity.Evaluate(site.Dry,new[]{farm,wood});
+            var scarcity=FoundationSharedSurfaceProductivity.EvaluateScarcityReference(site.Dry,new[]{farm,wood});
+            var isolatedFarm=FoundationTileProductivityLaw.EffectiveOutputMicro(farm.NaturalOutputMicro,
+                farm.EffortMicro,farm.SurvivingCapitalMoneyMicro,farm.CapitalReferenceMoneyMicro,farm.WorkNumerator);
+            var isolatedWood=FoundationTileProductivityLaw.EffectiveOutputMicro(wood.NaturalOutputMicro,
+                wood.EffortMicro,wood.SurvivingCapitalMoneyMicro,wood.CapitalReferenceMoneyMicro,wood.WorkNumerator);
+            Assert.Equal(site.Dry*gradual.AreaDenominator,gradual.UnusedNumerator+
+                gradual.Sites.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.OccupiedNumerator));
+            Assert.True(gradual.Sites[0].OutputMicro<=scarcity.Sites[0].OutputMicro&&scarcity.Sites[0].OutputMicro<=isolatedFarm);
+            Assert.True(gradual.Sites[1].OutputMicro<=scarcity.Sites[1].OutputMicro&&scarcity.Sites[1].OutputMicro<=isolatedWood);
+            if(requested<=site.Dry)
+            {
+                fit++;
+                Assert.Equal(isolatedFarm,scarcity.Sites[0].OutputMicro);
+                Assert.Equal(isolatedWood,scarcity.Sites[1].OutputMicro);
+            }
+            Console.WriteLine($"GA_TERRITORIAL03_SENSITIVITY density={density} extent={extent} farm_l={levels.Farm} wood_l={levels.Wood} fixed_bp={fixedArea*10000/site.Dry} requested_bp={requested*10000/site.Dry} admissible={admissible} sufficient={sufficient} eligible={viableSites.Length} gradual={gradual.Sites[0].OutputMicro},{gradual.Sites[1].OutputMicro} scarcity={scarcity.Sites[0].OutputMicro},{scarcity.Sites[1].OutputMicro} isolated={isolatedFarm},{isolatedWood}");
+        }
+        Assert.Equal(36,tested);
+        Assert.True(blocked>0&&fit>0);
+        Console.WriteLine($"GA_TERRITORIAL03_PASS tile={site.Cell.Value} cases={tested} blocked={blocked} fit={fit} no_runtime=true");
         Assert.Equal(digest,world.Sha256Hex);
         Console.WriteLine($"GA_TERRITORIAL02_GEOGRAPHY seed={seed} tiles={rows.Length} land={land} wet_land={wetLand} viable={viable} distinct_area={rows.Select(r=>r.Whole).Distinct().Count()} native_parity=true");
     }
