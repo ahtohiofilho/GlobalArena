@@ -86,6 +86,35 @@ public sealed class SuefLaborGenesisGrowthTests
             Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
             Console.WriteLine($"GA_TERRITORIAL05_NATIVE_PASS groups={territorial.Count} parity={parity} conflicts={conflicts} readonly=true");
 
+            // Revised detached quote on exactly the same verified calendar.
+            // G48 reference is a resolution-specific test, not a G96 constant.
+            var revised= SuefLevelTerritorialClaimAudit.Read(calendar,provider,ladder,fullArea);
+            Assert.Equal(territorial.Count,revised.Count);
+            int revisedFeasible=0,revisedConflicts=0;
+            foreach(var revisedTile in revised)
+            {
+                var asset=Assert.Single(revisedTile.Groups);
+                var priorGroup=Assert.Single(territorial.Single(t=>t.Node==revisedTile.Node).Groups);
+                Assert.Equal(priorGroup.Asset,asset.Stock);
+                Assert.Equal(priorGroup.Claim.EffortMicro,asset.Asset.Effort);
+                Assert.Equal(priorGroup.Claim.WorkNumerator,asset.Asset.Work);
+                if(revisedTile.Response is null)
+                {
+                    revisedConflicts++;
+                    Assert.Empty(revisedTile.Workers);
+                    continue;
+                }
+                var quote=Assert.Single(revisedTile.Response.Sites);
+                var creditedWorker=Assert.Single(revisedTile.Workers);
+                Assert.Equal(asset.Asset.Work,creditedWorker.Work);
+                Assert.Equal(asset.Asset.Effort,new BigInteger(creditedWorker.Effort));
+                Assert.Equal(quote.Output,creditedWorker.Goods);
+                revisedFeasible++;
+            }
+            Assert.True(revisedFeasible>0);
+            Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
+            Console.WriteLine($"GA_TERRITORIAL09_NATIVE groups={revised.Count} feasible={revisedFeasible} conflicts={revisedConflicts} readonly=true attributed=true");
+
             opening=first.Advance(occupationOrders:orders);
             Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders).Hash);
         }
