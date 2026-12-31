@@ -480,6 +480,10 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(provider.WildTravelCollection)w.Write("GA-SUEF-WILD-TRAVEL-HALF-RESIDUAL-V1");
         if(provider.ContinuousTerritorialExperiment)
             w.Write("GA-SUEF-CONTINUOUS-TERRITORIAL-DENSITY-ONE-V1");
+        if(provider.HumanConditionInertia is { } human)
+        {
+            w.Write("GA-SUEF-HUMAN-CONDITION-INERTIA-V1");w.Write(human.Numerator);w.Write(human.Denominator);
+        }
         if(provider.ExplicitProductionAdmission)
         {
             w.Write("GA-SUEF-EXPLICIT-PRODUCTION-ADMISSION-V1");

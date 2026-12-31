@@ -15,7 +15,8 @@ internal static class SuefProvinceConsumptionSettlement
     internal static SuefProvinceConsumptionReading Read(SuefPhysicalCalendar physical,
         SuefProvinceMarketPlan market,SuefProvinceEndpointPlan endpoints,
         SuefProvinceFinancialClose close,SuefPrimaryProduction primary,
-        FoundationActivityCommodityDemandPolicy demandPolicy,SuefElectricalTurn? grid=null)
+        FoundationActivityCommodityDemandPolicy demandPolicy,SuefElectricalTurn? grid=null,
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
     {
         ulong cycle=checked(physical.Beginning.Revision+1UL);
         if(market.SourceCycle!=cycle||endpoints.SourceCycle!=cycle||close.Cycle!=cycle||
@@ -61,6 +62,8 @@ internal static class SuefProvinceConsumptionSettlement
         if(produced.Count!=consumed.Count||produced.Any(x=>consumed.GetValueOrDefault(x.Key)!=x.Value))
             throw new InvalidOperationException("Consumption does not conserve each real commodity.");
         SuefNutritionReading? nutrition=null;
+        if(humanConditionInertia is not null&&physical.Beginning.HumanEfficiency is not {AppliesToProduction:true})
+            throw new InvalidOperationException("Human condition requires actual prior-close production efficiency.");
         if(physical.Ending.HumanEfficiency is {} efficiency)
         {
             if(!ReferenceEquals(physical.Beginning.HumanEfficiency,efficiency)||efficiency.SourceCycle!=cycle-1UL)
@@ -70,6 +73,18 @@ internal static class SuefProvinceConsumptionSettlement
                 delivered.Select(x=>(x.Buyer,x.BuyerTile,x.Commodity,x.GoodsMicro)),physical.Market.SupplyLots,
                 physical.Market.DemandByCivilization,physical.MilitaryProcurement,primary,demandPolicy,cycle,
                 efficiency.SubsistenceMicroPerWholeGood,efficiency.BetaNumerator,efficiency.BetaDenominator,0);
+            if(humanConditionInertia is not null)
+            {
+                // Receipts and diet target are unchanged. Only the actual
+                // next-close human condition converges from prior H.
+                var census=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id);
+                nutrition=nutrition with {Records=Array.AsReadOnly(nutrition.Records.Select(r=>{
+                    var prior=census[r.Worker];
+                    if(prior.Owner!=r.Owner)throw new InvalidOperationException("Require unchanged civilian ownership.");
+                    var h=efficiency.ReadProductionEfficiency(prior,physical.Beginning.Treasury.LastSettledEconomicCycleOrdinal);
+                    return r with {EfficiencyMicro=FoundationHumanConditionResponse.Advance(h,r.EfficiencyMicro,humanConditionInertia)};
+                }).ToArray())};
+            }
         }
         // This is the civilian recomposed path. The distinct timed
         // military-maintenance/last-leg publication still needs qualification.

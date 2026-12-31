@@ -15,6 +15,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool WildTravelCollection {get;}
     internal bool ExplicitProductionAdmission {get;}
     internal bool ContinuousTerritorialExperiment {get;}
+    internal FoundationHumanConditionResponse.Inertia? HumanConditionInertia {get;}
     internal BigInteger TerritorialReferenceArea {get;}
     internal FoundationTerritorialProductionPolicy? TerritorialIntensity {get;}
     internal bool PassiveExploration {get;}
@@ -49,7 +50,8 @@ internal sealed class SuefRecomposedCalendarProvider
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
         IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
-        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false,bool continuousTerritorialExperiment=false)
+        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false,bool continuousTerritorialExperiment=false,
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
     {
         if(passiveExploration&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Passive exploration requires the civilian labor genesis candidate.");
@@ -91,6 +93,9 @@ internal sealed class SuefRecomposedCalendarProvider
         NaturalCollectionCandidate=naturalCollectionCandidate;
         _world=consumers.World;
         ContinuousTerritorialExperiment=continuousTerritorialExperiment;
+        if(humanConditionInertia is not null&&!continuousTerritorialExperiment)
+            throw new ArgumentException("Human condition candidate requires explicit territorial civilian experiment.");
+        HumanConditionInertia=humanConditionInertia;
         if(continuousTerritorialExperiment)
         {
             if(!explicitProductionAdmission||agriculturalLadder is null||paid.Keys.Any(c=>c.Value>2U)||

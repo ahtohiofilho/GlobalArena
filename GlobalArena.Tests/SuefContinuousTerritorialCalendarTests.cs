@@ -31,6 +31,17 @@ public sealed class SuefContinuousTerritorialCalendarTests
         Assert.True(provider.TerritorialReferenceArea>0);
         var time=rules.Time with {PhysicalGroundEffort=true};
         var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        // Same prepared planet and genesis, independent explicit policy.
+        // Do not alter the historical D1 economic regression below.
+        var inertia=new FoundationHumanConditionResponse.Inertia(1,10);
+        var gradualProvider=new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+            naturalCollectionCandidate:true,laborCultivation:new(u,u/2),agriculturalLadder:ladder,groundLadder:ladder,
+            paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>{{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
+            passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
+            continuousTerritorialExperiment:true,humanConditionInertia:inertia);
+        var genesisState=source.Current;
+        var gradual=SuefProvinceStationaryPublication.Publish(source.Fork(),time,gradualProvider,rules.Settlement,policy,4096,
+            hybridRegional:true,laborCultivation:source.Current.Workers.Workers.Select(w=>w.Id).ToArray());
         var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:source.Current.Workers.Workers.Select(w=>w.Id).ToArray());
         Assert.True(first.Specialization.MultipleTargets);
@@ -42,6 +53,41 @@ public sealed class SuefContinuousTerritorialCalendarTests
         }).ToArray();
         var opening=first.Advance(occupationOrders:orders);
         Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders.Reverse().ToArray()).Hash);
+        // At the first close H has not yet affected production. Actual
+        // food and finance are identical; only next-cycle H differs.
+        Assert.Equal(first.Consequences.Consumption.Nutrition!.Intake.ToArray(),
+            gradual.Consequences.Consumption.Nutrition!.Intake.ToArray());
+        Assert.Equal(first.Finance.GrossScaled,gradual.Finance.GrossScaled);
+        Assert.NotEqual(first.Hash,gradual.Hash);
+        void VerifyCondition(WorldState prior,SuefProvinceStationaryPublication next)
+        {
+            var priorLedger=prior.HumanEfficiency!;
+            var reading=next.Consequences.Consumption.Nutrition!;
+            var byWorker=reading.Intake.ToLookup(r=>r.Worker);
+            foreach(var row in reading.Records)
+            {
+                var person=prior.Workers.Workers.Single(w=>w.Id==row.Worker);
+                var previous=priorLedger.ReadProductionEfficiency(person,prior.Treasury.LastSettledEconomicCycleOrdinal);
+                var target=FoundationRootNutritionFixedPoint.Evaluate(u,byWorker[row.Worker].Select(r=>
+                    new FoundationRootNutritionInput(r.Commodity,r.ConsumedMicro,priorLedger.SubsistenceMicroPerWholeGood)),
+                    priorLedger.BetaNumerator,priorLedger.BetaDenominator).EfficiencyMicro;
+                Assert.Equal(FoundationHumanConditionResponse.Advance(previous,target,inertia),row.EfficiencyMicro);
+                Assert.Equal(row.EfficiencyMicro,next.State.HumanEfficiency!.Records.Single(r=>r.Worker==row.Worker).EfficiencyMicro);
+                Assert.InRange(row.EfficiencyMicro,BigInteger.Min(previous,target),BigInteger.Max(previous,target));
+            }
+        }
+        VerifyCondition(genesisState,gradual);
+        var gradualNext=gradual.Advance(occupationOrders:orders);
+        VerifyCondition(gradual.State,gradualNext);
+        Assert.Equal(gradualNext.Hash,gradual.Advance(occupationOrders:orders.Reverse().ToArray()).Hash);
+        gradual=gradualNext;
+        for(int turn=0;turn<8;turn++)
+        {
+            gradualNext=gradual.Advance();
+            VerifyCondition(gradual.State,gradualNext);
+            gradual=gradualNext;
+        }
+        Console.WriteLine($"GA_SUSTAINABILITY01_NATIVE turn={gradual.State.Revision} workers={gradual.State.Workers.Workers.Count} min_h={gradual.State.HumanEfficiency!.Records.Min(r=>r.EfficiencyMicro)} receipts_conserved=true prior_close=true replay=true");
         var threshold=GlobalArenaMoneyScale.FromMoneyMicro(checked(rules.Growth.InitialMoneyMicro+2*u));
         var wood=new CommodityId(1U);
         bool Candidate(PhysicalWorkerRuntimeRecord w,WorldState state)
