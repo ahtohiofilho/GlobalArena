@@ -995,6 +995,30 @@ public partial class SuefLab
                 !reading.Contains($"Stone {FormatMicro(row.StoneMicro)} ({ProspectComparison(row.StoneMicro,localProspect.StoneMicro)})")))
                 throw new InvalidOperationException("Prospecting comparison is not relative to the worker origin.");
         }
+        // Test the exact ordering consumed by the renderer, including
+        // adversarial best-first input, ties and an all-zero neighbourhood.
+        var ordered=ProspectOutlineOrder(prospectRows,_prospectingBestCrop).ToArray();
+        var expected=prospectRows.Where(r=>!BestLocalCropSite(r.Tile)).OrderBy(r=>r.Tile.FineStrategicCellId.Value)
+            .Concat(prospectRows.Where(r=>BestLocalCropSite(r.Tile)).OrderBy(r=>r.Tile.FineStrategicCellId.Value)).ToArray();
+        if(!ordered.SequenceEqual(expected)||
+            !ordered.SequenceEqual(ProspectOutlineOrder(prospectRows.Reverse(),_prospectingBestCrop)))
+            throw new InvalidOperationException("Prospecting overlay priority depends on tile enumeration.");
+        var sample=prospectRows.Take(3).Select((r,i)=>r with {CropMicro=i==1?1UL:2UL}).ToArray();
+        if(!ProspectOutlineOrder(sample,2UL).SequenceEqual(sample.OrderBy(r=>r.CropMicro).ThenBy(r=>r.Tile.FineStrategicCellId.Value))||
+            !ProspectOutlineOrder(sample.Select(r=>r with {CropMicro=0UL}),0UL).Select(r=>r.Tile)
+                .SequenceEqual(sample.Select(r=>r.Tile).OrderBy(id=>id.FineStrategicCellId.Value)))
+            throw new InvalidOperationException("Tied or zero prospect outlines have incorrect priority.");
+        RequestMapRedraw();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is { } prospectFolder)
+        {
+            System.IO.Directory.CreateDirectory(prospectFolder);
+            using var prospectImage=GetViewport().GetTexture().GetImage();
+            if(prospectImage.SavePng(System.IO.Path.Combine(prospectFolder,"prospect-outline-priority.png"))!=Error.Ok)
+                throw new InvalidOperationException("Prospect outline capture failed.");
+        }
+        GD.Print("GA_PLAYABILITY06_OUTLINE_PASS gold_first=true green_last=true ties=true readonly=true");
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.Escape});
         if(PrimaryProspectingActive||_prospectingOrigin is not null||_prospectingBestCrop!=0||
             HasRecomposedDraft||!_actorSelected||_civilian.Read().OpeningHash!=opening)
