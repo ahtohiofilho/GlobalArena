@@ -109,7 +109,62 @@ public sealed class SuefContinuousTerritorialCalendarTests
             c.Action==SuefWorkerContextAction.Produce&&c.Target==forest);
         var produceFarm=Assert.Single(building.WorkerContextChoices(owner,child.Id),c=>
             c.Action==SuefWorkerContextAction.Produce&&c.Target==farm);
-        var quote=SuefMarginalActionOracle.Compare(building,owner,child.Id,new[]{produceWood,produceFarm});
+        var candidates=new[]{produceWood,produceFarm};
+        var localTimer=System.Diagnostics.Stopwatch.StartNew();
+        var local=SuefLocalMarginalProduction.Compare(building,provider,owner,child.Id,candidates);
+        localTimer.Stop();
+        var exactTimer=System.Diagnostics.Stopwatch.StartNew();
+        var quote=SuefMarginalActionOracle.Compare(building,owner,child.Id,candidates);
+        exactTimer.Stop();
+        Assert.Equal(building.Hash,local.Opening);
+        Assert.Equal(node,local.Node);
+        Assert.Equal(2,local.Alternatives.Count);
+        var observedSales=SuefOwnEconomicReading.Report(building,owner).Sales.ToDictionary(s=>s.Commodity);
+        foreach(var candidate in local.Alternatives)
+        {
+            var exact=quote.Alternatives.Single(a=>a.Choice==candidate.Choice);
+            foreach(var good in candidate.Goods)
+            {
+                // This earned fixture has only two owned workers on the
+                // same developed site, no travel, no natural collection,
+                // and complete sale of all output. It qualifies exact
+                // local goods parity, not generally exact money estimates.
+                Assert.Equal(exact.Sales.Single(s=>s.Item==good.Item).GoodsMicro,good.Delta);
+                var observed=observedSales.GetValueOrDefault(good.Item);
+                if(observed is null)
+                {
+                    Assert.Null(good.ObservedGrossDeltaNumerator);
+                    Assert.Null(good.ObservedGrossDeltaDenominator);
+                }
+                else
+                {
+                    Assert.Equal(good.Delta*observed.GrossScaled,good.ObservedGrossDeltaNumerator);
+                    Assert.Equal(observed.SoldMicro,good.ObservedGrossDeltaDenominator);
+                }
+                Console.WriteLine($"GA_TERRITORIAL15_GOODS action={candidate.Choice.Commodity.Value} item={good.Item.Value} before={good.Before} after={good.After} delta={good.Delta} known_value={good.ObservedGrossDeltaDenominator.HasValue}");
+            }
+            Assert.All(exact.Sales.Where(s=>s.GoodsMicro!=0),
+                s=>Assert.Contains(candidate.Goods,g=>g.Item==s.Item));
+        }
+        var localWood=local.Alternatives.Single(a=>a.Choice==produceWood);
+        Assert.True(localWood.PressureNumerator>local.BaselinePressureNumerator);
+        Assert.True(localWood.Goods.Single(g=>g.Item==wood).Delta>0);
+        Assert.Contains(localWood.Goods,g=>g.Item!=wood&&g.Delta<0);
+        foreach(var projected in localWood.Workers)
+            Assert.Equal(projected.Goods,new BigInteger(Assert.Single(rows,r=>r.Worker==projected.Worker).ProducedMicro));
+        var reversed=SuefLocalMarginalProduction.Compare(building,provider,owner,child.Id,candidates.Reverse());
+        foreach(var alternative in reversed.Alternatives)
+        {
+            var prior=local.Alternatives.Single(a=>a.Choice==alternative.Choice);
+            Assert.Equal(prior.Goods.ToArray(),alternative.Goods.ToArray());
+            Assert.Equal(prior.Workers.ToArray(),alternative.Workers.ToArray());
+        }
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.Compare(building,provider,owner,child.Id,new[]{produceWood,produceWood}));
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.Compare(building,provider,owner,child.Id,new[]{choice}));
+        Assert.Throws<ArgumentException>(()=>SuefLocalMarginalProduction.Compare(building,provider,
+            building.State.Workers.Workers.First(w=>w.Owner!=owner).Owner,child.Id,candidates));
+        Assert.Equal(building.Hash,new CanonicalWorldStateHasher().Compute(building.State));
+        Console.WriteLine($"GA_TERRITORIAL15_PASS alternatives={local.Alternatives.Count} local_ms={localTimer.Elapsed.TotalMilliseconds:F3} exact_ms={exactTimer.Elapsed.TotalMilliseconds:F3} goods_parity=true readonly=true no_market=true");
         Assert.Equal(building.Hash,quote.Opening);
         Assert.Equal(building.Advance().Hash,quote.Baseline.Hash);
         Assert.Equal(2,quote.Alternatives.Count);
