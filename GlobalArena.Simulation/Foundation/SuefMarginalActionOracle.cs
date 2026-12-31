@@ -82,7 +82,7 @@ internal static class SuefMarginalActionOracle
         return new(hash,owner,baseline,rows.AsReadOnly());
     }
 
-    private static Outcome Read(SuefProvinceStationaryPublication opening,SuefProvinceStationaryPublication result,
+    internal static Outcome Read(SuefProvinceStationaryPublication opening,SuefProvinceStationaryPublication result,
         CivilizationId owner)
     {
         var previous=opening.State.Treasury.Get(owner);
