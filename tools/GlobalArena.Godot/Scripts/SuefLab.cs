@@ -2268,16 +2268,13 @@ public partial class SuefLab : Control
             DrawTerrainLens(tile);
             bool selected=tile.Tile.State.Tile==_selectedTile,hover=tile.Tile.State.Tile==_hoverTile;
             bool placement=ConstructionPlacementActive&&!_atlas&&_placementTargets.ContainsKey(tile.Tile.State.Tile);
-            bool prospect=PrimaryProspectingActive&&_primaryProspects.ContainsKey(tile.Tile.State.Tile);
-            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover||placement||prospect)
+            if((batch is null&&!_atlas&&!ReliefActive)||selected||hover||placement)
             {
                 var outline=tile.Polygon.Append(tile.Polygon[0]).ToArray();
                 if(batch is null&&!_atlas&&!ReliefActive)_canvas.DrawPolyline(outline,new Color("#243743"),1.5f,true);
                 if(selected)_canvas.DrawPolyline(outline,GaGraphiteTokens.Attention,2f,true);
                 if(hover)_canvas.DrawPolyline(outline,Colors.White,2f,true);
                 if(placement)_canvas.DrawPolyline(outline,new Color("#73ed99"),3f,true);
-                if(prospect)_canvas.DrawPolyline(outline,
-                    BestLocalCropSite(tile.Tile.State.Tile)?new Color("#87c49a"):new Color("#e8ba6c"),2.5f,true);
             }
         }
         var rivers=_geographyReview&&!_atlas?ReviewIndex(DisplayMap).RiversFor(view.Vertices):DisplayMap.Rivers;
@@ -2297,6 +2294,9 @@ public partial class SuefLab : Control
             _canvas.DrawPolyline(region.Append(region[0]).ToArray(),GaGraphiteTokens.SecondaryText,1f,true);
         if(DisplayMap.FaultReview is not null){DrawViewCompass();return;} // no donor session assets on candidate geography
         var byTile=view.Tiles.ToDictionary(t=>t.Tile.State.Tile);
+        // Separate overlay pass: no later neighbour outline can cover
+        // the shared green boundary with an ordinary gold boundary.
+        DrawPrimaryProspectOutlines(byTile);
         DrawTradeRoutes(view,byTile);
         if(!_atlas) DrawInfrastructure(view,byTile);
         if(!_atlas && _groundDialog?.Visible==true && SelectedGroundChoice() is { } choice &&
