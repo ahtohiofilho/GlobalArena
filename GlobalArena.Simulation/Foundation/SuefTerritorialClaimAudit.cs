@@ -34,7 +34,14 @@ internal static class SuefTerritorialClaimAudit
     {
         ArgumentNullException.ThrowIfNull(calendar);
         ArgumentNullException.ThrowIfNull(provider);
-        var opening=calendar.Beginning;
+        return ReadInputs(calendar.Beginning,provider,calendar.ProductionWorkers.ToDictionary(w=>w.Id),calendar.Timeline);
+    }
+
+    internal static (IReadOnlyList<Stock> Stocks,IReadOnlyList<Use> Uses) ReadInputs(
+        WorldState opening,SuefRecomposedCalendarProvider provider,
+        IReadOnlyDictionary<PhysicalWorkerId,PhysicalWorkerRuntimeRecord> people,
+        IReadOnlyList<FoundationPersistentWorkerSlice> timeline)
+    {
         if(opening.WorldBinding!=provider.Binding||!provider.ExplicitProductionAdmission)
             throw new ArgumentException("Require bound explicit installed-primary calendar.");
         var stock=new List<Stock>();
@@ -46,9 +53,8 @@ internal static class SuefTerritorialClaimAudit
             stock.Add(new(owner,g.Key,asset.ActivatedCapitalMoneyMicro,SuefCapitalRead.Productive(opening,asset),
                 asset.ReferenceMoneyMicro));
         }
-        var people=calendar.ProductionWorkers.ToDictionary(w=>w.Id);
         var uses=new List<Use>();
-        foreach(var slice in calendar.Timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing))
+        foreach(var slice in timeline.Where(s=>s.Activity==PhysicalWorkerActivity.Producing))
         {
             var worker=people[slice.Worker];
             if(slice.Crop.HasValue||slice.Mineral.HasValue)
