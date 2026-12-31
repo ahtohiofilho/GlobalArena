@@ -175,6 +175,40 @@ public sealed class FoundationMaritimeAutonomyTests
         Assert.Throws<OverflowException>(() => FoundationMaritimeAutonomyPreview.Quote(ulong.MaxValue, ulong.MaxValue, 1, scale, full));
     }
 
+    [Theory]
+    [InlineData(1UL,3_000_000UL,3_250_000UL,10_750_000UL)]
+    [InlineData(4UL,1_800_000UL,1_375_000UL,3_250_000UL)]
+    public void MatchedAutonomyLawsExposeCapitalSubstitutionForNearbyPort(ulong autonomy,
+        ulong nearExpected,ulong farFullExpected,ulong farReducedExpected)
+    {
+        // Detached controlled quotation, not a new port selector or gameplay
+        // balance. Same cargo, base rate, investment reference and prior
+        // conditions. Two sea distances in half-edges, plus one departure.
+        const ulong reference=100UL,departure=500_000UL,sea=100_000UL;
+        const ulong nearbyDistance=4UL,distantDistance=20UL;
+        const ulong nearbyCapital=0UL,distantCapital=15UL*reference;
+        var full=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateAndAutonomy;
+        var reduced=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly;
+        ulong Quote(ulong distance,ulong capital,FoundationMaritimeAutonomyLaw law)
+            =>checked(2UL*FoundationInfrastructureCapitalResponse.ProjectUnitCost(departure,capital,reference)+
+                FoundationMaritimeAutonomyPreview.Quote(sea,distance,autonomy,
+                    FoundationMaritimeAutonomyPreview.Capability(capital,reference),law));
+        Assert.Equal(4UL*FoundationMaritimeAutonomyPreview.CapabilityScale,
+            FoundationMaritimeAutonomyPreview.Capability(distantCapital,reference));
+        Assert.Equal(nearExpected,Quote(nearbyDistance,nearbyCapital,full));
+        Assert.Equal(nearExpected,Quote(nearbyDistance,nearbyCapital,reduced));
+        Assert.Equal(farFullExpected,Quote(distantDistance,distantCapital,full));
+        Assert.Equal(farReducedExpected,Quote(distantDistance,distantCapital,reduced));
+        // Illustrative additional upstream cost to reach the nearer base.
+        // Not an asserted tariff or a new accounting rule.
+        const ulong nearUpstream=500_000UL;
+        Assert.True(farFullExpected<nearExpected+nearUpstream);
+        Assert.True(farReducedExpected>nearExpected+nearUpstream);
+        // At equal capital both laws preserve the geographic advantage.
+        Assert.True(Quote(nearbyDistance,distantCapital,full)<farFullExpected);
+        Assert.True(Quote(nearbyDistance,distantCapital,reduced)<farReducedExpected);
+    }
+
     [Fact]
     public void SignedCoastalLegUsesExactSeaWitnessAndOnlyOriginCapitalForService()
     {
