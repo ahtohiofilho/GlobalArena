@@ -59,6 +59,33 @@ public sealed class SuefLaborGenesisGrowthTests
             var calendar=SuefPhysicalCalendar.EvaluateRecomposed(first.Fork(),Array.Empty<SuefFounderStep>(),time,
                 rules.Settlement.Demand,provider,first,occupationOrders:orders);
             Assert.Contains(calendar.Calendar.Production,r=>r.ProducedMicro>0UL);
+            // Detached audit on actual verified ordinary production.
+            // This G48 profile is a test scale only; #2092 qualifies G96.
+            var fullArea=world.Topology.Cells.Aggregate(BigInteger.Zero,(sum,c)=>
+                sum+SuefGeometricProductiveArea.HorizontalFanWeightForAudit(world,c.Id)*SuefGeometricProductiveArea.Scale)/world.Topology.Cells.Count;
+            var trial=SuefTerritorialTrialCalibration.PlanAForAudit(fullArea);
+            var auditHash=new CanonicalWorldStateHasher().Compute(first.State);
+            var territorial=SuefTerritorialClaimAudit.Read(calendar,provider,trial);
+            Assert.NotEmpty(territorial);
+            int parity=0,conflicts=0;
+            foreach(var tile in territorial)
+            {
+                var group=Assert.Single(tile.Groups);
+                Assert.Equal(first.State.ProductiveInfrastructure.Read(group.Asset.Target).ActivatedCapitalMoneyMicro,group.Asset.Commissioned);
+                var effort=calendar.Timeline.Where(r=>r.Node==tile.Node&&r.Activity==PhysicalWorkerActivity.Producing)
+                    .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.DurationMicro);
+                Assert.Equal(effort,group.Claim.EffortMicro);
+                if(tile.Gradual is null){conflicts++;continue;}
+                var actual=calendar.Calendar.Production.Where(r=>r.Node==tile.Node&&r.Owner==group.Asset.Owner)
+                    .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.ProducedMicro);
+                Assert.Equal(actual,Assert.Single(tile.Gradual.Sites).OutputMicro);
+                Assert.Equal(actual,Assert.Single(tile.Scarcity!.Sites).OutputMicro);
+                parity++;
+            }
+            Assert.True(parity>0);
+            Assert.Equal(auditHash,new CanonicalWorldStateHasher().Compute(first.State));
+            Console.WriteLine($"GA_TERRITORIAL05_NATIVE_PASS groups={territorial.Count} parity={parity} conflicts={conflicts} readonly=true");
+
             opening=first.Advance(occupationOrders:orders);
             Assert.Equal(opening.Hash,first.Advance(occupationOrders:orders).Hash);
         }
