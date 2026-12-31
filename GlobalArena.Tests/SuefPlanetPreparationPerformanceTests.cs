@@ -190,29 +190,34 @@ public sealed class SuefPlanetPreparationPerformanceTests
                 Assert.Equal(x.Quarters.ToArray(),y.Quarters.ToArray());
             }
         }
-        SuefGeometricWater.Reading Read(long? d0,bool optimize)
-            =>SuefGeometricWater.ReadForAudit(topology,geometry,relief,world.Geography,world.Retention,world.Soil,d0,optimize);
+        SuefGeometricWater.Reading Read(long? d0,bool optimize,bool reuseRadial=true)
+            =>SuefGeometricWater.ReadForAudit(topology,geometry,relief,world.Geography,world.Retention,world.Soil,d0,optimize,reuseRadial);
         // Both precisions retain every face, seam and border field.
         // Same immutable donor and geometry; warm both paths before timing.
         Equivalent(Read(null,false),Read(null,true));
         const long reference=10_000;
         Equivalent(Read(reference,false),Read(reference,true));
+        // Isolate this increment from all earlier integration optimizations.
+        Equivalent(Read(null,true,false),Read(null,true,true));
+        Equivalent(Read(reference,true,false),Read(reference,true,true));
         var oldTimes=new List<long>();var newTimes=new List<long>();
+        var oldBytes=new List<long>();var newBytes=new List<long>();
         for(int i=0;i<3;i++)
         {
             SuefGeometricWater.Reading? first=null;
-            foreach(bool optimize in i%2==0?new[]{false,true}:new[]{true,false})
+            foreach(bool reuse in i%2==0?new[]{false,true}:new[]{true,false})
             {
                 long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
-                var reading=Read(reference,optimize);
+                var reading=Read(reference,true,reuse);
                 long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                 long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
-                (optimize?newTimes:oldTimes).Add(elapsed);
-                Console.WriteLine($"GA_WATER_INTEGRATION sample={i+1} optimized={optimize} elapsed_us={elapsed} thread_alloc_bytes={allocated} tiles={reading.Tiles.Count} borders={reading.Borders.Count}");
+                (reuse?newTimes:oldTimes).Add(elapsed);
+                (reuse?newBytes:oldBytes).Add(allocated);
+                Console.WriteLine($"GA_STARTUP_RADIAL_CUT_SAMPLE sample={i+1} reuse={reuse} elapsed_us={elapsed} thread_alloc_bytes={allocated} tiles={reading.Tiles.Count} borders={reading.Borders.Count}");
                 if(first is null)first=reading;else Equivalent(first,reading);
             }
         }
-        Console.WriteLine($"GA_WATER_INTEGRATION_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} parity=true");
+        Console.WriteLine($"GA_STARTUP_RADIAL_CUT_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} reference_median_alloc={oldBytes.OrderBy(v=>v).ElementAt(1)} optimized_median_alloc={newBytes.OrderBy(v=>v).ElementAt(1)} parity=true");
     }
 
     [Fact]
