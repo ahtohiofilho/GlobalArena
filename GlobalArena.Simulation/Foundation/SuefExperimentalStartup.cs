@@ -79,7 +79,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
                 calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,false,false,null,reliefAmplitudePercent,
                 compactMicroRelief,faultAmplitudePercent,compressHighRelief,workerContext:true);
             return new SuefProvincePlayerSession(genesis,configuration.Rules.Time,contextProvider,
-                configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,Human);
+                configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,Human,autoCultivationProduction:true);
         }
         if(maximumWaterTargets<0)throw new ArgumentOutOfRangeException(nameof(maximumWaterTargets));
         var (source,provider,cycle)=PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
