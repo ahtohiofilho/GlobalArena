@@ -350,6 +350,71 @@ public sealed class SuefPlanetPreparationPerformanceTests
         Console.WriteLine($"GA_STARTUP_TOPOLOGY_TOTAL m={m} n={n} cells={expected.Cells.Count} edges={expected.Edges.Count} vertices={expected.Vertices.Count} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
     }
 
+    [Theory]
+    [InlineData(96,0)]
+    [InlineData(12,12)]
+    [InlineData(3,2)]
+    public void SphericalGeometryReusePreservesExactCanonicalGeometry(int m,int n)
+    {
+        var parameters=new GoldbergParameters(m,n);
+        StrategicTopology NewTopology()=>GoldbergStrategicTopologyGenerator.Generate(parameters);
+        var warm=NewTopology();
+        var expected=warm.ReadSphericalGeometryForAudit(false);
+        static void Point(SphericalPoint3 a,SphericalPoint3 b)
+        {
+            Assert.Equal(BitConverter.DoubleToInt64Bits(a.X),BitConverter.DoubleToInt64Bits(b.X));
+            Assert.Equal(BitConverter.DoubleToInt64Bits(a.Y),BitConverter.DoubleToInt64Bits(b.Y));
+            Assert.Equal(BitConverter.DoubleToInt64Bits(a.Z),BitConverter.DoubleToInt64Bits(b.Z));
+        }
+        void Equivalent(StrategicSphericalGeometry actual)
+        {
+            Assert.Equal(expected.Cells.Count,actual.Cells.Count);
+            Assert.Equal(expected.Vertices.Count,actual.Vertices.Count);
+            for(int i=0;i<expected.Cells.Count;i++)
+            {
+                var a=expected.Cells[i];var b=actual.Cells[i];
+                Assert.Equal(a.CellId,b.CellId);Point(a.Center,b.Center);
+                Assert.Equal(a.BoundaryVertexIds.ToArray(),b.BoundaryVertexIds.ToArray());
+            }
+            for(int i=0;i<expected.Vertices.Count;i++)
+            {
+                var a=expected.Vertices[i];var b=actual.Vertices[i];
+                Assert.Equal(a.VertexId,b.VertexId);Point(a.Position,b.Position);
+            }
+        }
+        var first=warm.ReadSphericalGeometryForAudit(true);
+        Equivalent(first);
+        Assert.Same(first,warm.ReadSphericalGeometryForAudit(true));
+        Assert.NotSame(first,expected);
+        var other=NewTopology();
+        var concurrent=new StrategicSphericalGeometry[4];
+        Parallel.For(0,concurrent.Length,i=>concurrent[i]=other.ReadSphericalGeometryForAudit(true));
+        Assert.All(concurrent,row=>Assert.Same(concurrent[0],row));
+        Assert.NotSame(first,concurrent[0]);
+        Equivalent(concurrent[0]);
+        // Actual startup requests the same geometry for terrain, boards
+        // and the prepared world. Include the initial cold construction;
+        // topology generation is outside the measured geometry interval.
+        var times=new[]{new List<long>(),new List<long>()};
+        var allocations=new[]{new List<long>(),new List<long>()};
+        for(int i=0;i<3;i++)
+        foreach(int mode in i%2==0?new[]{0,1}:new[]{1,0})
+        {
+            var topology=NewTopology();
+            var rows=new StrategicSphericalGeometry[3];
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+            for(int j=0;j<rows.Length;j++)rows[j]=topology.ReadSphericalGeometryForAudit(mode==1);
+            long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            foreach(var row in rows)Equivalent(row);
+            if(mode==1)Assert.All(rows,row=>Assert.Same(rows[0],row));
+            else {Assert.NotSame(rows[0],rows[1]);Assert.NotSame(rows[1],rows[2]);}
+            times[mode].Add(elapsed);allocations[mode].Add(allocated);
+        }
+        long Median(List<long> values)=>values.OrderBy(v=>v).ElementAt(1);
+        Console.WriteLine($"GA_STARTUP_SPHERICAL_TOTAL m={m} n={n} cells={expected.Cells.Count} requests=3 reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
+    }
+
     [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
