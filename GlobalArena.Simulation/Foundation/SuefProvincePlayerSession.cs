@@ -23,13 +23,65 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
     // a first cultivation schedules an ordinary validated Produce order
     // at the next opening. Never add output to the construction close.
     private readonly bool _autoCultivationProduction;
-    private Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> _cultivationProduction=new();
+    private Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> _productionFollowups=new();
+    // Temporary contextual construction remembers the previous admitted
+    // production, bound to the exact project ID and original tile.
+    private sealed record ProductionResume(SuefWorkerContextChoice Produce,ulong Project,bool Road);
+    private Dictionary<PhysicalWorkerId,ProductionResume> _constructionResume=new();
+    internal SuefWorkerContextChoice? PendingProductionFollowup(PhysicalWorkerId worker)
+        =>_productionFollowups.GetValueOrDefault(worker);
     internal SuefWorkerContextChoice? PendingCultivationProduction(PhysicalWorkerId worker)
-        =>_cultivationProduction.GetValueOrDefault(worker);
+        =>PendingProductionFollowup(worker);
 
-    private SuefWorkerContextChoice[] AutomaticCultivationChoices(SuefProvinceStationaryPublication opening,
+    private Dictionary<PhysicalWorkerId,ProductionResume> ConstructionResumes(
+        SuefProvinceStationaryPublication opening,SuefProvinceStationaryPublication next,
+        IReadOnlySet<PhysicalWorkerId> replaced,Dictionary<PhysicalWorkerId,ulong> productive,
+        Dictionary<PhysicalWorkerId,ulong> roads,Dictionary<PhysicalWorkerId,SuefWorkerContextChoice> followups,
+        IReadOnlyList<SuefWorkerContextChoice>? choices=null)
+    {
+        var remaining=new Dictionary<PhysicalWorkerId,ProductionResume>();
+        if(!_autoCultivationProduction)return remaining;
+        var candidates=_constructionResume.Where(p=>!replaced.Contains(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+        foreach(var choice in choices??Array.Empty<SuefWorkerContextChoice>())
+        {
+            bool road=choice.Action is SuefWorkerContextAction.BuildRoad or SuefWorkerContextAction.ContinueRoad;
+            if(!road&&choice.Action is not (SuefWorkerContextAction.Upgrade or SuefWorkerContextAction.ContinueConstruction))continue;
+            // A new project has one reservation at the selected site.
+            // Continuation already carries the authoritative project ID.
+            ulong? id=choice.ProjectId;
+            if(!id.HasValue)
+                id=road?next.State.Constructions.Projects.SingleOrDefault(p=>p.Edge==choice.RoadEdge&&
+                        !p.SuefRiverBank.HasValue&&p.Investor==Owner&&
+                        !opening.State.Constructions.Projects.Any(old=>old.Id==p.Id))?.Id:
+                    next.State.ProductiveInfrastructure.Projects.SingleOrDefault(p=>p.Target==choice.Target&&
+                        p.Investor==Owner&&!opening.State.ProductiveInfrastructure.Projects.Any(old=>old.Id==p.Id))?.Id;
+            if(!id.HasValue)continue;
+            if(_constructionResume.TryGetValue(choice.Worker,out var prior)&&prior.Project==id.Value&&prior.Road==road)
+            {candidates[choice.Worker]=prior;continue;}
+            var worker=opening.State.Workers.Workers.Single(w=>w.Id==choice.Worker);
+            if(worker.Activity!=PhysicalWorkerActivity.Producing)continue;
+            var produce=opening.WorkerContextChoices(Owner,choice.Worker).SingleOrDefault(c=>
+                c.Action==SuefWorkerContextAction.Produce&&c.Occupation==worker.Occupation&&c.Commodity==worker.Commodity);
+            if(produce is not null)candidates[choice.Worker]=new(produce,id.Value,road);
+        }
+        foreach(var pair in candidates.OrderBy(p=>p.Key.Value))
+        {
+            var resume=pair.Value;
+            var active=resume.Road?roads:productive;
+            if(active.TryGetValue(pair.Key,out var project)&&project==resume.Project)
+            {remaining.Add(pair.Key,resume);continue;}
+            bool commissioned=resume.Road?
+                next.State.Constructions.Projects.Any(p=>p.Id==resume.Project&&p.Investor==Owner&&p.IsComplete&&p.IsActivated):
+                next.State.ProductiveInfrastructure.Projects.Any(p=>p.Id==resume.Project&&p.Investor==Owner&&p.IsComplete&&p.IsActivated);
+            if(commissioned&&next.WorkerContextChoices(Owner,pair.Key).Contains(resume.Produce))
+                followups[pair.Key]=resume.Produce;
+        }
+        return remaining;
+    }
+
+    private SuefWorkerContextChoice[] AutomaticProductionChoices(SuefProvinceStationaryPublication opening,
         IReadOnlySet<PhysicalWorkerId> replaced,IReadOnlyList<SuefWorkerContextChoice>? explicitChoices=null)
-        =>_cultivationProduction.Values.Where(c=>!replaced.Contains(c.Worker)&&
+        =>_productionFollowups.Values.Where(c=>!replaced.Contains(c.Worker)&&
             opening.WorkerContextChoices(Owner,c.Worker).Contains(c)&&
             !(explicitChoices??Array.Empty<SuefWorkerContextChoice>()).Any(e=>
                 e.Action==SuefWorkerContextAction.Produce&&e.Target.Node==c.Target.Node&&
@@ -176,7 +228,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         var view=next.ReadPlayer(Owner);
         var orders=RemainingOrders(next,new HashSet<PhysicalWorkerId>(),choice is null?null:new[]{choice});
         var automatic=CompletedCultivations(beginning,next,new HashSet<PhysicalWorkerId>(),choice is null?null:new[]{choice});
-        _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;_cultivationProduction=automatic;
+        _current=next;_genesis=null;_cached=view;_map=null;_productiveOrders=orders;_productionFollowups=automatic;
         return view;
     }
 
@@ -296,7 +348,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         }
         var opening=_current;
         var replacedSet=replaced.ToHashSet();
-        var automatic=AutomaticCultivationChoices(opening,replacedSet,intents);
+        var automatic=AutomaticProductionChoices(opening,replacedSet,intents);
         // Canonical worker order makes automatic and equivalent explicit
         // batches identical, including the publication receipt.
         var effective=automatic.Length==0?intents:intents.Concat(automatic).OrderBy(c=>c.Worker.Value).ToArray();
@@ -307,7 +359,8 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         var orders=RemainingOrders(next,replacedSet,intents);
         var roadOrders=RemainingRoadOrders(next,replacedSet,intents);
         var followups=CompletedCultivations(opening.State,next,replacedSet,intents);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_cultivationProduction=followups;
+        var resumes=ConstructionResumes(opening,next,replacedSet,orders,roadOrders,followups,intents);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_productionFollowups=followups;_constructionResume=resumes;
         return view;
     }
 
@@ -403,7 +456,7 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
             .Concat(factoryWork.Select(a=>a.Worker)).ToHashSet();
         var combined=work.Concat(Continuing(replaced)).ToArray();
         var combinedRoads=roadWork.Concat(ContinuingRoads(replaced)).ToArray();
-        var automatic=AutomaticCultivationChoices(opening,replaced)
+        var automatic=AutomaticProductionChoices(opening,replaced)
             .Select(c=>new SuefLocalOccupationOrder(Owner,c.Worker,c.Target.Node,c.Occupation,c.Commodity)).ToArray();
         var next=opening.Advance(steps,funding,combined,roads,combinedRoads,
             purchases==0UL?null:new[]{new SuefGrowthPurchaseOrder(Owner,purchases)},energy,energyWork,factories,factoryWork,
@@ -415,7 +468,8 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         var orders=RemainingOrders(next,replaced);
         var roadOrders=RemainingRoadOrders(next,replaced);
         var followups=CompletedCultivations(opening.State,next,replaced);
-        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_cultivationProduction=followups;
+        var resumes=ConstructionResumes(opening,next,replaced,orders,roadOrders,followups);
+        _current=next;_cached=view;_map=null;_productiveOrders=orders;_roadOrders=roadOrders;_productionFollowups=followups;_constructionResume=resumes;
         return view;
     }
 }
