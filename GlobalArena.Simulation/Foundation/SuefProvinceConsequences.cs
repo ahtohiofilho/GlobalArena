@@ -26,7 +26,7 @@ internal static class SuefProvinceConsequences
             throw new ArgumentException("Require matching physical calendar and electrical close.");
         SuefProvinceConsumptionReading consumption;
         using(FoundationTurnProfiler.Measure("province.consequences.consumption"))
-            consumption=SuefProvinceConsumptionSettlement.Read(physical,market,endpoints,close,provider.Primary,demand,grid);
+            consumption=SuefProvinceConsumptionSettlement.Read(physical,market,endpoints,close,provider.Primary,demand,grid,provider.HumanConditionInertia);
         // Province receipts need not credit every civilization. Restore
         // zero rows for inactive owners, as in the native financial bridge.
         var credits=physical.Beginning.Civilizations.Civilizations.ToDictionary(o=>o,_=>BigInteger.Zero);
