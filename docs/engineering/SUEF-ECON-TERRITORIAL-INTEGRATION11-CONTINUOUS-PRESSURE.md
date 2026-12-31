@@ -1,0 +1,20 @@
+# ECON-TERRITORIAL-INTEGRATION-11 — Continuous territorial pressure, reference density one
+
+Operator clarified and approved: density 1 is a dimensionless pressure reference, not exclusive occupied area; L1 with one worker exerts x, L2 with two exerts more than 2x, agriculture should grow less than proportionally in that reference comparison, no territorial ceiling on workers or levels. Logistical linear infrastructure is conceptually territorial but ignored in the initial pressure calculation (roads, rail, transmission); keep existing logistics costs/flow/maintenance. Port/terminal/airport surface effects deferred. Do not implement an arbitrary edge-to-tile charge.
+
+## Counterexample and change
+
+Base #2098 exact 168cae24, four scoped workflows green, 7/7 focused tests. Literal exclusive density 1 admitted only 14,213 of 29,931 naturally viable G96 agricultural cells for L1, none for L2 or crop+wood L1; 4 of 7 actual G48 founder groups conflicted. That model is not the operator's intended mechanism. Keep it as a historical counterexample, never enable its artificial footprint veto in the new experiment.
+
+New detached candidate, on positive dry terrestrial surface A with a common reference Aref (mean full-cell weight at the same resolution):
+- T_i = c_i L_i (N_i+1)/2 * Aref/A, with density 1.
+- T = sum(T_i); D_i = 1 + e_i T.
+- c_i, e_i are explicit activity contribution and exposure fractions, not commodity-pair penalties. Use existing SurfaceCandidate() hypothesis for crop/wood/stone in the geographic experiment (both fractions 1 for these activities). Smaller fractions are sensitivity cases only. Industrial and service profiles not calibrated or added. Logistics is not a production input and contributes nothing here.
+- L_i is commissioned rung, N_i physical productive worker-turns. Idle commissioned assets still exert pressure; wear and H do not erase the commissioned level. Survival and effective work continue to determine technical response in #2095. Unbuilt/nonterrestrial productive admission remains outside this experiment; no arbitrary floor for A.
+- Reuse the exact #2095 monotone technology response with D_i in its existing congestion denominator (once). No allocated hectares, sum-of-footprint constraint, forced removal, or new productive admission rule. Pressure >1 is valid, not a surface accounting failure. Exact BigInteger rational arithmetic, reduce D before evaluation. Existing area-conditioned G is not directly multiplied by area again; assess combined coastal effect before activation.
+
+For the normalized reference with G=1, technical reference R=2 and base-two L1/L2 stock, T=1 versus T=3. Analytic expected output approximately 0.904 versus 1.504: higher total, lower mean, less than double. Baseline L1 is now pressure-affected even alone; no assertion that an earlier treasury/market trajectory is preserved under future activation. Current capital catalogue and ulong representation limits are not removed. L500 synthetic linear ladder tests only absence of territorial veto, not approval of a different capital cost law or proof of balanced extreme technology.
+
+## Evidence gate
+
+Five direct tests: normalized reference, idle/wear/H and additive shared pressure, surface and intensity sensitivity with zero-exposure control, 500 workers and synthetic L500, exact rational and work attribution scaling. Extend existing real G96 fixture without another world preparation: 96 deterministic agriculture samples across dry surface distribution (old conflict count, sublinear count, quantization zero count), and four mixed crop+wood cases including 500 farmers. Test physical output only, not financial performance or a demand/maintenance decision. Actual revised pressure not yet wired into canonical claim/worker attribution or calendar. Next gate: inspect these logs, evaluate founder productivity and compare equal capital/work layouts with this new continuous pressure; adapt canonical grouping and opt-in coexistence without exclusive veto. Do not extrapolate the agricultural pressure profile to all sectors. No runtime activation, state/hash/worldgen/viewer or logistics-law changes, no merge.
