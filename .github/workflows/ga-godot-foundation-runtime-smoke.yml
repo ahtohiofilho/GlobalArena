@@ -1300,6 +1300,9 @@ jobs:
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
           grep -Eq 'GA_ECON_GROWTH29_ROAD_PASS edge=[0-9]+ paid=[1-9][0-9]* turn=[0-9]+ active=true map=true' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -q 'GA_PLAYABILITY04_INVESTMENT_PASS mode=road retained=0/1 exact=true readonly=true' "$GA_SUEF_UNIT_CAPTURE/road.log"
+          grep -q 'GA_PLAYABILITY04_INVESTMENT_PASS mode=team-road retained=1/2 exact=true readonly=true' "$GA_SUEF_UNIT_CAPTURE/team-road.log"
+          grep -q 'GA_PLAYABILITY04_INVESTMENT_PASS mode=team-upgrade retained=1/2 exact=true readonly=true' "$GA_SUEF_UNIT_CAPTURE/team-upgrade.log"
           grep -q 'GA_ECON_GROWTH29_ROAD_FOLLOWUP turn=' "$GA_SUEF_UNIT_CAPTURE/road.log"
           # Preserve both the earned opening and commissioning-close
           # diagnostics; exact accounting is asserted inside the scene.
@@ -1372,6 +1375,7 @@ jobs:
             grep -q 'GA_PLAYABILITY01_GODOT_PASS cultivate=true next_E=true no_extra_click=true cancel_draft=true' "$log"
             grep -q 'GA_PLAYABILITY02_NUTRITION_PASS zero=true positive=true baseline=true inherited=true exact=true readonly=true' "$log"
             grep -q 'GA_PLAYABILITY03_PROSPECT_PASS compact=true origin=true ties=true exact=true readonly=true' "$log"
+            grep -q 'GA_PLAYABILITY04_MOVEMENT_PASS sole=true draft=true cancel=true readonly=true' "$log"
             grep -Eq 'GA_UI_PRODUCTION05_MARKERS_PASS near=[1-9][0-9]* near_tints=[0-9]+ wide_tints=[1-9][0-9]* restored=true readonly=true' "$log"
             grep -q 'GA_UI_VISUAL_FOUNDATION01_PASS directions=3 materials=true states=true lazy=true isolated=true' "$log"
             grep -q 'GA_UI_VISUAL_FOUNDATION02_PASS roles=4 live=true primary=true stable=true readonly=true' "$log"

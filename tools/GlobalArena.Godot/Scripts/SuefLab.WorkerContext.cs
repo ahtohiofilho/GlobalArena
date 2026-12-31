@@ -76,6 +76,31 @@ public partial class SuefLab
         RefreshPreparedOrderPanel();
     }
 
+    // Read accepted own assignments and the actual replacement drafts.
+    // This is NOT a forecast of output, food purchases or nutrition.
+    // A newly assigned farmer is deliberately not counted as retained.
+    private string FoodAssignmentImpact(SuefWorkerContextChoice? proposed=null)
+    {
+        int current=0,diverted=0;
+        foreach(var worker in _state.Workers)
+        {
+            if(worker.Activity!=PhysicalWorkerActivity.Producing||
+                worker.Occupation!=PhysicalWorkerOccupation.Agriculture)continue;
+            current++;
+            var choice=proposed?.Worker==worker.Worker?proposed:_contextDrafts.GetValueOrDefault(worker.Worker);
+            if(choice is not null)
+            {
+                if(choice.Action!=SuefWorkerContextAction.Produce||
+                    choice.Occupation!=PhysicalWorkerOccupation.Agriculture)diverted++;
+            }
+            else if(_contextMoves.ContainsKey(worker.Worker))diverted++;
+        }
+        if(diverted==0)return string.Empty;
+        return $"Current farm assignments retained: {current-diverted}/{current}. "+
+            (diverted==current?"Food supply at risk: all current farmers redirected.":
+                "Some current farmers redirected; food output may fall.");
+    }
+
     // Inspect local drafts only. No second command authority or engine
     // query. Build the reading on demand while the window is visible.
     private void RefreshPreparedOrderPanel()
@@ -100,6 +125,8 @@ public partial class SuefLab
         if(_civilianPurchase>0UL)
             lines.Add($"Purchase one worker | Reserved {FormatMicro(ContextPurchaseMoney())}");
         lines.Add("");
+        var impact=FoodAssignmentImpact();
+        if(impact.Length!=0){lines.Add(impact);lines.Add("");}
         lines.Add("E publishes all; X cancels all. Accepted ongoing activities are not listed.");
         _preparedOrderText.Text=string.Join("\n",lines);
     }
@@ -115,6 +142,8 @@ public partial class SuefLab
         string help=count==0?"No newly prepared orders. E still advances the turn.":
             $"Prepared orders: {count} | {draft}. E publishes; X cancels.";
         help+=" Accepted ongoing orders are not counted.";
+        var impact=FoodAssignmentImpact();
+        if(impact.Length!=0)help+="\n"+impact;
         ((Control)value.GetParent()).TooltipText=help+" Click to inspect all drafts.";
         _advance.TooltipText="End turn (E)\n"+help;
         RefreshPreparedOrderPanel();
@@ -344,6 +373,8 @@ public partial class SuefLab
                 _workerContextSummary.Text+=$"\n{targets.Length} available road endpoint(s). Hover over the map for exact cash and work.";
             }
             else _workerContextSummary.Text+=$"\nCash required: {FormatMicro(choice.MoneyMicro)}\nRequired work: {FormatMicro(choice.WorkMicro)} worker-turns";
+            var impact=FoodAssignmentImpact(choice);
+            if(impact.Length!=0)_workerContextSummary.Text+="\n"+impact;
         }
         else _workerContextSummary.Text+="\nNo affordable local order.";
         _workerContextSummary.Text+=$"\nDraft total: {FormatMicro(ContextDraftMoney(null)+ContextPurchaseMoney())}";
@@ -412,6 +443,8 @@ public partial class SuefLab
                 "\nClick to prepare order; E publishes."+
                 (choice.Action==SuefWorkerContextAction.Cultivate?
                     "\nAfter commissioning, production starts on the next turn automatically.":string.Empty);
+            var impact=FoodAssignmentImpact(choice);
+            if(impact.Length!=0)button.TooltipText+="\n"+impact;
             button.Pressed+=()=>QueueWorkerDockChoice(choice);
             _workerDockActions.AddChild(button);_workerDockChoices.Add(choice,button);
         }
@@ -1314,12 +1347,17 @@ public partial class SuefLab
             ClickPreparedOrders();
             if(_preparedOrderPanel?.Visible!=true||
                 !_preparedOrderText.Text.Contains($"Move to tile {g96Destination.FineStrategicCellId.Value}")||
+                !FoodAssignmentImpact().Contains("Current farm assignments retained: 0/1.")||
+                !_preparedOrderText.Text.Contains(FoodAssignmentImpact())||
+                !_advance.TooltipText.Contains(FoodAssignmentImpact())||
                 _civilian.Read().OpeningHash!=accepted)
                 throw new InvalidOperationException("Prepared ledger missed the real movement draft.");
             RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.X});
             CheckPreparedHud(0);
-            if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted)
-                throw new InvalidOperationException("G96 cancellation modified authority.");
+            if(HasRecomposedDraft||_state.PendingMoves.Count!=0||_civilian.Read().OpeningHash!=accepted||
+                FoodAssignmentImpact().Length!=0||_advance.TooltipText.Contains("Food supply at risk"))
+                throw new InvalidOperationException("G96 cancellation modified authority or retained a stale food warning.");
+            GD.Print("GA_PLAYABILITY04_MOVEMENT_PASS sole=true draft=true cancel=true readonly=true");
             Execute(()=>QueueRecomposedMove(g96Destination));
             _advance.EmitSignal(Button.SignalName.Pressed);
             var movedFounder=_state.Workers.Single();

@@ -94,6 +94,18 @@ public partial class SuefLab
                 _civilian.Read().OpeningHash!=opening||_state.CashScaled!=cash||HasRecomposedDraft)
                 throw new InvalidOperationException("Worker HUD does not show accepted nutrition evidence.");
 
+            // At the earned first investment, both fixture roles have
+            // accepted farming intent. A sole founder risks redirecting
+            // all existing farmers; a team retains the other assignment.
+            var impact=FoodAssignmentImpact(quote);
+            var expectedRetained=team?"1/2":"0/1";
+            if(!impact.Contains($"Current farm assignments retained: {expectedRetained}.")||
+                !_workerContextSummary.Text.Contains(impact)||
+                !_workerDockChoices.TryGetValue(_workerContextChoices[index],out var command)||
+                !command.TooltipText.Contains(impact)||
+                FoodAssignmentImpact().Length!=0)
+                throw new InvalidOperationException("Paid investment lacks precise food assignment warning.");
+
             if(_workerContextQueue.Disabled)
                 throw new InvalidOperationException("Paid publication choice unavailable.");
             _workerContextQueue.EmitSignal(Button.SignalName.Pressed);
@@ -101,6 +113,8 @@ public partial class SuefLab
             if(!_placementTargets.TryGetValue(target,out var admitted)||admitted!=quote||
                 HasRecomposedDraft||_civilian.Read().OpeningHash!=opening)
                 throw new InvalidOperationException("Arming did not preserve the exact quote.");
+            if(!PlacementQuoteReading(target).Contains(impact))
+                throw new InvalidOperationException("Placement lost proposed food assignment warning.");
             var point=ReliefPresentation().Tiles.Single(t=>t.Tile.State.Tile==target).Center;
             OnMapGuiInput(new InputEventMouseButton{Pressed=true,ButtonIndex=MouseButton.Left,Position=point});
             OnMapGuiInput(new InputEventMouseButton{Pressed=false,ButtonIndex=MouseButton.Left,Position=point});
@@ -109,6 +123,9 @@ public partial class SuefLab
                 ContextDraftMoney(null)!=quote.MoneyMicro||_state.CashScaled!=cash||
                 _civilian.Read().OpeningHash!=opening)
                 throw new InvalidOperationException("Map confirmation modified accepted economy or quote.");
+            if(FoodAssignmentImpact()!=impact||!_advance.TooltipText.Contains(impact))
+                throw new InvalidOperationException("Prepared investment lost food assignment warning.");
+            GD.Print($"GA_PLAYABILITY04_INVESTMENT_PASS mode={mode} retained={expectedRetained} exact=true readonly=true");
         }
 
         // Commissioning does not automatically choose the next job. The
