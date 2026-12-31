@@ -8,6 +8,13 @@ internal static class StrategicSphericalGeometryGenerator
         ArgumentNullException.ThrowIfNull(
             topology);
 
+        return topology.SphericalGeometry;
+    }
+
+    // The existing generator, arithmetic and validation remain intact.
+    internal static StrategicSphericalGeometry GenerateUncached(StrategicTopology topology)
+    {
+        ArgumentNullException.ThrowIfNull(topology);
         if (topology.CellConstructionProvenance.Count
             != topology.Cells.Count)
         {
