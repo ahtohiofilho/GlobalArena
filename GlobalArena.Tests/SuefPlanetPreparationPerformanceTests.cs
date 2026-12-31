@@ -190,29 +190,34 @@ public sealed class SuefPlanetPreparationPerformanceTests
                 Assert.Equal(x.Quarters.ToArray(),y.Quarters.ToArray());
             }
         }
-        SuefGeometricWater.Reading Read(long? d0,bool optimize)
-            =>SuefGeometricWater.ReadForAudit(topology,geometry,relief,world.Geography,world.Retention,world.Soil,d0,optimize);
+        SuefGeometricWater.Reading Read(long? d0,bool optimize,bool reuseRadial=true)
+            =>SuefGeometricWater.ReadForAudit(topology,geometry,relief,world.Geography,world.Retention,world.Soil,d0,optimize,reuseRadial);
         // Both precisions retain every face, seam and border field.
         // Same immutable donor and geometry; warm both paths before timing.
         Equivalent(Read(null,false),Read(null,true));
         const long reference=10_000;
         Equivalent(Read(reference,false),Read(reference,true));
+        // Isolate this increment from all earlier integration optimizations.
+        Equivalent(Read(null,true,false),Read(null,true,true));
+        Equivalent(Read(reference,true,false),Read(reference,true,true));
         var oldTimes=new List<long>();var newTimes=new List<long>();
+        var oldBytes=new List<long>();var newBytes=new List<long>();
         for(int i=0;i<3;i++)
         {
             SuefGeometricWater.Reading? first=null;
-            foreach(bool optimize in i%2==0?new[]{false,true}:new[]{true,false})
+            foreach(bool reuse in i%2==0?new[]{false,true}:new[]{true,false})
             {
                 long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
-                var reading=Read(reference,optimize);
+                var reading=Read(reference,true,reuse);
                 long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                 long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
-                (optimize?newTimes:oldTimes).Add(elapsed);
-                Console.WriteLine($"GA_WATER_INTEGRATION sample={i+1} optimized={optimize} elapsed_us={elapsed} thread_alloc_bytes={allocated} tiles={reading.Tiles.Count} borders={reading.Borders.Count}");
+                (reuse?newTimes:oldTimes).Add(elapsed);
+                (reuse?newBytes:oldBytes).Add(allocated);
+                Console.WriteLine($"GA_STARTUP_RADIAL_CUT_SAMPLE sample={i+1} reuse={reuse} elapsed_us={elapsed} thread_alloc_bytes={allocated} tiles={reading.Tiles.Count} borders={reading.Borders.Count}");
                 if(first is null)first=reading;else Equivalent(first,reading);
             }
         }
-        Console.WriteLine($"GA_WATER_INTEGRATION_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} parity=true");
+        Console.WriteLine($"GA_STARTUP_RADIAL_CUT_TOTAL reference_median_us={oldTimes.OrderBy(v=>v).ElementAt(1)} optimized_median_us={newTimes.OrderBy(v=>v).ElementAt(1)} reference_median_alloc={oldBytes.OrderBy(v=>v).ElementAt(1)} optimized_median_alloc={newBytes.OrderBy(v=>v).ElementAt(1)} parity=true");
     }
 
     [Fact]
@@ -222,7 +227,7 @@ public sealed class SuefPlanetPreparationPerformanceTests
         var config=SuefExperimentalStartup.MilitaryCandidate(104729UL,48,7,continuousGeography:true,
             geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
         var rules=config.Rules;
-        Run Prepare(bool calibrated,bool profile)
+        Run Prepare(bool calibrated,bool profile,bool reuseRadial=true)
         {
             using var diagnostic=profile?SuefPreparationProfiler.Begin():null;
             int g0=GC.CollectionCount(0),g1=GC.CollectionCount(1),g2=GC.CollectionCount(2);
@@ -232,9 +237,11 @@ public sealed class SuefPlanetPreparationPerformanceTests
                 donor=SuefNewGame.PrepareMorphologyAudit(config.World with {LandTargetPercent=35},
                     SuefPlanetMorphologyLab.Model.CurrentParent);
             SuefPreparedFaultWorld world;
+            var calibration=calibrated?
+                new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null;
             using(SuefPreparationProfiler.Measure("total.fault"))
-                world=SuefPreparedFaultWorld.Prepare(donor,true,calibrated?
-                    new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL):null);
+                world=reuseRadial?SuefPreparedFaultWorld.Prepare(donor,true,calibration):
+                    SuefPreparedFaultWorld.PrepareRadialReferenceForAudit(donor,true,calibration);
             SuefPreparedFaultConsumers consumers;
             using(SuefPreparationProfiler.Measure("total.consumers"))
                 consumers=new(world,rules,100_000);
@@ -262,13 +269,28 @@ public sealed class SuefPlanetPreparationPerformanceTests
         // Fresh immutable donor each time, not reusing a lazy geometry
         // already warmed by the other mode. Process/JIT is warmed once.
         var ordinary=Prepare(false,false);var calibrated=Prepare(true,false);
-        // Exact regression witnesses recorded by WORLDGEN-17I8L
-        // on the same G48 CurrentParent fixture before optimization.
+        // The donor witness from WORLDGEN-17I8L is still valid.
+        // Its old physical/genesis signatures predate the intentional
+        // WORLDGEN-17M quartic productive slope change (#1778).
+        // The replacement world signatures are independently recorded
+        // in #1778's successful cross-platform run 51431720530,
+        // before this optimization existed (same G48 seed and land 35).
         Assert.Equal("68fb7222f03518e7d878c8927e585462ade6c3321d521c6351635c2a34d6df1c",ordinary.Donor);
-        Assert.Equal("154a4ae261a44b3dc3bbb7cdfd371b979e09209d87026122d87b5760255bd63a",ordinary.World);
-        Assert.Equal("8171204ec66007beec2294beee54846515cc45d0c11d8b8d94feeba6e36b23a0",calibrated.World);
-        Assert.Equal("51FCE702120A5319150AC440109ACBB55D2AA73A90C6FFDCBD0147F2442A6FFB",ordinary.Genesis.HexDigest);
-        Assert.Equal("AE42B0797E2AE18190674330F9E031A6705D58F8E1F04A0A9BB9E3359B5B79A7",calibrated.Genesis.HexDigest);
+        const string ordinaryWorld="d66d61fc1db2cd9a9b4ce5df022c19b750461a617cae6da94b303f415c9c3de6";
+        const string calibratedWorld="bad378691bcd6bcf61b44c0f8195d4b918813123c804ca884190ef550e30ae46";
+        var ordinaryReference=Prepare(false,false,false);
+        var calibratedReference=Prepare(true,false,false);
+        Assert.Equal(ordinaryWorld,ordinaryReference.World);
+        Assert.Equal(calibratedWorld,calibratedReference.World);
+        Assert.Equal(ordinaryWorld,ordinary.World);
+        Assert.Equal(calibratedWorld,calibrated.World);
+        // Do not bless newly observed genesis hashes from the candidate.
+        // Compare complete canonical genesis against the unoptimized
+        // radial reference, with the current accepted physical laws.
+        Equivalent(ordinaryReference,ordinary);
+        Equivalent(calibratedReference,calibrated);
+        Console.WriteLine($"GA_STARTUP_RADIAL_REFERENCE mode=default world={ordinaryReference.World} genesis={ordinaryReference.Genesis.HexDigest} parity=true");
+        Console.WriteLine($"GA_STARTUP_RADIAL_REFERENCE mode=calibrated world={calibratedReference.World} genesis={calibratedReference.Genesis.HexDigest} parity=true");
         Assert.Equal(ordinary.Donor,calibrated.Donor);
         Assert.NotEqual(ordinary.World,calibrated.World);
         var samples=new[]{new List<Run>(),new List<Run>()};

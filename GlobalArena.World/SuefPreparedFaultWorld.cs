@@ -43,7 +43,7 @@ public sealed class SuefPreparedFaultWorld
     private readonly Lazy<SuefNaturalEnergyGeography> _naturalEnergy;
     public SuefNaturalEnergyGeography NaturalEnergy=>_naturalEnergy.Value;
 
-    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration,int reliefAmplitudePercent,int faultAmplitudePercent,bool compressHighRelief)
+    private SuefPreparedFaultWorld(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration,int reliefAmplitudePercent,int faultAmplitudePercent,bool compressHighRelief,bool reuseRadialCuts)
     {
         if(faultAmplitudePercent is not (100 or 200 or 300)||(!enabled&&faultAmplitudePercent!=100))
             throw new ArgumentOutOfRangeException(nameof(faultAmplitudePercent));
@@ -104,8 +104,8 @@ public sealed class SuefPreparedFaultWorld
         using(SuefPreparationProfiler.Measure("fault.slope-loss"))
         SlopeLossMicro=SuefGeometricProductiveArea.Read(Topology,Geometry,Relief);
         using(SuefPreparationProfiler.Measure("fault.water"))
-        WaterGeometry=SuefGeometricWater.Read(Topology,Geometry,Relief,Geography,Retention,Soil,
-            calibration?.Dimensions.NavigationDepthMicro);
+        WaterGeometry=SuefGeometricWater.ReadForAudit(Topology,Geometry,Relief,Geography,Retention,Soil,
+            calibration?.Dimensions.NavigationDepthMicro,true,reuseRadialCuts);
         using(SuefPreparationProfiler.Measure("fault.river_hydraulic"))
         RiverGeometry=SuefRiverHydraulicGeometry.Read(Topology,Geometry,Geography,Rivers);
         if(calibration is not null)
@@ -155,7 +155,16 @@ public sealed class SuefPreparedFaultWorld
     public static SuefPreparedFaultWorld Prepare(SuefPreparedWorldGeography donor,bool enabled,AquaticCalibration? calibration=null,int reliefAmplitudePercent=100,int faultAmplitudePercent=100,bool compressHighRelief=false)
     {
         ArgumentNullException.ThrowIfNull(donor);
-        return new(donor,enabled,calibration,reliefAmplitudePercent,faultAmplitudePercent,compressHighRelief);
+        return new(donor,enabled,calibration,reliefAmplitudePercent,faultAmplitudePercent,compressHighRelief,true);
+    }
+
+    // Same accepted physical recipe, with only STARTUP-PERF-04 radial
+    // reuse disabled. Diagnostic reference, not a selectable game policy.
+    public static SuefPreparedFaultWorld PrepareRadialReferenceForAudit(SuefPreparedWorldGeography donor,
+        bool enabled,AquaticCalibration? calibration=null)
+    {
+        ArgumentNullException.ThrowIfNull(donor);
+        return new(donor,enabled,calibration,100,100,false,false);
     }
 
     public FoundationFineSurfaceKind SurfaceAt(StrategicCellId id)
