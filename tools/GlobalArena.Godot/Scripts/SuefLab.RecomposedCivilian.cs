@@ -542,12 +542,9 @@ public partial class SuefLab
         _treasury.Text=FormatMicro(_state.CashScaled/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro);
         if(_workerContextEnabled)
         {
-            var cents=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*10_000;
             var cash=_state.CashScaled;
-            var hundredths=System.Numerics.BigInteger.DivRem(cash,cents,out var remainder);
-            if(remainder*2>=cents)hundredths++;
-            _treasury.Text=cash>0&&cash<cents?"<0.01":$"{hundredths/100}.{hundredths%100:D2}";
-            ((Control)_treasury.GetParent()).TooltipText=$"Treasury: {FormatMicro(cash/GlobalArenaMoneyScale.ExactScaledPerMoneyMicro)}";
+            _treasury.Text=CompactTreasuryReading(cash);
+            ((Control)_treasury.GetParent()).TooltipText=$"Treasury: {MoneyReading(cash)}";
         }
         RefreshOwnClosePanel();
         _population.Text=_state.Workers.Count.ToString();_turn.Text=_state.Turn.ToString();
@@ -564,6 +561,20 @@ public partial class SuefLab
         }
         RequestMapRedraw();
     }
+    // Display-only. Divide the magnitude so the fractional part is
+    // never negative; apply the sign once and round symmetrically.
+    private static string CompactTreasuryReading(System.Numerics.BigInteger cash)
+    {
+        var cents=GlobalArenaMoneyScale.ExactScaledPerMoneyMicro*10_000;
+        var magnitude=System.Numerics.BigInteger.Abs(cash);
+        string sign=cash.Sign<0?"-":"";
+        if(!magnitude.IsZero&&magnitude<cents)return sign+"<0.01";
+        var hundredths=System.Numerics.BigInteger.DivRem(magnitude,cents,out var remainder);
+        if(remainder*2>=cents)hundredths++;
+        return sign+(hundredths/100).ToString(System.Globalization.CultureInfo.InvariantCulture)+"."+
+            (hundredths%100).ToString("D2",System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private void RefreshRecomposedSelection()
     {
         using var phase=FoundationTurnProfiler.Measure("viewer.selection");
