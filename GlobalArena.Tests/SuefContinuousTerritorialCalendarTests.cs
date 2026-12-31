@@ -59,6 +59,7 @@ public sealed class SuefContinuousTerritorialCalendarTests
             gradual.Consequences.Consumption.Nutrition!.Intake.ToArray());
         Assert.Equal(first.Finance.GrossScaled,gradual.Finance.GrossScaled);
         Assert.NotEqual(first.Hash,gradual.Hash);
+        Assert.Null(first.Consequences.Consumption.HumanCondition);
         void VerifyCondition(WorldState prior,SuefProvinceStationaryPublication next)
         {
             var priorLedger=prior.HumanEfficiency!;
@@ -72,6 +73,10 @@ public sealed class SuefContinuousTerritorialCalendarTests
                     new FoundationRootNutritionInput(r.Commodity,r.ConsumedMicro,priorLedger.SubsistenceMicroPerWholeGood)),
                     priorLedger.BetaNumerator,priorLedger.BetaDenominator).EfficiencyMicro;
                 Assert.Equal(FoundationHumanConditionResponse.Advance(previous,target,inertia),row.EfficiencyMicro);
+                var evidence=SuefOwnEconomicReading.Nutrition(next,row.Owner,row.Worker)!;
+                Assert.Equal(previous,evidence.PriorConditionMicro!.Value);
+                Assert.Equal(target,evidence.DietTargetMicro!.Value);
+                Assert.Equal(row.EfficiencyMicro,evidence.EfficiencyMicro);
                 Assert.Equal(row.EfficiencyMicro,next.State.HumanEfficiency!.Records.Single(r=>r.Worker==row.Worker).EfficiencyMicro);
                 Assert.InRange(row.EfficiencyMicro,BigInteger.Min(previous,target),BigInteger.Max(previous,target));
             }

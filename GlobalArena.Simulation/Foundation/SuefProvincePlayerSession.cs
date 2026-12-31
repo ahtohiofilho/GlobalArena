@@ -314,6 +314,8 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
 
     internal bool ContinuousTerritorialEnabled=>_genesis is { } g?
         g.Provider.ContinuousTerritorialExperiment:_current.ContinuousTerritorialEnabled;
+    internal bool HumanConditionInertiaEnabled=>_genesis is { } g?
+        g.Provider.HumanConditionInertia is not null:_current.HumanConditionInertiaEnabled;
 
     // Read the accepted opening only. Pending host work/followups can
     // change the counterfactual, so do not present a quote for those sites.

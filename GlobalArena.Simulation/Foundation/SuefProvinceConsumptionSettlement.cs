@@ -7,8 +7,15 @@ namespace GlobalArena.Simulation.Foundation;
 // Physical-side consumption contract. The market never sees worker or
 // asset identities. Actual received goods and common final prices enter
 // the very same native nutrition and maintenance readers.
+internal readonly record struct SuefHumanConditionEvidence(PhysicalWorkerId Worker,CivilizationId Owner,
+    BigInteger PriorMicro,BigInteger TargetMicro);
+
 internal sealed record SuefProvinceConsumptionReading(ulong SourceCycle,
-    SuefNutritionReading? Nutrition,SuefRealizedMaintenance.Reading? Maintenance);
+    SuefNutritionReading? Nutrition,SuefRealizedMaintenance.Reading? Maintenance)
+{
+    // Accepted-close observation only; no second nutrition calculation or canonical ledger.
+    internal IReadOnlyList<SuefHumanConditionEvidence>? HumanCondition {get;init;}
+}
 
 internal static class SuefProvinceConsumptionSettlement
 {
@@ -62,6 +69,7 @@ internal static class SuefProvinceConsumptionSettlement
         if(produced.Count!=consumed.Count||produced.Any(x=>consumed.GetValueOrDefault(x.Key)!=x.Value))
             throw new InvalidOperationException("Consumption does not conserve each real commodity.");
         SuefNutritionReading? nutrition=null;
+        List<SuefHumanConditionEvidence>? condition=null;
         if(humanConditionInertia is not null&&physical.Beginning.HumanEfficiency is not {AppliesToProduction:true})
             throw new InvalidOperationException("Human condition requires actual prior-close production efficiency.");
         if(physical.Ending.HumanEfficiency is {} efficiency)
@@ -78,12 +86,15 @@ internal static class SuefProvinceConsumptionSettlement
                 // Receipts and diet target are unchanged. Only the actual
                 // next-close human condition converges from prior H.
                 var census=physical.Beginning.Workers.Workers.ToDictionary(w=>w.Id);
+                var evidence=new List<SuefHumanConditionEvidence>(nutrition.Records.Count);
                 nutrition=nutrition with {Records=Array.AsReadOnly(nutrition.Records.Select(r=>{
                     var prior=census[r.Worker];
                     if(prior.Owner!=r.Owner)throw new InvalidOperationException("Require unchanged civilian ownership.");
                     var h=efficiency.ReadProductionEfficiency(prior,physical.Beginning.Treasury.LastSettledEconomicCycleOrdinal);
+                    evidence.Add(new(r.Worker,r.Owner,h,r.EfficiencyMicro));
                     return r with {EfficiencyMicro=FoundationHumanConditionResponse.Advance(h,r.EfficiencyMicro,humanConditionInertia)};
                 }).ToArray())};
+                condition=evidence;
             }
         }
         // This is the civilian recomposed path. The distinct timed
@@ -94,6 +105,6 @@ internal static class SuefProvinceConsumptionSettlement
         using(FoundationTurnProfiler.Measure("province.consumption.maintenance"))
             maintenance=physical.InstalledDemand is null?null:
                 SuefRealizedMaintenance.ReadRecomposedFromReceipts(physical,cycle,delivered,grid);
-        return new(cycle,nutrition,maintenance);
+        return new(cycle,nutrition,maintenance){HumanCondition=condition?.AsReadOnly()};
     }
 }

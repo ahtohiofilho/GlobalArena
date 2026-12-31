@@ -72,6 +72,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
             Array.Empty<SuefPrimaryProspect>();
 
     internal bool ContinuousTerritorialEnabled=>_provider.ContinuousTerritorialExperiment;
+    internal bool HumanConditionInertiaEnabled=>_provider.HumanConditionInertia is not null;
     internal SuefLocalMarginalProduction.Reading ReadLocalProduction(CivilizationId owner,SuefWorkerContextChoice choice)
         =>SuefLocalMarginalProduction.Compare(this,_provider,owner,choice.Worker,new[]{choice});
     internal SuefLocalMarginalProduction.InvestmentReading ReadLocalInvestment(CivilizationId owner,SuefWorkerContextChoice choice)

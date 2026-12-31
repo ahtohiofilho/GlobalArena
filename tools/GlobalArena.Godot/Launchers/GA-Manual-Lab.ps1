@@ -156,6 +156,10 @@ function Open-World($c,[string]$checkout,[string]$sha){
                 if((Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_CONTINUOUS_TERRITORIAL')){
                     $env:GA_SUEF_CONTINUOUS_TERRITORIAL='1'
                     Write-Host 'TERRITORIO D1: pressao continua e desenvolvimento local experimental.'
+                    if((Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_HUMAN_CONDITION_INERTIA')){
+                        $env:GA_SUEF_HUMAN_CONDITION_INERTIA='1'
+                        Write-Host 'H10: condicao humana oficial, convergencia de 1/10 por turno.'
+                    }
                 }
                 Write-Host "ECONOMIA CONTEXTUAL: clique direito no trabalhador selecionado ou I; E publica, X cancela."
             }
