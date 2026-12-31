@@ -295,6 +295,61 @@ public sealed class SuefPlanetPreparationPerformanceTests
         Console.WriteLine($"GA_STARTUP_DATUM_TOTAL seed={seed} history={history} tiles={topology.Cells.Count} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
     }
 
+    [Theory]
+    [InlineData(96,0)]
+    [InlineData(12,12)]
+    [InlineData(0,12)]
+    public void TopologyIncidenceReusePreservesCanonicalEntities(int m,int n)
+    {
+        var parameters=new GoldbergParameters(m,n);
+        StrategicTopology Read(bool optimize)=>GoldbergStrategicTopologyGenerator.GenerateForAudit(parameters,optimize);
+        var expected=Read(false);
+        void Equivalent(StrategicTopology actual)
+        {
+            Assert.Equal(expected.Parameters,actual.Parameters);
+            Assert.Equal(expected.Cells.Count,actual.Cells.Count);
+            Assert.Equal(expected.Edges.Count,actual.Edges.Count);
+            Assert.Equal(expected.Vertices.Count,actual.Vertices.Count);
+            for(int i=0;i<expected.Cells.Count;i++)
+            {
+                var a=expected.Cells[i];var b=actual.Cells[i];
+                Assert.Equal(a.Id,b.Id);Assert.Equal(a.Kind,b.Kind);
+                Assert.Equal(a.AdjacentCellIds.ToArray(),b.AdjacentCellIds.ToArray());
+                Assert.Equal(a.IncidentEdgeIds.ToArray(),b.IncidentEdgeIds.ToArray());
+                Assert.Equal(a.IncidentVertexIds.ToArray(),b.IncidentVertexIds.ToArray());
+            }
+            for(int i=0;i<expected.Edges.Count;i++)
+            {
+                var a=expected.Edges[i];var b=actual.Edges[i];
+                Assert.Equal(a.Id,b.Id);
+                Assert.Equal(a.IncidentCellIds.ToArray(),b.IncidentCellIds.ToArray());
+                Assert.Equal(a.IncidentVertexIds.ToArray(),b.IncidentVertexIds.ToArray());
+            }
+            for(int i=0;i<expected.Vertices.Count;i++)
+            {
+                var a=expected.Vertices[i];var b=actual.Vertices[i];
+                Assert.Equal(a.Id,b.Id);
+                Assert.Equal(a.IncidentCellIds.ToArray(),b.IncidentCellIds.ToArray());
+                Assert.Equal(a.IncidentEdgeIds.ToArray(),b.IncidentEdgeIds.ToArray());
+            }
+        }
+        Equivalent(Read(true));
+        var times=new[]{new List<long>(),new List<long>()};
+        var allocations=new[]{new List<long>(),new List<long>()};
+        for(int i=0;i<3;i++)
+        foreach(int mode in i%2==0?new[]{0,1}:new[]{1,0})
+        {
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+            var actual=Read(mode==1);
+            long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            Equivalent(actual);
+            times[mode].Add(elapsed);allocations[mode].Add(allocated);
+        }
+        long Median(List<long> values)=>values.OrderBy(v=>v).ElementAt(1);
+        Console.WriteLine($"GA_STARTUP_TOPOLOGY_TOTAL m={m} n={n} cells={expected.Cells.Count} edges={expected.Edges.Count} vertices={expected.Vertices.Count} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
+    }
+
     [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
