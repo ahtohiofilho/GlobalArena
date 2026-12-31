@@ -284,6 +284,69 @@ public sealed class SuefTerritorialTrialCalibrationTests
         }
         Assert.Equal(18,densityOneCases);
         Console.WriteLine($"GA_TERRITORIAL10_G96_PASS cases={densityOneCases} seed={seed} tiles={areas.Length} no_runtime=true");
+        // Density 1 reinterpreted as dimensionless pressure. Same G96
+        // planet, no new preparation. The old footprint conflicts above
+        // remain as a historical counterexample, not active admission.
+        var intensity=FoundationTerritorialProductionPolicy.SurfaceCandidate();
+        FoundationContinuousTerritorialProductivity.Use PressureUse(
+            FoundationLevelTerritorialProductivity.Asset asset,CommodityId item)
+        {
+            var profile=intensity.For(item);
+            return new(asset,profile.ContributionMicro,profile.ExposureMicro);
+        }
+        var orderedAgriculture=agriculturalSites.OrderBy(i=>areas[i].Dry).ThenBy(i=>i).ToArray();
+        var sampledAgriculture=Enumerable.Range(0,96)
+            .Select(i=>orderedAgriculture[(int)((long)i*(orderedAgriculture.Length-1)/95)]).ToArray();
+        int pressureSamples=0,priorL1Conflicts=0,priorL2Conflicts=0,sublinear=0,zeroFloor=0;
+        foreach(int cellIndex in sampledAgriculture)
+        {
+            var cell=areas[cellIndex];
+            int cropIndex=Enumerable.Range(0,native[cellIndex].Crops.Count)
+                .OrderByDescending(i=>native[cellIndex].Crops[i]).ThenBy(i=>i).First();
+            var item=new CommodityId((uint)(3+cropIndex));
+            ulong g= native[cellIndex].Crops[cropIndex];
+            var first=LayoutSite(3,cell.Dry,1,1,item,g).Asset;
+            var second=LayoutSite(3,cell.Dry,2,2,item,g).Asset;
+            var one=FoundationContinuousTerritorialProductivity.Evaluate(ladder,mean,cell.Dry,new[]{PressureUse(first,item)});
+            var two=FoundationContinuousTerritorialProductivity.Evaluate(ladder,mean,cell.Dry,new[]{PressureUse(second,item)});
+            Assert.Equal(3*one.TotalPressureNumerator,two.TotalPressureNumerator);
+            Assert.Equal(one.PressureDenominator,two.PressureDenominator);
+            var q1=one.Sites[0].Output;
+            var q2=two.Sites[0].Output;
+            Assert.True(q1<=one.Sites[0].TechnicalOutput&&q2<=two.Sites[0].TechnicalOutput);
+            if(q1==0||q2==0)zeroFloor++;
+            else if(q2>q1&&q2<2*q1)sublinear++;
+            if(cell.Dry<mean)priorL1Conflicts++;
+            if(cell.Dry<mean+mean/2)priorL2Conflicts++;
+            pressureSamples++;
+        }
+        Assert.Equal(96,pressureSamples);
+        Assert.True(priorL1Conflicts>0&&priorL2Conflicts>0&&sublinear>0);
+        Console.WriteLine($"GA_TERRITORIAL11_G96_SAMPLE evaluated={pressureSamples} prior_l1_conflicts={priorL1Conflicts} prior_l2_conflicts={priorL2Conflicts} sublinear={sublinear} zero_floor={zeroFloor}");
+        // Early mixed sectors at the reference-like real tile. No
+        // commodity-pair coefficient, no combining unlike output units.
+        // The existing explicit surface hypothesis assigns full intensity
+        // to crop, wood and stone. Lower sector intensities remain open.
+        var farmItem=new CommodityId(3);
+        var woodItem=new CommodityId(1);
+        foreach(var workload in new[]{(Level:1,Farm:1,Wood:1),(Level:2,Farm:2,Wood:1),
+            (Level:4,Farm:4,Wood:1),(Level:1,Farm:500,Wood:1)})
+        {
+            var farmAsset=LayoutSite(3,site.Dry,workload.Level,workload.Farm,farmItem,native[index].Crops.Max()).Asset;
+            var woodAsset=LayoutSite(1,site.Dry,1,workload.Wood,woodItem,native[index].Wood).Asset with {Reference=woodRef};
+            var farmUse=PressureUse(farmAsset,farmItem);
+            var woodUse=PressureUse(woodAsset,woodItem);
+            var both=FoundationContinuousTerritorialProductivity.Evaluate(ladder,mean,site.Dry,new[]{farmUse,woodUse});
+            var farmOnly=FoundationContinuousTerritorialProductivity.Evaluate(ladder,mean,site.Dry,new[]{farmUse});
+            var woodOnly=FoundationContinuousTerritorialProductivity.Evaluate(ladder,mean,site.Dry,new[]{woodUse});
+            var farmResult=both.Sites.Single(s=>s.Activity==3);
+            var woodResult=both.Sites.Single(s=>s.Activity==1);
+            Assert.Equal(farmOnly.TotalPressureNumerator+woodOnly.TotalPressureNumerator,both.TotalPressureNumerator);
+            Assert.True(farmResult.Output<=farmOnly.Sites[0].Output&&woodResult.Output<=woodOnly.Sites[0].Output);
+            Assert.True(farmResult.Output>0&&woodResult.Output>0);
+            Console.WriteLine($"GA_TERRITORIAL11_G96_MIXED farm_level={workload.Level} farmers={workload.Farm} loggers={workload.Wood} pressure_bp={both.TotalPressureNumerator*10000/both.PressureDenominator} farm_output={farmResult.Output} farm_alone={farmOnly.Sites[0].Output} wood_output={woodResult.Output} wood_alone={woodOnly.Sites[0].Output}");
+        }
+        Console.WriteLine($"GA_TERRITORIAL11_G96_PASS seed={seed} tiles={areas.Length} density=1 sampled={pressureSamples} mixed=4 no_runtime=true");
         Assert.Equal(digest,world.Sha256Hex);
         Console.WriteLine($"GA_TERRITORIAL04_PASS seed={seed} tiles={areas.Length} tile={site.Cell.Value} density={SuefTerritorialTrialCalibration.PlanADensity} extent={SuefTerritorialTrialCalibration.PlanAExtentMicro} trials={trials} reference={mean} no_runtime=true");
     }
