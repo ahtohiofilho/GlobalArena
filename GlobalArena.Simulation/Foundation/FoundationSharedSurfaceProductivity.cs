@@ -29,7 +29,12 @@ internal static class FoundationSharedSurfaceProductivity
     internal static Reading EvaluateScarcityReference(BigInteger surfaceArea,IEnumerable<Claim> claims)
         =>EvaluateCore(surfaceArea,claims,true);
 
-    private static Reading EvaluateCore(BigInteger surfaceArea,IEnumerable<Claim> claims,bool scarcityOnly)
+    internal sealed record Allocation(BigInteger Denominator,BigInteger Total,BigInteger Unused,
+        IReadOnlyList<Claim> Claims,IReadOnlyList<BigInteger> Occupied);
+
+    // Common physical allocator for the historical and revised response.
+    // No productivity calculation or law selection here.
+    internal static Allocation Allocate(BigInteger surfaceArea,IEnumerable<Claim> claims)
     {
         ArgumentNullException.ThrowIfNull(claims);
         if(surfaceArea.Sign<=0)throw new ArgumentOutOfRangeException(nameof(surfaceArea));
@@ -55,8 +60,19 @@ internal static class FoundationSharedSurfaceProductivity
         var occupied=rows.Select(c=>c.InstalledArea*d+c.AdditionalOperatingArea*free).ToArray();
         var unused=total-occupied.Aggregate(BigInteger.Zero,(sum,a)=>sum+a);
         if(unused.Sign<0)throw new InvalidOperationException("Surface accounting exceeded capacity.");
-        var sites=new Site[rows.Length];
-        for(int i=0;i<rows.Length;i++)
+        return new(d,total,unused,Array.AsReadOnly(rows),Array.AsReadOnly(occupied));
+    }
+
+    private static Reading EvaluateCore(BigInteger surfaceArea,IEnumerable<Claim> claims,bool scarcityOnly)
+    {
+        var allocation=Allocate(surfaceArea,claims);
+        var rows=allocation.Claims;
+        var occupied=allocation.Occupied;
+        var d=allocation.Denominator;
+        var total=allocation.Total;
+        var unused=allocation.Unused;
+        var sites=new Site[rows.Count];
+        for(int i=0;i<rows.Count;i++)
         {
             var available=occupied[i]+unused;
             var row=rows[i];
