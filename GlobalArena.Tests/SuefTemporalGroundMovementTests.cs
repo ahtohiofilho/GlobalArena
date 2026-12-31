@@ -154,6 +154,51 @@ public sealed class SuefTemporalGroundMovementTests
         Assert.Empty(opposed.Pending);
     }
 
+    [Fact]
+    public void OperatingClockSharesOneBudgetAcrossLegsAndResumesExactRemainder()
+    {
+        var a=Unit(1,A,1);
+        var first=Leg(a,1,2,200_000UL);
+        var second=Leg(a,2,3,600_000UL);
+        var limit=new Dictionary<MilitaryUnitId,ulong>{{a.Id,500_000UL}};
+        var result=SuefTemporalGroundMovement.Resolve(new[]{a},new[]{first,second},3,Enemies,
+            carryGround:true,operatingTimeLimits:limit);
+        Assert.Equal(first,Assert.Single(Assert.Single(result.Arrivals).Legs));
+        var pending=result.Pending[a.Id];
+        Assert.Equal(new SuefMilitaryPendingGroundTravel(Tile(3),600_000UL,300_000UL),pending);
+        var carried=a.WithVerifiedPosition(Tile(2),a.StrategicCellId).WithVerifiedPendingGroundTravel(pending);
+        var resumed=Leg(carried,2,3,pending.RemainingMicro);
+        limit[a.Id]=0;
+        var stalled=SuefTemporalGroundMovement.Resolve(new[]{carried},new[]{resumed},3,Enemies,
+            carryGround:true,operatingTimeLimits:limit);
+        Assert.Empty(stalled.Arrivals);Assert.Equal(pending,stalled.Pending[a.Id]);
+        var neverStarted=SuefTemporalGroundMovement.Resolve(new[]{a},new[]{first},3,Enemies,
+            carryGround:true,operatingTimeLimits:limit);
+        Assert.Empty(neverStarted.Arrivals);Assert.Empty(neverStarted.Pending);
+        limit[a.Id]=300_000UL;
+        var recovered=SuefTemporalGroundMovement.Resolve(new[]{carried},new[]{resumed},3,Enemies,
+            carryGround:true,operatingTimeLimits:limit);
+        Assert.Equal(300_000UL,Assert.Single(recovered.Arrivals).AtMicro);
+        Assert.Empty(recovered.Pending);
+    }
+
+    [Fact]
+    public void ExhaustedFlightLeavesContactEdgesAndCannotClaimLaterArrival()
+    {
+        var a=Unit(1,A,1);var b=Unit(2,B,3);
+        var outbound=Leg(a,1,2,700_000UL);
+        var approach=Leg(b,3,2,500_000UL);
+        var reverse=Leg(b,2,1,200_000UL);
+        var result=SuefTemporalGroundMovement.Resolve(new[]{a,b},new[]{outbound,approach,reverse},3,Enemies,
+            carryGround:true,operatingTimeLimits:new Dictionary<MilitaryUnitId,ulong>{{a.Id,200_000UL}});
+        Assert.Equal(approach,Assert.Single(Assert.Single(result.Arrivals).Legs));
+        Assert.Equal(new SuefMilitaryMovementContact(a.Id,b.Id),Assert.Single(result.Contacts));
+        Assert.Equal(reverse.Order,Assert.Single(result.ContestedArrivals));
+        Assert.Empty(result.Pending); // contact at the origin cancels the paused journey
+        Assert.Throws<InvalidOperationException>(()=>SuefTemporalGroundMovement.Resolve(new[]{a},new[]{outbound},3,Enemies,
+            carryGround:true,operatingTimeLimits:new Dictionary<MilitaryUnitId,ulong>{{a.Id,1_000_001UL}}));
+    }
+
     private static SuefMilitaryPosition River(ulong id)=>SuefMilitaryPosition.AtRiver(
         new PhysicalTacticalEdgeId(new GoldbergParameters(3,0),new StrategicEdgeId(id)));
     private static SuefPositionedMilitaryUnit Ship(ulong id,CivilizationId owner,SuefMilitaryPosition position)

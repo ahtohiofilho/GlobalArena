@@ -119,6 +119,23 @@ public sealed class SuefMilitaryCandidateCatalogueTests
     }
 
     [Fact]
+    public void GroundOperatingClockIsExplicitAndBindsClassifiedPolicyIdentity()
+    {
+        var historical=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:true);
+        var enabled=SuefMilitaryCandidateCatalogue.Create(physicalGroundEffort:true,groundOperatingClock:true);
+        Assert.False(historical.GroundOperatingClock);
+        Assert.True(enabled.GroundOperatingClock);
+        byte[] Identity(SuefMilitaryUnitPolicy p)
+        {
+            using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
+            p.WriteIdentity(writer);return stream.ToArray();
+        }
+        Assert.False(Identity(historical).SequenceEqual(Identity(enabled)));
+        Assert.Equal(Identity(enabled),Identity(SuefMilitaryCandidateCatalogue.Create(true,groundOperatingClock:true)));
+        Assert.Throws<ArgumentException>(()=>SuefMilitaryCandidateCatalogue.Create(groundOperatingClock:true));
+    }
+
+    [Fact]
     public void RequestedSupplyCargoHopsUseGoodsConversionNotWholeUnitPayload()
     {
         var config=SuefExperimentalStartup.MilitaryCandidate(123456789UL,48,2,differentiatedCargo:true);

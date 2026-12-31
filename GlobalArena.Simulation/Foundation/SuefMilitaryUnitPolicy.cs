@@ -93,9 +93,10 @@ internal sealed class SuefMilitaryUnitPolicy
     internal bool TerritorialTitles {get;}
     internal bool HostileBorderAccess {get;}
     internal bool SharedIndustrialThroughput {get;}
+    internal bool GroundOperatingClock {get;}
     internal SuefMilitaryCombatPolicy? Combat {get;}
     internal SuefMilitaryUnitPolicy(IEnumerable<SuefMilitaryUnitDefinition> definitions,
-        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false,bool hostileBorderAccess=false,bool sharedIndustrialThroughput=false)
+        SuefCapitalDegradationResponse.Inertia? lossInertia=null,uint? groundEffortUnitsPerTurn=null,SuefMilitaryCombatPolicy? combat=null,int groundCapacity=1,bool simultaneousGroundMovement=false,bool simultaneousCombat=false,bool groundRangeEnabled=false,SuefMilitaryEnvironmentPolicy? environment=null,bool advanceAfterVictory=false,SuefMilitaryCoastalTransportPolicy? coastalTransport=null,bool persistentEmbarkation=false,bool surfaceNavalEnabled=false,bool submarineEnabled=false,bool airEnabled=false,SuefMilitaryDetectionPolicy? detection=null,bool militaryExploration=false,SuefMilitarySupplyPolicy? supply=null,bool retainTemporaryTransport=false,bool multiStepGround=false,bool temporalGroundContacts=false,bool temporalFixedDomains=false,bool unifiedTemporalMovement=false,bool singleCombatTarget=false,bool persistentConquest=false,bool captureWorkers=false,bool captureIndustry=false,bool captureProductive=false,bool captureGenerators=false,bool captureEdges=false,bool territorialTitles=false,bool hostileBorderAccess=false,bool sharedIndustrialThroughput=false,bool groundOperatingClock=false)
     {
         if(lossInertia is { } i && (i.Numerator==0UL || i.Denominator==0UL || i.Numerator>i.Denominator))
             throw new ArgumentException("Military loss inertia must be explicit, positive and bounded.");
@@ -111,6 +112,11 @@ internal sealed class SuefMilitaryUnitPolicy
             d.Needs.Select(n=>n.Item).Distinct().Count()!=d.Needs.Count) ||
             rows.Select(d=>d.Id).Distinct().Count()!=rows.Length)
             throw new ArgumentException("Require unique military definitions and explicit positive acquisition and maintenance parameters.");
+        if(groundOperatingClock&&(!unifiedTemporalMovement||environment?.PhysicalGroundEffort!=true||lossInertia is null||
+            rows.Any(d=>d.Needs.Any(n=>n.CausalUse is not (SuefMilitaryNeedUse.HumanNutrition or SuefMilitaryNeedUse.OperationalInput or SuefMilitaryNeedUse.PhysicalMaintenance))||
+                d.Needs.Count(n=>n.CausalUse==SuefMilitaryNeedUse.OperationalInput)>1)))
+            throw new ArgumentException("Ground operating clock requires explicit classified single-input physical itineraries.");
+        GroundOperatingClock=groundOperatingClock;
         HasTacticalProfiles=rows.Any(d=>d.TacticalProfile is not null);
         if(HasTacticalProfiles && rows.Any(d=>d.TacticalProfile is null))
             throw new ArgumentException("An explicit tactical catalogue requires a profile for every type.");
@@ -337,7 +343,7 @@ internal sealed class SuefMilitaryUnitPolicy
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
         out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider=null,List<SuefMilitaryGroundTraversal>? groundTraversals=null,
         SuefAquaticResourceScope.Shared.Checkpoint? priorHistory=null,List<SuefMilitaryCoastalTraversal>? coastalTraversals=null,
-        List<SuefMilitaryNauticalTraversal>? nauticalTraversals=null)
+        List<SuefMilitaryNauticalTraversal>? nauticalTraversals=null,SuefFirstEconomicPublication? previous=null)
     {
         bool qualified=orders.Any(o=>o?.IsQualified==true)||opening.Warfare.Units.Any(SuefMilitaryPositionEncoding.RequiresQualifiedFormat);
         if(qualified&&(provider?.Policy.RiverLoadCongestion!=true||Supply?.TemporalSupply!=true||
@@ -347,6 +353,8 @@ internal sealed class SuefMilitaryUnitPolicy
         contacts=Array.Empty<SuefMilitaryMovementContact>();
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
+        if(GroundOperatingClock&&!carry)
+            throw new InvalidOperationException("Ground operating clock requires native continuous physical movement.");
         bool coastalCarry=carry&&PersistentEmbarkation&&TemporalFixedDomains;
         var pending=opening.Warfare.Units.Where(u=>u.PendingPositionTravel is not null).ToArray();
         if(pending.Length!=0&&!carry)throw new InvalidOperationException("Carried military journey requires its continuous temporal policy.");
@@ -368,9 +376,9 @@ internal sealed class SuefMilitaryUnitPolicy
         // or many legs. The physical policy also schedules single-hop coastal
         // transitions on this clock; legacy transition batches are unchanged.
         if(qualified||UnifiedTemporalMovement && (coastalCarry || multi || !HasAmphibiousTransition(fork,opening,orders)))
-            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals,nauticalTraversals);
+            return MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals,nauticalTraversals,previous);
         if(MultiStepGround && multi)
-            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals,nauticalTraversals):
+            return TemporalGroundContacts?MoveTemporalGroundItineraries(fork,opening,orders,out contacts,out deferredAdvances,provider,groundTraversals,groundHistory,coastalTraversals,nauticalTraversals,previous):
                 MoveUnopposedGroundItinerary(fork,opening,orders,provider,groundTraversals,groundHistory);
         if(orders.Select(o=>o.Unit).Distinct().Count()!=orders.Count ||
             (!SimultaneousGroundMovement && GroundCapacity==1 && orders.Select(o=>o.Target).Distinct().Count()!=orders.Count))
@@ -527,7 +535,8 @@ internal sealed class SuefMilitaryUnitPolicy
         IReadOnlyList<SuefMilitaryMoveOrder> orders,out IReadOnlyList<SuefMilitaryMovementContact> contacts,
         out IReadOnlyList<MilitaryUnitRuntimeState> deferredAdvances,SuefBoundNaturalLogistics? provider,List<SuefMilitaryGroundTraversal>? groundTraversals,
         IReadOnlyDictionary<FoundationLogisticsResourceKey,(ulong Forward,ulong Reverse)>? groundHistory,
-        List<SuefMilitaryCoastalTraversal>? coastalTraversals,List<SuefMilitaryNauticalTraversal>? nauticalTraversals)
+        List<SuefMilitaryCoastalTraversal>? coastalTraversals,List<SuefMilitaryNauticalTraversal>? nauticalTraversals,
+        SuefFirstEconomicPublication? previous)
     {
         deferredAdvances=Array.Empty<MilitaryUnitRuntimeState>();
         var units=opening.Warfare.Units.Where(u=>u.IsActiveSuefUnit).ToDictionary(u=>u.Id);
@@ -535,6 +544,7 @@ internal sealed class SuefMilitaryUnitPolicy
         var edges=new Dictionary<CivilizationId,Dictionary<(PhysicalTacticalTileId,PhysicalTacticalTileId),PhysicalTacticalEdgeId>>();
         bool carry=provider?.Policy.RiverLoadCongestion==true&&UnifiedTemporalMovement;
         var legs=new List<SuefTimedPositionLeg>();
+        var operatingLimits=GroundOperatingClock?new Dictionary<MilitaryUnitId,ulong>():null;
         void Add(SuefMilitaryMoveOrder o,ulong duration,MilitaryUnitRuntimeState? arrival=null)
             =>legs.Add(new(new(o.Owner,o.Unit,o.OriginPosition,o.TargetPosition),duration,arrival));
         bool coastalCarry=carry&&PersistentEmbarkation&&TemporalFixedDomains;
@@ -560,6 +570,17 @@ internal sealed class SuefMilitaryUnitPolicy
             if(!units.TryGetValue(route.Key,out var unit))
                 throw new InvalidOperationException("Temporal itineraries require opening units.");
             var first=route.First();
+            if(operatingLimits is not null&&!unit.IsAir&&!unit.IsAtSea&&WarfareRuntimeState.IsGroundFamily(unit.Family)&&
+                !route.Any(o=>o.IsQualified)&&!fork.IsKnownMilitaryOcean(unit.Owner,first.Target)&&
+                DefinitionFor(unit).Needs.Any(n=>n.CausalUse==SuefMilitaryNeedUse.OperationalInput))
+            {
+                // Only opening accepted receipts, never the current market.
+                if(previous is null||previous.State.Revision!=opening.Revision)
+                    throw new InvalidOperationException("Require preceding accepted operating receipt.");
+                var reading=previous.ReadMilitaryOperatingReceipts(unit.Owner,unit.Id)??
+                    throw new InvalidOperationException("Missing classified opening operating receipt.");
+                operatingLimits.Add(unit.Id,reading.Inputs.Single().Limit(SuefMilitaryPresenceCalendar.Whole));
+            }
             if(route.Any(o=>o.IsQualified))
             {
                 // Bank and longitudinal navigation share the same temporal
@@ -669,7 +690,7 @@ internal sealed class SuefMilitaryUnitPolicy
         var carried=positioned.Where(u=>u.Unit.PendingPositionTravel is not null)
             .ToDictionary(u=>u.Unit.Id,u=>u.Unit.PendingPositionTravel!);
         var resolved=SuefTemporalGroundMovement.ResolvePositions(positioned,legs,GroundCapacity,opening.Diplomacy,
-            TemporalFixedDomains,carry,carryNautical:coastalCarry,carried:carried);
+            TemporalFixedDomains,carry,carryNautical:coastalCarry,carried:carried,operatingTimeLimits:operatingLimits);
         contacts=resolved.Contacts;
         var arrivals=new Dictionary<MilitaryUnitId,List<SuefMilitaryTimedArrival>>();
         foreach(var batch in resolved.Arrivals)
@@ -916,6 +937,16 @@ internal sealed class SuefMilitaryUnitPolicy
 
     internal void WriteIdentity(BinaryWriter w)
     {
+        if(GroundOperatingClock)
+        {
+            w.Write("GA-SUEF-MILITARY-GROUND-OPERATING-CLOCK-V1");
+            w.Write(Definitions.Count);
+            foreach(var d in Definitions)
+            {
+                w.Write(d.Id);w.Write(d.Needs.Count);
+                foreach(var n in d.Needs){w.Write(n.Item.Value);w.Write((byte)n.CausalUse);}
+            }
+        }
         // Preserve byte-for-byte historical policy identity at the neutral
         // reference. A differentiated payload catalogue is replay-bound.
         if(Definitions.Any(d=>d.TransportLoadMicro!=1_000_000UL))
