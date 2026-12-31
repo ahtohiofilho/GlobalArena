@@ -69,34 +69,39 @@ internal static class SuefLevelTerritorialClaimAudit
             {
                 for(int i=0;i<groups.Count;i++)
                 {
-                    var team=entries[i].Uses.GroupBy(r=>r.Worker).OrderBy(g=>g.Key.Value).Select(g=>
-                        (Worker:g.Key,Effort:g.Aggregate(0UL,(sum,r)=>checked(sum+r.Effort)),
-                            Work:g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Work))).ToArray();
-                    var total=response.Sites[i].Output;
-                    var work=groups[i].Asset.Work;
-                    var goods=new BigInteger[team.Length];
-                    var remainder=new BigInteger[team.Length];
-                    BigInteger assigned=0;
-                    if(work>0)
-                    {
-                        for(int j=0;j<team.Length;j++)
-                        {
-                            goods[j]=BigInteger.DivRem(total*team[j].Work,work,out remainder[j]);
-                            assigned+=goods[j];
-                        }
-                        int left=checked((int)(total-assigned));
-                        foreach(int j in Enumerable.Range(0,team.Length).OrderByDescending(j=>remainder[j])
-                            .ThenBy(j=>team[j].Worker.Value).Take(left))goods[j]++;
-                    }
-                    for(int j=0;j<team.Length;j++)
-                        workers.Add(new(team[j].Worker,groups[i].Stock.Owner,tile.Key,
-                            entries[i].Uses[0].Item,entries[i].Uses[0].Occupation,team[j].Effort,team[j].Work,goods[j]));
-                    if(goods.Aggregate(BigInteger.Zero,(sum,q)=>sum+q)!=total)
-                        throw new InvalidOperationException("Revised group output not conserved.");
+                    Attribute(entries[i],response.Sites[i].Output,workers);
                 }
             }
             result.Add(new(tile.Key,dry,groups.AsReadOnly(),response,workers.AsReadOnly()));
         }
         return result.AsReadOnly();
+    }
+    // Common exact attribution for both detached physical response laws.
+    // The team has already been validated against opening title and work.
+    internal static void Attribute(SuefTerritorialClaimAudit.Team entry,BigInteger total,List<WorkerOutput> workers)
+    {
+        var team=entry.Uses.GroupBy(r=>r.Worker).OrderBy(g=>g.Key.Value).Select(g=>
+            (Worker:g.Key,Effort:g.Aggregate(0UL,(sum,r)=>checked(sum+r.Effort)),
+                Work:g.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Work))).ToArray();
+        var work=entry.Uses.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Work);
+        var goods=new BigInteger[team.Length];
+        var remainder=new BigInteger[team.Length];
+        BigInteger assigned=0;
+        if(work>0)
+        {
+            for(int j=0;j<team.Length;j++)
+            {
+                goods[j]=BigInteger.DivRem(total*team[j].Work,work,out remainder[j]);
+                assigned+=goods[j];
+            }
+            int left=checked((int)(total-assigned));
+            foreach(int j in Enumerable.Range(0,team.Length).OrderByDescending(j=>remainder[j])
+                .ThenBy(j=>team[j].Worker.Value).Take(left))goods[j]++;
+        }
+        for(int j=0;j<team.Length;j++)
+            workers.Add(new(team[j].Worker,entry.Asset.Owner,entry.Asset.Target.Node,
+                entry.Uses[0].Item,entry.Uses[0].Occupation,team[j].Effort,team[j].Work,goods[j]));
+        if(goods.Aggregate(BigInteger.Zero,(sum,q)=>sum+q)!=total)
+            throw new InvalidOperationException("Revised group output not conserved.");
     }
 }
