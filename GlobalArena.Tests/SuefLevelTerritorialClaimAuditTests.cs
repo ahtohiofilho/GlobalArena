@@ -82,4 +82,48 @@ public sealed class SuefLevelTerritorialClaimAuditTests
         Assert.Equal(8UL,SuefLevelTerritorialClaimAudit.TrialDensity);
         Assert.Equal(500_000U,SuefLevelTerritorialClaimAudit.TrialExtentMicro);
     }
+
+    [Fact]
+    public void DensityOneSeparatesPermanentFootprintConflictFromOperationalShortage()
+    {
+        var node=new PhysicalTacticalTileId(new GoldbergParameters(96,0),new StrategicCellId(1));
+        var owner=new CivilizationId(1);
+        var farm=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
+        var wood=new FoundationProductiveTarget(node,FoundationProductiveActivity.Forestry);
+        var stock=new SuefTerritorialClaimAudit.Stock(owner,farm,U,U,2*U);
+        var worker=new SuefTerritorialClaimAudit.Use(new PhysicalWorkerId(1),owner,farm,
+            PhysicalWorkerOccupation.Agriculture,new CommodityId(3),U,(BigInteger)U*U,U);
+        var workerArea=FoundationTerritorialFootprintProxy.ReferenceWorkerArea(1000,1);
+        SuefLevelTerritorialClaimAudit.Tile Read(SuefTerritorialClaimAudit.Stock[] stocks,
+            SuefTerritorialClaimAudit.Use[] workers,int dry)
+            =>Assert.Single(SuefLevelTerritorialClaimAudit.Evaluate(Ladder,workerArea,500_000,stocks,workers,_=>dry));
+
+        var l1=Read(new[]{stock},new[]{worker},1000);
+        var full=Assert.Single(l1.Response!.Sites);
+        Assert.Equal(new BigInteger(1000),full.InstalledArea);
+        Assert.Equal(full.UnconstrainedOutput,full.Output);
+        Assert.Equal(BigInteger.Zero,l1.Response.UnusedNumerator);
+
+        var crowded=Read(new[]{stock},new[]{worker,worker with {Worker=new PhysicalWorkerId(2)}},1000);
+        var overloaded=Assert.Single(crowded.Response!.Sites);
+        Assert.Equal(new BigInteger(2000),overloaded.RequestedArea);
+        Assert.True(overloaded.Output<overloaded.UnconstrainedOutput);
+        Assert.Equal(2,crowded.Workers.Count);
+        Assert.Equal(overloaded.Output,crowded.Workers.Aggregate(BigInteger.Zero,(sum,w)=>sum+w.Goods));
+
+        var coastal=Read(new[]{stock},new[]{worker},999);
+        Assert.Null(coastal.Response);
+        Assert.Empty(coastal.Workers);
+        var upgraded=Read(new[]{stock with {Commissioned=2*U,Surviving=2*U}},new[]{worker},1000);
+        Assert.Equal(new BigInteger(1500),Assert.Single(upgraded.Groups).Claim.InstalledArea);
+        Assert.Null(upgraded.Response);
+        var diverse=Read(new[]{stock,stock with {Target=wood}},new[]{worker},1000);
+        Assert.Equal(new BigInteger(2000),diverse.Groups.Aggregate(BigInteger.Zero,(sum,g)=>sum+g.Claim.InstalledArea));
+        Assert.Null(diverse.Response);
+        Assert.Empty(diverse.Workers);
+        var larger=Read(new[]{stock with {Commissioned=2*U,Surviving=2*U}},new[]{worker},1500);
+        Assert.NotNull(larger.Response);
+        Assert.Equal(8UL,SuefLevelTerritorialClaimAudit.TrialDensity);
+        Console.WriteLine($"GA_TERRITORIAL10_UNIT_PASS l1_area={full.InstalledArea} l1_two_requested={overloaded.RequestedArea} l1_two_output={overloaded.Output} l1_two_unconstrained={overloaded.UnconstrainedOutput} l2_conflict=true mixed_conflict=true");
+    }
 }
