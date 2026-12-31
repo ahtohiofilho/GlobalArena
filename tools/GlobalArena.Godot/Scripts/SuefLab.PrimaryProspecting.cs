@@ -8,6 +8,7 @@ namespace GlobalArena.Godot;
 public partial class SuefLab
 {
     private readonly Dictionary<PhysicalTacticalTileId,SuefPrimaryProspect> _primaryProspects=new();
+    private readonly Dictionary<PhysicalTacticalTileId,SuefSpatialDevelopmentSignals.Neighbor> _spatialProspects=new();
     private PhysicalWorkerId _prospectingWorker;
     private ulong _prospectingTurn;
     private SuefPrimaryProspect? _prospectingOrigin;
@@ -17,7 +18,7 @@ public partial class SuefLab
 
     private void CancelPrimaryProspecting()
     {
-        _primaryProspects.Clear();_prospectingOrigin=null;_prospectingBestCrop=0;
+        _primaryProspects.Clear();_spatialProspects.Clear();_prospectingOrigin=null;_prospectingBestCrop=0;
     }
 
     // Exact comparisons on the existing natural reference, not prices,
@@ -55,7 +56,9 @@ public partial class SuefLab
             string Compare(ulong value,ulong current)=>target==origin.Tile?"":$" ({ProspectComparison(value,current)})";
             string site=target==origin.Tile?"Current site":"vs current site";
             string best=BestLocalCropSite(target)?" | Best local crop":"";
-            return $"Natural / worker-turn | {site}{best} | {ItemReading(row.BestCrop)} {FormatMicro(row.CropMicro)}{Compare(row.CropMicro,origin.CropMicro)} | Wood {FormatMicro(row.WoodMicro)}{Compare(row.WoodMicro,origin.WoodMicro)} | Stone {FormatMicro(row.StoneMicro)}{Compare(row.StoneMicro,origin.StoneMicro)}";
+            string logistics=_spatialProspects.TryGetValue(target,out var signal)?
+                $" | Crossing {FormatMicro(signal.CrossingTimeMicro)} turns | Free freight/unit {FormatMicro(signal.OwnCapitalFreightMicroPerWholeCargo)}":string.Empty;
+            return $"Natural / worker-turn | {site}{best} | {ItemReading(row.BestCrop)} {FormatMicro(row.CropMicro)}{Compare(row.CropMicro,origin.CropMicro)} | Wood {FormatMicro(row.WoodMicro)}{Compare(row.WoodMicro,origin.WoodMicro)} | Stone {FormatMicro(row.StoneMicro)}{Compare(row.StoneMicro,origin.StoneMicro)}{logistics}";
         }
         return "Natural yields: gold = disclosed sites, green = highest positive local crop yield (ties included). Hover to compare; right-click to move; Esc exits.";
     }
@@ -67,6 +70,8 @@ public partial class SuefLab
         CancelPrimaryProspecting();
         foreach(var row in WorkerContextSession.ReadPrimaryProspects(_selected))
             _primaryProspects.Add(row.Tile,row);
+        if(_continuousTerritorial&&WorkerContextSession.ReadSpatialDevelopment(_selected) is { } spatial)
+            foreach(var row in spatial.Neighbors)_spatialProspects.Add(row.Natural.Tile,row);
         _prospectingWorker=_selected;
         _prospectingTurn=_state.Turn;
         var local=_state.Workers.Single(w=>w.Worker==_selected).Tile;
