@@ -1,0 +1,15 @@
+# ECON-TERRITORIAL-INTEGRATION-18 — Disclosed spatial development and logistics signals
+
+Base #2105 exact 22e0cf38: four scoped workflows green, 3/3 focused. Actual cheap investment signals: 1 RB funding, one construction close, first operation turn 2; idle foregone crop 0, alternative farmer -618806 microgoods, active farmer -1317467 microgoods. Construction goods parity and uninterrupted demand verified. Frozen completed wood potential 994494 vs actual next operating close 702655 (-29.35% from frozen estimate), demonstrating why it is a potential, not a forecast or guaranteed profit.
+
+## Local spatial read
+
+Read only disclosed, natively admissible adjacent destinations for one owned stationary worker in an experimental accepted session. Use existing natural prospects and accepted scout crossing quote, prepared ground effort and native clock; no route search, world fork or market close in the read. Estimated adjacent arrival uses available whole-turn travel budget (half on a wild origin under native collection policy); existing consumption continues and production intent is interrupted. First possible ordinary operation is the next opening, conditional on arrival, legal commissioned asset and explicit order. Not a construction ETA. Natural prospects are not actual production or a promise that installation is admissible.
+
+Separate monetary freight from movement time. Reuse immutable natural crossing stock and native unit freight cost function; show unloaded natural rate, own surviving capital reference rate, and potential rate after a current road investment quote, when offered. These rates omit other owners' capital, tariffs, congestion, consolidation and route choice, so are not actual collected freight or a savings/ROI forecast. Existing contextual road cost/work/affordability is retained. No extra territorial road pressure. No foreign treasury or undisclosed geography read model.
+
+## Real adjacent dispersion witness
+
+Extend the same earned G48 fixture without another planet preparation. Check disclosure and ownership, native move duration and full presence, then branch from the same bought-worker opening, move the child to a known unoccupied productive neighbor, pay the same wood L1 debit, finish actual wild-site construction and explicitly produce. Compare with the prior colocated farm/wood branch after equal elapsed turns and four dispersed operating closes. Equal owner worker count and cumulative infrastructure investment, exact accounting; natural yields, construction delays and wear may differ, intentionally. Record actual freight plus toll, wood sales and cash in both branches; do not force positive freight or a preferred outcome. A zero-freight observation does not yet qualify the desired logistics break-even comparison. Any actual failed admission/settlement remains a visible CI blocker.
+
+Next: inspect actual layout results, then qualify positive freight if absent, extend to cheap known routes only where ROI justifies, and bring concise signals into Manual Lab. No exhaustive planner, UI activation, canonical economic law or state serialization change, no merge.
