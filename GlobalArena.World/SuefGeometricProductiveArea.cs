@@ -85,6 +85,27 @@ public static class SuefGeometricProductiveArea
         return result;
     }
 
+    // Audit metric in common quantized tangent-fan units. This is the
+    // unnormalized horizontal area weight already used by FaceAreaWeights
+    // (one quarter of its per-edge weight), not spherical hectares.
+    // Keep the actual relative size of cells; do not normalize each to 1e6.
+    public static BigInteger HorizontalFanWeightForAudit(SuefPreparedFaultWorld world,StrategicCellId id)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var geometry=world.Geometry;
+        var a=V.From(geometry.GetCell(id).Center);
+        BigInteger sum=0;
+        foreach(var eid in world.Topology.Cells[checked((int)id.Value-1)].IncidentEdgeIds)
+        {
+            var edge=world.Topology.Edges[checked((int)eid.Value-1)];
+            var u=V.From(geometry.GetVertex(edge.IncidentVertexIds[0]).Position);
+            var v=V.From(geometry.GetVertex(edge.IncidentVertexIds[1]).Position);
+            sum+=BigInteger.Abs(a.Dot((u-a).Cross(v-u)));
+        }
+        if(sum.Sign<=0)throw new InvalidOperationException("Degenerate horizontal fan.");
+        return sum;
+    }
+
     public readonly record struct AreaReading(int WetMicro,int DryMicro,int CultivableMicro,int DrySlopeLossMicro);
 
     // Diagnostic only: the accepted equilibrium and land classification

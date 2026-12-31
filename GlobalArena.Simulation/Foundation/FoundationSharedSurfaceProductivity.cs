@@ -21,6 +21,15 @@ internal static class FoundationSharedSurfaceProductivity
         IReadOnlyList<Site> Sites);
 
     internal static Reading Evaluate(BigInteger surfaceArea,IEnumerable<Claim> claims)
+        =>EvaluateCore(surfaceArea,claims,false);
+
+    // Independent response hypothesis, on exactly the same physical
+    // allocation: no extra crowding until available area falls below
+    // the need that could be served in isolation. No gameplay selector.
+    internal static Reading EvaluateScarcityReference(BigInteger surfaceArea,IEnumerable<Claim> claims)
+        =>EvaluateCore(surfaceArea,claims,true);
+
+    private static Reading EvaluateCore(BigInteger surfaceArea,IEnumerable<Claim> claims,bool scarcityOnly)
     {
         ArgumentNullException.ThrowIfNull(claims);
         if(surfaceArea.Sign<=0)throw new ArgumentOutOfRangeException(nameof(surfaceArea));
@@ -50,7 +59,17 @@ internal static class FoundationSharedSurfaceProductivity
         for(int i=0;i<rows.Length;i++)
         {
             var available=occupied[i]+unused;
-            sites[i]=new(rows[i].Activity,occupied[i],available,Output(rows[i],available,total));
+            var row=rows[i];
+            // Cap isolated need at actual surface: a single sector
+            // reproduces the native law even if its claim is excessive.
+            // An active surface-dependent comparison requires a positive
+            // physical claim; missing footprint data is not a free use.
+            var reference=scarcityOnly?
+                BigInteger.Min(total,(row.InstalledArea+row.AdditionalOperatingArea)*d):total;
+            if(scarcityOnly&&reference.IsZero&&!row.EffortMicro.IsZero)
+                throw new ArgumentException("Scarcity reference requires an active physical area claim.",nameof(claims));
+            sites[i]=new(row.Activity,occupied[i],available,
+                Output(row,BigInteger.Min(available,reference),reference));
         }
         return new(d,unused,Array.AsReadOnly(sites));
     }

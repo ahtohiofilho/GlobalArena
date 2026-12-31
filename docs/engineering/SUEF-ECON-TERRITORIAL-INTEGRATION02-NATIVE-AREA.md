@@ -1,0 +1,16 @@
+# ECON-TERRITORIAL-INTEGRATION-02 — Physical surface evidence and matched response
+
+Base #2089: 11/11 focused mathematical tests, four successful scoped workflow conclusions. Operator confirmed homogeneous internal productive surface as the ROI baseline; keep gradual response as the principal candidate and compare a scarcity-only response without changing the active law.
+
+## Physical input audit
+- Final conserved-lake world already carries WetMicro, DryMicro, CultivableMicro, DrySlopeLossMicro. These are local fractions of the horizontal tangent fan. Nominal water/ice rows are empty, not evidence of full wet land.
+- Reuse exact quantized fan weights before their per-tile normalization: sum abs(a dot ((u-a) cross (v-u))) on canonical edges. This is the native area weight divided by four, a common relative projected-area measure, not a spherical hectare. No subtiles, resampling, or new world preparation. Multiply by existing fraction numerators; no additional fractional rounding. The dry pool is distinct from wet/excluded surface. Cultivable equivalent is a slope-weighted production quantity, not literal exclusive hectares.
+- Native G already embeds wet/slope/climate availability (crop and wood use cultivable equivalent, stone uses dry-side slope and dry fraction). Never multiply G by those fractions again. A single activity with the same natural and capital inputs must remain bit-exact.
+- Mineral AreaPico is summed focus footprint including overlap, not a union of occupied surface. Do not use it as a surface reservation.
+- TechnicalProductionCatalog reference and structural ladder are monetary. They contain no physical extent or labor-area coefficient; neither capital value nor natural yield proves area occupied. Need an explicit physical technology/footprint model or an identified proxy with sensitivity bounds. Do not manufacture hectares from money. Installed footprint and additional operating claim remain separate. No new calibration selected.
+
+## Matched alternative
+Keep the principal gradual response and allocation from #2089. For comparison only, use the same occupied and available areas and substitute the isolated satisfiable requirement min(A,F_i+O_i) for A in the crowding ratio, clamped at one. If available meets that requirement, output is the native law; when unavailable it declines. Single-activity parity even for an oversized claim; reject active zero-claim inputs in this comparison rather than treating missing data as zero pressure. Both models share the identical conserved surface and prior nutrition, no compounded factors. Comparison is not a selected gameplay law.
+
+## Next gate
+Determine technology-specific physical extent and work coverage with common units (or explicitly label normalized proxies), evaluate sensitivity and grouping of uses by shared asset/resource pool. Only then admit multiple activities in calendar/market and assess concentration vs dispersion with actual receipts. No production, treasury, market, UI, world generation or canonical state changed. New world helper called only by detached audit. Real reduced-resolution geological-history fixture, not a replay of the manual G96 economy. No empirical proof of superiority or field calibration in this increment.

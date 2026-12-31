@@ -121,6 +121,39 @@ public sealed class FoundationSharedSurfaceProductivityTests
     }
 
     [Fact]
+    public void ScarcityReferenceUsesSameAllocationAndOnlyUnmetIsolatedNeed()
+    {
+        var a=Use(1,20,10,2,3*U);var b=Use(2,10,20,1);
+        var gradual=Read(a,b);
+        var scarce=FoundationSharedSurfaceProductivity.EvaluateScarcityReference(100,new[]{a,b});
+        Conserves(100,scarce);
+        Assert.Equal(Native(a),scarce.Sites[0].OutputMicro);
+        Assert.Equal(Native(b),scarce.Sites[1].OutputMicro);
+        Assert.True(gradual.Sites[0].OutputMicro<scarce.Sites[0].OutputMicro);
+        Assert.True(gradual.Sites[1].OutputMicro<scarce.Sites[1].OutputMicro);
+        var crowdedA=a with {AdditionalOperatingArea=60};
+        var crowdedB=b with {AdditionalOperatingArea=60};
+        var crowded=Read(crowdedA,crowdedB);
+        var reference=FoundationSharedSurfaceProductivity.EvaluateScarcityReference(100,new[]{crowdedA,crowdedB});
+        Conserves(100,reference);
+        Assert.Equal(crowded.AreaDenominator,reference.AreaDenominator);
+        Assert.Equal(crowded.UnusedNumerator,reference.UnusedNumerator);
+        for(int i=0;i<2;i++)
+        {
+            Assert.Equal(crowded.Sites[i].OccupiedNumerator,reference.Sites[i].OccupiedNumerator);
+            Assert.Equal(crowded.Sites[i].AvailableNumerator,reference.Sites[i].AvailableNumerator);
+            Assert.True(reference.Sites[i].OutputMicro>=crowded.Sites[i].OutputMicro);
+        }
+        Assert.True(reference.Sites[0].OutputMicro<Native(crowdedA));
+        Assert.True(reference.Sites[1].OutputMicro<Native(crowdedB));
+        Assert.Equal(Native(crowdedA),Assert.Single(FoundationSharedSurfaceProductivity.EvaluateScarcityReference(100,new[]{crowdedA}).Sites).OutputMicro);
+        var overloaded=crowdedA with {AdditionalOperatingArea=200};
+        Assert.Equal(Native(overloaded),Assert.Single(FoundationSharedSurfaceProductivity.EvaluateScarcityReference(100,new[]{overloaded}).Sites).OutputMicro);
+        Assert.Throws<ArgumentException>(()=>FoundationSharedSurfaceProductivity.EvaluateScarcityReference(100,new[]{Use(1,0,0,1)}));
+        Console.WriteLine($"GA_TERRITORIAL02_RESPONSE fit_gradual={gradual.Sites[0].OutputMicro},{gradual.Sites[1].OutputMicro} fit_scarcity={scarce.Sites[0].OutputMicro},{scarce.Sites[1].OutputMicro} crowded_gradual={crowded.Sites[0].OutputMicro},{crowded.Sites[1].OutputMicro} crowded_scarcity={reference.Sites[0].OutputMicro},{reference.Sites[1].OutputMicro}");
+    }
+
+    [Fact]
     public void RejectsOverlappingInstalledClaimsAndInvalidEffortInsteadOfInventingArea()
     {
         Assert.Throws<ArgumentException>(()=>Read(Use(1,60,0,0),Use(2,41,0,0)));
