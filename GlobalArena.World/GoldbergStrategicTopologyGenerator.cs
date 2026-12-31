@@ -53,6 +53,11 @@ public static class GoldbergStrategicTopologyGenerator
 
     public static StrategicTopology Generate(
         GoldbergParameters parameters)
+        => GenerateForAudit(parameters,true);
+
+    // Matched triangular-seed reference, with only the incidence
+    // construction optimization disabled. Class III is untouched.
+    public static StrategicTopology GenerateForAudit(GoldbergParameters parameters,bool optimize)
     {
         if (!parameters.IsValid)
         {
@@ -71,7 +76,7 @@ public static class GoldbergStrategicTopologyGenerator
             return GenerateFromTriangularSeed(
                 parameters,
                 IcosahedronFaces,
-                frequency)
+                frequency,optimize)
                 .Topology;
         }
 
@@ -80,7 +85,7 @@ public static class GoldbergStrategicTopologyGenerator
             return GenerateFromTriangularSeed(
                 parameters,
                 ClassIISeedFaces,
-                parameters.M)
+                parameters.M,optimize)
                 .Topology;
         }
 
@@ -247,7 +252,7 @@ private static bool IsClassI(
     private static TriangularSeedGenerationResult GenerateFromTriangularSeed(
         GoldbergParameters parameters,
         IReadOnlyList<CanonicalTriangle> seedFaces,
-        int frequency)
+        int frequency,bool optimize=true)
     {
         EnsureMaterializable(parameters);
 
@@ -303,7 +308,7 @@ private static bool IsClassI(
                                 frequency,
                                 i,
                                 j + 1,
-                                cellIdsByVertexKey)));
+                                cellIdsByVertexKey),optimize));
 
                     if (i + j <= frequency - 2)
                     {
@@ -326,7 +331,7 @@ private static bool IsClassI(
                                     frequency,
                                     i,
                                     j + 1,
-                                    cellIdsByVertexKey)));
+                                    cellIdsByVertexKey),optimize));
                     }
                 }
             }
@@ -344,12 +349,22 @@ private static bool IsClassI(
                 "Triangular seed subdivision produced an unexpected strategic vertex count.");
         }
 
-        var orderedEdgeKeys =
-            orderedTriangleKeys
-                .SelectMany(GetPairs)
-                .Distinct()
-                .Order()
-                .ToArray();
+        CanonicalCellPair[] orderedEdgeKeys;
+        if(optimize)
+        {
+            // Each canonical triple is already sorted and distinct.
+            // Avoid one temporary pair array per triangle.
+            var unique=new HashSet<CanonicalCellPair>();
+            foreach(var triangle in orderedTriangleKeys)
+            {
+                unique.Add(new(triangle.First,triangle.Second));
+                unique.Add(new(triangle.First,triangle.Third));
+                unique.Add(new(triangle.Second,triangle.Third));
+            }
+            orderedEdgeKeys=unique.Order().ToArray();
+        }
+        else
+            orderedEdgeKeys=orderedTriangleKeys.SelectMany(GetPairs).Distinct().Order().ToArray();
 
         if ((ulong)orderedEdgeKeys.Length
             != parameters.StrategicEdgeCount)
@@ -362,9 +377,13 @@ private static bool IsClassI(
             new Dictionary<CanonicalCellPair, StrategicEdgeId>(
                 orderedEdgeKeys.Length);
 
-        var incidentVertexIdsByEdge =
-            new Dictionary<CanonicalCellPair, List<StrategicVertexId>>(
-                orderedEdgeKeys.Length);
+        var incidentVertexIdsByEdge = optimize?null:
+            new Dictionary<CanonicalCellPair, List<StrategicVertexId>>(orderedEdgeKeys.Length);
+        // Every closed spherical edge has exactly two incident vertices.
+        // Use its already assigned canonical ordinal, not a second
+        // dictionary and a heap-allocated list for each edge.
+        var firstVertex=optimize?new StrategicVertexId[orderedEdgeKeys.Length]:null;
+        var secondVertex=optimize?new StrategicVertexId[orderedEdgeKeys.Length]:null;
 
         for (var index = 0; index < orderedEdgeKeys.Length; index++)
         {
@@ -373,9 +392,8 @@ private static bool IsClassI(
                 new StrategicEdgeId(
                     (ulong)index + 1UL));
 
-            incidentVertexIdsByEdge.Add(
-                orderedEdgeKeys[index],
-                new List<StrategicVertexId>(2));
+            if(!optimize)
+                incidentVertexIdsByEdge!.Add(orderedEdgeKeys[index],new List<StrategicVertexId>(2));
         }
 
         var cellCount = orderedVertexKeys.Length;
@@ -395,30 +413,33 @@ private static bool IsClassI(
             var vertexId =
                 new StrategicVertexId(
                     (ulong)index + 1UL);
-            var pairs = GetPairs(triangle);
-            var incidentEdgeIds =
-                pairs
-                    .Select(pair => edgeIdsByPair[pair])
-                    .OrderBy(id => id.Value)
-                    .ToArray();
-
-            vertices[index] =
-                new StrategicVertex(
-                    vertexId,
-                    triangle.ToArray(),
-                    incidentEdgeIds);
-
-            foreach (var cellId in triangle.ToArray())
+            if(optimize)
             {
-                incidentVertexIdsByCell[
-                    checked((int)cellId.Value - 1)]
-                    .Add(vertexId);
+                var incidentEdgeIds=new[]{
+                    edgeIdsByPair[new(triangle.First,triangle.Second)],
+                    edgeIdsByPair[new(triangle.First,triangle.Third)],
+                    edgeIdsByPair[new(triangle.Second,triangle.Third)]};
+                var triangleCells=triangle.ToArray();
+                // StrategicVertex retains its existing sorting and validation.
+                vertices[index]=new StrategicVertex(vertexId,triangleCells,incidentEdgeIds);
+                foreach(var cellId in triangleCells)
+                    incidentVertexIdsByCell[checked((int)cellId.Value-1)].Add(vertexId);
+                foreach(var id in incidentEdgeIds)
+                {
+                    int edgeIndex=checked((int)id.Value-1);
+                    if(!firstVertex![edgeIndex].IsValid)firstVertex[edgeIndex]=vertexId;
+                    else if(!secondVertex![edgeIndex].IsValid)secondVertex[edgeIndex]=vertexId;
+                    else throw new InvalidOperationException("Every strategic edge must have exactly two incident strategic vertices.");
+                }
             }
-
-            foreach (var pair in pairs)
+            else
             {
-                incidentVertexIdsByEdge[pair]
-                    .Add(vertexId);
+                var pairs=GetPairs(triangle);
+                var incidentEdgeIds=pairs.Select(pair=>edgeIdsByPair[pair]).OrderBy(id=>id.Value).ToArray();
+                vertices[index]=new StrategicVertex(vertexId,triangle.ToArray(),incidentEdgeIds);
+                foreach(var cellId in triangle.ToArray())
+                    incidentVertexIdsByCell[checked((int)cellId.Value-1)].Add(vertexId);
+                foreach(var pair in pairs)incidentVertexIdsByEdge![pair].Add(vertexId);
             }
         }
 
@@ -428,15 +449,20 @@ private static bool IsClassI(
         for (var index = 0; index < orderedEdgeKeys.Length; index++)
         {
             var pair = orderedEdgeKeys[index];
-            var incidentVertexIds =
-                incidentVertexIdsByEdge[pair]
-                    .OrderBy(id => id.Value)
-                    .ToArray();
-
-            if (incidentVertexIds.Length != 2)
+            StrategicVertexId first,second;
+            if(optimize)
             {
-                throw new InvalidOperationException(
-                    "Every strategic edge must have exactly two incident strategic vertices.");
+                // Vertices were visited in increasing canonical order.
+                first=firstVertex![index];second=secondVertex![index];
+                if(!first.IsValid||!second.IsValid)
+                    throw new InvalidOperationException("Every strategic edge must have exactly two incident strategic vertices.");
+            }
+            else
+            {
+                var incidentVertexIds=incidentVertexIdsByEdge![pair].OrderBy(id=>id.Value).ToArray();
+                if(incidentVertexIds.Length!=2)
+                    throw new InvalidOperationException("Every strategic edge must have exactly two incident strategic vertices.");
+                first=incidentVertexIds[0];second=incidentVertexIds[1];
             }
 
             var edgeId =
@@ -448,8 +474,8 @@ private static bool IsClassI(
                     edgeId,
                     pair.First,
                     pair.Second,
-                    incidentVertexIds[0],
-                    incidentVertexIds[1]);
+                    first,
+                    second);
 
             var firstIndex =
                 checked((int)pair.First.Value - 1);
@@ -1218,8 +1244,17 @@ internal sealed class ClassIScaledRefinementGenerationResult
         public static CanonicalCellTriple Create(
             StrategicCellId first,
             StrategicCellId second,
-            StrategicCellId third)
+            StrategicCellId third,bool optimize=true)
         {
+            if(optimize)
+            {
+                if(first.Value>second.Value)(first,second)=(second,first);
+                if(second.Value>third.Value)(second,third)=(third,second);
+                if(first.Value>second.Value)(first,second)=(second,first);
+                if(first==second||second==third)
+                    throw new ArgumentException("Canonical strategic triangle must contain three distinct cells.");
+                return new(first,second,third);
+            }
             var values =
                 new[]
                 {
