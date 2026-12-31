@@ -39,7 +39,8 @@ public sealed class SuefContinuousTerritorialCalendarTests
             paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>{{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
             passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
             continuousTerritorialExperiment:true,humanConditionInertia:inertia);
-        var gradual= SuefProvinceStationaryPublication.Publish(source.Fork(),time,gradualProvider,rules.Settlement,policy,4096,
+        var genesisState=source.Current;
+        var gradual=SuefProvinceStationaryPublication.Publish(source.Fork(),time,gradualProvider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:source.Current.Workers.Workers.Select(w=>w.Id).ToArray());
         var first=SuefProvinceStationaryPublication.Publish(source,time,provider,rules.Settlement,policy,4096,
             hybridRegional:true,laborCultivation:source.Current.Workers.Workers.Select(w=>w.Id).ToArray());
@@ -75,7 +76,7 @@ public sealed class SuefContinuousTerritorialCalendarTests
                 Assert.InRange(row.EfficiencyMicro,BigInteger.Min(previous,target),BigInteger.Max(previous,target));
             }
         }
-        VerifyCondition(source.Current,gradual);
+        VerifyCondition(genesisState,gradual);
         var gradualNext=gradual.Advance(occupationOrders:orders);
         VerifyCondition(gradual.State,gradualNext);
         Assert.Equal(gradualNext.Hash,gradual.Advance(occupationOrders:orders.Reverse().ToArray()).Hash);
