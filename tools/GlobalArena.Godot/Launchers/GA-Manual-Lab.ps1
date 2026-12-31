@@ -152,6 +152,11 @@ function Open-World($c,[string]$checkout,[string]$sha){
             if(Is-WorkerContextMode $c.Mode){
                 if(-not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_WORKER_CONTEXT')){throw 'Branch sem economia contextual do trabalhador.'}
                 $env:GA_SUEF_WORKER_CONTEXT='1'
+                # Only branches with the explicit new recipe opt in.
+                if((Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_CONTINUOUS_TERRITORIAL')){
+                    $env:GA_SUEF_CONTINUOUS_TERRITORIAL='1'
+                    Write-Host 'TERRITORIO D1: pressao continua e desenvolvimento local experimental.'
+                }
                 Write-Host "ECONOMIA CONTEXTUAL: clique direito no trabalhador selecionado ou I; E publica, X cancela."
             }
         }

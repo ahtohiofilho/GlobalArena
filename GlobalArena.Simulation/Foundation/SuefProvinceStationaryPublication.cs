@@ -71,6 +71,12 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
             SuefPrimaryProspecting.Read(State,_provider.Primary,owner,worker,ReadPlayerMoveChoices(owner,worker)):
             Array.Empty<SuefPrimaryProspect>();
 
+    internal bool ContinuousTerritorialEnabled=>_provider.ContinuousTerritorialExperiment;
+    internal SuefLocalMarginalProduction.Reading ReadLocalProduction(CivilizationId owner,SuefWorkerContextChoice choice)
+        =>SuefLocalMarginalProduction.Compare(this,_provider,owner,choice.Worker,new[]{choice});
+    internal SuefLocalMarginalProduction.InvestmentReading ReadLocalInvestment(CivilizationId owner,SuefWorkerContextChoice choice)
+        =>SuefLocalMarginalProduction.CompareInvestments(this,_provider,owner,choice.Worker,new[]{choice});
+
     internal SuefSpatialDevelopmentSignals.Reading? ReadSpatialDevelopment(CivilizationId owner,PhysicalWorkerId worker)
         =>SuefSpatialDevelopmentSignals.Read(this,_provider,_time,owner,worker);
     internal PhysicalTacticalEdgeId QuoteSpatialStep(SuefFounderStep step)

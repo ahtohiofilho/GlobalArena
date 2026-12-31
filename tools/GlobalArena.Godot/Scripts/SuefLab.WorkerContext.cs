@@ -159,7 +159,7 @@ public partial class SuefLab
             (selected.Length==0?"":$" | Selected: {selected}");
     }
     private PanelContainer _workerContextDialog=null!;
-    private Label _workerContextSummary=null!;
+    private Label _workerContextSummary=null!,_workerDecisionSignal=null!;
     private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
     private PanelContainer _workerDockMarkFrame=null!;
     private TextureRect _workerDockMarkIcon=null!;
@@ -238,11 +238,15 @@ public partial class SuefLab
         _workerDockDetails.Pressed+=()=>{
             _workerAdvanced.Visible=!_workerAdvanced.Visible;
             _workerDockDetails.SetPressedNoSignal(_workerAdvanced.Visible);
+            RefreshWorkerDecisionSignal();
             _workerContextDialog.ResetSize();RequestMapRedraw();
         };
         var body=_workerAdvanced;
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};
         body.AddChild(_workerContextSummary);
+        _workerDecisionSignal=new Label{Visible=false,AutowrapMode=TextServer.AutowrapMode.WordSmart};
+        _workerDecisionSignal.AddThemeColorOverride("font_color",GaAtlasMaterial.Muted);
+        body.AddChild(_workerDecisionSignal);
          _workerContextOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None};body.AddChild(_workerContextOptions);
         _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaVisualFoundation.StyleHudAction(_workerContextQueue);body.AddChild(_workerContextQueue);
         _workerContextRemove=new Button{Text="Remove this worker's draft",FocusMode=FocusModeEnum.None};
@@ -258,7 +262,7 @@ public partial class SuefLab
         };
         body.AddChild(new Label{Text="One draft per worker; a new choice replaces it. E publishes all; X cancels all.",
             AutowrapMode=TextServer.AutowrapMode.WordSmart});
-        _workerContextOptions.ItemSelected+=_=>RefreshWorkerContextDetails();
+        _workerContextOptions.ItemSelected+=_=>{RefreshWorkerContextDetails();RefreshWorkerDecisionSignal();_workerContextDialog.ResetSize();};
         _workerContextQueue.Pressed+=()=>{
             int index=_workerContextOptions.Selected;
             if(index>=0&&index<_workerContextChoices.Count&&IsPlacementChoice(_workerContextChoices[index]))
@@ -302,6 +306,7 @@ public partial class SuefLab
         RefreshWorkerContextDetails();
         RefreshWorkerDock();
         _workerAdvanced.Hide();_workerDockDetails.SetPressedNoSignal(false);
+        _workerDecisionSignal.Hide();
         ClearTerrainHover();
         _workerContextDialog.Show();
         _workerContextDialog.ResetSize();

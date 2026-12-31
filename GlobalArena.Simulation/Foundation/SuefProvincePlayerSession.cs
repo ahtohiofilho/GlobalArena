@@ -312,6 +312,35 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         return SuefPrimaryProspecting.Read(g.Source.Current,g.Provider.Primary,Owner,worker,MoveChoices(worker));
     }
 
+    internal bool ContinuousTerritorialEnabled=>_genesis is { } g?
+        g.Provider.ContinuousTerritorialExperiment:_current.ContinuousTerritorialEnabled;
+
+    // Read the accepted opening only. Pending host work/followups can
+    // change the counterfactual, so do not present a quote for those sites.
+    private bool CanReadDecisionSignals(PhysicalWorkerId worker)
+    {
+        if(_genesis is not null||!ContinuousTerritorialEnabled)return false;
+        var person=_current.State.Workers.Workers.SingleOrDefault(w=>w.Owner==Owner&&w.Id==worker);
+        if(person?.TacticalTileId is not { } node)return false;
+        return !_current.State.Workers.Workers.Where(w=>w.Owner==Owner&&w.TacticalTileId==node)
+            .Any(w=>_productiveOrders.ContainsKey(w.Id)||_roadOrders.ContainsKey(w.Id)||
+                _productionFollowups.ContainsKey(w.Id)||_constructionResume.ContainsKey(w.Id));
+    }
+    internal SuefLocalMarginalProduction.Reading? ReadLocalProduction(SuefWorkerContextChoice choice)
+    {
+        if(choice.Action!=SuefWorkerContextAction.Produce||!CanReadDecisionSignals(choice.Worker))return null;
+        try{return _current.ReadLocalProduction(Owner,choice);}
+        catch(ArgumentException){return null;} // outside frozen local qualification
+    }
+    internal SuefLocalMarginalProduction.InvestmentReading? ReadLocalInvestment(SuefWorkerContextChoice choice)
+    {
+        if(choice.Action!=SuefWorkerContextAction.Upgrade||!CanReadDecisionSignals(choice.Worker))return null;
+        try{return _current.ReadLocalInvestment(Owner,choice);}
+        catch(ArgumentException){return null;} // outside frozen local qualification
+    }
+    internal SuefSpatialDevelopmentSignals.Reading? ReadSpatialDevelopment(PhysicalWorkerId worker)
+        =>_genesis is not null||!ContinuousTerritorialEnabled?null:_current.ReadSpatialDevelopment(Owner,worker);
+
     internal IReadOnlyList<SuefWorkerContextChoice> WorkerContextChoices(PhysicalWorkerId worker)
         =>_genesis is { } g?SuefWorkerContextChoices.Read(g.Source.Current,g.Provider,
             g.Provider.OpeningSpecialization(g.Source.Current),Owner,worker):_current.WorkerContextChoices(Owner,worker);
