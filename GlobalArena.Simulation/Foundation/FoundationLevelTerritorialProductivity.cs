@@ -60,6 +60,16 @@ internal static class FoundationLevelTerritorialProductivity
 
     internal static Reading Evaluate(FoundationCapitalInvestmentLadder ladder,BigInteger workerArea,
         uint extentMicro,BigInteger surfaceArea,IEnumerable<Asset> assets)
+        =>EvaluateCore(ladder,workerArea,extentMicro,surfaceArea,assets,false);
+
+    // Detached comparison, same physical claims and allocation. Only
+    // the underutilized technical response changes.
+    internal static Reading EvaluateMonotone(FoundationCapitalInvestmentLadder ladder,BigInteger workerArea,
+        uint extentMicro,BigInteger surfaceArea,IEnumerable<Asset> assets)
+        =>EvaluateCore(ladder,workerArea,extentMicro,surfaceArea,assets,true);
+
+    private static Reading EvaluateCore(FoundationCapitalInvestmentLadder ladder,BigInteger workerArea,
+        uint extentMicro,BigInteger surfaceArea,IEnumerable<Asset> assets,bool monotone)
     {
         ArgumentNullException.ThrowIfNull(ladder);
         ArgumentNullException.ThrowIfNull(assets);
@@ -80,7 +90,9 @@ internal static class FoundationLevelTerritorialProductivity
             // One congestion term, not multiplied independent penalties.
             var reference=BigInteger.Max(allocation.Total,requested*allocation.Denominator);
             sites[i]=new(asset.Activity,capacity,c.InstalledArea,requested,allocation.Occupied[i],available,
-                Output(asset,capacity,1,1),Output(asset,capacity,available,reference));
+                monotone?FoundationMonotoneLevelProductivity.Output(ladder,asset,1,1):Output(asset,capacity,1,1),
+                monotone?FoundationMonotoneLevelProductivity.Output(ladder,asset,available,reference):
+                    Output(asset,capacity,available,reference));
         }
         return new(allocation.Denominator,allocation.Unused,Array.AsReadOnly(sites));
     }
