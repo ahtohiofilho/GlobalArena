@@ -191,6 +191,57 @@ public sealed class SuefContinuousTerritorialCalendarTests
         Assert.Equal(closed.Finance.GrossScaled,closed.Finance.FreightScaled+
             closed.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
         Assert.Contains(closed.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&r.Dispatch.Lot.Commodity==wood&&r.Dispatch.GoodsMicro>0);
+        // Compare the whole investment sequence, including construction
+        // and a fixed number of post-commissioning closes, from the
+        // same genuine earned opening. No artificial money or output.
+        int commissioning=checked((int)(building.State.Revision-bought.State.Revision));
+        int horizon=commissioning+4;
+        Assert.InRange(horizon,5,SuefMarginalInvestmentOracle.MaximumTurns);
+        var trajectory=SuefMarginalInvestmentOracle.Compare(bought,owner,choice,horizon);
+        Assert.Equal(bought.Hash,trajectory.Opening);
+        Assert.Equal(horizon,trajectory.Steps.Count);
+        Assert.Equal(horizon,trajectory.Baseline.Count);
+        Assert.Equal(commissioning,trajectory.CommissionedTurn);
+        Assert.Equal(investmentQuote.Baseline.Hash,trajectory.Baseline[0].Hash);
+        Assert.Equal(investmentDelta.Result.Hash,trajectory.Steps[0].Outcome.Hash);
+        Assert.Equal(building.Hash,trajectory.Steps[commissioning-1].Outcome.Hash);
+        Assert.Equal(closed.Hash,trajectory.Steps[commissioning].Outcome.Hash);
+        Assert.Equal(SuefMarginalInvestmentOracle.Phase.OperationIntent,trajectory.Steps[commissioning].Action);
+        Assert.All(trajectory.Steps.Take(commissioning-1),s=>Assert.False(s.Commissioned));
+        Assert.All(trajectory.Steps.Skip(commissioning-1),s=>Assert.True(s.Commissioned));
+        Assert.All(trajectory.Steps,s=>Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(u),s.CumulativeInvestmentDelta));
+        foreach(var step in trajectory.Steps)
+        {
+            Assert.Equal(step.CumulativeOperatingDelta-step.CumulativeInvestmentDelta-step.CumulativeGrowthDelta,step.CashDelta);
+            Assert.Equal(step.Outcome.Report.Close.CashScaled-trajectory.Baseline[step.Turn-1].Report.Close.CashScaled,step.CashDelta);
+            Console.WriteLine($"GA_TERRITORIAL16_STEP horizon={horizon} turn={step.Turn} phase={step.Action} commissioned={step.Commissioned} cash_delta={step.CashDelta} operating_delta={step.CumulativeOperatingDelta} capital_delta={step.CumulativeInvestmentDelta} maintenance={step.Outcome.Report.BookedMaintenanceScaled} freight_toll={step.Outcome.Report.Close.FreightAndTollScaled}");
+        }
+        var firstRecovery=trajectory.Steps.FirstOrDefault(s=>s.Commissioned&&s.CashDelta>=0);
+        Assert.Equal(firstRecovery?.Turn,trajectory.FirstRecoveryTurn);
+
+        // A competing job is an opportunity cost, distinct from doing
+        // nothing. Keep the investment trajectory identical and change
+        // only the counterfactual control policy.
+        var existingJob=Assert.Single(bought.WorkerContextChoices(owner,child.Id),
+            c=>c.Action==SuefWorkerContextAction.Produce&&c.Target==farm);
+        var opportunity=SuefMarginalInvestmentOracle.Compare(bought,owner,choice,horizon,existingJob);
+        Assert.Equal(bought.AdvanceWorkerContext(owner,existingJob).Hash,opportunity.Baseline[0].Hash);
+        Assert.Equal(trajectory.Steps.Select(s=>s.Outcome.Hash).ToArray(),opportunity.Steps.Select(s=>s.Outcome.Hash).ToArray());
+        Assert.Equal(trajectory.CommissionedTurn,opportunity.CommissionedTurn);
+        var shortTrial=SuefMarginalInvestmentOracle.Compare(bought,owner,choice,1);
+        Assert.Equal(trajectory.Steps[0].Outcome.Hash,Assert.Single(shortTrial.Steps).Outcome.Hash);
+        Assert.Equal(commissioning==1?1:(int?)null,shortTrial.CommissionedTurn);
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefMarginalInvestmentOracle.Compare(bought,owner,choice,0));
+        Assert.Throws<ArgumentOutOfRangeException>(()=>SuefMarginalInvestmentOracle.Compare(bought,owner,choice,
+            SuefMarginalInvestmentOracle.MaximumTurns+1));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalInvestmentOracle.Compare(bought,owner,choice with {MoneyMicro=u-1},horizon));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalInvestmentOracle.Compare(bought,owner,existingJob,horizon));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalInvestmentOracle.Compare(bought,owner,choice,horizon,choice));
+        Assert.Throws<ArgumentException>(()=>SuefMarginalInvestmentOracle.Compare(bought,
+            bought.State.Workers.Workers.First(w=>w.Owner!=owner).Owner,choice,horizon));
+        Assert.Equal(before,new CanonicalWorldStateHasher().Compute(bought.State));
+        Console.WriteLine($"GA_TERRITORIAL16_PASS horizon={horizon} commissioned_turn={trajectory.CommissionedTurn} recovery_turn={trajectory.FirstRecoveryTurn?.ToString()??"none"} cash_delta={trajectory.Steps[^1].CashDelta} opportunity_cash_delta={opportunity.Steps[^1].CashDelta} readonly=true replay=true");
+
         var next=closed.Advance();
         Assert.Equal(2,next.Specialization.Rows.Count(r=>r.Node==node));
         Assert.Equal(next.Hash,closed.Advance().Hash);
