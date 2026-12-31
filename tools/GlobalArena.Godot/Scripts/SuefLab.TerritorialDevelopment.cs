@@ -1,0 +1,83 @@
+using Godot;
+using GlobalArena.Runtime;
+using GlobalArena.Simulation.Foundation;
+
+namespace GlobalArena.Godot;
+
+public partial class SuefLab
+{
+    // Optional advanced inspection only. No per-frame or hover market
+    // evaluation. A single accepted-opening candidate, never a draft
+    // batch forecast or an automatic recommendation.
+    private void RefreshWorkerDecisionSignal()
+    {
+        _workerDecisionSignal.Hide();
+        if(!_continuousTerritorial||!_workerAdvanced.Visible||!_actorSelected||HasRecomposedDraft)return;
+        int index=_workerContextOptions.Selected;
+        if(index<0||index>=_workerContextChoices.Count)return;
+        var choice=_workerContextChoices[index];
+        if(!choice.Affordable)return;
+        string Goods(IEnumerable<SuefLocalMarginalProduction.Goods> goods)
+        {
+            var changed=goods.Where(g=>!g.Delta.IsZero).Select(g=>
+                $"{ItemReading(g.Item)} {(g.Delta.Sign>0?"+":"")}{FormatMicro(g.Delta)}");
+            var text=string.Join(" | ",changed);
+            return text.Length==0?"No projected output change":text;
+        }
+        string? signal=null;
+        if(choice.Action==SuefWorkerContextAction.Produce&&
+            WorkerContextSession.ReadLocalProduction(choice) is { } production)
+        {
+            signal="Potential / turn at current conditions\n"+Goods(production.Alternatives.Single().Goods);
+        }
+        else if(choice.Action==SuefWorkerContextAction.Upgrade&&
+            WorkerContextSession.ReadLocalInvestment(choice) is { } investment)
+        {
+            var row=investment.Alternatives.Single();
+            signal=$"Solo build: ~{row.ConstructionTurns} turn(s) | consumption continues\n"+
+                "During / turn: "+Goods(row.DuringConstructionPerTurn)+"\n"+
+                "Potential after completion / turn: "+Goods(row.CompletedPerTurn);
+        }
+        if(signal is null)return;
+        _workerDecisionSignal.Text=signal+"\nNot a cash or price forecast.";
+        _workerDecisionSignal.Show();
+    }
+
+    // A dedicated short scene smoke; baseline worker-context smoke remains
+    // on the historical profile and keeps its exact reference assertions.
+    private async System.Threading.Tasks.Task RunContinuousTerritorialSmoke()
+    {
+        if(!WorkerContextSession.ContinuousTerritorialEnabled||_state.Turn!=0||
+            _state.Workers.Count!=1||_state.OwnProductiveProjects.Count!=0||_state.CashScaled!=0)
+            throw new InvalidOperationException("Require genuine territorial D1 genesis.");
+        _selected=_state.Workers.Single().Worker;_actorSelected=true;
+        var original=_civilian.Read().OpeningHash;
+        RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.C});
+        if(!_contextDrafts.ContainsKey(_selected)||_civilian.Read().OpeningHash!=original)
+            throw new InvalidOperationException("Cultivation did not remain an unpublished order.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        if(_state.Turn!=1||!_state.OwnProductiveProjects.Single().IsActivated)
+            throw new InvalidOperationException("D1 cultivation did not commission.");
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        if(_state.Turn!=2||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
+            throw new InvalidOperationException("D1 ordinary production did not start.");
+        var opening=_civilian.Read().OpeningHash;
+        OpenWorkerContext();
+        int produce=Enumerable.Range(0,_workerContextChoices.Count).Single(i=>
+            _workerContextChoices[i].Action==SuefWorkerContextAction.Produce);
+        _workerContextOptions.Select(produce);
+        if(_workerDecisionSignal.Visible)throw new InvalidOperationException("Decision read must be optional.");
+        _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        if(!_workerDecisionSignal.Visible||!_workerDecisionSignal.Text.Contains("Potential")||
+            !_workerDecisionSignal.Text.Contains("Not a cash or price forecast"))
+            throw new InvalidOperationException("Missing local production signal.");
+        BeginPrimaryProspecting();
+        if(_spatialProspects.Count==0||!PrimaryProspectReading(_spatialProspects.Keys.First()).Contains("Crossing"))
+            throw new InvalidOperationException("Missing disclosed spatial signal.");
+        if(_civilian.Read().OpeningHash!=opening||HasRecomposedDraft)
+            throw new InvalidOperationException("Decision inspection altered accepted authority.");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        GD.Print("GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true");
+        GetTree().Quit();
+    }
+}
