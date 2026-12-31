@@ -278,8 +278,8 @@ public static class SuefGeometricWater
     public static Reading ReadForAudit(StrategicTopology topology,StrategicSphericalGeometry geometry,
         SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
         SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
-        long? depthReferenceMicro,bool optimize)
-        =>ReadCore(topology,geometry,relief,geography,retention,soil,depthReferenceMicro,optimize);
+        long? depthReferenceMicro,bool optimize,bool reuseRadialCuts=true)
+        =>ReadCore(topology,geometry,relief,geography,retention,soil,depthReferenceMicro,optimize,reuseRadialCuts:reuseRadialCuts);
 
     // Detached nominal-water projection. Preserve existing ocean geometry
     // and canonical full fan indices; no land tile becomes a water location.
@@ -308,7 +308,7 @@ public static class SuefGeometricWater
         SuefFaultBankRelief relief,SuefRecomposedFaultGeographyLab.Reading geography,
         SuefTierRetentionFootprintLab.Result retention,IReadOnlyList<SuefTierEffectiveMoistureLab.Tile> soil,
         long? depthReferenceMicro,bool optimize,Reading? accepted=null,
-        IReadOnlySet<StrategicCellId>? modeled=null,SuefLakeWetFaceGeometry.Reading? wet=null)
+        IReadOnlySet<StrategicCellId>? modeled=null,SuefLakeWetFaceGeometry.Reading? wet=null,bool reuseRadialCuts=true)
     {
         if(depthReferenceMicro.HasValue&&depthReferenceMicro.Value<=0)throw new ArgumentOutOfRangeException(nameof(depthReferenceMicro));
         Section Cut(long length,long a0,long a1,long b0,long b1)=>
@@ -340,6 +340,14 @@ public static class SuefGeometricWater
                 if(tile.Faces[i].Edge==edge)return i;
             throw new InvalidOperationException("Missing water fan edge.");
         }
+        // A tile's radial corner is the identical quantized ray from
+        // its center to 4*vertex, regardless of the incident edge or
+        // endpoint orientation. Reuse only within this tile and only
+        // with the identical bank depth; a split bank may differ.
+        bool reuse=optimize&&reuseRadialCuts;
+        var corners=new Dictionary<StrategicVertexId,(long Length,long Depth,Section Cut)>();
+        var depthScratch=new long[5];
+        var cutScratch=new Section[5];
         foreach(var c in topology.Cells)
         {
             var terrain=soil[I(c.Id.Value)].Terrain;
@@ -350,16 +358,50 @@ public static class SuefGeometricWater
                 unchanged.LevelSumRaw==level&&unchanged.Open==open)
             {tiles.Add(c.Id,unchanged);continue;}
             long centerDepth=checked(level-2L*relief.Center(c.Id));
-            var faces=new List<Face>();var seams=new List<Seam>();
-            var endpoints=new Dictionary<(ulong Vertex,ulong Edge,int Sample),(int Face,Section Cut)>();
+            corners.Clear();
+            int fanSize=4*c.IncidentEdgeIds.Count;
+            var faces=new List<Face>(reuse?fanSize:0);var seams=new List<Seam>(reuse?fanSize:0);
+            var endpoints=new Dictionary<(ulong Vertex,ulong Edge,int Sample),(int Face,Section Cut)>(reuse?fanSize:0);
             foreach(var eid in c.IncidentEdgeIds.OrderBy(e=>e.Value))
             {
                 var e=topology.Edges[I(eid.Value)];var u=e.IncidentVertexIds[0];var v=e.IncidentVertexIds[1];
                 var a=geometry.GetVertex(u).Position;var b=geometry.GetVertex(v).Position;
                 var center=geometry.GetCell(c.Id).Center;var bank=relief.Bank(eid,c.Id);
-                var depth=Enumerable.Range(0,5).Select(i=>checked(level-2L*bank.At(i))).ToArray();
-                var cuts=Modeled(c.Id)?Array.Empty<Section>():Enumerable.Range(0,5).Select(i=>OwnCut(
-                    SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i])).ToArray();
+                long[] depth;
+                Section[] cuts;
+                if(reuse)
+                {
+                    depth=depthScratch;cuts=cutScratch;
+                    for(int i=0;i<5;i++)depth[i]=checked(level-2L*bank.At(i));
+                    if(!Modeled(c.Id))
+                    {
+                        for(int i=0;i<5;i++)
+                        {
+                            if(i is not (0 or 4))
+                            {
+                                cuts[i]=OwnCut(SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i]);
+                                continue;
+                            }
+                            var vertex=i==0?u:v;
+                            if(corners.TryGetValue(vertex,out var prior))
+                            {
+                                cuts[i]=prior.Depth==depth[i]?prior.Cut:OwnCut(prior.Length,centerDepth,depth[i]);
+                            }
+                            else
+                            {
+                                long length=SuefGeometricCrossing.RadialRunMicro(center,a,b,i);
+                                cuts[i]=OwnCut(length,centerDepth,depth[i]);
+                                corners.Add(vertex,(length,depth[i],cuts[i]));
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    depth=Enumerable.Range(0,5).Select(i=>checked(level-2L*bank.At(i))).ToArray();
+                    cuts=Modeled(c.Id)?Array.Empty<Section>():Enumerable.Range(0,5).Select(i=>OwnCut(
+                        SuefGeometricCrossing.RadialRunMicro(center,a,b,i),centerDepth,depth[i])).ToArray();
+                }
                 (ulong,ulong,int) Key(int i)=>i==0?(u.Value,0UL,0):i==4?(v.Value,0UL,0):(0UL,eid.Value,i);
                 Tile? sharedTile=null;int sharedStart=0;
                 var other=e.IncidentCellIds[0]==c.Id?e.IncidentCellIds[1]:e.IncidentCellIds[0];
