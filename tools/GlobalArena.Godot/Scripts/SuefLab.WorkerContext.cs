@@ -297,6 +297,27 @@ public partial class SuefLab
             Mathf.Max(8,_canvas.Size.Y-size.Y-76));
     }
 
+    // Read-only presentation of the accepted nutrition record. A
+    // positive but tiny coefficient must never be displayed as zero.
+    // The only cutoffs are exact zero and the existing unit multiplier.
+    private static string NutritionStatus(System.Numerics.BigInteger? efficiency)
+        =>efficiency is null?"—":efficiency.Value.IsZero?"Zero":
+            efficiency.Value<1_000_000?"Reduced":efficiency.Value==1_000_000?"Normal":"Above normal";
+
+    private static string NutritionDetail(SuefOwnNutritionEvidence? nutrition)
+    {
+        if(nutrition is null)return "Nutrition: not yet observed. End a turn to see accepted evidence.";
+        string detail=$"Nutrition: {NutritionStatus(nutrition.EfficiencyMicro)} | exact efficiency {FormatMicro(nutrition.EfficiencyMicro)}x (turn {nutrition.Cycle})";
+        if(nutrition.EfficiencyMicro.IsZero)
+            detail+="\nNutrition efficiency is zero; assigning production alone cannot restore this multiplier.";
+        else if(nutrition.EfficiencyMicro<1_000_000)
+            detail+="\nNutrition reduces productive efficiency.";
+        if(nutrition.Inherited)
+            return detail+"\nInherited efficiency; no individual food receipt for this close.";
+        return detail+(nutrition.Food.Count==0?"\nNo food recorded in this close.":
+            "\nFood consumed: "+string.Join(", ",nutrition.Food.Select(f=>$"{ItemReading(f.Commodity)} {FormatMicro(f.ConsumedMicro)}")));
+    }
+
     private void RefreshWorkerContextDetails()
     {
         var w=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
@@ -307,8 +328,7 @@ public partial class SuefLab
         if(w is not null)
         {
             var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
-            _workerContextSummary.Text+=nutrition is null?"\nNutrition efficiency: not yet observed":
-                $"\nNutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x (turn {nutrition.Cycle}"+(nutrition.Inherited?", inherited)":")");
+            _workerContextSummary.Text+="\n"+NutritionDetail(nutrition);
         }
         if(WorkerContextSession.ActiveProductiveOrder(_selected) is { } projectId&&
             _state.OwnProductiveProjects.SingleOrDefault(p=>p.Id==projectId) is { } active)
@@ -351,14 +371,11 @@ public partial class SuefLab
                     $"Accepted follow-up: produce {ItemReading(automatic.Commodity)} on next E; new orders override.":
                     $"Accepted activity: {WorkerBadge(w)}";
         var nutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
-        // Exact fixed-point efficiency can exceed one; do not clamp it
-        // to a percentage or cast the canonical integer to a small type.
-        var hundredths=nutrition is null?System.Numerics.BigInteger.Zero:
-            (nutrition.EfficiencyMicro+5000)/10000;
-        _workerDockEfficiency.Text=nutrition is null?"—":$"{hundredths/100}.{hundredths%100:D2}×";
-        ((Control)_workerDockEfficiency.GetParent()).TooltipText=nutrition is null?
-            "Nutrition efficiency: not yet observed":
-            $"Nutrition efficiency: {FormatMicro(nutrition.EfficiencyMicro)}x | turn {nutrition.Cycle}"+(nutrition.Inherited?" | inherited":"");
+        _workerDockEfficiency.Text=NutritionStatus(nutrition?.EfficiencyMicro);
+        _workerDockEfficiency.AddThemeColorOverride("font_color",nutrition is null?GaAtlasMaterial.Muted:
+            nutrition.EfficiencyMicro.IsZero?new Color("#e6a29a"):
+            nutrition.EfficiencyMicro<1_000_000?GaAtlasMaterial.Brass:GaAtlasMaterial.Ink);
+        ((Control)_workerDockEfficiency.GetParent()).TooltipText=NutritionDetail(nutrition);
         foreach(var child in _workerDockActions.GetChildren())
         {
             _workerDockActions.RemoveChild(child);child.QueueFree();
@@ -1068,6 +1085,30 @@ public partial class SuefLab
             WorkerContextSession.PendingCultivationProduction(_selected) is not null)
             throw new InvalidOperationException("Automatic next-turn production did not reach worker.");
         GD.Print("GA_PLAYABILITY01_GODOT_PASS cultivate=true next_E=true no_extra_click=true cancel_draft=true");
+        // Distinguish true zero, positive sub-hundredth, unit baseline,
+        // above-unit and absent evidence without rounding the source.
+        if(NutritionStatus(null)!="—"||NutritionStatus(0)!="Zero"||
+            NutritionStatus(1)!="Reduced"||NutritionStatus(999999)!="Reduced"||
+            NutritionStatus(1000000)!="Normal"||NutritionStatus(1000001)!="Above normal"||
+            NutritionStatus(System.Numerics.BigInteger.Pow(10,30))!="Above normal")
+            throw new InvalidOperationException("Nutrition presentation boundaries are not exact.");
+        var tiny=new SuefOwnNutritionEvidence(2,1,false,Array.Empty<SuefOwnFoodReceipt>());
+        var inherited=new SuefOwnNutritionEvidence(2,0,true,Array.Empty<SuefOwnFoodReceipt>());
+        if(!NutritionDetail(tiny).Contains("0.000001x")||
+            !NutritionDetail(inherited).Contains("Inherited efficiency")||
+            NutritionDetail(inherited).Contains("No food recorded")||
+            !NutritionDetail(null).Contains("not yet observed"))
+            throw new InvalidOperationException("Nutrition evidence detail lost precision or provenance.");
+        var nutritionHash=_civilian.Read().OpeningHash;
+        var actualNutrition=WorkerContextSession.ReadOwnNutritionEvidence(_selected);
+        RefreshWorkerContextDetails();RefreshWorkerDock();
+        if(actualNutrition is null||
+            _workerDockEfficiency.Text!=NutritionStatus(actualNutrition.EfficiencyMicro)||
+            ((Control)_workerDockEfficiency.GetParent()).TooltipText!=NutritionDetail(actualNutrition)||
+            !_workerContextSummary.Text.Contains(NutritionDetail(actualNutrition))||
+            _civilian.Read().OpeningHash!=nutritionHash||HasRecomposedDraft)
+            throw new InvalidOperationException("Nutrition HUD must use the accepted owner evidence without changing authority.");
+        GD.Print("GA_PLAYABILITY02_NUTRITION_PASS zero=true positive=true baseline=true inherited=true exact=true readonly=true");
         if(ReadWorkerMark(_state.Workers.Single())!=ResourceMark(PhysicalWorkerOccupation.Agriculture))
             throw new InvalidOperationException("Published production must lose the pending mark.");
         CheckPreparedHud(0);
