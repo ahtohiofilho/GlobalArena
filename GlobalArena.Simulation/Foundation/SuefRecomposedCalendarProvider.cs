@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
@@ -13,6 +14,9 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool WildConstructionCollection {get;}
     internal bool WildTravelCollection {get;}
     internal bool ExplicitProductionAdmission {get;}
+    internal bool ContinuousTerritorialExperiment {get;}
+    internal BigInteger TerritorialReferenceArea {get;}
+    internal FoundationTerritorialProductionPolicy? TerritorialIntensity {get;}
     internal bool PassiveExploration {get;}
     internal SuefLaborCultivationPolicy? LaborCultivation {get;}
     internal FoundationCapitalInvestmentLadder? AgriculturalLadder {get;}
@@ -45,7 +49,7 @@ internal sealed class SuefRecomposedCalendarProvider
         bool naturalCollectionCandidate=false,SuefLaborCultivationPolicy? laborCultivation=null,
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
         IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
-        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false)
+        FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false,bool continuousTerritorialExperiment=false)
     {
         if(passiveExploration&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Passive exploration requires the civilian labor genesis candidate.");
@@ -86,6 +90,16 @@ internal sealed class SuefRecomposedCalendarProvider
             throw new ArgumentException("Collection candidate requires explicit civilian labor/passive qualification for purchased growth, without energy or industry.");
         NaturalCollectionCandidate=naturalCollectionCandidate;
         _world=consumers.World;
+        ContinuousTerritorialExperiment=continuousTerritorialExperiment;
+        if(continuousTerritorialExperiment)
+        {
+            if(!explicitProductionAdmission||agriculturalLadder is null||paid.Keys.Any(c=>c.Value>2U)||
+                paid.Values.Any(l=>!l.Levels.SequenceEqual(agriculturalLadder.Levels)))
+                throw new ArgumentException("Continuous territorial experiment requires explicit surface production and a common structural ladder.");
+            TerritorialIntensity=FoundationTerritorialProductionPolicy.SurfaceCandidate();
+            TerritorialReferenceArea=_world.Topology.Cells.Aggregate(BigInteger.Zero,(sum,c)=>
+                sum+SuefGeometricProductiveArea.HorizontalFanWeightForAudit(_world,c.Id)*SuefGeometricProductiveArea.Scale)/_world.Topology.Cells.Count;
+        }
         if(electricalConstruction is { } electrical&&(!electrical.ManualOrders||!electrical.NaturalGeneration||electrical.Physical!=_world.Topology.Parameters))
             throw new ArgumentException("Recomposed electrical construction requires explicit natural manual references.");
         ElectricalConstruction=electricalConstruction;
@@ -136,7 +150,7 @@ internal sealed class SuefRecomposedCalendarProvider
     }
     // A collecting founder does not establish a permanent specialization.
     internal FoundationTileSpecializationState OpeningSpecialization(WorldState opening)
-        =>NaturalCollectionCandidate?new(Binding.SuefPhysicalParameters!.Value,Array.Empty<FoundationTileSpecialization>()):
+        =>NaturalCollectionCandidate?new(Binding.SuefPhysicalParameters!.Value,Array.Empty<FoundationTileSpecialization>(),ContinuousTerritorialExperiment):
             FoundationTileSpecializationState.FromFounders(Binding.SuefPhysicalParameters!.Value,opening.Workers.Workers);
 
     internal ulong? ConstructionRate=>_constructionRate;
