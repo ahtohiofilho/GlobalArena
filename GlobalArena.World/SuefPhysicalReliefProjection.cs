@@ -67,9 +67,9 @@ public sealed class SuefPhysicalReliefProjection
         return Sample(topology,geometry,sample);
     }
 
-    internal static SuefPhysicalReliefProjection Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample,IReadOnlyList<SuefOutletIncision>? outletIncisions=null)
+    internal static SuefPhysicalReliefProjection Sample(StrategicTopology topology,StrategicSphericalGeometry geometry,Func<SphericalPoint3,long> sample,IReadOnlyList<SuefOutletIncision>? outletIncisions=null,IReadOnlyList<long>? sampledCenters=null)
     {
-        var shared=SuefSharedElevationField.Sample(topology,geometry,sample);
+        var shared=SuefSharedElevationField.Sample(topology,geometry,sample,sampledCenters);
         int I(ulong id)=>checked((int)id-1);
         static double Angle(SphericalPoint3 a,SphericalPoint3 b)=>Math.Acos(Math.Clamp(a.X*b.X+a.Y*b.Y+a.Z*b.Z,-1.0,1.0));
         static SphericalPoint3 Blend(SphericalPoint3 a,SphericalPoint3 b,double t)
