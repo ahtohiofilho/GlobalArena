@@ -36,6 +36,10 @@ public partial class SuefLab
                 return ResourceMark(choice.Occupation,true);
             return AtlasMark(GaAtlasGlyph.Build,true);
         }
+        // Accepted follow-up starts only on the next E. The pending
+        // resource mark must not depict already settled production.
+        if(WorkerContextSession.PendingCultivationProduction(worker.Worker) is { } automatic)
+            return ResourceMark(automatic.Occupation,true);
         return WorkerBadge(worker) switch
         {
             "Move"=>AtlasMark(GaAtlasGlyph.Move),
