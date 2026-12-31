@@ -254,6 +254,9 @@ internal sealed class SuefRecomposedCalendarProvider
     internal void ReserveProductive(WorldState.SuefGenesisExploration fork,SuefProductiveFundingOrder order)
     {
         ArgumentNullException.ThrowIfNull(order);
+        if(ContinuousTerritorialExperiment&&(order.Target.Mineral.HasValue||
+            order.Target.Activity!=FoundationProductiveActivity.Agriculture&&!PaidPrimaryLadders.ContainsKey(PaidPrimaryItem(order.Target))))
+            throw new ArgumentException("Continuous experiment requires a configured surface asset.");
         if(AgriculturalLadder is not null&&order.Target.Activity==FoundationProductiveActivity.Agriculture)
         {
             var next=QuoteAgriculturalUpgrade(fork.Current,order.Investor,order.Target);
