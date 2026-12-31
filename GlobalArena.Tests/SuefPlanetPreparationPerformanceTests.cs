@@ -252,6 +252,49 @@ public sealed class SuefPlanetPreparationPerformanceTests
         Console.WriteLine($"GA_STARTUP_SLOPE_TOTAL seed={seed} history={history} tiles={expected.Length} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
     }
 
+    [Theory]
+    [InlineData(104729UL,false)]
+    [InlineData(920218352UL,true)]
+    public void DatumCenterReusePreservesEveryPhysicalSample(ulong seed,bool history)
+    {
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true);
+        var topology=GoldbergStrategicTopologyGenerator.Generate(config.World.Physical);
+        SuefEdgeDrainageCandidate Read(bool reuse)=>SuefHistoricalTerrainAudit.Generate(topology,seed,
+            SuefHistoricalTerrainAudit.Mode.DenseMicroReliefConnectedOcean,35,
+            config.World.Retention,config.World.RetentionLossRaw,
+            morphology:history?SuefPlanetMorphologyLab.Model.GeologicalHistory:SuefPlanetMorphologyLab.Model.CurrentParent,
+            reuseDatumCenters:reuse);
+        // Warm and compare the actual full-resolution donor on one geometry.
+        var expected=Read(false);
+        void Equivalent(SuefEdgeDrainageCandidate actual)
+        {
+            Assert.Equal(expected.World.SeaLevelRaw,actual.World.SeaLevelRaw);
+            Assert.Equal(expected.World.Tiles.ToArray(),actual.World.Tiles.ToArray());
+            Assert.Equal(expected.SharedRelief!.Tiles.ToArray(),actual.SharedRelief!.Tiles.ToArray());
+            Assert.Equal(expected.SharedRelief.Boundaries.ToArray(),actual.SharedRelief.Boundaries.ToArray());
+            Assert.Equal(expected.SharedRelief.VertexElevationRaw.ToArray(),actual.SharedRelief.VertexElevationRaw.ToArray());
+            Assert.Equal(expected.TileLiquidRunoffRaw.ToArray(),actual.TileLiquidRunoffRaw.ToArray());
+            Assert.Equal(expected.TotalLiquidRunoffRaw,actual.TotalLiquidRunoffRaw);
+            foreach(var edge in topology.Edges)Assert.Equal(expected.SillSumRaw(edge.Id),actual.SillSumRaw(edge.Id));
+        }
+        Equivalent(Read(true));
+        var times=new[]{new List<long>(),new List<long>()};
+        var allocations=new[]{new List<long>(),new List<long>()};
+        for(int i=0;i<3;i++)
+        foreach(int mode in i%2==0?new[]{0,1}:new[]{1,0})
+        {
+            long bytes=GC.GetAllocatedBytesForCurrentThread(),start=Stopwatch.GetTimestamp();
+            var actual=Read(mode==1);
+            long elapsed=(long)Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            long allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            Equivalent(actual);
+            times[mode].Add(elapsed);allocations[mode].Add(allocated);
+        }
+        long Median(List<long> values)=>values.OrderBy(v=>v).ElementAt(1);
+        Console.WriteLine($"GA_STARTUP_DATUM_TOTAL seed={seed} history={history} tiles={topology.Cells.Count} reference_median_us={Median(times[0])} optimized_median_us={Median(times[1])} reference_median_alloc={Median(allocations[0])} optimized_median_alloc={Median(allocations[1])} parity=true");
+    }
+
     [Fact]
     public void RepeatedPlanetPreparationSeparatesGeographyAndConsumerCosts()
     {
