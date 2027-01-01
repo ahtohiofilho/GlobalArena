@@ -99,6 +99,31 @@ public sealed class SuefBasicStructuralCalibrationTests
         Assert.Equal(maximumDebit,built.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
         Assert.Equal(built.Hash,new CanonicalWorldStateHasher().Compute(built.State));
         Assert.Same(genesis,source.Current);
+        // Root candidate on real accepted opening stock, no market replay
+        // with substituted receipts. Pending road is excluded, completed
+        // road is apportioned to both endpoints. At L1 and below root
+        // exposure is identical to the original physical maintenance.
+        foreach(var snapshot in new[]{pending,built})
+        {
+            var oldDemand=provider.ReadInstalled(snapshot.State)!;
+            var rootDemand=SuefInstalledDemand.AuditRootRecomposed(snapshot.State,provider);
+            Assert.Equal(oldDemand.Demand.ToArray(),rootDemand.Demand.ToArray());
+            Assert.Equal(oldDemand.Contributions.Select(c=>c with {Numerator=0}).ToArray(),
+                rootDemand.Contributions.Select(c=>c with {Numerator=0}).ToArray());
+            Assert.Equal(snapshot.Hash,new CanonicalWorldStateHasher().Compute(snapshot.State));
+        }
+        var rootBuilt=SuefInstalledDemand.AuditRootRecomposed(built.State,provider);
+        var roadClaims=rootBuilt.Contributions.Where(c=>c.Edge==edge).ToArray();
+        Assert.NotEmpty(roadClaims);
+        Assert.All(roadClaims,c=>Assert.Equal(u,c.InstalledMoneyMicro));
+        foreach(var group in roadClaims.GroupBy(c=>c.Commodity))
+        {
+            Assert.Equal(2,group.Count());
+            Assert.Equal(2,group.Select(c=>c.Node).Distinct().Count());
+            Assert.Single(group.Select(c=>c.Numerator).Distinct());
+        }
+        Assert.DoesNotContain(SuefInstalledDemand.AuditRootRecomposed(pending.State,provider).Contributions,c=>c.Edge==edge);
+        Console.WriteLine($"GA_ECON_ROOT_OPENING road={edge.FineStrategicEdgeId.Value} claims={roadClaims.Length} pending_excluded=true l1_parity=true hash_unchanged=true");
         var h=built.State.HumanEfficiency!.Records.Single(r=>r.Worker==worker.Id).EfficiencyMicro;
         Console.WriteLine($"GA_ECON_CAPITAL06 seed={seed} rb_measured={rb.RevenueMicro} reference={u} k={row.NaturalConstructionCostMoneyMicro} edge={edge.FineStrategicEdgeId.Value} reserve_turn={pending.State.Revision} built_turn={built.State.Revision} paid={project.FundedMoneyMicro} work={project.RequiredWorkMicro} natural_free={natural.ForwardFreeHalfMicro} installed_free={full.ForwardFreeHalfMicro} capacity={free.EffectiveReferenceCargoMicro} h_close={h} replay=true");
     }
