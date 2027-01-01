@@ -345,7 +345,7 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Assert.Equal(Receipts(woodPath),woodPath.Finance.Producers.Where(r=>r.Dispatch.Lot.Commodity==wood)
             .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro));
         Assert.Contains(woodPath.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&r.Dispatch.Lot.Commodity==wood);
-        void Observe(string scenario,SuefProvinceStationaryPublication close)
+        void Observe(string scenario,SuefProvinceStationaryPublication close,FoundationProductiveTarget? remoteForest=null)
         {
             var report=SuefOwnEconomicReading.Report(close,owner);
             var finance=close.Consequences.Sustainability!.Finances.Single(f=>f.Owner==owner);
@@ -383,7 +383,7 @@ public sealed class SuefBasalDemandNormalizationAuditTests
             var soldWood=report.Sales.SingleOrDefault(r=>r.Commodity==wood);
             var conditions=string.Join(",",close.State.HumanEfficiency!.Records.Where(r=>r.Owner==owner)
                 .OrderBy(r=>r.Worker.Value).Select(r=>r.EfficiencyMicro));
-            Console.WriteLine($"GA_ECON_WOOD_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(forest)} h_micro={conditions}");
+            Console.WriteLine($"GA_ECON_WOOD_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(remoteForest??forest)} h_micro={conditions}");
         }
         Observe("before_birth",opening);
         Observe("after_birth",bought);
@@ -406,5 +406,77 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Assert.Equal(readyHash,building.Hash);
         Assert.Same(genesis,source.Current);
         Console.WriteLine($"GA_ECON_WOOD_COMPARE seed={seed} build_closes={constructionCloses} turn={woodPath.State.Revision} wood_vs_idle_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-idleForest.State.Treasury.Get(owner).CashScaled} wood_vs_no_build_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-noBuild.State.Treasury.Get(owner).CashScaled} same_opening_demand=true earned=true replay=true");
+
+        // Same earned worker-purchase opening; actual disclosed adjacent
+        // site, actual journey and construction, no invented freight.
+        var spatial=bought.ReadSpatialDevelopment(owner,child.Id)!;
+        Assert.Equal(bought.Hash,spatial.Opening);
+        var occupied=bought.State.Workers.Workers.Select(w=>w.TacticalTileId).ToHashSet();
+        var destination=spatial.Neighbors.Where(n=>!occupied.Contains(n.Natural.Tile)&&
+            n.Natural.WoodMicro>0&&n.Natural.CropMicro>0&&n.EstimatedArrivalTurn<=8)
+            .OrderBy(n=>n.EstimatedArrivalTurn).ThenByDescending(n=>n.Natural.WoodMicro)
+            .ThenBy(n=>n.Natural.Tile.FineStrategicCellId.Value).First();
+        var distantForest=new FoundationProductiveTarget(destination.Natural.Tile,FoundationProductiveActivity.Forestry);
+        var move=new SuefFounderStep(owner,child.Id,node,destination.Natural.Tile);
+        var beforeSpatial=bought.Hash;
+        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_PLAN origin={node.FineStrategicCellId.Value} destination={destination.Natural.Tile.FineStrategicCellId.Value} origin_wood={spatial.Origin.WoodMicro} destination_wood={destination.Natural.WoodMicro} travel_micro={destination.CrossingTimeMicro} natural_freight_micro={destination.NaturalFreightMicroPerWholeCargo}");
+        var dispersed=bought.Advance(new[]{move});
+        Assert.Equal(dispersed.Hash,bought.Advance(new[]{move}).Hash);
+        ulong travelCloses=1;
+        Observe("dispersed_travel",dispersed,distantForest);
+        while(dispersed.State.EdgeTravels.Pending.Any(p=>p.Worker==child.Id))
+        {
+            Assert.True(travelCloses<destination.EstimatedArrivalTurn);
+            dispersed=dispersed.Advance();
+            travelCloses++;
+            Observe("dispersed_travel",dispersed,distantForest);
+        }
+        Assert.Equal(destination.EstimatedArrivalTurn,travelCloses);
+        Assert.Equal(destination.Natural.Tile,dispersed.State.Workers.Workers.Single(w=>w.Id==child.Id).TacticalTileId!.Value);
+        var distantChoice=Assert.Single(dispersed.WorkerContextChoices(owner,child.Id),c=>
+            c.Action==SuefWorkerContextAction.Upgrade&&c.Target==distantForest);
+        Assert.True(distantChoice.Affordable);
+        Assert.Equal(choice.MoneyMicro,distantChoice.MoneyMicro);
+        dispersed=dispersed.AdvanceWorkerContext(owner,distantChoice);
+        var distantProject=Assert.Single(dispersed.State.ProductiveInfrastructure.Projects,p=>p.Target==distantForest);
+        int distantConstructionCloses=1;
+        Observe("dispersed_build",dispersed,distantForest);
+        while(!dispersed.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==distantProject.Id).IsActivated)
+        {
+            Assert.True(distantConstructionCloses<8);
+            dispersed=dispersed.Advance(productiveConstruction:new[]{
+                new FoundationProductiveWorkerAssignment(child.Id,distantProject.Id)});
+            distantConstructionCloses++;
+            Observe("dispersed_build",dispersed,distantForest);
+        }
+        var distantOrder=new SuefLocalOccupationOrder(owner,child.Id,destination.Natural.Tile,PhysicalWorkerOccupation.Forestry,wood);
+        var distantReady=dispersed;
+        dispersed=distantReady.Advance(occupationOrders:new[]{distantOrder});
+        Assert.Equal(dispersed.Hash,distantReady.Advance(occupationOrders:new[]{distantOrder}).Hash);
+        Assert.Contains(dispersed.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&
+            r.Dispatch.Lot.Commodity==wood&&r.Dispatch.Lot.Tile==destination.Natural.Tile);
+        for(int step=0;step<5;step++)
+        {
+            if(step>0)dispersed=dispersed.Advance();
+            Observe("dispersed_wood",dispersed,distantForest);
+        }
+        // Match calendar horizon, not time spent operating: travel and
+        // construction are real opportunity costs. No required winner.
+        while(woodPath.State.Revision<dispersed.State.Revision)
+        {
+            woodPath=woodPath.Advance();idleForest=idleForest.Advance();noBuild=noBuild.Advance();
+        }
+        Assert.Equal(dispersed.State.Revision,woodPath.State.Revision);
+        Assert.Equal(2,dispersed.State.Workers.Workers.Count(w=>w.Owner==owner));
+        var localReport=SuefOwnEconomicReading.Report(woodPath,owner);
+        var remoteReport=SuefOwnEconomicReading.Report(dispersed,owner);
+        Assert.Equal(localReport.Close.InvestmentTotalScaled,remoteReport.Close.InvestmentTotalScaled);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(U),remoteReport.Close.InvestmentTotalScaled-
+            bought.State.Treasury.Get(owner).TotalInfrastructureInvestmentScaled);
+        Assert.Equal(beforeSpatial,bought.Hash);
+        Assert.Same(genesis,source.Current);
+        Observe("matched_local",woodPath);
+        Observe("matched_no_build",noBuild);
+        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_COMPARE turn={dispersed.State.Revision} travel_closes={travelCloses} construction_closes={distantConstructionCloses} local_cash_scaled={localReport.Close.CashScaled} remote_cash_scaled={remoteReport.Close.CashScaled} local_freight_toll_scaled={localReport.Close.FreightAndTollScaled} remote_freight_toll_scaled={remoteReport.Close.FreightAndTollScaled} remote_operating_scaled={remoteReport.OperatingResultScaled} local_operating_scaled={localReport.OperatingResultScaled} same_investment=true same_population=true replay=true");
     }
 }
