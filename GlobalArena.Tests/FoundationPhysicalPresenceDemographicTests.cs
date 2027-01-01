@@ -136,6 +136,38 @@ public sealed class FoundationPhysicalPresenceDemographicTests
     }
 
     [Fact]
+    public void ExplicitZeroDemandFollowsNoWorkerWhileFoodFollowsActualPresence()
+    {
+        var (world,_,_)=Fixture();
+        var traveler=world.Workers.Workers.Single(w=>w.Activity==PhysicalWorkerActivity.Traveling);
+        var from=traveler.TacticalTileId!.Value;
+        var to=new PhysicalTacticalTileId(from.FineGoldbergParameters,
+            new StrategicCellId(from.FineStrategicCellId.Value+1UL));
+        var staying=world.Workers.Workers.Single(w=>w.Id!=traveler.Id);
+        var schedule=FoundationPhysicalPresenceDemographicProjector.ArrivalWithinTurn(traveler.Id,from,to,400_000U)
+            .Append(new FoundationWorkerTemporalNodeSlice(staying.Id,staying.TacticalTileId!.Value,
+                1_000_000U,1_000_000U,PhysicalWorkerActivity.Producing)).ToArray();
+        var items=Enumerable.Range(1,20).Select(i=>new CommodityId((uint)i)).ToArray();
+        var reference=new FoundationActivityCommodityDemandPolicy(items,
+            Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile=>items.Select(item=>
+                new FoundationActivityCommodityDemandCoefficient(profile,item,1_250_000UL))));
+        var candidate=SuefProgressiveWorkerDemand.FoodOnly(reference);
+        var a=FoundationPhysicalPresenceDemographicProjector.Project(world,schedule,reference,retainWorkerDemand:true);
+        var b=FoundationPhysicalPresenceDemographicProjector.Project(world,schedule,candidate,retainWorkerDemand:true);
+        var replay=FoundationPhysicalPresenceDemographicProjector.Project(world,schedule.Reverse().ToArray(),
+            candidate,retainWorkerDemand:true);
+        Assert.Equal(a.Buckets.ToArray(),b.Buckets.ToArray());
+        Assert.Equal(a.ScheduleDigest,b.ScheduleDigest);
+        Assert.Equal(a.WorkerTurnMicro,b.WorkerTurnMicro);
+        Assert.Equal(a.Demand.Where(r=>r.Commodity.Value is >=3U and <=8U).ToArray(),b.Demand.ToArray());
+        Assert.Equal(a.WorkerDemandContributions!.Where(r=>r.Commodity.Value is >=3U and <=8U).ToArray(),
+            b.WorkerDemandContributions!.ToArray());
+        Assert.Equal(b.Demand.ToArray(),replay.Demand.ToArray());
+        Assert.Equal(b.WorkerDemandContributions!.ToArray(),replay.WorkerDemandContributions!.ToArray());
+        Assert.Equal(15_000_000UL,b.Demand.Aggregate(0UL,(sum,row)=>checked(sum+row.DemandMicro)));
+    }
+
+    [Fact]
     public void RetainedIndividualDemandExactlyReconcilesAndPreservesExistingRounding()
     {
         var (world, policy, _) = Fixture();

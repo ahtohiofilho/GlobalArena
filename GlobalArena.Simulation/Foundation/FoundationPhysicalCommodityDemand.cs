@@ -19,7 +19,7 @@ public enum FoundationPhysicalDemandProfile : uint
 }
 
 /// <summary>
-/// An explicitly supplied, strictly positive demand intensity for one
+/// An explicitly supplied demand intensity for one
 /// activity/commodity. Unit: demand micro-units per 1.0 worker multiplier.
 /// This is NOT an adopted gameplay value or a money/price parameter.
 /// </summary>
@@ -41,11 +41,14 @@ public sealed class FoundationActivityCommodityDemandPolicy
         (FoundationPhysicalDemandProfile Profile, CommodityId Commodity),
         ulong> _coefficients;
     public IReadOnlyList<CommodityId> Commodities { get; }
+    internal bool AllowsExplicitZero { get; }
 
     public FoundationActivityCommodityDemandPolicy(
         IEnumerable<CommodityId> commodities,
-        IEnumerable<FoundationActivityCommodityDemandCoefficient> coefficients)
+        IEnumerable<FoundationActivityCommodityDemandCoefficient> coefficients,
+        bool allowExplicitZero = false)
     {
+        AllowsExplicitZero = allowExplicitZero;
         ArgumentNullException.ThrowIfNull(commodities);
         ArgumentNullException.ThrowIfNull(coefficients);
 
@@ -65,9 +68,9 @@ public sealed class FoundationActivityCommodityDemandPolicy
         {
             if (rule is null || !Enum.IsDefined(rule.Profile) ||
                 !rule.Commodity.IsValid || !known.Contains(rule.Commodity) ||
-                rule.IntensityMicroPerWorker == 0UL)
+                (rule.IntensityMicroPerWorker == 0UL && !allowExplicitZero))
                 throw new ArgumentException(
-                    "Every rule needs a known commodity, real activity and positive intensity.",
+                    "Every rule needs a known commodity, real activity and an admissible explicit intensity.",
                     nameof(coefficients));
             if (!_coefficients.TryAdd(
                 (rule.Profile, rule.Commodity), rule.IntensityMicroPerWorker))
@@ -87,7 +90,7 @@ public sealed class FoundationActivityCommodityDemandPolicy
         _coefficients.TryGetValue((profile, commodity), out var intensity)
             ? intensity
             : throw new InvalidOperationException(
-                "No positive activity/commodity demand intensity was supplied.");
+                "No explicit activity/commodity demand intensity was supplied.");
 }
 
 /// <summary>
@@ -164,6 +167,7 @@ public static class FoundationPhysicalCommodityDemandProjector
         var byMarket = new Dictionary<
             (PhysicalTacticalTileId Tile, CommodityId Commodity), DemandBucket>();
         ulong total = 0UL;
+        long positivePairs = 0L;
         foreach (var worker in census.Workers)
         {
             var tile = worker.TacticalTileId!.Value;
@@ -171,6 +175,8 @@ public static class FoundationPhysicalCommodityDemandProjector
             foreach (var commodity in policy.Commodities)
             {
                 var intensity = policy.IntensityMicroPerWorker(profile, commodity);
+                if (intensity == 0UL) continue; // Explicit absence, not a tiny positive need.
+                positivePairs++;
                 // UInt128 avoids intermediate overflow while preserving the
                 // exact fixed-point quotient. No floating point or floor
                 // artificially added to a zero-demand market.
@@ -215,23 +221,23 @@ public static class FoundationPhysicalCommodityDemandProjector
                 pair.Value.DemandMicro))
             .ToArray();
 
-        // Every real worker must demand EACH explicitly declared commodity at
-        // one and only one physical tile. Owner lines and owner-agnostic markets
-        // reconcile down to the same demand, without phantom buyers.
+        // Each positive worker/item pair contributes at exactly one node.
+        // Explicit zero pairs must create neither a buyer nor a market row.
+        // Preserve the original complete-positive-policy checks too.
         int commodityCount = policy.Commodities.Count;
-        if (demandLines.Length != checked(physical.DemandSites.Count * commodityCount) ||
-            demandLines.Sum(line => (long)line.WorkerCount) !=
-                (long)census.Workers.Count * commodityCount ||
-            markets.Sum(market => (long)market.WorkerCount) !=
-                (long)census.Workers.Count * commodityCount ||
+        if ((!policy.AllowsExplicitZero &&
+                (demandLines.Length != checked(physical.DemandSites.Count * commodityCount) ||
+                 positivePairs != (long)census.Workers.Count * commodityCount)) ||
+            demandLines.Sum(line => (long)line.WorkerCount) != positivePairs ||
+            markets.Sum(market => (long)market.WorkerCount) != positivePairs ||
             demandLines.Aggregate(0UL, (sum, line) =>
                 checked(sum + line.DemandMicro)) != total ||
             markets.Aggregate(0UL, (sum, market) =>
                 checked(sum + market.DemandMicro)) != total ||
-            physical.DemandSites.Any(site =>
+            (!policy.AllowsExplicitZero && physical.DemandSites.Any(site =>
                 policy.Commodities.Any(commodity => !byOwner.TryGetValue(
                     (site.Tile, site.Owner, commodity), out var bucket) ||
-                    bucket.WorkerCount != site.WorkerCount)))
+                    bucket.WorkerCount != site.WorkerCount))))
             throw new InvalidOperationException(
                 "Commodity projection duplicated or lost a physical worker's demand.");
 
