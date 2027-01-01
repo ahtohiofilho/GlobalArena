@@ -131,4 +131,112 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         }
         Assert.Equal(48,closes);
     }
+
+    [Fact]
+    public void RootMaintenancePublishesActualUpgradeWithBoundPolicyAndRealLoss()
+    {
+        const ulong seed=104729UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true)
+            .WithCurrentMaritimeLaw();
+        var rules=config.Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(config.Rules.Logistics)};
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var aquatic=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,aquatic).PrepareConservedLakes();
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var genesis=source.Current;
+        var ladder=SuefBasicStructuralCalibration.Ladder(4);
+        SuefRecomposedCalendarProvider Provider(bool root)=>new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+            naturalCollectionCandidate:true,laborCultivation:new(U,U/2),agriculturalLadder:ladder,groundLadder:ladder,
+            paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
+                {{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
+            passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
+            continuousTerritorialExperiment:true,humanConditionInertia:new FoundationHumanConditionResponse.Inertia(1,10),rootMaintenanceExperiment:root);
+        var provider=Provider(false);
+        var rootProvider=Provider(true);
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var time=rules.Time with {PhysicalGroundEffort=true};
+        var original=rules.Settlement.Demand;
+        ulong originalTotal=original.Commodities.Aggregate(0UL,(s,i)=>checked(s+
+            original.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,i)));
+        Assert.Equal(10_100_000UL,originalTotal);
+        var ids=genesis.Workers.Workers.Select(w=>w.Id).ToArray();
+        var orders=genesis.Workers.Workers.Select(w=>{
+            var tile=w.TacticalTileId!.Value;
+            var crop=provider.Primary.Crops.Values.OrderByDescending(c=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+                .ThenBy(c=>c.Value).First();
+            return new SuefLocalOccupationOrder(w.Owner,w.Id,tile,PhysicalWorkerOccupation.Agriculture,crop);
+        }).ToArray();
+
+        var demand=Normalize(original,U,out var actual);
+        Assert.Equal(999900UL,actual);
+        var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,rules.Settlement.Cargo,rules.Settlement.TaxRates);
+        SuefProvinceStationaryPublication Open(SuefRecomposedCalendarProvider p)
+            =>SuefProvinceStationaryPublication.Publish(source.Fork(),time,p,settlement,policy,4096,
+                hybridRegional:true,laborCultivation:ids);
+        var control=Open(provider);
+        var root=Open(rootProvider);
+        Assert.Equal(root.Hash,Open(rootProvider).Hash);
+        Assert.NotEqual(control.Hash,root.Hash);
+        Assert.Equal(control.Finance.GrossScaled,root.Finance.GrossScaled);
+        Assert.Throws<ArgumentException>(()=>SuefPhysicalCalendar.EvaluateRecomposed(root.Fork(),
+            Array.Empty<SuefFounderStep>(),time,demand,provider,root));
+        control=control.Advance(occupationOrders:orders);
+        root=root.Advance(occupationOrders:orders);
+        var worker=genesis.Workers.Workers.OrderBy(w=>w.Id.Value).First();
+        var owner=worker.Owner;
+        var farm=new FoundationProductiveTarget(worker.TacticalTileId!.Value,FoundationProductiveActivity.Agriculture);
+        var debit=GlobalArenaMoneyScale.FromMoneyMicro(U);
+        // Earn the cost naturally; no free cash or manufactured receipts.
+        while(root.State.Revision<12UL&&root.State.Treasury.Get(owner).CashScaled<debit)
+        {
+            root=root.Advance();control=control.Advance();
+        }
+        Assert.True(root.State.Treasury.Get(owner).CashScaled>=debit);
+        Assert.Equal(control.State.Treasury.Get(owner).CashScaled,root.State.Treasury.Get(owner).CashScaled);
+        SuefProvinceStationaryPublication Upgrade(SuefProvinceStationaryPublication opening)
+        {
+            ulong id=checked(opening.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+            var built=opening.Advance(productiveFunding:new[]{new SuefProductiveFundingOrder(owner,farm,U)},
+                productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(worker.Id,id)});
+            Assert.True(built.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==id).IsActivated);
+            return built;
+        }
+        var builtRoot=Upgrade(root);var builtControl=Upgrade(control);
+        Assert.Equal(builtRoot.Hash,Upgrade(root).Hash);
+        Assert.Equal(builtControl.Hash,Upgrade(control).Hash);
+        Assert.Equal(2*U,builtRoot.State.ProductiveInfrastructure.Read(farm).ActivatedCapitalMoneyMicro);
+        var stock=SuefCapitalRead.Productive(builtRoot.State,builtRoot.State.ProductiveInfrastructure.Read(farm));
+        Assert.True(stock>U&&stock<=2*U);
+        var installed=rootProvider.ReadInstalled(builtRoot.State)!;
+        var legacy=provider.ReadInstalled(builtRoot.State)!;
+        Assert.All(installed.Contributions.Where(r=>r.Target==farm),r=>Assert.Equal(stock,r.InstalledMoneyMicro));
+        ulong Need(SuefInstalledDemand.Reading r)=>r.Contributions.Where(x=>x.Target==farm)
+            .Aggregate(0UL,(sum,x)=>checked(sum+x.DemandMicro));
+        Assert.True(Need(installed)<Need(legacy));
+        var operated=builtRoot.Advance();var oldOperated=builtControl.Advance();
+        Assert.Equal(operated.Hash,builtRoot.Advance().Hash);
+        Assert.Equal(oldOperated.Hash,builtControl.Advance().Hash);
+        Assert.NotEqual(operated.Hash,oldOperated.Hash);
+        var materials=operated.Consequences.Sustainability!.Materials;
+        var loss=rootProvider.LossPolicy!;
+        var evidence=SuefCapitalLossAudit.ReadEvidence(installed,operated.State.Revision,materials,loss.Weights,loss.Inertia);
+        var key=new SuefCapitalAssetKey(owner,farm,null,null);
+        var before=builtRoot.State.SuefCapitalTracking!.Read(key,2*U);
+        var step=SuefCapitalDegradationResponse.Advance(stock,evidence.Assets.Single(a=>a.Asset.Target==farm).Response,
+            loss.Inertia,new(before.ResidualNumerator,builtRoot.State.SuefCapitalTracking.ResidualDenominator));
+        Assert.Equal(step.SurvivingCapitalMicro,operated.State.SuefCapitalTracking!.Read(key,2*U).SurvivingMoneyMicro);
+        foreach(var close in new[]{operated,oldOperated})
+        {
+            Assert.Equal(close.Finance.GrossScaled,close.Finance.FreightScaled+
+                close.Finance.Treasuries.Aggregate(BigInteger.Zero,(s,r)=>s+r.TotalScaled));
+            foreach(var row in close.Consequences.Sustainability!.Finances)
+                Assert.Equal(row.NetBalanceScaled,close.State.Treasury.Get(row.Owner).CashScaled);
+        }
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine($"GA_ECON_ROOT_CLOSE seed={seed} turn={operated.State.Revision} stock_micro={stock} root_need_micro={Need(installed)} legacy_need_micro={Need(legacy)} surviving_micro={step.SurvivingCapitalMicro} replay=true accounting=true");
+    }
 }

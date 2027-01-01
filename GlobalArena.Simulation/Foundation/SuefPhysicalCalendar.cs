@@ -198,6 +198,10 @@ internal sealed class SuefPhysicalCalendar
         if((session.Current.Revision==0UL)!=(previous is null)||
             (previous is not null&&!ReferenceEquals(previous.State,session.Current)))
             throw new ArgumentException("Calendar requires exact prior civilian publication.");
+        if(previous is SuefProvinceStationaryPublication provincial&&
+            (provider.RootMaintenanceExperiment||provincial.RootMaintenanceEnabled)&&
+            !provincial.HasExactCalendarProvider(provider))
+            throw new ArgumentException("Cannot substitute a root maintenance calendar provider after genesis.");
         var specialization=previous?.Specialization??provider.OpeningSpecialization(session.Current);
         if(specialization.MultipleTargets!=provider.ContinuousTerritorialExperiment)
             throw new ArgumentException("Cannot change the territorial experiment during an accepted session.");
