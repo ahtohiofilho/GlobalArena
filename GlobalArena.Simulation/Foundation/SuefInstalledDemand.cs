@@ -55,13 +55,42 @@ internal static class SuefInstalledDemand
         return ProjectCore(opening,world.Topology,world.SurfaceAt,primary,navigableBank,policy,null);
     }
 
+    // Explicit detached root audit on the same physical opening. No caller
+    // may accidentally select it through the ordinary calendar projection.
+    internal static Reading AuditRootRecomposed(WorldState opening,SuefRecomposedCalendarProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if(opening.WorldBinding!=provider.Primary.Binding||
+            provider.Primary.Binding!=RuntimeWorldBinding.FromRecomposedSuef(provider.World)||
+            provider.Primary.Minerals is null||provider.InventoryDemand is not { } policy)
+            throw new ArgumentException("Require bound recomposed installed stock and material policy.");
+        var ladders=new Dictionary<FoundationInventoryDemandSource,FoundationCapitalInvestmentLadder>
+        {
+            {FoundationInventoryDemandSource.Agriculture,provider.AgriculturalLadder??throw new ArgumentException("Require agricultural ladder.")},
+            {FoundationInventoryDemandSource.Forestry,provider.PaidPrimaryLadders[new CommodityId(1U)]},
+            {FoundationInventoryDemandSource.Stone,provider.PaidPrimaryLadders[new CommodityId(2U)]},
+            {FoundationInventoryDemandSource.GroundLogistics,provider.GroundLadder??throw new ArgumentException("Require ground ladder.")}
+        };
+        return ProjectCore(opening,provider.World.Topology,provider.World.SurfaceAt,provider.Primary,
+            provider.Logistics.HasNavigableRiverBank,policy,null,rootLadders:ladders);
+    }
+
     private static Reading ProjectCore(WorldState opening,StrategicTopology topology,
         Func<StrategicCellId,FoundationFineSurfaceKind> surfaceAt,SuefPrimaryProduction? primary,
         Func<PhysicalTacticalEdgeId,StrategicCellId,bool> navigableBank,
         FoundationInventoryDemandPolicy policy,SuefSurvivingCapitalLedger? detached,
-        SuefProductiveFundingOrder? commissionedAddition=null,SuefEdgeFundingOrder? groundAddition=null)
+        SuefProductiveFundingOrder? commissionedAddition=null,SuefEdgeFundingOrder? groundAddition=null,
+        IReadOnlyDictionary<FoundationInventoryDemandSource,FoundationCapitalInvestmentLadder>? rootLadders=null)
     {
-         var owners=opening.Civilizations.Civilizations.ToHashSet();
+        BigInteger denominator=2_000_000UL*policy.IntegrationDenominator;
+        if(rootLadders is not null)
+            foreach(var (source,ladder) in rootLadders)
+            {
+                var d=2*SuefLevelMaintenanceDemand.Read(policy,ladder,source,0,
+                    SuefLevelMaintenanceDemand.ExposureLaw.SquareRoot).Denominator;
+                denominator=denominator/BigInteger.GreatestCommonDivisor(denominator,d)*d;
+            }
+        var owners=opening.Civilizations.Civilizations.ToHashSet();
         var raw=new List<Contribution>();
         PhysicalTacticalTileId Node(StrategicCellId id)=>new(topology.Parameters,id);
         bool Land(StrategicCellId id)=>surfaceAt(id)==FoundationFineSurfaceKind.Land;
@@ -72,6 +101,17 @@ internal static class SuefInstalledDemand
             if(!owners.Contains(owner) || !Land(node.FineStrategicCellId))
                 throw new InvalidOperationException("Invalid installed demand owner, location or capital.");
             if(capital==0UL) return;
+            if(rootLadders is not null)
+            {
+                if(!rootLadders.TryGetValue(source,out var ladder))
+                    throw new InvalidOperationException("Root maintenance is not qualified for this installed source.");
+                var reading=SuefLevelMaintenanceDemand.Read(policy,ladder,source,capital,
+                    SuefLevelMaintenanceDemand.ExposureLaw.SquareRoot);
+                foreach(var row in reading.Rows)
+                    raw.Add(new(owner,node,row.Commodity,source,target,edge,bank,capital,
+                        row.Numerator*halves*(denominator/(2*reading.Denominator))));
+                return;
+            }
             foreach(var row in policy.Integrate(source,capital))
                 raw.Add(new(owner,node,row.Commodity,source,target,edge,bank,capital,row.Numerator*halves));
         }
@@ -139,7 +179,14 @@ internal static class SuefInstalledDemand
             foreach(var id in physical.IncidentCellIds)
                 Add(road.Investor,Node(id),FoundationInventoryDemandSource.GroundLogistics,road.MoneyMicro,1U,edge:road.Edge);
         }
-        BigInteger denominator=2_000_000UL*policy.IntegrationDenominator;
+        return Attribute(raw,denominator);
+    }
+
+    // Both projections use exactly the same owner/node/item aggregate
+    // floor and deterministic asset attribution. No per-asset floor.
+    internal static Reading Attribute(IEnumerable<Contribution> raw,BigInteger denominator)
+    {
+        if(denominator.Sign<=0)throw new ArgumentOutOfRangeException(nameof(denominator));
         var rows=new List<Contribution>();
         var demand=new List<FoundationPhysicalPresenceDemand>();
         foreach(var group in raw.GroupBy(r=>(r.Owner,r.Node,r.Commodity))
