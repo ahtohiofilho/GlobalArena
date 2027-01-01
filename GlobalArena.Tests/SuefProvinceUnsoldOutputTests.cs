@@ -96,7 +96,9 @@ public sealed class SuefProvinceUnsoldOutputTests
         var pool=new SuefProvincePricePoolKey(new StrategicCellId(2UL),1,Wood);
         var market=SuefProvinceMarketClearing.Clear(1UL,new[]{new SuefProvinceMarketSupply(key,2_000_000UL)},
             new[]{new SuefProvinceMarketDemand(pool,1_000_000UL)},
-            new[]{new SuefProvinceMarketQuote(key,pool,990_000UL,0UL)},Cargo(),Taxes,
+            // Quote is half-money per cargo; at 1% tax, 1.98 implies
+            // the minimum viable price is exactly 1, hence capacity = demand.
+            new[]{new SuefProvinceMarketQuote(key,pool,1_980_000UL,0UL)},Cargo(),Taxes,
             new HashSet<(SuefProvinceSupplyKey,SuefProvincePricePoolKey)>());
         var balance=Assert.Single(market.Supply);
         Assert.Equal(1_000_000UL,balance.SoldMicro);
