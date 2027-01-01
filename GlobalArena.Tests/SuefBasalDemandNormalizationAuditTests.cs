@@ -239,4 +239,172 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Assert.Same(genesis,source.Current);
         Console.WriteLine($"GA_ECON_ROOT_CLOSE seed={seed} turn={operated.State.Revision} stock_micro={stock} root_need_micro={Need(installed)} legacy_need_micro={Need(legacy)} surviving_micro={step.SurvivingCapitalMicro} replay=true accounting=true");
     }
+
+    [Fact]
+    public void WoodEntrySeparatesExistingNeedsFromRealizedBurdenInNormalizedEconomy()
+    {
+        const ulong seed=104729UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true)
+            .WithCurrentMaritimeLaw();
+        var rules=config.Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(config.Rules.Logistics)};
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var aquatic=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,aquatic).PrepareConservedLakes();
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var genesis=source.Current;
+        var ladder=SuefBasicStructuralCalibration.Ladder(4);
+        SuefRecomposedCalendarProvider Provider(bool root)=>new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+            naturalCollectionCandidate:true,laborCultivation:new(U,U/2),agriculturalLadder:ladder,groundLadder:ladder,
+            paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
+                {{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
+            passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
+            continuousTerritorialExperiment:true,humanConditionInertia:new FoundationHumanConditionResponse.Inertia(1,10),rootMaintenanceExperiment:root);
+        var provider=Provider(true);
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var time=rules.Time with {PhysicalGroundEffort=true};
+        var original=rules.Settlement.Demand;
+        ulong originalTotal=original.Commodities.Aggregate(0UL,(s,i)=>checked(s+
+            original.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,i)));
+        Assert.Equal(10_100_000UL,originalTotal);
+        var ids=genesis.Workers.Workers.Select(w=>w.Id).ToArray();
+        var orders=genesis.Workers.Workers.Select(w=>{
+            var tile=w.TacticalTileId!.Value;
+            var crop=provider.Primary.Crops.Values.OrderByDescending(c=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+                .ThenBy(c=>c.Value).First();
+            return new SuefLocalOccupationOrder(w.Owner,w.Id,tile,PhysicalWorkerOccupation.Agriculture,crop);
+        }).ToArray();
+
+
+        var demand=Normalize(original,U,out var actual);
+        Assert.Equal(999900UL,actual);
+        var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,rules.Settlement.Cargo,rules.Settlement.TaxRates);
+        var opening=SuefProvinceStationaryPublication.Publish(source.Fork(),time,provider,settlement,policy,4096,
+            hybridRegional:true,laborCultivation:ids).Advance(occupationOrders:orders);
+        var wood=new CommodityId(1U);
+        var threshold=GlobalArenaMoneyScale.FromMoneyMicro(checked(rules.Growth.InitialMoneyMicro+2*U));
+        bool Candidate(PhysicalWorkerRuntimeRecord w,WorldState state)
+            =>state.Treasury.Get(w.Owner).CashScaled>=threshold&&
+              provider.Primary.SupportsTarget(new(w.TacticalTileId!.Value,FoundationProductiveActivity.Forestry))&&
+              provider.Primary.Quote(w.TacticalTileId!.Value,PhysicalWorkerOccupation.Forestry,wood).WholeTurnOutput>0;
+        // Admission fixture, not a requirement that arbitrary strategies
+        // recover their investment. Use earned cash, not granted stock.
+        while(opening.State.Revision<24UL&&!opening.State.Workers.Workers.Any(w=>Candidate(w,opening.State)))
+            opening=opening.Advance();
+        var parent=opening.State.Workers.Workers.Where(w=>Candidate(w,opening.State)).OrderBy(w=>w.Id.Value).First();
+        var owner=parent.Owner;
+        var node=parent.TacticalTileId!.Value;
+        var farm=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
+        var forest=new FoundationProductiveTarget(node,FoundationProductiveActivity.Forestry);
+        var bought=opening.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        var child=bought.State.Workers.Workers.Single(w=>w.Owner==owner&&w.Id!=parent.Id);
+        Assert.Equal(node,child.TacticalTileId!.Value);
+        var farmOrder=new SuefLocalOccupationOrder(owner,child.Id,node,PhysicalWorkerOccupation.Agriculture,
+            orders.Single(o=>o.Worker==parent.Id).Commodity);
+        var woodOrder=new SuefLocalOccupationOrder(owner,child.Id,node,PhysicalWorkerOccupation.Forestry,wood);
+        var choice=Assert.Single(bought.WorkerContextChoices(owner,child.Id),c=>
+            c.Action==SuefWorkerContextAction.Upgrade&&c.Target==forest);
+        Assert.True(choice.Affordable);
+        Assert.Equal(U,choice.MoneyMicro);
+        ulong projectId=checked(bought.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+        var assignment=new FoundationProductiveWorkerAssignment(child.Id,projectId);
+        var building=bought.Advance(productiveFunding:new[]{new SuefProductiveFundingOrder(owner,forest,U)},
+            productiveConstruction:new[]{assignment});
+        var noBuild=bought.Advance(occupationOrders:new[]{farmOrder});
+        int constructionCloses=1;
+        while(!building.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==projectId).IsActivated)
+        {
+            Assert.True(constructionCloses<8);
+            building=building.Advance(productiveConstruction:new[]{assignment});
+            noBuild=noBuild.Advance();
+            constructionCloses++;
+        }
+        Assert.Equal(building.State.Revision,noBuild.State.Revision);
+        var readyHash=building.Hash;
+        var woodPath=building.Advance(occupationOrders:new[]{woodOrder});
+        var idleForest=building.Advance(occupationOrders:new[]{farmOrder});
+        noBuild=noBuild.Advance();
+        Assert.Equal(woodPath.Hash,building.Advance(occupationOrders:new[]{woodOrder}).Hash);
+        Assert.Equal(idleForest.Hash,building.Advance(occupationOrders:new[]{farmOrder}).Hash);
+        Assert.Equal(readyHash,building.Hash);
+        BigInteger Demand(SuefProvinceStationaryPublication close)
+            =>close.Consequences.Consumption.Maintenance!.Buckets.Where(b=>b.Item==wood)
+                .Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.DemandMicro);
+        BigInteger Receipts(SuefProvinceStationaryPublication close)
+            =>close.Consequences.Consumption.Maintenance!.Buckets.Where(b=>b.Item==wood)
+                .Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro);
+        // Same opening, workforce, node and commissioned assets. Only
+        // occupation differs, and worker basket is invariant by activity.
+        Assert.True(Demand(idleForest)>0);
+        Assert.Equal(Demand(idleForest),Demand(woodPath));
+        Assert.Equal(BigInteger.Zero,Receipts(idleForest));
+        Assert.True(Receipts(woodPath)>0);
+        Assert.Equal(Receipts(woodPath),woodPath.Finance.Producers.Where(r=>r.Dispatch.Lot.Commodity==wood)
+            .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro));
+        Assert.Contains(woodPath.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&r.Dispatch.Lot.Commodity==wood);
+        void Observe(string scenario,SuefProvinceStationaryPublication close)
+        {
+            var report=SuefOwnEconomicReading.Report(close,owner);
+            var finance=close.Consequences.Sustainability!.Finances.Single(f=>f.Owner==owner);
+            var buckets=close.Consequences.Consumption.Maintenance!.Buckets;
+            Assert.Equal(finance.NetBalanceScaled,report.Close.CashScaled);
+            Assert.Equal(finance.OperatingResultScaled,report.OperatingResultScaled);
+            Assert.Equal(close.Finance.GrossScaled,close.Finance.FreightScaled+
+                close.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+            foreach(var b in buckets)
+            {
+                Assert.Equal(b.Market.DemandMicro,b.Market.MaintainedMicro+b.Market.UnmetMicro);
+                Assert.Equal(b.Market.ReceivedMicro,b.Market.MaintainedMicro+b.Market.ExcessMicro);
+            }
+            foreach(var group in buckets.GroupBy(b=>b.Item).OrderBy(g=>g.Key.Value))
+            foreach(bool own in new[]{false,true})
+            {
+                var rows=group.Where(b=>!own||b.Owner==owner).ToArray();
+                if(rows.Length==0)continue;
+                BigInteger Sum(Func<FoundationRealizedMaintenanceReading,BigInteger> f)
+                    =>rows.Aggregate(BigInteger.Zero,(sum,b)=>sum+f(b.Market));
+                var shares=rows.SelectMany(b=>b.Shares).ToArray();
+                var workerNeed=shares.Where(x=>x.Asset.Worker.HasValue)
+                    .Aggregate(BigInteger.Zero,(sum,x)=>sum+x.Asset.DemandMicro);
+                var assetNeed=shares.Where(x=>!x.Asset.Worker.HasValue)
+                    .Aggregate(BigInteger.Zero,(sum,x)=>sum+x.Asset.DemandMicro);
+                Assert.Equal(Sum(m=>m.DemandMicro),workerNeed+assetNeed);
+                var prices=string.Join(",",rows.Where(b=>b.PriceMicro.HasValue)
+                    .Select(b=>b.PriceMicro!.Value).Distinct().OrderBy(x=>x));
+                Console.WriteLine($"GA_ECON_WOOD_ITEM scenario={scenario} turn={close.State.Revision} scope={(own?"owner":"world")} item={group.Key.Value} worker_need_micro={workerNeed} asset_need_micro={assetNeed} demand_micro={Sum(m=>m.DemandMicro)} received_micro={Sum(m=>m.ReceivedMicro)} maintained_micro={Sum(m=>m.MaintainedMicro)} unmet_micro={Sum(m=>m.UnmetMicro)} excess_micro={Sum(m=>m.ExcessMicro)} burden_scaled={Sum(m=>m.BurdenScaled)} prices_micro={prices}");
+                if(group.Key==wood&&Receipts(close).IsZero)
+                    Assert.Equal(BigInteger.Zero,Sum(m=>m.BurdenScaled));
+            }
+            ulong Stock(FoundationProductiveTarget target)=>SuefCapitalRead.Productive(close.State,
+                close.State.ProductiveInfrastructure.Read(target));
+            var soldWood=report.Sales.SingleOrDefault(r=>r.Commodity==wood);
+            var conditions=string.Join(",",close.State.HumanEfficiency!.Records.Where(r=>r.Owner==owner)
+                .OrderBy(r=>r.Worker.Value).Select(r=>r.EfficiencyMicro));
+            Console.WriteLine($"GA_ECON_WOOD_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(forest)} h_micro={conditions}");
+        }
+        Observe("before_birth",opening);
+        Observe("after_birth",bought);
+        Observe("commissioned",building);
+        for(int step=0;step<5;step++)
+        {
+            if(step>0)
+            {
+                woodPath=woodPath.Advance();idleForest=idleForest.Advance();noBuild=noBuild.Advance();
+            }
+            Assert.Equal(woodPath.State.Revision,idleForest.State.Revision);
+            Assert.Equal(woodPath.State.Revision,noBuild.State.Revision);
+            Assert.Equal(2,woodPath.State.Workers.Workers.Count(w=>w.Owner==owner));
+            Assert.Equal(2,idleForest.State.Workers.Workers.Count(w=>w.Owner==owner));
+            Assert.Equal(2,noBuild.State.Workers.Workers.Count(w=>w.Owner==owner));
+            Observe("wood",woodPath);
+            Observe("idle_forest",idleForest);
+            Observe("no_build",noBuild);
+        }
+        Assert.Equal(readyHash,building.Hash);
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine($"GA_ECON_WOOD_COMPARE seed={seed} build_closes={constructionCloses} turn={woodPath.State.Revision} wood_vs_idle_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-idleForest.State.Treasury.Get(owner).CashScaled} wood_vs_no_build_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-noBuild.State.Treasury.Get(owner).CashScaled} same_opening_demand=true earned=true replay=true");
+    }
 }

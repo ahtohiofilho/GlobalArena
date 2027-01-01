@@ -1,0 +1,15 @@
+# ECON-REFERENCE-04C1 — Wood entry, fixed basal scale
+
+Baseline #2127 feb558b70424df8300896cb3cb28b5755d3f7755: five green jobs, twelve focused tests, twelve canonical hasher tests on each Windows/Ubuntu. Godot/depth skipped by plan. Actual L2 upgrade close at turn 6: surviving opening money 1656100, root installed need 263252 microgoods at unit reference vs 342812 original (-23.21%); ending surviving money 1490490, actual loss/accounting and in-memory replay passed. The hasher suite is not direct cross-OS comparison of this new trajectory.
+
+## Isolate the original diversification problem
+
+G48/G12 seed104729, same prepared fixture as #2123, D1/H10, root maintenance, fixed normalized worker basket .999900; existing material composition and price laws. Accumulate genuine cash, purchase one worker, commission a real L1 forestry project on the founder's tile. Compare three actual trajectories for five matched operating closes:
+
+- wood: child operates the new forest, parent farms;
+- idle_forest: same opening as wood, child farms instead;
+- no_build: same purchased-worker opening but child farms without investment, matched construction and operating horizon.
+
+The first two are the causal contrast for entry alone: same opening, population, assets and location, only child occupation differs. Worker coefficients are invariant across profiles. Check positive nominal wood demand even without production, exact equality of nominal wood needs at the first alternative close, zero actual wood receipt without production, positive wood delivery with entry and global conservation. Zero received wood incurs zero booked material burden, not a fictitious payment. Subsequent needs may differ due to different material fulfillment and surviving capital. Log full per-commodity demand (worker vs capital), actual receipts, maintained/unmet/excess, observed prices and burden at owner and world scope. Log operating result, treasury, freight/toll, gross, credit, asset stock, H and actual investment. No assertion of a favorable financial result. Third trajectory measures actual opportunity cost of the investment/time, not an identical opening for entry. No fake receipts or liquidity; no automatic subsidies or rebalancing. L1 root needs identical to old for intact or worn stock; this tests normalized demand and entry under the selected combined profile, not independent identification of the root effect at L1.
+
+One seed and one same-tile case deliberately isolate freight from spatial dispersion; routes to other buyers can still incur cost. Not a reconstruction of the manual G96 six-worker collapse. Next compare adjacent wood entry with travel/freight, then evaluate persistent primitive wear and whether additional calibration is warranted. Legacy full-allocation guard still active. No policy or gameplay change, no Manual Lab activation, no merge. CI only the existing basal/root integration class; no additional state hash, Godot or depth gate because this increment adds evidence only. ECON-DEMAND remains suspended.
