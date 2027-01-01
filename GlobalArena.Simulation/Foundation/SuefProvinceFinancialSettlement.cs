@@ -30,16 +30,17 @@ internal static class SuefProvinceFinancialSettlement
     // consumption history, fictitious stock, or treasury credits.
     internal static SuefProvinceFinancialClose Close(SuefProvinceMarketPlan market,
         SuefProvinceEndpointPlan endpoints,SuefProvinceGroundFlowAudit flow,
-        IReadOnlyDictionary<CivilizationId,uint> taxes)
+        IReadOnlyDictionary<CivilizationId,uint> taxes,bool allowUnsoldOutput=false)
     {
         if(market.SourceCycle==0UL||market.SourceCycle!=endpoints.SourceCycle||market.SourceCycle!=flow.SourceCycle||
             taxes.Any(p=>!p.Key.IsValid||p.Value>Basis))
             throw new ArgumentException("Invalid financial close opening.");
-        // Native economy has no carried inventory and requires every
-        // positive lot to be sold. Leave experimental unsold output
-        // visible at the planning stage; do not accept a partial close.
-        if(market.Supply.Any(s=>s.ProducedMicro!=s.SoldMicro))
+        // Historical publication remains strict. The detached progressive
+        // candidate may settle actual sales only; unallocated output is
+        // a turn-local disposition, never carried stock or a free buyer.
+        if(!allowUnsoldOutput&&market.Supply.Any(s=>s.ProducedMicro!=s.SoldMicro))
             throw new InvalidOperationException("Provincial close blocked: unsold output.");
+        if(allowUnsoldOutput)SuefProvinceOutputConservation.Require(market);
         var audits=flow.Receipts.ToDictionary(r=>r.ReceiptOrdinal);
         if(audits.Count!=market.Receipts.Count||endpoints.Dispatches.Any(d=>d.ReceiptOrdinal<=0||d.ReceiptOrdinal>market.Receipts.Count)||
             endpoints.Receptions.Any(d=>d.ReceiptOrdinal<=0||d.ReceiptOrdinal>market.Receipts.Count))
