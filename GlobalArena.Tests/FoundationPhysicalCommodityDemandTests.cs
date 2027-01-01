@@ -222,6 +222,52 @@ public sealed class FoundationPhysicalCommodityDemandTests
     }
 
     [Fact]
+    public void FoodOnlyCandidateKeepsCatalogueSupplyAndPositiveFoodCoefficients()
+    {
+        var host=Start();
+        var before=host.StateHash;
+        var items=Enumerable.Range(1,20).Select(i=>new CommodityId((uint)i)).ToArray();
+        var rules=Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile=>
+            items.Select(item=>new FoundationActivityCommodityDemandCoefficient(
+                profile,item,1_250_000UL)));
+        var reference=new FoundationActivityCommodityDemandPolicy(items,rules);
+        var candidate=SuefProgressiveWorkerDemand.FoodOnly(reference);
+        var original=host.GetCommodityMarketInputs(reference);
+        var result=host.GetCommodityMarketInputs(candidate);
+        Assert.Equal(items,result.Commodities.ToArray());
+        Assert.Equal(original.SupplyLots.ToArray(),result.SupplyLots.ToArray());
+        Assert.Equal(original.DistinctWorkers,result.DistinctWorkers);
+        Assert.Equal(original.DemandByCivilization.Where(r=>r.Commodity.Value is >=3U and <=8U).ToArray(),
+            result.DemandByCivilization.ToArray());
+        Assert.Equal(original.MarketDemand.Where(r=>r.Commodity.Value is >=3U and <=8U).ToArray(),
+            result.MarketDemand.ToArray());
+        Assert.Equal(90_000_000UL,result.TotalCommodityDemandMicro);
+        Assert.Equal(before,host.StateHash);
+        Assert.Throws<ArgumentException>(()=>SuefProgressiveWorkerDemand.FoodOnly(Policy()));
+    }
+
+    [Fact]
+    public void ExplicitZerosDoNotPermitMissingRulesOrCreateZeroDemandRows()
+    {
+        var goods=new[]{ItemOne,ItemTwo};
+        var rules=Enum.GetValues<FoundationPhysicalDemandProfile>().SelectMany(profile=>
+            goods.Select(item=>new FoundationActivityCommodityDemandCoefficient(
+                profile,item,0UL))).ToArray();
+        Assert.Throws<ArgumentException>(()=>new FoundationActivityCommodityDemandPolicy(goods,rules));
+        Assert.Throws<ArgumentException>(()=>new FoundationActivityCommodityDemandPolicy(goods,rules.Skip(1),true));
+        Assert.Throws<ArgumentException>(()=>new FoundationActivityCommodityDemandPolicy(goods,rules.Append(rules[0]),true));
+        var host=Start();
+        var candidate=new FoundationActivityCommodityDemandPolicy(goods,rules,true);
+        var result=host.GetCommodityMarketInputs(candidate);
+        Assert.Equal(12,result.DistinctWorkers);
+        Assert.Equal(goods,result.Commodities.ToArray());
+        Assert.Empty(result.DemandByCivilization);
+        Assert.Empty(result.MarketDemand);
+        Assert.Equal(0UL,result.TotalCommodityDemandMicro);
+        Assert.Equal(11_000_000UL,result.TotalActiveCapacityMicroPerTurn);
+    }
+
+    [Fact]
     public void TenThousandWorkersAreAggregatedIntoTwoSitesAndFourDemandLines()
     {
         var sample = Start().Snapshot.Workers.Workers[0];

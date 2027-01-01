@@ -237,9 +237,10 @@ public static class FoundationPhysicalPresenceDemographicProjector
                 // Keep the full integer numerator across segments from
                 // the same worker in one market, rounding only ONCE per
                 // worker/node/commodity. No fractional fictitious buyer.
+                var intensity = demandPolicy.IntensityMicroPerWorker(profile, item);
+                if (intensity == 0UL) continue;
                 UInt128 quantity = (UInt128)person.DemandMultiplierMicro *
-                    demandPolicy.IntensityMicroPerWorker(profile, item) *
-                    slice.PresenceMicro;
+                    intensity * slice.PresenceMicro;
                 var demandKey = (slice.Worker, person.Owner, slice.Node, item);
                 demandNumerators[demandKey] = checked(
                     demandNumerators.GetValueOrDefault(demandKey) + quantity);
