@@ -15,6 +15,7 @@ internal sealed class SuefRecomposedCalendarProvider
     internal bool WildTravelCollection {get;}
     internal bool ExplicitProductionAdmission {get;}
     internal bool ContinuousTerritorialExperiment {get;}
+    internal bool RootMaintenanceExperiment {get;}
     internal FoundationHumanConditionResponse.Inertia? HumanConditionInertia {get;}
     internal BigInteger TerritorialReferenceArea {get;}
     internal FoundationTerritorialProductionPolicy? TerritorialIntensity {get;}
@@ -51,7 +52,7 @@ internal sealed class SuefRecomposedCalendarProvider
         FoundationCapitalInvestmentLadder? agriculturalLadder=null,
         IReadOnlyDictionary<CommodityId,FoundationCapitalInvestmentLadder>? paidPrimaryLadders=null,
         FoundationCapitalInvestmentLadder? groundLadder=null,bool passiveExploration=false,bool wildConstructionCollection=false,bool wildTravelCollection=false,bool explicitProductionAdmission=false,bool continuousTerritorialExperiment=false,
-        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null,bool rootMaintenanceExperiment=false)
     {
         if(passiveExploration&&(!naturalCollectionCandidate||laborCultivation is null))
             throw new ArgumentException("Passive exploration requires the civilian labor genesis candidate.");
@@ -117,6 +118,11 @@ internal sealed class SuefRecomposedCalendarProvider
             LossPolicy.RequireBasket(InventoryDemand);
             SettleMaintenance=consumers.SettleMaintenance;
         }
+        if(rootMaintenanceExperiment&&(!continuousTerritorialExperiment||!enableMaintenance||!SettleMaintenance||
+            LossPolicy?.ApplyExperimentalLoss!=true||groundLadder is null||!paid.ContainsKey(new CommodityId(1U))||
+            !paid.ContainsKey(new CommodityId(2U))))
+            throw new ArgumentException("Root maintenance requires the qualified civilian surface ladders and realized maintenance/loss.");
+        RootMaintenanceExperiment=rootMaintenanceExperiment;
         if(electricalOperation&&(ElectricalConstruction is null||!SettleMaintenance))
             throw new ArgumentException("Electrical operation requires manual natural construction and actual monetary settlement.");
         ElectricalOperation=electricalOperation;
@@ -162,8 +168,9 @@ internal sealed class SuefRecomposedCalendarProvider
     internal ulong GroundEffort(PhysicalTacticalEdgeId edge)=>_ground.GroundEffort(edge);
     internal PhysicalTransportEdgeRuntimeRecord NaturalGroundStock(PhysicalTacticalEdgeId edge)=>_ground.NaturalStock(edge);
     internal SuefInstalledDemand.Reading? ReadInstalled(WorldState opening)
-        =>InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
-            Logistics.HasNavigableRiverBank):null;
+        =>RootMaintenanceExperiment?SuefInstalledDemand.AuditRootRecomposed(opening,this):
+            InventoryDemand is { } inventory?SuefInstalledDemand.ProjectRecomposed(opening,_world,Primary,inventory,
+                Logistics.HasNavigableRiverBank):null;
 
     // Ground crossing only. A coastal terminal or river bank is a
     // different asset; neither inherits a terrestrial price schedule.
@@ -201,6 +208,8 @@ internal sealed class SuefRecomposedCalendarProvider
             !fork.Current.Civilizations.Civilizations.Contains(order.Investor)||order.MoneyMicro==0UL||
             fork.Current.Treasury.Get(order.Investor).CashScaled<GlobalArenaMoneyScale.FromMoneyMicro(order.MoneyMicro))
             throw new InvalidOperationException("Edge funding requires bound geography, work policy and earned cash.");
+        if(RootMaintenanceExperiment&&(order.RiverBank.HasValue||!IsGroundCrossing(order.Edge)))
+            throw new ArgumentException("Root maintenance experiment only qualifies terrestrial road assets.");
         if(order.RiverBank is { } bank)
         {
             if(!Logistics.HasNavigableRiverBank(order.Edge,bank))

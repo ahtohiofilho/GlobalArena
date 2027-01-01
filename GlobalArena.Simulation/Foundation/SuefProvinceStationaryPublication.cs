@@ -195,6 +195,8 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal IReadOnlyList<FoundationPriorNodeWork> ClosedWork {get;}
     internal SuefProvinceFinancialClose Finance {get;}
     internal bool SettlesMaintenance=>_provider.SettleMaintenance;
+    internal bool RootMaintenanceEnabled=>_provider.RootMaintenanceExperiment;
+    internal bool HasExactCalendarProvider(SuefRecomposedCalendarProvider provider)=>ReferenceEquals(_provider,provider);
     internal SuefProvinceConsequenceReading Consequences {get;}
     internal SuefAquaticResourceScope.Shared.Checkpoint History {get;}
     internal ulong WaterGoods {get;}
@@ -402,7 +404,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         var work=Array.AsReadOnly(FoundationClosedNodeWorkProjector.Capture(physical.Timeline,beginning.Workers.Workers.ToDictionary(w=>w.Id,w=>w.Owner)));
         string digest;
         using(FoundationTurnProfiler.Measure("province.digest"))
-            digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null,occupations);
+            digest=Digest(physical,plan.Market,endpoints,flow,consequences,next,policy,time,specialization,work,funding,workOrders,roads,roadWork,provider.PurchasedGrowth,reservations,provider,grid,energyFunding,energyWork,factories,factoryWork,refineEconomicSites,regionalRings is not null,occupations,settlement.Demand);
         var state=previous is null?physical.Ending.PublishVerifiedSuefFirstClose(policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking):
             physical.Ending.PublishVerifiedSuefNextClose(cycle,policy.Cargo.CargoUnitCode,consequences.Credits,digest,consequences.CapitalTracking,
                 physical.ElectricalInstallation is null?null:physical.Ending.Treasury.SuefElectricalProjects);
@@ -466,7 +468,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         SuefRecomposedCalendarProvider provider,SuefElectricalTurn? grid,
         IReadOnlyList<SuefElectricalFundingOrder> energyFunding,IReadOnlyList<SuefElectricalWorkOrder> energyWork,
         IReadOnlyList<SuefIndustrialFundingOrder> factories,IReadOnlyList<SuefIndustrialWorkOrder> factoryWork,bool refineEconomicSites,bool hybridRegional,
-        IReadOnlyList<SuefLocalOccupationOrder> occupations)
+        IReadOnlyList<SuefLocalOccupationOrder> occupations,FoundationActivityCommodityDemandPolicy demand)
     {
         using var stream=new MemoryStream();
         using var w=new BinaryWriter(stream,Encoding.UTF8,true);
@@ -484,6 +486,44 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
         if(provider.HumanConditionInertia is { } human)
         {
             w.Write("GA-SUEF-HUMAN-CONDITION-INERTIA-V1");w.Write(human.Numerator);w.Write(human.Denominator);
+        }
+        if(provider.RootMaintenanceExperiment)
+        {
+            // Existing ladder identities below remain authoritative. Bind
+            // the new exposure law, full baskets and loss policy even at
+            // genesis, when no installed asset has a material claim yet.
+            w.Write("GA-SUEF-ROOT-MAINTENANCE-EXPOSURE-V1");
+            w.Write(SuefLevelMaintenanceDemand.RootScale);
+            var inventory=provider.InventoryDemand!;
+            w.Write(inventory.Coefficients.Count);
+            foreach(var row in inventory.Coefficients)
+            {w.Write((byte)row.Source);w.Write(row.Commodity.Value);w.Write(row.MicroGoodsPerWholeCapital);}
+            w.Write(inventory.Transitions.Count);
+            foreach(var row in inventory.Transitions)
+            {w.Write((byte)row.Source);w.Write(row.Commodity.Value);w.Write(row.StartCapitalMoneyMicro);
+                w.Write(row.EndCapitalMoneyMicro);w.Write(row.AdvancedMicroGoodsPerWholeCapital);}
+            var loss=provider.LossPolicy!;
+            w.Write(loss.Inertia.Numerator);w.Write(loss.Inertia.Denominator);w.Write(loss.ApplyExperimentalLoss);
+            w.Write(loss.Weights.Count);
+            foreach(var row in loss.Weights)
+            {w.Write((byte)row.Source);w.Write(row.Item.Value);w.Write(row.Value);}
+            var profiles=Enum.GetValues<FoundationPhysicalDemandProfile>();
+            w.Write(profiles.Length);w.Write(demand.Commodities.Count);
+            foreach(var profile in profiles)
+            {
+                w.Write((uint)profile);
+                foreach(var item in demand.Commodities)
+                {w.Write(item.Value);w.Write(demand.IntensityMicroPerWorker(profile,item));}
+            }
+            var installed=physical.InstalledDemand??throw new InvalidOperationException("Missing root material evidence.");
+            Money(installed.Denominator);w.Write(installed.Contributions.Count);
+            foreach(var row in installed.Contributions)
+            {
+                w.Write(row.Owner.Value);w.Write(row.Node.FineStrategicCellId.Value);w.Write(row.Commodity.Value);
+                w.Write((byte)row.Source);w.Write(row.Target.HasValue);w.Write((uint)(row.Target?.Activity??default));
+                w.Write(row.Edge?.FineStrategicEdgeId.Value??0UL);w.Write(row.RiverBank?.Value??0UL);
+                w.Write(row.InstalledMoneyMicro);Money(row.Numerator);w.Write(row.DemandMicro);
+            }
         }
         if(provider.ExplicitProductionAdmission)
         {
