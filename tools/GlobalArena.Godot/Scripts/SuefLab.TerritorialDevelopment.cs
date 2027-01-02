@@ -68,7 +68,10 @@ public partial class SuefLab
             {
                 if(turn>2)_advance.EmitSignal(Button.SignalName.Pressed);
                 var accepted=_civilian.Read();
-                var stock=accepted.Snapshot.OwnCapital.Single(c=>c.Asset.Target.HasValue);
+                // This smoke commissions exactly one owned asset and no
+                // roads. Read its public scoped capital projection without
+                // reaching into the kernel's private asset-key fields.
+                var stock=accepted.Snapshot.OwnCapital.Single();
                 var report=WorkerContextSession.ReadOwnCloseReport()!;
                 if(accepted.Snapshot.Turn!=turn||_state.Turn!=turn||
                     stock.CommissionedMoneyMicro!=1_000_000UL||stock.SurvivingMoneyMicro!=stock.CommissionedMoneyMicro||
