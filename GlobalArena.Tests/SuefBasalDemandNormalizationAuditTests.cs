@@ -537,4 +537,118 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Observe("matched_no_build",noBuild);
         Console.WriteLine($"GA_ECON_WOOD_SPATIAL_COMPARE turn={dispersed.State.Revision} travel_closes={travelCloses} construction_closes={distantConstructionCloses} local_cash_scaled={localReport.Close.CashScaled} remote_cash_scaled={remoteReport.Close.CashScaled} local_freight_toll_scaled={localReport.Close.FreightAndTollScaled} remote_freight_toll_scaled={remoteReport.Close.FreightAndTollScaled} remote_operating_scaled={remoteReport.OperatingResultScaled} local_operating_scaled={localReport.OperatingResultScaled} same_investment=true same_population=true replay=true");
     }
+
+    [Fact]
+    public void ExplicitPrimitiveBasketKeepsL1AndRestoresMaterialDependenceAboveL1()
+    {
+        const ulong seed=104729UL;
+        var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
+            geographyComparison:SuefHistoricalTerrainAudit.Mode.DenseMicroReliefSparseRivers,differentiatedCargo:true)
+            .WithCurrentMaritimeLaw();
+        var rules=config.Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(config.Rules.Logistics)};
+        var donor=SuefNewGame.PrepareMorphologyAudit(config.World with {Regional=new GoldbergParameters(12,0)},
+            SuefPlanetMorphologyLab.Model.CurrentParent);
+        var aquatic=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
+        var world=SuefPreparedFaultWorld.Prepare(donor,true,aquatic).PrepareConservedLakes();
+        var primitive=SuefProgressiveInventoryDemand.Basic(U,U);
+        var primitiveLoss=new SuefCapitalLossPreviewPolicy(
+            primitive.Coefficients.Select(r=>(r.Source,r.Commodity))
+                .Concat(primitive.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
+                .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)),
+            rules.CapitalLossPolicy!.Inertia,applyExperimentalLoss:true);
+        var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var primitiveConsumers=new SuefPreparedFaultConsumers(world,
+            rules with {InventoryDemand=primitive,CapitalLossPolicy=primitiveLoss},100_000,
+            allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
+        var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
+        var genesis=source.Current;
+        var ladder=SuefBasicStructuralCalibration.Ladder(4);
+        SuefRecomposedCalendarProvider Provider(SuefPreparedFaultConsumers prepared)=>new SuefRecomposedCalendarProvider(prepared,enableMaintenance:true,enableGrowth:true,
+            naturalCollectionCandidate:true,laborCultivation:new(U,U/2),agriculturalLadder:ladder,groundLadder:ladder,
+            paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
+                {{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
+            passiveExploration:true,explicitProductionAdmission:true,wildConstructionCollection:true,wildTravelCollection:true,
+            continuousTerritorialExperiment:true,humanConditionInertia:new FoundationHumanConditionResponse.Inertia(1,10),rootMaintenanceExperiment:true);
+        var provider=Provider(consumers);
+        var primitiveProvider=Provider(primitiveConsumers);
+        var policy=rules.Cycle with {ExactCivilianMarket=true,ExperimentalShorelineMarket=true};
+        var time=rules.Time with {PhysicalGroundEffort=true};
+        var original=rules.Settlement.Demand;
+        ulong originalTotal=original.Commodities.Aggregate(0UL,(s,i)=>checked(s+
+            original.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,i)));
+        Assert.Equal(10_100_000UL,originalTotal);
+        var ids=genesis.Workers.Workers.Select(w=>w.Id).ToArray();
+        var orders=genesis.Workers.Workers.Select(w=>{
+            var tile=w.TacticalTileId!.Value;
+            var crop=provider.Primary.Crops.Values.OrderByDescending(c=>provider.Primary.Quote(tile,PhysicalWorkerOccupation.Agriculture,c).WholeTurnOutput)
+                .ThenBy(c=>c.Value).First();
+            return new SuefLocalOccupationOrder(w.Owner,w.Id,tile,PhysicalWorkerOccupation.Agriculture,crop);
+        }).ToArray();
+
+
+        var demand=Normalize(original,U,out var actual);
+        Assert.Equal(999900UL,actual);
+        var settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,rules.Settlement.Cargo,rules.Settlement.TaxRates);
+        SuefProvinceStationaryPublication Open(SuefRecomposedCalendarProvider p)
+            =>SuefProvinceStationaryPublication.Publish(source.Fork(),time,p,settlement,policy,4096,
+                hybridRegional:true,laborCultivation:ids);
+        var control=Open(provider);
+        var candidate=Open(primitiveProvider);
+        Assert.NotEqual(control.Hash,candidate.Hash);
+        Assert.Equal(candidate.Hash,Open(primitiveProvider).Hash);
+        Assert.Equal(control.Finance.GrossScaled,candidate.Finance.GrossScaled);
+        var worker=genesis.Workers.Workers.OrderBy(w=>w.Id.Value).First();
+        var owner=worker.Owner;
+        var farm=new FoundationProductiveTarget(worker.TacticalTileId!.Value,FoundationProductiveActivity.Agriculture);
+        ulong Stock(SuefProvinceStationaryPublication p)=>SuefCapitalRead.Productive(p.State,p.State.ProductiveInfrastructure.Read(farm));
+        void Observe(string branch,SuefProvinceStationaryPublication p)
+        {
+            var report=SuefOwnEconomicReading.Report(p,owner);
+            Assert.Equal(report.Close.CashScaled,p.Consequences.Sustainability!.Finances.Single(f=>f.Owner==owner).NetBalanceScaled);
+            Assert.Equal(p.Finance.GrossScaled,p.Finance.FreightScaled+
+                p.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+            var materials=p.Consequences.Sustainability!.Materials.Where(r=>r.Asset.Target==farm).ToArray();
+            Console.WriteLine($"GA_ECON_PRIMITIVE_CLOSE branch={branch} turn={p.State.Revision} farm_stock_micro={Stock(p)} cash_scaled={report.Close.CashScaled} operating_scaled={report.OperatingResultScaled} capital_links={materials.Length} h_micro={p.State.HumanEfficiency!.Records.Single(r=>r.Worker==worker.Id).EfficiencyMicro}");
+            foreach(var row in materials)
+                Console.WriteLine($"GA_ECON_PRIMITIVE_LINK branch={branch} turn={p.State.Revision} item={row.Item.Value} need_micro={row.DemandMicro} fulfilled={row.FulfilledNumerator}/{row.Denominator}");
+        }
+        for(ulong turn=1;turn<=12;turn++)
+        {
+            if(turn==2){control=control.Advance(occupationOrders:orders);candidate=candidate.Advance(occupationOrders:orders);}
+            else if(turn>2){control=control.Advance();candidate=candidate.Advance();}
+            Assert.Equal(turn,candidate.State.Revision);
+            Assert.Equal(U,Stock(candidate));
+            Assert.Empty(primitiveProvider.ReadInstalled(candidate.State)!.Contributions);
+            Assert.DoesNotContain(candidate.Consequences.Sustainability!.Materials,r=>r.Asset.Target.HasValue||r.Asset.Edge.HasValue);
+            Observe("legacy_basket",control);
+            Observe("primitive",candidate);
+        }
+        // Reuse actual earned capital, no grants or alteration to the
+        // worker basket. Same loss law must respond above primitive stock.
+        Assert.True(candidate.State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(U));
+        var opening=candidate;
+        ulong id=checked(opening.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+        SuefProvinceStationaryPublication Upgrade()=>opening.Advance(
+            productiveFunding:new[]{new SuefProductiveFundingOrder(owner,farm,U)},
+            productiveConstruction:new[]{new FoundationProductiveWorkerAssignment(worker.Id,id)});
+        var built=Upgrade();
+        Assert.Equal(built.Hash,Upgrade().Hash);
+        Assert.True(built.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==id).IsActivated);
+        Assert.Equal(2*U,Stock(built));
+        var installed=primitiveProvider.ReadInstalled(built.State)!;
+        var needs=installed.Contributions.Where(r=>r.Target==farm).OrderBy(r=>r.Commodity.Value).ToArray();
+        Assert.Equal(new uint[]{1,2},needs.Select(r=>r.Commodity.Value).ToArray());
+        Assert.All(needs,r=>{Assert.Equal(2*U,r.InstalledMoneyMicro);Assert.Equal(41_421UL,r.DemandMicro);});
+        var operated=built.Advance();
+        Assert.Equal(operated.Hash,built.Advance().Hash);
+        var materials=operated.Consequences.Sustainability!.Materials.Where(r=>r.Asset.Target==farm).ToArray();
+        Assert.Equal(2,materials.Length);
+        Assert.All(materials,r=>Assert.Equal(BigInteger.Zero,r.FulfilledNumerator));
+        Assert.Equal(1_800_000UL,Stock(operated));
+        Assert.Equal(2*U,operated.State.ProductiveInfrastructure.Read(farm).ActivatedCapitalMoneyMicro);
+        Observe("primitive_upgrade",operated);
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine("GA_ECON_PRIMITIVE_GATE l1_empty=true l2_positive=true l2_loss_money_micro=200000 replay=true");
+    }
 }
