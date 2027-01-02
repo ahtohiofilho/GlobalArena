@@ -1694,6 +1694,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-territorial-d1.log
             ${{ runner.temp }}/ga-godot/suef-human-h10.log
             ${{ runner.temp }}/ga-godot/suef-econ-reference-*.log
+            ${{ runner.temp }}/ga-godot/atlas-worker-art-*/*.png
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.png
             ${{ runner.temp }}/ga-godot/suef-paid-publication/team-*/run.log
