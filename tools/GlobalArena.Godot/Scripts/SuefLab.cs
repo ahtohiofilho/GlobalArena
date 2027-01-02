@@ -2657,7 +2657,9 @@ public partial class SuefLab : Control
                         else
                         {
                             if(MilitaryPreview)SelectMilitaryAt(hit.Tile.State.Tile);
-                            var own=_state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile);
+                            var own=_workerContextEnabled&&_actorSelected?
+                                _state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile&&w.Worker==_selected):null;
+                            own??=_state.Workers.FirstOrDefault(w=>w.Tile==hit.Tile.State.Tile);
                             if(own is not null) { _selected=own.Worker; _actorSelected=true; Refresh();if(_workerContextEnabled)OpenWorkerContext(); }
                             else if(_workerContextEnabled){_workerContextDialog.Hide();_actorSelected=false;_moveArmed=false;}
                         }
