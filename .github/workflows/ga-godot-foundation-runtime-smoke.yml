@@ -1407,6 +1407,8 @@ jobs:
           set -euo pipefail
           for g in 48 96; do
             log="$RUNNER_TEMP/ga-godot/suef-econ-reference-$g.log"
+            export GA_SUEF_UNIT_CAPTURE="$RUNNER_TEMP/ga-godot/atlas-worker-art-$g"
+            mkdir -p "$GA_SUEF_UNIT_CAPTURE"
             if [ "$g" = 96 ]; then
               export GA_SUEF_NAMING_G96=1 GA_SUEF_NAMING_G12=1 GA_SUEF_MANUAL_CIVS=7 GA_SUEF_FOUNDER_STYLE=Seeded GA_SUEF_MILITARY_SEED=920218352 GA_SUEF_MORPHOLOGY_MODEL=GeologicalHistory GA_SUEF_RELIEF_PROFILE=E
             else
@@ -1419,6 +1421,9 @@ jobs:
             grep -q "GA_ATLAS_WORKER_GEOMETRY_PASS physical=$g fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true" "$log"
             grep -q "GA_ATLAS_ECONOMY_PANEL_PASS physical=$g unobserved=true exact_fields=true fixed_geometry=true refreshed=true readonly=true" "$log"
             grep -q "GA_ATLAS_WINDOW_PLACEMENT_PASS physical=$g real_pointer=true worker=true economy=true reopen=true turn=true readonly=true" "$log"
+            grep -q "GA_ATLAS_WORKER_ART_PASS physical=$g miniature=true labeled_commands=true compact=true expanded=true" "$log"
+            test -s "$GA_SUEF_UNIT_CAPTURE/atlas-worker-compact.png"
+            test -s "$GA_SUEF_UNIT_CAPTURE/atlas-worker-expanded.png"
             grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done

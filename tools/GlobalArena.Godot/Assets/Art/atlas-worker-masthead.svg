@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="166" viewBox="0 0 800 166">
+ <defs>
+  <linearGradient id="sea" x1="0%" y1="0%" x2="100%" y2="100%">
+   <stop offset="0" stop-color="#30464a"/><stop offset=".56" stop-color="#23373b"/><stop offset="1" stop-color="#17282e"/>
+  </linearGradient>
+ </defs>
+ <rect width="800" height="166" rx="5" fill="url(#sea)"/>
+ <g fill="none" stroke="#bda779" stroke-width="1" opacity=".17">
+  <path d="M430 -20Q460 37 523 26T626 56T740 34T820 74M402 -14Q433 58 518 48T624 78T745 58T820 96M379 -10Q407 81 513 70T621 100T749 81T830 120M354 -10Q385 104 510 92T617 122T750 103T830 143M331 -8Q360 129 505 114T615 144T754 125T830 165"/>
+  <path d="M0 118H800M0 47H800M166 0V166M400 0V166M634 0V166" opacity=".42"/>
+  <circle cx="728" cy="83" r="57"/><circle cx="728" cy="83" r="44"/><path d="M728 19V147M664 83H792M688 43L768 123M688 123L768 43"/>
+ </g>
+ <path d="M728 36L735 83L728 130L721 83Z" fill="#cfba87" opacity=".19"/>
+ <path d="M6 27V6H28M772 6H794V27M6 139V160H28M772 160H794V139" fill="none" stroke="#c5ad79" stroke-width="2" opacity=".64"/>
+ <path d="M7 164H793" stroke="#ae976a" stroke-width="3"/>
+</svg>

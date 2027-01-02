@@ -183,6 +183,22 @@ public partial class SuefLab
     {
         CancelPrimaryProspecting();
         OpenWorkerContext();
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        if(_workerMiniature.Texture is null||_workerDockStatus.Text.Length==0||
+            _workerContextDialog.Size.Y>230||_workerActionViewport.Size.Y>WorkerActionHeight+1||
+            _workerDockActions.GetChildren().OfType<Button>().Any(button=>
+                button.GetNodeOrNull<Label>("CommandCaption") is not { } caption||caption.Text.Length==0))
+            throw new InvalidOperationException("Compact worker art lost unit identity or labeled command strip.");
+        void CaptureArt(string name)
+        {
+            if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is not { } folder)return;
+            System.IO.Directory.CreateDirectory(folder);
+            using var image=GetViewport().GetTexture().GetImage();
+            if(image.SavePng(System.IO.Path.Combine(folder,name+".png"))!=Error.Ok)
+                throw new InvalidOperationException("Atlas worker art capture failed.");
+        }
+        CaptureArt("atlas-worker-compact");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         var founder=_selected;
         var initial=_state.Turn;
@@ -210,6 +226,7 @@ public partial class SuefLab
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         }
         await LayoutFrame();
+        CaptureArt("atlas-worker-expanded");
         var dockRect=_workerContextDialog.GetGlobalRect();
         var previousRect=_tileWorkerPrevious.GetGlobalRect();
         var nextRect=_tileWorkerNext.GetGlobalRect();
@@ -251,6 +268,7 @@ public partial class SuefLab
         await SelectLocal(_tileWorkerNext,child.Worker,2);
         await SelectLocal(_tileWorkerPrevious,founder,1);
         await SelectLocal(_tileWorkerNext,child.Worker,2);
+        GD.Print($"GA_ATLAS_WORKER_ART_PASS physical={_map.Physical.M} miniature=true labeled_commands=true compact=true expanded=true");
         GD.Print($"GA_ATLAS_WORKER_GEOMETRY_PASS physical={_map.Physical.M} fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true");
         // Move the expanded worker panel, then cycle at its new location.
         var workerBefore=_workerContextDialog.Position;
