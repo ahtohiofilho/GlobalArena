@@ -136,19 +136,24 @@ public partial class SuefLab
             !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
             throw new InvalidOperationException("Local roster did not refresh on birth.");
         var accepted=_civilian.Read().OpeningHash;
-        void SelectLocal(PhysicalWorkerId id)
+        void SelectLocal(Button arrow,PhysicalWorkerId id,int ordinal)
         {
-            int i=Array.IndexOf(_tileWorkerIds,id);
-            if(i<0)throw new InvalidOperationException("Missing local worker.");
-            _tileWorkerOptions.Select(i);
-            _tileWorkerOptions.EmitSignal(OptionButton.SignalName.ItemSelected,(long)i);
+            if(arrow.Disabled)throw new InvalidOperationException("Local navigation arrow disabled.");
+            arrow.EmitSignal(Button.SignalName.Pressed);
             if(_selected!=id||_state.Workers[_workers.Selected].Worker!=id||
+                !_tileWorkerLabel.Text.EndsWith($" · {ordinal}/2",StringComparison.Ordinal)||
                 !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||
                 !_workerContextSummary.Text.Contains(NutritionDetail(WorkerContextSession.ReadOwnNutritionEvidence(id)))||
                 _civilian.Read().OpeningHash!=accepted||HasRecomposedDraft)
                 throw new InvalidOperationException("Local navigation changed authority or inspection context.");
         }
-        SelectLocal(child.Worker);SelectLocal(founder);SelectLocal(child.Worker);
+        // Both arrows advance immediately with one press; exercise both
+        // wrap boundaries and preserve the current expanded inspection.
+        SelectLocal(_tileWorkerPrevious,child.Worker,2);
+        SelectLocal(_tileWorkerNext,founder,1);
+        SelectLocal(_tileWorkerNext,child.Worker,2);
+        SelectLocal(_tileWorkerPrevious,founder,1);
+        SelectLocal(_tileWorkerNext,child.Worker,2);
         // Real adjacent movement; a separated worker must no longer occur
         // in the local roster. No extra world preparation or invented units.
         var spatial=WorkerContextSession.ReadSpatialDevelopment(child.Worker)!;
@@ -161,7 +166,7 @@ public partial class SuefLab
         if(_state.Workers.Single(w=>w.Worker==child.Worker).Tile!=destination.Natural.Tile)
             throw new InvalidOperationException("Local roster test requires actual arrival.");
         OpenWorkerContext();
-        if(_tileWorkerRow.Visible||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
+        if(_tileWorkerRow.Visible||!_tileWorkerPrevious.Disabled||!_tileWorkerNext.Disabled||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
             throw new InvalidOperationException("Remote worker leaked into local roster.");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         _advance.EmitSignal(Button.SignalName.Pressed);
@@ -172,6 +177,6 @@ public partial class SuefLab
         if(_workerAdvanced.Visible||_workerDockDetails.ButtonPressed)
             throw new InvalidOperationException("Explicit collapse did not persist.");
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-        GD.Print($"GA_UI_WORKER_LOCAL_PASS physical={_map.Physical.M} persistence=true birth=true local=true separation=true readonly=true collapse=true");
+        GD.Print($"GA_UI_WORKER_LOCAL_PASS physical={_map.Physical.M} persistence=true birth=true local=true separation=true readonly=true collapse=true arrows=true wrap=true");
     }
 }

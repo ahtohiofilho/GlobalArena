@@ -168,7 +168,7 @@ public partial class SuefLab
     private Button _workerDockDetails=null!;
     private HBoxContainer _tileWorkerRow=null!;
     private Label _tileWorkerLabel=null!;
-    private OptionButton _tileWorkerOptions=null!;
+    private Button _tileWorkerPrevious=null!,_tileWorkerNext=null!;
     private PhysicalWorkerId[] _tileWorkerIds=Array.Empty<PhysicalWorkerId>();
     private PhysicalWorkerId? _workerDockDisplayed;
     private readonly Dictionary<SuefWorkerContextChoice,Button> _workerDockChoices=new();
@@ -233,24 +233,15 @@ public partial class SuefLab
         var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close (Esc)");header.AddChild(close);
         close.Pressed+=()=>_workerContextDialog.Hide();
         _tileWorkerRow=new HBoxContainer{Visible=false};dock.AddChild(_tileWorkerRow);
-        _tileWorkerLabel=new Label();_tileWorkerRow.AddChild(_tileWorkerLabel);
-        _tileWorkerOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None,
-            SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(140,0)};
-        _tileWorkerOptions.TooltipText="Owned workers on this tile only";
-        _tileWorkerRow.AddChild(_tileWorkerOptions);
-        _tileWorkerOptions.ItemSelected+=index=>{
-            if(!_workerContextDialog.Visible||_atlas||_geographyReview||!_actorSelected||
-                index<0||index>=_tileWorkerIds.Length)return;
-            var id=_tileWorkerIds[(int)index];
-            var current=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
-            var next=_state.Workers.FirstOrDefault(w=>w.Worker==id);
-            if(current is null||next is null||next.Tile!=current.Tile||id==_selected)return;
-            bool expanded=_workerAdvanced.Visible;
-            _selected=id;_selectedTile=next.Tile;_moveArmed=false;
-            SyncRecomposedWorkerSelection();
-            RefreshRecomposedSelection();
-            RebuildWorkerContext(expanded);
-        };
+        _tileWorkerPrevious=GaAtlasIconography.Action(GaAtlasGlyph.Previous,"Previous worker on this tile");
+        _tileWorkerRow.AddChild(_tileWorkerPrevious);
+        _tileWorkerLabel=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        _tileWorkerRow.AddChild(_tileWorkerLabel);
+        _tileWorkerNext=GaAtlasIconography.Action(GaAtlasGlyph.Next,"Next worker on this tile");
+        _tileWorkerRow.AddChild(_tileWorkerNext);
+        _tileWorkerPrevious.Pressed+=()=>CycleTileWorker(-1);
+        _tileWorkerNext.Pressed+=()=>CycleTileWorker(1);
         GaAtlasMaterial.Rule(dock);
         _workerDockActions=new GridContainer{Columns=6};dock.AddChild(_workerDockActions);
         _workerDockActions.AddThemeConstantOverride("h_separation",4);
@@ -298,6 +289,23 @@ public partial class SuefLab
                 _workerContextOptions.Selected>=0&&queued==_workerContextChoices[_workerContextOptions.Selected])
                 _workerContextDialog.Hide();
         };
+    }
+
+    private void CycleTileWorker(int direction)
+    {
+        if(!_workerContextDialog.Visible||_atlas||_geographyReview||!_actorSelected||
+            _tileWorkerIds.Length<2||(direction!=-1&&direction!=1))return;
+        int index=Array.IndexOf(_tileWorkerIds,_selected);
+        if(index<0)return;
+        var id=_tileWorkerIds[(index+direction+_tileWorkerIds.Length)%_tileWorkerIds.Length];
+        var current=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+        var next=_state.Workers.FirstOrDefault(w=>w.Worker==id);
+        if(current is null||next is null||next.Tile!=current.Tile||id==_selected)return;
+        bool expanded=_workerAdvanced.Visible;
+        _selected=id;_selectedTile=next.Tile;_moveArmed=false;
+        SyncRecomposedWorkerSelection();
+        RefreshRecomposedSelection();
+        RebuildWorkerContext(expanded);
     }
 
     private void OpenWorkerContext()=>RebuildWorkerContext(false);
@@ -444,13 +452,9 @@ public partial class SuefLab
         // or rescan the market. Stable local IDs, independent of global row.
         var local=_state.Workers.Where(other=>other.Tile==w.Tile).OrderBy(other=>other.Worker.Value).ToArray();
         _tileWorkerIds=local.Select(other=>other.Worker).ToArray();
-        _tileWorkerOptions.Clear();
-        foreach(var other in local)
-        {
-            _tileWorkerOptions.AddItem(other.DisplayName??$"Worker {other.Worker.Value}");
-            if(other.Worker==_selected)_tileWorkerOptions.Select(_tileWorkerOptions.ItemCount-1);
-        }
-        _tileWorkerLabel.Text=$"Tile {w.Tile.FineStrategicCellId.Value} · {local.Length}";
+        int localIndex=Array.IndexOf(_tileWorkerIds,_selected);
+        _tileWorkerLabel.Text=$"Tile {w.Tile.FineStrategicCellId.Value} · {localIndex+1}/{local.Length}";
+        _tileWorkerPrevious.Disabled=_tileWorkerNext.Disabled=local.Length<2;
         _tileWorkerRow.Visible=local.Length>1;
         var mark=ReadWorkerMark(w);
         _workerDockMarkIcon.Texture=mark.Icon;_workerDockMarkIcon.Modulate=mark.Ink;
