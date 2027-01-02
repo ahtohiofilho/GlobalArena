@@ -130,4 +130,38 @@ public sealed class SuefCapitalDegradationResponseTests
         Assert.Equal(ulong.MaxValue,complete.LostCapitalMicro);
         Assert.Equal(0UL,complete.SurvivingCapitalMicro);
     }
+
+    [Fact]
+    public void PersistentAbsentInputIsIndependentOfPositiveNeedScaleAndDistinctFromNoNeed()
+    {
+        var inertia=new SuefCapitalDegradationResponse.Inertia(1,10);
+        var weights=new[]{new SuefCapitalDegradationResponse.Weight(Wood,1UL),
+            new SuefCapitalDegradationResponse.Weight(Stone,1UL)};
+        var absent=SuefCapitalDegradationResponse.FromFulfillment(0,1);
+        foreach(ulong need in new[]{100_000UL,10_000UL,1_000UL,1UL})
+        {
+            var response=SuefCapitalDegradationResponse.Evaluate(
+                new[]{Material(Wood,need,0,1),Material(Stone,need,0,1)},weights);
+            Assert.Equal(absent,response);
+            Assert.Equal(100_000UL,SuefCapitalDegradationResponse.Advance(1_000_000,response,inertia).LostCapitalMicro);
+        }
+        var noNeed=SuefCapitalDegradationResponse.Evaluate(Array.Empty<SuefSustainabilityPressure.Material>(),
+            Array.Empty<SuefCapitalDegradationResponse.Weight>());
+        Assert.Equal(0UL,SuefCapitalDegradationResponse.Advance(1_000_000,noNeed,inertia).LostCapitalMicro);
+        // Constant-response sensitivity only; no future market or receipts
+        // assumed. Exact carry, real monetary capital, no floor or rescue.
+        foreach(ulong denominator in new[]{10UL,50UL,100UL})
+        {
+            ulong stock=1_000_000;
+            SuefCapitalDegradationResponse.Carry? carry=null;
+            for(int turn=1;turn<=100;turn++)
+            {
+                var next=SuefCapitalDegradationResponse.Advance(stock,absent,new(1,denominator),carry);
+                Assert.Equal(stock,next.SurvivingCapitalMicro+next.LostCapitalMicro);
+                stock=next.SurvivingCapitalMicro;carry=next.Residual;
+                if(turn is 5 or 10 or 20 or 50 or 100)
+                    Console.WriteLine($"GA_ECON_WEAR_HORIZON inertia=1/{denominator} turns={turn} surviving_micro={stock}");
+            }
+        }
+    }
 }

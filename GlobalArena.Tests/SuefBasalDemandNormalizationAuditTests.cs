@@ -385,15 +385,71 @@ public sealed class SuefBasalDemandNormalizationAuditTests
                 .OrderBy(r=>r.Worker.Value).Select(r=>r.EfficiencyMicro));
             Console.WriteLine($"GA_ECON_WOOD_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(remoteForest??forest)} h_micro={conditions}");
         }
+        // One-close diagnostic on real accepted receipts. Preserve canonical
+        // equal link weights and monetary loss; alternative weight/basket
+        // readings are NOT market counterfactuals or new published stock.
+        void AuditWear(string scenario,SuefProvinceStationaryPublication prior,SuefProvinceStationaryPublication close)
+        {
+            Assert.Equal(prior.State.Revision+1,close.State.Revision);
+            var installed=provider.ReadInstalled(prior.State)!;
+            var materials=close.Consequences.Sustainability!.Materials;
+            var policyLoss=provider.LossPolicy!;
+            var evidence=SuefCapitalLossAudit.ReadEvidence(installed,close.State.Revision,materials,
+                policyLoss.Weights,policyLoss.Inertia);
+            var gross= SuefSurvivingCapitalLedger.Commissioned(prior.State.Constructions,prior.State.ProductiveInfrastructure);
+            foreach(var asset in evidence.Assets.Where(a=>a.Asset.Owner==owner&&a.Asset.Target.HasValue))
+            {
+                var key=new SuefCapitalAssetKey(owner,asset.Asset.Target,null,null);
+                var stock=prior.State.SuefCapitalTracking!.Read(key,gross[key]);
+                var actual=close.State.SuefCapitalTracking!.Read(key,gross[key]);
+                var carry=new SuefCapitalDegradationResponse.Carry(stock.ResidualNumerator,
+                    prior.State.SuefCapitalTracking.ResidualDenominator);
+                var step=SuefCapitalDegradationResponse.Advance(stock.SurvivingMoneyMicro,
+                    asset.Response,policyLoss.Inertia,carry);
+                Assert.Equal(step.SurvivingCapitalMicro,actual.SurvivingMoneyMicro);
+                Assert.Equal(step.Residual.Numerator,actual.ResidualNumerator);
+                Assert.Equal(stock.SurvivingMoneyMicro,asset.Step.OpeningCapitalMicro);
+                var rows=materials.Where(m=>m.Asset==asset.Asset).ToArray();
+                var rates=provider.InventoryDemand!.Coefficients.Where(r=>r.Source==asset.Source)
+                    .ToDictionary(r=>r.Commodity,r=>r.MicroGoodsPerWholeCapital);
+                // Illustrative weights proportional to primitive unit-price
+                // reference coefficients, NOT physical substitutability or
+                // measured importance. All these L1 stocks lie below maturity.
+                var rateWeights=rows.Select(r=>new SuefCapitalDegradationResponse.Weight(r.Item,rates[r.Item])).ToArray();
+                var rated=SuefCapitalDegradationResponse.Evaluate(rows,rateWeights);
+                var basic=rows.Where(r=>r.Item.Value is 1U or 2U).ToArray();
+                var basicOnly=SuefCapitalDegradationResponse.Evaluate(basic,
+                    basic.Select(r=>new SuefCapitalDegradationResponse.Weight(r.Item,1)));
+                ulong Loss(SuefCapitalDegradationResponse.Response response)
+                    =>SuefCapitalDegradationResponse.Advance(stock.SurvivingMoneyMicro,response,
+                        policyLoss.Inertia,carry).LostCapitalMicro;
+                foreach(var row in rows)
+                {
+                    var weight=policyLoss.Weights.Single(w=>w.Source==asset.Source&&w.Item==row.Item).Value;
+                    Console.WriteLine($"GA_ECON_WEAR_LINK scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} item={row.Item.Value} primitive_rate={rates[row.Item]} need_micro={row.DemandMicro} actual_fulfillment={row.FulfilledNumerator}/{row.Denominator} current_weight={weight}");
+                }
+                if(rows.Length>0&&rows.All(r=>r.FulfilledNumerator.IsZero))
+                {
+                    Assert.Equal(asset.Response,rated);
+                    Assert.Equal(Loss(asset.Response),Loss(rated));
+                }
+                Console.WriteLine($"GA_ECON_WEAR_ASSET scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} opening_micro={stock.SurvivingMoneyMicro} actual_loss_micro={step.LostCapitalMicro} actual_surviving_micro={actual.SurvivingMoneyMicro} actual_fulfillment={asset.Response.FulfilledNumerator}/{asset.Response.FulfilledDenominator} rate_weight_loss_micro={Loss(rated)} basic_only_diagnostic_loss_micro={Loss(basicOnly)}");
+            }
+        }
         Observe("before_birth",opening);
         Observe("after_birth",bought);
         Observe("commissioned",building);
+        var priorWood=building;
+        var priorIdle=building;
         for(int step=0;step<5;step++)
         {
             if(step>0)
             {
+                priorWood=woodPath;priorIdle=idleForest;
                 woodPath=woodPath.Advance();idleForest=idleForest.Advance();noBuild=noBuild.Advance();
             }
+            AuditWear("wood",priorWood,woodPath);
+            AuditWear("idle_forest",priorIdle,idleForest);
             Assert.Equal(woodPath.State.Revision,idleForest.State.Revision);
             Assert.Equal(woodPath.State.Revision,noBuild.State.Revision);
             Assert.Equal(2,woodPath.State.Workers.Workers.Count(w=>w.Owner==owner));
@@ -455,9 +511,11 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Assert.Equal(dispersed.Hash,distantReady.Advance(occupationOrders:new[]{distantOrder}).Hash);
         Assert.Contains(dispersed.Finance.Producers,r=>r.Dispatch.Lot.Owner==owner&&
             r.Dispatch.Lot.Commodity==wood&&r.Dispatch.Lot.Tile==destination.Natural.Tile);
+        var priorDispersed=distantReady;
         for(int step=0;step<5;step++)
         {
-            if(step>0)dispersed=dispersed.Advance();
+            if(step>0){priorDispersed=dispersed;dispersed=dispersed.Advance();}
+            AuditWear("dispersed_wood",priorDispersed,dispersed);
             Observe("dispersed_wood",dispersed,distantForest);
         }
         // Match calendar horizon, not time spent operating: travel and
