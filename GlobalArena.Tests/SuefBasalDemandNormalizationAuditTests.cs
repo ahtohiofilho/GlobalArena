@@ -240,8 +240,10 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Console.WriteLine($"GA_ECON_ROOT_CLOSE seed={seed} turn={operated.State.Revision} stock_micro={stock} root_need_micro={Need(installed)} legacy_need_micro={Need(legacy)} surviving_micro={step.SurvivingCapitalMicro} replay=true accounting=true");
     }
 
-    [Fact]
-    public void WoodEntrySeparatesExistingNeedsFromRealizedBurdenInNormalizedEconomy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WoodEntrySeparatesExistingNeedsFromRealizedBurdenInNormalizedEconomy(bool primitiveBasket)
     {
         const ulong seed=104729UL;
         var config=SuefExperimentalStartup.MilitaryCandidate(seed,48,7,continuousGeography:true,
@@ -253,11 +255,25 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         var aquatic=new SuefPreparedFaultWorld.AquaticCalibration(new(10_000,1_000,10_000),100_000_000UL);
         var world=SuefPreparedFaultWorld.Prepare(donor,true,aquatic).PrepareConservedLakes();
         var consumers=new SuefPreparedFaultConsumers(world,rules,100_000,allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        var selected=consumers;
+        if(primitiveBasket)
+        {
+            var primitive=SuefProgressiveInventoryDemand.Basic(U,U);
+            var primitiveLoss=new SuefCapitalLossPreviewPolicy(
+                primitive.Coefficients.Select(r=>(r.Source,r.Commodity))
+                    .Concat(primitive.Transitions.Select(r=>(r.Source,r.Commodity))).Distinct()
+                    .Select(r=>new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)),
+                rules.CapitalLossPolicy!.Inertia,applyExperimentalLoss:true);
+            selected=new SuefPreparedFaultConsumers(world,
+                rules with {InventoryDemand=primitive,CapitalLossPolicy=primitiveLoss},100_000,
+                allowVerifiedTierHydrology:true,allowConservedLakes:true);
+        }
+        string basket=primitiveBasket?"primitive":"legacy";
         var founders=SuefNewGame.PlaceFaultFounders(consumers,config.Roster,true,rules.FounderMinimumCropOutputMicro);
         var source=SuefNewGame.ComposeFaultExploration(consumers,founders,config.Roster,rules.Nutrition);
         var genesis=source.Current;
         var ladder=SuefBasicStructuralCalibration.Ladder(4);
-        SuefRecomposedCalendarProvider Provider(bool root)=>new SuefRecomposedCalendarProvider(consumers,enableMaintenance:true,enableGrowth:true,
+        SuefRecomposedCalendarProvider Provider(bool root)=>new SuefRecomposedCalendarProvider(selected,enableMaintenance:true,enableGrowth:true,
             naturalCollectionCandidate:true,laborCultivation:new(U,U/2),agriculturalLadder:ladder,groundLadder:ladder,
             paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
                 {{new CommodityId(1U),ladder},{new CommodityId(2U),ladder}},
@@ -290,11 +306,14 @@ public sealed class SuefBasalDemandNormalizationAuditTests
             =>state.Treasury.Get(w.Owner).CashScaled>=threshold&&
               provider.Primary.SupportsTarget(new(w.TacticalTileId!.Value,FoundationProductiveActivity.Forestry))&&
               provider.Primary.Quote(w.TacticalTileId!.Value,PhysicalWorkerOccupation.Forestry,wood).WholeTurnOutput>0;
-        // Admission fixture, not a requirement that arbitrary strategies
-        // recover their investment. Use earned cash, not granted stock.
-        while(opening.State.Revision<24UL&&!opening.State.Workers.Workers.Any(w=>Candidate(w,opening.State)))
-            opening=opening.Advance();
-        var parent=opening.State.Workers.Workers.Where(w=>Candidate(w,opening.State)).OrderBy(w=>w.Id.Value).First();
+        // Freeze the actual #2128/#2129 control decision, rather than
+        // selecting the wealthiest founder independently in each policy.
+        // Both experiments have to earn the same actual costs; if the
+        // candidate cannot afford this schedule, the fixture is blocked.
+        while(opening.State.Revision<10UL)opening=opening.Advance();
+        var parent=opening.State.Workers.Workers.Single(w=>w.Owner.Value==1UL);
+        Assert.True(Candidate(parent,opening.State));
+        Assert.Equal(20716UL,parent.TacticalTileId!.Value.FineStrategicCellId.Value);
         var owner=parent.Owner;
         var node=parent.TacticalTileId!.Value;
         var farm=new FoundationProductiveTarget(node,FoundationProductiveActivity.Agriculture);
@@ -340,6 +359,13 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         // occupation differs, and worker basket is invariant by activity.
         Assert.True(Demand(idleForest)>0);
         Assert.Equal(Demand(idleForest),Demand(woodPath));
+        if(primitiveBasket)
+        {
+            Assert.Equal(792_000UL,(ulong)Demand(woodPath));
+            Assert.Equal(198_000UL,woodPath.Consequences.Consumption.Maintenance!.Buckets
+                .Where(b=>b.Owner==owner&&b.Item==wood)
+                .Aggregate(0UL,(sum,b)=>checked(sum+b.Market.DemandMicro)));
+        }
         Assert.Equal(BigInteger.Zero,Receipts(idleForest));
         Assert.True(Receipts(woodPath)>0);
         Assert.Equal(Receipts(woodPath),woodPath.Finance.Producers.Where(r=>r.Dispatch.Lot.Commodity==wood)
@@ -350,6 +376,20 @@ public sealed class SuefBasalDemandNormalizationAuditTests
             var report=SuefOwnEconomicReading.Report(close,owner);
             var finance=close.Consequences.Sustainability!.Finances.Single(f=>f.Owner==owner);
             var buckets=close.Consequences.Consumption.Maintenance!.Buckets;
+            if(primitiveBasket)
+            {
+                // Every commissioned asset in this fixture is L1.
+                // Explicitly absent material needs must not become
+                // phantom receipts, hidden repairs or loss.
+                Assert.Empty(provider.ReadInstalled(close.State)!.Contributions);
+                Assert.DoesNotContain(close.Consequences.Sustainability!.Materials,r=>r.Asset.Target.HasValue||r.Asset.Edge.HasValue);
+                foreach(var (key,commissioned) in SuefSurvivingCapitalLedger.Commissioned(
+                    close.State.Constructions,close.State.ProductiveInfrastructure))
+                {
+                    Assert.Equal(U,commissioned);
+                    Assert.Equal(commissioned,close.State.SuefCapitalTracking!.Read(key,commissioned).SurvivingMoneyMicro);
+                }
+            }
             Assert.Equal(finance.NetBalanceScaled,report.Close.CashScaled);
             Assert.Equal(finance.OperatingResultScaled,report.OperatingResultScaled);
             Assert.Equal(close.Finance.GrossScaled,close.Finance.FreightScaled+
@@ -374,7 +414,7 @@ public sealed class SuefBasalDemandNormalizationAuditTests
                 Assert.Equal(Sum(m=>m.DemandMicro),workerNeed+assetNeed);
                 var prices=string.Join(",",rows.Where(b=>b.PriceMicro.HasValue)
                     .Select(b=>b.PriceMicro!.Value).Distinct().OrderBy(x=>x));
-                Console.WriteLine($"GA_ECON_WOOD_ITEM scenario={scenario} turn={close.State.Revision} scope={(own?"owner":"world")} item={group.Key.Value} worker_need_micro={workerNeed} asset_need_micro={assetNeed} demand_micro={Sum(m=>m.DemandMicro)} received_micro={Sum(m=>m.ReceivedMicro)} maintained_micro={Sum(m=>m.MaintainedMicro)} unmet_micro={Sum(m=>m.UnmetMicro)} excess_micro={Sum(m=>m.ExcessMicro)} burden_scaled={Sum(m=>m.BurdenScaled)} prices_micro={prices}");
+                Console.WriteLine($"GA_ECON_WOOD_ITEM basket={basket} scenario={scenario} turn={close.State.Revision} scope={(own?"owner":"world")} item={group.Key.Value} worker_need_micro={workerNeed} asset_need_micro={assetNeed} demand_micro={Sum(m=>m.DemandMicro)} received_micro={Sum(m=>m.ReceivedMicro)} maintained_micro={Sum(m=>m.MaintainedMicro)} unmet_micro={Sum(m=>m.UnmetMicro)} excess_micro={Sum(m=>m.ExcessMicro)} burden_scaled={Sum(m=>m.BurdenScaled)} prices_micro={prices}");
                 if(group.Key==wood&&Receipts(close).IsZero)
                     Assert.Equal(BigInteger.Zero,Sum(m=>m.BurdenScaled));
             }
@@ -383,7 +423,7 @@ public sealed class SuefBasalDemandNormalizationAuditTests
             var soldWood=report.Sales.SingleOrDefault(r=>r.Commodity==wood);
             var conditions=string.Join(",",close.State.HumanEfficiency!.Records.Where(r=>r.Owner==owner)
                 .OrderBy(r=>r.Worker.Value).Select(r=>r.EfficiencyMicro));
-            Console.WriteLine($"GA_ECON_WOOD_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(remoteForest??forest)} h_micro={conditions}");
+            Console.WriteLine($"GA_ECON_WOOD_CLOSE basket={basket} scenario={scenario} turn={close.State.Revision} owner={owner.Value} tile={node.FineStrategicCellId.Value} workers={close.State.Workers.Workers.Count(w=>w.Owner==owner)} wood_sold_micro={soldWood?.SoldMicro??BigInteger.Zero} gross_scaled={report.Close.GrossScaled} credit_scaled={report.Close.CreditScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} farm_stock_micro={Stock(farm)} forest_stock_micro={Stock(remoteForest??forest)} h_micro={conditions}");
         }
         // One-close diagnostic on real accepted receipts. Preserve canonical
         // equal link weights and monetary loss; alternative weight/basket
@@ -396,6 +436,14 @@ public sealed class SuefBasalDemandNormalizationAuditTests
             var policyLoss=provider.LossPolicy!;
             var evidence=SuefCapitalLossAudit.ReadEvidence(installed,close.State.Revision,materials,
                 policyLoss.Weights,policyLoss.Inertia);
+            if(primitiveBasket)
+            {
+                Assert.Empty(installed.Contributions);
+                Assert.Empty(evidence.Assets);
+                // Observe below checks the actual committed stock, not
+                // merely an empty diagnostic result.
+                return;
+            }
             var gross= SuefSurvivingCapitalLedger.Commissioned(prior.State.Constructions,prior.State.ProductiveInfrastructure);
             foreach(var asset in evidence.Assets.Where(a=>a.Asset.Owner==owner&&a.Asset.Target.HasValue))
             {
@@ -426,14 +474,14 @@ public sealed class SuefBasalDemandNormalizationAuditTests
                 foreach(var row in rows)
                 {
                     var weight=policyLoss.Weights.Single(w=>w.Source==asset.Source&&w.Item==row.Item).Value;
-                    Console.WriteLine($"GA_ECON_WEAR_LINK scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} item={row.Item.Value} primitive_rate={rates[row.Item]} need_micro={row.DemandMicro} actual_fulfillment={row.FulfilledNumerator}/{row.Denominator} current_weight={weight}");
+                    Console.WriteLine($"GA_ECON_WEAR_LINK basket={basket} scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} item={row.Item.Value} primitive_rate={rates[row.Item]} need_micro={row.DemandMicro} actual_fulfillment={row.FulfilledNumerator}/{row.Denominator} current_weight={weight}");
                 }
                 if(rows.Length>0&&rows.All(r=>r.FulfilledNumerator.IsZero))
                 {
                     Assert.Equal(asset.Response,rated);
                     Assert.Equal(Loss(asset.Response),Loss(rated));
                 }
-                Console.WriteLine($"GA_ECON_WEAR_ASSET scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} opening_micro={stock.SurvivingMoneyMicro} actual_loss_micro={step.LostCapitalMicro} actual_surviving_micro={actual.SurvivingMoneyMicro} actual_fulfillment={asset.Response.FulfilledNumerator}/{asset.Response.FulfilledDenominator} rate_weight_loss_micro={Loss(rated)} basic_only_diagnostic_loss_micro={Loss(basicOnly)}");
+                Console.WriteLine($"GA_ECON_WEAR_ASSET basket={basket} scenario={scenario} turn={close.State.Revision} source={asset.Source} tile={asset.Asset.Target!.Value.Node.FineStrategicCellId.Value} opening_micro={stock.SurvivingMoneyMicro} actual_loss_micro={step.LostCapitalMicro} actual_surviving_micro={actual.SurvivingMoneyMicro} actual_fulfillment={asset.Response.FulfilledNumerator}/{asset.Response.FulfilledDenominator} rate_weight_loss_micro={Loss(rated)} basic_only_diagnostic_loss_micro={Loss(basicOnly)}");
             }
         }
         Observe("before_birth",opening);
@@ -461,21 +509,20 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         }
         Assert.Equal(readyHash,building.Hash);
         Assert.Same(genesis,source.Current);
-        Console.WriteLine($"GA_ECON_WOOD_COMPARE seed={seed} build_closes={constructionCloses} turn={woodPath.State.Revision} wood_vs_idle_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-idleForest.State.Treasury.Get(owner).CashScaled} wood_vs_no_build_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-noBuild.State.Treasury.Get(owner).CashScaled} same_opening_demand=true earned=true replay=true");
+        Console.WriteLine($"GA_ECON_WOOD_COMPARE basket={basket} seed={seed} build_closes={constructionCloses} turn={woodPath.State.Revision} wood_vs_idle_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-idleForest.State.Treasury.Get(owner).CashScaled} wood_vs_no_build_cash_scaled={woodPath.State.Treasury.Get(owner).CashScaled-noBuild.State.Treasury.Get(owner).CashScaled} same_opening_demand=true earned=true replay=true");
 
         // Same earned worker-purchase opening; actual disclosed adjacent
         // site, actual journey and construction, no invented freight.
         var spatial=bought.ReadSpatialDevelopment(owner,child.Id)!;
         Assert.Equal(bought.Hash,spatial.Opening);
         var occupied=bought.State.Workers.Workers.Select(w=>w.TacticalTileId).ToHashSet();
-        var destination=spatial.Neighbors.Where(n=>!occupied.Contains(n.Natural.Tile)&&
-            n.Natural.WoodMicro>0&&n.Natural.CropMicro>0&&n.EstimatedArrivalTurn<=8)
-            .OrderBy(n=>n.EstimatedArrivalTurn).ThenByDescending(n=>n.Natural.WoodMicro)
-            .ThenBy(n=>n.Natural.Tile.FineStrategicCellId.Value).First();
+        var destination=Assert.Single(spatial.Neighbors,n=>n.Natural.Tile.FineStrategicCellId.Value==20762UL);
+        Assert.DoesNotContain((PhysicalTacticalTileId?)destination.Natural.Tile,occupied);
+        Assert.True(destination.Natural.WoodMicro>0&&destination.Natural.CropMicro>0&&destination.EstimatedArrivalTurn<=8);
         var distantForest=new FoundationProductiveTarget(destination.Natural.Tile,FoundationProductiveActivity.Forestry);
         var move=new SuefFounderStep(owner,child.Id,node,destination.Natural.Tile);
         var beforeSpatial=bought.Hash;
-        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_PLAN origin={node.FineStrategicCellId.Value} destination={destination.Natural.Tile.FineStrategicCellId.Value} origin_wood={spatial.Origin.WoodMicro} destination_wood={destination.Natural.WoodMicro} travel_micro={destination.CrossingTimeMicro} natural_freight_micro={destination.NaturalFreightMicroPerWholeCargo}");
+        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_PLAN basket={basket} origin={node.FineStrategicCellId.Value} destination={destination.Natural.Tile.FineStrategicCellId.Value} origin_wood={spatial.Origin.WoodMicro} destination_wood={destination.Natural.WoodMicro} travel_micro={destination.CrossingTimeMicro} natural_freight_micro={destination.NaturalFreightMicroPerWholeCargo}");
         var dispersed=bought.Advance(new[]{move});
         Assert.Equal(dispersed.Hash,bought.Advance(new[]{move}).Hash);
         ulong travelCloses=1;
@@ -535,7 +582,7 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Assert.Same(genesis,source.Current);
         Observe("matched_local",woodPath);
         Observe("matched_no_build",noBuild);
-        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_COMPARE turn={dispersed.State.Revision} travel_closes={travelCloses} construction_closes={distantConstructionCloses} local_cash_scaled={localReport.Close.CashScaled} remote_cash_scaled={remoteReport.Close.CashScaled} local_freight_toll_scaled={localReport.Close.FreightAndTollScaled} remote_freight_toll_scaled={remoteReport.Close.FreightAndTollScaled} remote_operating_scaled={remoteReport.OperatingResultScaled} local_operating_scaled={localReport.OperatingResultScaled} same_investment=true same_population=true replay=true");
+        Console.WriteLine($"GA_ECON_WOOD_SPATIAL_COMPARE basket={basket} turn={dispersed.State.Revision} travel_closes={travelCloses} construction_closes={distantConstructionCloses} local_cash_scaled={localReport.Close.CashScaled} remote_cash_scaled={remoteReport.Close.CashScaled} local_freight_toll_scaled={localReport.Close.FreightAndTollScaled} remote_freight_toll_scaled={remoteReport.Close.FreightAndTollScaled} remote_operating_scaled={remoteReport.OperatingResultScaled} local_operating_scaled={localReport.OperatingResultScaled} same_investment=true same_population=true replay=true");
     }
 
     [Fact]
