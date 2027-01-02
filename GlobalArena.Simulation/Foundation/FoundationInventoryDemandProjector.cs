@@ -19,7 +19,9 @@ public sealed record FoundationInventoryDemandCoefficient(
 
 /// <summary>Explicit optional linear transition of a marginal demand rate.
 /// Capital is micro-money; rate is micro-goods per whole money.
-/// A missing primitive link starts at zero. Advanced zero is allowed.</summary>
+/// A missing primitive link starts at zero. Advanced zero is allowed.
+/// Explicit progressive policies may also use Start == End for an exact
+/// marginal-rate threshold (continuous integrated demand, no demand jump).</summary>
 public sealed record FoundationInventoryDemandTransition(
     FoundationInventoryDemandSource Source, CommodityId Commodity,
     ulong StartCapitalMoneyMicro, ulong EndCapitalMoneyMicro,
@@ -38,18 +40,21 @@ public sealed class FoundationInventoryDemandPolicy
     internal BigInteger IntegrationDenominator { get; }
 
     public FoundationInventoryDemandPolicy(IEnumerable<FoundationInventoryDemandCoefficient> coefficients,
-        IEnumerable<FoundationInventoryDemandTransition>? transitions = null)
+        IEnumerable<FoundationInventoryDemandTransition>? transitions = null,
+        bool allowProgressiveThresholds = false)
     {
         ArgumentNullException.ThrowIfNull(coefficients);
         var rows = coefficients.ToArray();
         if (rows.Any(r => r is null || !Enum.IsDefined(r.Source) ||
                 r.Commodity.Value is < 1U or > 20U || r.MicroGoodsPerWholeCapital == 0UL) ||
             rows.Select(r => (r.Source, r.Commodity)).Distinct().Count() != rows.Length ||
-            rows.Select(r => r.Source).Distinct().Count() != Enum.GetValues<FoundationInventoryDemandSource>().Length)
+            (!allowProgressiveThresholds && rows.Select(r => r.Source).Distinct().Count() != Enum.GetValues<FoundationInventoryDemandSource>().Length))
             throw new ArgumentException("Each implemented inventory source needs an explicit nonempty unique commodity profile.");
         var ordered = rows.OrderBy(r => r.Source).ThenBy(r => r.Commodity.Value).ToArray();
         Coefficients = Array.AsReadOnly(ordered);
-        _rows = ordered.GroupBy(r => r.Source).ToDictionary(g => g.Key, g => g.ToArray());
+        var grouped = ordered.ToLookup(r => r.Source);
+        _rows = Enum.GetValues<FoundationInventoryDemandSource>()
+            .ToDictionary(source => source, source => grouped[source].ToArray());
         var changes = (transitions ?? Array.Empty<FoundationInventoryDemandTransition>()).ToArray();
         uint Own(FoundationInventoryDemandSource source) => source switch
         {
@@ -61,11 +66,12 @@ public sealed class FoundationInventoryDemandPolicy
         if (changes.Any(r => r is null || !Enum.IsDefined(r.Source) ||
                 r.Commodity.Value is not (1U or 2U or >= 9U and <= 20U) ||
                 r.Commodity.Value == Own(r.Source) ||
-                r.EndCapitalMoneyMicro <= r.StartCapitalMoneyMicro ||
+                r.EndCapitalMoneyMicro < r.StartCapitalMoneyMicro ||
+                (!allowProgressiveThresholds && r.EndCapitalMoneyMicro == r.StartCapitalMoneyMicro) ||
                 (r.AdvancedMicroGoodsPerWholeCapital == 0UL &&
                     !ordered.Any(b => b.Source == r.Source && b.Commodity == r.Commodity))) ||
             changes.Select(r => (r.Source, r.Commodity)).Distinct().Count() != changes.Length)
-            throw new ArgumentException("Maturity transitions require unique valid nonfood cross-sector links and positive widths.");
+            throw new ArgumentException("Maturity transitions require unique valid nonfood cross-sector links and admissible widths.");
         var sorted = changes.OrderBy(r => r.Source).ThenBy(r => r.Commodity.Value).ToArray();
         Transitions = Array.AsReadOnly(sorted);
         _transitions = sorted.ToDictionary(r => (r.Source, r.Commodity));
@@ -76,6 +82,7 @@ public sealed class FoundationInventoryDemandPolicy
         foreach (var row in sorted)
         {
             BigInteger width = 2 * (BigInteger)(row.EndCapitalMoneyMicro - row.StartCapitalMoneyMicro);
+            if (width.IsZero) continue; // exact threshold has no ramp denominator
             denominator = denominator / BigInteger.GreatestCommonDivisor(denominator, width) * width;
         }
         IntegrationDenominator = denominator;
@@ -101,7 +108,9 @@ public sealed class FoundationInventoryDemandPolicy
                 BigInteger ramp = BigInteger.Min(elapsed, width);
                 BigInteger tail = elapsed - ramp;
                 BigInteger delta = (BigInteger)row.AdvancedMicroGoodsPerWholeCapital - primitive;
-                n += delta * (ramp * ramp + 2 * width * tail) * (IntegrationDenominator / (2 * width));
+                n += width.IsZero
+                    ? delta * elapsed * IntegrationDenominator
+                    : delta * (ramp * ramp + 2 * width * tail) * (IntegrationDenominator / (2 * width));
             }
             if (n.Sign < 0) throw new InvalidOperationException("Negative integrated demand.");
             if (n.Sign > 0) yield return (item, n);
