@@ -313,7 +313,7 @@ public partial class SuefLab
         _workerAdvanced.AddChild(body);
         GaAtlasMaterial.Rule(body);
         GaAtlasMaterial.Section(body,"HUMAN CONDITION");
-        _workerNutritionState=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=true};
+        _workerNutritionState=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerNutritionState);body.AddChild(_workerNutritionState);
         var condition=new HBoxContainer();body.AddChild(condition);
         Label Measure(string name)
@@ -345,13 +345,13 @@ public partial class SuefLab
                 HorizontalAlignment=HorizontalAlignment.Right};
             GaAtlasMaterial.Reading(value);row.AddChild(value);_workerFoodValues.Add(item,value);
         }
-        _workerNutritionReceipt=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=true};
+        _workerNutritionReceipt=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerNutritionReceipt);body.AddChild(_workerNutritionReceipt);
         GaAtlasMaterial.Rule(body);
         GaAtlasMaterial.Section(body,"ASSIGNMENT & ORDERS");
-        _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=true};
+        _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Reading(_workerContextSummary);body.AddChild(_workerContextSummary);
-        _workerDecisionSignal=new Label{Visible=false,AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=true};
+        _workerDecisionSignal=new Label{Visible=false,AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerDecisionSignal);body.AddChild(_workerDecisionSignal);
         _workerContextOptions=new OptionButton{FitToLongestItem=false,ClipText=true,FocusMode=FocusModeEnum.None};
         body.AddChild(_workerContextOptions);
@@ -367,8 +367,11 @@ public partial class SuefLab
             });
             _workerContextDialog.Hide();
         };
+        // The outer scroll viewport clips content; wrapping labels must
+        // contribute their full line height to the VBox's minimum size.
+        // ClipText on a wrapping Label can collapse the allotted height.
         var hint=new Label{Text="E publishes · X cancels · One draft per worker",
-            AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=true};
+            AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(hint);body.AddChild(hint);
         _workerContextOptions.ItemSelected+=_=>{RefreshWorkerContextDetails();RefreshWorkerDecisionSignal();_workerContextDialog.ResetSize();};
         _workerContextQueue.Pressed+=()=>{
@@ -449,7 +452,7 @@ public partial class SuefLab
         if(_workerDockDisplayed!=_selected)
         {
             _workerAdvanced.ScrollVertical=0;
-            _workerActionViewport.ScrollVertical=0;
+            _workerActionViewport.ScrollHorizontal=0;
         }
         _workerDockDisplayed=_selected;
         _workerAdvanced.Visible=expanded;_workerDockDetails.SetPressedNoSignal(expanded);

@@ -226,7 +226,31 @@ public partial class SuefLab
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         }
         await LayoutFrame();
+        await LayoutFrame();
+        void VerifyDetailLayout()
+        {
+            foreach(var label in new[]{_workerNutritionState,_workerNutritionReceipt,_workerContextSummary,_workerDecisionSignal})
+            {
+                if(!label.IsVisibleInTree()||string.IsNullOrWhiteSpace(label.Text))continue;
+                int lines=label.GetLineCount();
+                if(lines<1||label.Size.Y<label.GetLineHeight()||label.GetVisibleLineCount()!=lines)
+                    throw new InvalidOperationException($"Worker detail text clipped by label geometry: {label.Text}; lines={lines}, visible={label.GetVisibleLineCount()}, size={label.Size}.");
+            }
+            if(_workerNutritionState.Text.Length==0||_workerContextSummary.Text.Length==0||
+                _workerNutritionReceipt.Text.Length==0)
+                throw new InvalidOperationException("Missing worker detail text.");
+        }
+        VerifyDetailLayout();
         CaptureArt("atlas-worker-expanded");
+        // The complete order account may be below the fold, but it must
+        // actually occupy readable space and be reachable through scroll.
+        _workerAdvanced.ScrollVertical=(int)_workerAdvanced.GetVScrollBar().MaxValue;
+        await LayoutFrame();VerifyDetailLayout();
+        if(_workerAdvanced.ScrollVertical<=0)
+            throw new InvalidOperationException("Expected scrollable worker order account.");
+        CaptureArt("atlas-worker-orders");
+        _workerAdvanced.ScrollVertical=0;
+        await LayoutFrame();
         var dockRect=_workerContextDialog.GetGlobalRect();
         var previousRect=_tileWorkerPrevious.GetGlobalRect();
         var nextRect=_tileWorkerNext.GetGlobalRect();
@@ -259,7 +283,7 @@ public partial class SuefLab
                 !WorkerNutritionMatches(WorkerContextSession.ReadOwnNutritionEvidence(id))||
                 _civilian.Read().OpeningHash!=accepted||HasRecomposedDraft)
                 throw new InvalidOperationException("Local navigation changed authority or inspection context.");
-            await LayoutFrame();StableGeometry();
+            await LayoutFrame();StableGeometry();VerifyDetailLayout();
         }
         // Both arrows advance immediately with one press; exercise both
         // wrap boundaries and preserve the current expanded inspection.
@@ -269,6 +293,7 @@ public partial class SuefLab
         await SelectLocal(_tileWorkerPrevious,founder,1);
         await SelectLocal(_tileWorkerNext,child.Worker,2);
         GD.Print($"GA_ATLAS_WORKER_ART_PASS physical={_map.Physical.M} miniature=true labeled_commands=true compact=true expanded=true");
+        GD.Print($"GA_ATLAS_WORKER_READABILITY_PASS physical={_map.Physical.M} full_lines=true order_scroll=true stable=true");
         GD.Print($"GA_ATLAS_WORKER_GEOMETRY_PASS physical={_map.Physical.M} fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true");
         // Move the expanded worker panel, then cycle at its new location.
         var workerBefore=_workerContextDialog.Position;
