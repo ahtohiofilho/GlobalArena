@@ -583,6 +583,134 @@ public sealed class SuefBasalDemandNormalizationAuditTests
         Observe("matched_local",woodPath);
         Observe("matched_no_build",noBuild);
         Console.WriteLine($"GA_ECON_WOOD_SPATIAL_COMPARE basket={basket} turn={dispersed.State.Revision} travel_closes={travelCloses} construction_closes={distantConstructionCloses} local_cash_scaled={localReport.Close.CashScaled} remote_cash_scaled={remoteReport.Close.CashScaled} local_freight_toll_scaled={localReport.Close.FreightAndTollScaled} remote_freight_toll_scaled={remoteReport.Close.FreightAndTollScaled} remote_operating_scaled={remoteReport.OperatingResultScaled} local_operating_scaled={localReport.OperatingResultScaled} same_investment=true same_population=true replay=true");
+
+        // Extend only the qualified primitive trajectory. Keep the previous
+        // matched legacy comparison and all its assertions unchanged.
+        if(!primitiveBasket)return;
+        var stone=new CommodityId(2U);
+        var quarry=new FoundationProductiveTarget(node,FoundationProductiveActivity.Mining);
+        Assert.True(provider.Primary.SupportsTarget(quarry));
+        Assert.True(provider.Primary.Quote(node,PhysicalWorkerOccupation.Mining,stone).WholeTurnOutput>0);
+        Assert.Equal(19UL,woodPath.State.Revision);
+        Assert.True(woodPath.State.Treasury.Get(owner).CashScaled>=threshold);
+        var thirdBirth=woodPath.Advance(growthOrders:new[]{new SuefGrowthPurchaseOrder(owner,1UL)});
+        var miner=thirdBirth.State.Workers.Workers.Single(w=>w.Owner==owner&&w.Id!=parent.Id&&w.Id!=child.Id);
+        Assert.Equal(node,miner.TacticalTileId!.Value);
+        Assert.Equal(3,thirdBirth.State.Workers.Workers.Count(w=>w.Owner==owner));
+        var quarryChoice=Assert.Single(thirdBirth.WorkerContextChoices(owner,miner.Id),c=>
+            c.Action==SuefWorkerContextAction.Upgrade&&c.Target==quarry);
+        Assert.True(quarryChoice.Affordable);
+        Assert.Equal(U,quarryChoice.MoneyMicro);
+        ulong quarryId=checked(thirdBirth.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+        var quarryWork=new FoundationProductiveWorkerAssignment(miner.Id,quarryId);
+        var quarryReady=thirdBirth.Advance(productiveFunding:new[]{new SuefProductiveFundingOrder(owner,quarry,U)},
+            productiveConstruction:new[]{quarryWork});
+        int quarryCloses=1;
+        while(!quarryReady.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==quarryId).IsActivated)
+        {
+            Assert.True(quarryCloses<8);
+            quarryReady=quarryReady.Advance(productiveConstruction:new[]{quarryWork});
+            quarryCloses++;
+        }
+        var grain=orders.Single(o=>o.Worker==parent.Id).Commodity;
+        var parentOrder=new SuefLocalOccupationOrder(owner,parent.Id,node,PhysicalWorkerOccupation.Agriculture,grain);
+        var stoneOrder=new SuefLocalOccupationOrder(owner,miner.Id,node,PhysicalWorkerOccupation.Mining,stone);
+        var allOrders=new[]{parentOrder,woodOrder,stoneOrder};
+        var chain=quarryReady.Advance(occupationOrders:allOrders);
+        Assert.Equal(chain.Hash,quarryReady.Advance(occupationOrders:allOrders.Reverse().ToArray()).Hash);
+        ulong ChainStock(SuefProvinceStationaryPublication p,FoundationProductiveTarget target)
+            =>SuefCapitalRead.Productive(p.State,p.State.ProductiveInfrastructure.Read(target));
+        void ObserveChain(string scenario,SuefProvinceStationaryPublication close,bool requireAllGoods)
+        {
+            var report=SuefOwnEconomicReading.Report(close,owner);
+            Assert.Equal(3,close.State.Workers.Workers.Count(w=>w.Owner==owner));
+            Assert.Equal(report.Close.CashScaled,close.Consequences.Sustainability!.Finances.Single(f=>f.Owner==owner).NetBalanceScaled);
+            Assert.Equal(close.Finance.GrossScaled,close.Finance.FreightScaled+
+                close.Finance.Treasuries.Aggregate(BigInteger.Zero,(sum,r)=>sum+r.TotalScaled));
+            Assert.Equal(U,ChainStock(close,forest));
+            Assert.Equal(U,ChainStock(close,quarry));
+            var buckets=close.Consequences.Consumption.Maintenance!.Buckets;
+            foreach(var b in buckets)
+            {
+                Assert.Equal(b.Market.DemandMicro,b.Market.MaintainedMicro+b.Market.UnmetMicro);
+                Assert.Equal(b.Market.ReceivedMicro,b.Market.MaintainedMicro+b.Market.ExcessMicro);
+            }
+            foreach(var item in new[]{grain,wood,stone})
+            {
+                var sold=report.Sales.SingleOrDefault(r=>r.Commodity==item)?.SoldMicro??BigInteger.Zero;
+                // This witness qualifies actual three-good operation; no
+                // required cash, health, full fulfillment or profit result.
+                if(requireAllGoods)Assert.True(sold>0);
+                var globalSold=close.Finance.Producers.Where(r=>r.Dispatch.Lot.Commodity==item)
+                    .Aggregate(BigInteger.Zero,(sum,r)=>sum+r.Dispatch.GoodsMicro);
+                Assert.Equal(globalSold,buckets.Where(b=>b.Item==item)
+                    .Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro));
+                var own=buckets.Where(b=>b.Owner==owner&&b.Item==item).ToArray();
+                var prices=string.Join(",",own.Where(b=>b.PriceMicro.HasValue).Select(b=>b.PriceMicro!.Value).Distinct().OrderBy(p=>p));
+                Console.WriteLine($"GA_ECON_CHAIN_ITEM scenario={scenario} turn={close.State.Revision} item={item.Value} sold_micro={sold} received_micro={own.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ReceivedMicro)} excess_micro={own.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.ExcessMicro)} burden_scaled={own.Aggregate(BigInteger.Zero,(sum,b)=>sum+b.Market.BurdenScaled)} prices_micro={prices}");
+            }
+            var conditions=string.Join(",",close.State.HumanEfficiency!.Records.Where(r=>r.Owner==owner).OrderBy(r=>r.Worker.Value).Select(r=>r.EfficiencyMicro));
+            Console.WriteLine($"GA_ECON_CHAIN_CLOSE scenario={scenario} turn={close.State.Revision} owner={owner.Value} workers=3 farm_stock_micro={ChainStock(close,farm)} forest_stock_micro={ChainStock(close,forest)} quarry_stock_micro={ChainStock(close,quarry)} gross_scaled={report.Close.GrossScaled} freight_toll_scaled={report.Close.FreightAndTollScaled} burden_scaled={report.BookedMaintenanceScaled} operating_scaled={report.OperatingResultScaled} cash_scaled={report.Close.CashScaled} invest_total_scaled={report.Close.InvestmentTotalScaled} h_micro={conditions}");
+        }
+        Assert.Equal(U,ChainStock(chain,farm));
+        Assert.Empty(provider.ReadInstalled(chain.State)!.Contributions);
+        ObserveChain("three_goods_l1",chain,true);
+        // Same earned three-worker opening. Compare upgrade against
+        // continued L1 operation, charging the actual work and investment.
+        Assert.True(chain.State.Treasury.Get(owner).CashScaled>=GlobalArenaMoneyScale.FromMoneyMicro(U));
+        ulong upgradeId=checked(chain.State.ProductiveInfrastructure.Projects.Max(p=>p.Id)+1UL);
+        var upgradeWork=new FoundationProductiveWorkerAssignment(parent.Id,upgradeId);
+        var upgraded=chain.Advance(productiveFunding:new[]{new SuefProductiveFundingOrder(owner,farm,U)},
+            productiveConstruction:new[]{upgradeWork});
+        var continued=chain.Advance();
+        int upgradeCloses=1;
+        while(!upgraded.State.ProductiveInfrastructure.Projects.Single(p=>p.Id==upgradeId).IsActivated)
+        {
+            Assert.True(upgradeCloses<8);
+            upgraded=upgraded.Advance(productiveConstruction:new[]{upgradeWork});
+            continued=continued.Advance();
+            upgradeCloses++;
+        }
+        Assert.Equal(2*U,ChainStock(upgraded,farm));
+        Assert.Equal(upgraded.State.Revision,continued.State.Revision);
+        var upgradeOpening=upgraded;
+        var initialClaims=provider.ReadInstalled(upgradeOpening.State)!.Contributions.Where(r=>r.Target==farm).ToArray();
+        Assert.Equal(new uint[]{1,2},initialClaims.Select(r=>r.Commodity.Value).OrderBy(v=>v).ToArray());
+        Assert.All(initialClaims,r=>Assert.Equal(41_421UL,r.DemandMicro));
+        for(int step=0;step<5;step++)
+        {
+            var prior=upgraded;
+            // Explicit re-admission after construction: unlike the
+            // earlier L2 wear gate, the farm actually operates.
+            upgraded=step==0?upgraded.Advance(occupationOrders:allOrders):upgraded.Advance();
+            continued=continued.Advance();
+            if(step==0)Assert.Equal(upgraded.Hash,upgradeOpening.Advance(occupationOrders:allOrders).Hash);
+            Assert.Equal(upgraded.State.Revision,continued.State.Revision);
+            ObserveChain("l2_operation",upgraded,true);
+            ObserveChain("l1_control",continued,true);
+            Assert.Equal(U,ChainStock(continued,farm));
+            Assert.Equal(2*U,upgraded.State.ProductiveInfrastructure.Read(farm).ActivatedCapitalMoneyMicro);
+            var installed=provider.ReadInstalled(prior.State)!;
+            var loss=provider.LossPolicy!;
+            var materials=upgraded.Consequences.Sustainability!.Materials;
+            var evidence=SuefCapitalLossAudit.ReadEvidence(installed,upgraded.State.Revision,materials,loss.Weights,loss.Inertia);
+            var key=new SuefCapitalAssetKey(owner,farm,null,null);
+            var before=prior.State.SuefCapitalTracking!.Read(key,2*U);
+            var row=evidence.Assets.SingleOrDefault(a=>a.Asset.Target==farm);
+            var response=row?.Response??SuefCapitalDegradationResponse.FromFulfillment(1,1);
+            var expected= SuefCapitalDegradationResponse.Advance(before.SurvivingMoneyMicro,response,
+                loss.Inertia,new(before.ResidualNumerator,prior.State.SuefCapitalTracking.ResidualDenominator));
+            Assert.Equal(expected.SurvivingCapitalMicro,ChainStock(upgraded,farm));
+            foreach(var material in materials.Where(m=>m.Asset.Target==farm))
+                Console.WriteLine($"GA_ECON_CHAIN_MATERIAL turn={upgraded.State.Revision} item={material.Item.Value} need_micro={material.DemandMicro} fulfilled={material.FulfilledNumerator}/{material.Denominator}");
+            Console.WriteLine($"GA_ECON_CHAIN_LOSS turn={upgraded.State.Revision} opening_micro={before.SurvivingMoneyMicro} loss_micro={expected.LostCapitalMicro} surviving_micro={expected.SurvivingCapitalMicro}");
+        }
+        var advancedReport=SuefOwnEconomicReading.Report(upgraded,owner);
+        var baseReport=SuefOwnEconomicReading.Report(continued,owner);
+        Assert.Equal(GlobalArenaMoneyScale.FromMoneyMicro(U),advancedReport.Close.InvestmentTotalScaled-baseReport.Close.InvestmentTotalScaled);
+        Assert.Equal(chain.Hash,quarryReady.Advance(occupationOrders:allOrders).Hash);
+        Assert.Same(genesis,source.Current);
+        Console.WriteLine($"GA_ECON_CHAIN_COMPARE turn={upgraded.State.Revision} quarry_closes={quarryCloses} upgrade_closes={upgradeCloses} l2_cash_scaled={advancedReport.Close.CashScaled} l1_cash_scaled={baseReport.Close.CashScaled} l2_operating_scaled={advancedReport.OperatingResultScaled} l1_operating_scaled={baseReport.OperatingResultScaled} same_population=true earned=true replay=true");
     }
 
     [Fact]
