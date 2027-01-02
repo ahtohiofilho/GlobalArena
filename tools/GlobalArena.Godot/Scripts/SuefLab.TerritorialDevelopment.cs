@@ -44,6 +44,35 @@ public partial class SuefLab
         _workerDecisionSignal.Show();
     }
 
+    // Real viewport mouse input (not direct position setters). The title
+    // must own the drag; the world cannot receive a pan or an order.
+    private async System.Threading.Tasks.Task DragAtlasTitle(Control title,Vector2 delta)
+    {
+        var from=title.GetGlobalRect().GetCenter();
+        var to=from+delta;
+        var viewport=GetViewport();
+        viewport.PushInput(new InputEventMouseMotion{Position=from,GlobalPosition=from},inLocalCoords:true);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        viewport.PushInput(new InputEventMouseButton{Position=from,GlobalPosition=from,
+            ButtonIndex=MouseButton.Left,Pressed=true,ButtonMask=MouseButtonMask.Left},inLocalCoords:true);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        viewport.PushInput(new InputEventMouseMotion{Position=to,GlobalPosition=to,Relative=delta,
+            ButtonMask=MouseButtonMask.Left},inLocalCoords:true);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        viewport.PushInput(new InputEventMouseButton{Position=to,GlobalPosition=to,
+            ButtonIndex=MouseButton.Left,Pressed=false},inLocalCoords:true);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private void VerifyAtlasPlacement(Control panel,Vector2 expected,Vector2 size,
+        GlobalArena.Runtime.PhysicalWorkerId selected)
+    {
+        if(panel.Position.DistanceSquaredTo(expected)>.01f||panel.Size!=size||_selected!=selected||
+            HasRecomposedDraft||_dragging)
+            throw new InvalidOperationException($"Atlas window placement mismatch: expected={expected}, actual={panel.Position}, size={panel.Size}.");
+    }
+
     // A dedicated short scene smoke; baseline worker-context smoke remains
     // on the historical profile and keeps its exact reference assertions.
     private async System.Threading.Tasks.Task RunContinuousTerritorialSmoke()
@@ -58,6 +87,17 @@ public partial class SuefLab
             VerifyOwnClosePanel();
             await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        }
+        if(_referenceEconomy)
+        {
+            var before=_ownClosePanel!.Position;
+            var size=_ownClosePanel.Size;
+            var camera=_navigation.Center(NorthAxis);
+            await DragAtlasTitle(_closeTitle,new Vector2(72,-32));
+            VerifyAtlasPlacement(_ownClosePanel,before+new Vector2(72,-32),size,_selected);
+            if(!_economyPlacement.HasPlacement||_civilian.Read().OpeningHash!=original||
+                _navigation.Center(NorthAxis).DistanceSquaredTo(camera)>1e-10f)
+                throw new InvalidOperationException("Economy drag changed accepted authority or map focus.");
         }
         var reportRect=_referenceEconomy?_ownClosePanel!.GetGlobalRect():default;
         var closeRect=_referenceEconomy?_ownCloseDismiss.GetGlobalRect():default;
@@ -99,6 +139,10 @@ public partial class SuefLab
             _ownCloseDismiss.EmitSignal(Button.SignalName.Pressed);
             if(_ownClosePanel!.Visible)throw new InvalidOperationException("Economic close button did not close.");
             VerifyOwnClosePanel();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+            if(_ownClosePanel.GetGlobalRect()!=reportRect||_ownCloseDismiss.GetGlobalRect()!=closeRect)
+                throw new InvalidOperationException("Economic placement lost on reopen.");
             _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
             if(_ownClosePanel.Visible)throw new InvalidOperationException("Economic report toggle did not close.");
             GD.Print($"GA_ATLAS_ECONOMY_PANEL_PASS physical={_map.Physical.M} unobserved=true exact_fields=true fixed_geometry=true refreshed=true readonly=true");
@@ -208,6 +252,28 @@ public partial class SuefLab
         await SelectLocal(_tileWorkerPrevious,founder,1);
         await SelectLocal(_tileWorkerNext,child.Worker,2);
         GD.Print($"GA_ATLAS_WORKER_GEOMETRY_PASS physical={_map.Physical.M} fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true");
+        // Move the expanded worker panel, then cycle at its new location.
+        var workerBefore=_workerContextDialog.Position;
+        var workerSize=_workerContextDialog.Size;
+        var cameraBefore=_navigation.Center(NorthAxis);
+        await DragAtlasTitle(_workerDockIdentity,new Vector2(92,-24));
+        var workerPlaced=workerBefore+new Vector2(92,-24);
+        VerifyAtlasPlacement(_workerContextDialog,workerPlaced,workerSize,child.Worker);
+        if(!_workerPlacement.HasPlacement||_civilian.Read().OpeningHash!=accepted||
+            _navigation.Center(NorthAxis).DistanceSquaredTo(cameraBefore)>1e-10f)
+            throw new InvalidOperationException("Worker drag changed accepted authority or map focus.");
+        dockRect=_workerContextDialog.GetGlobalRect();
+        previousRect=_tileWorkerPrevious.GetGlobalRect();
+        nextRect=_tileWorkerNext.GetGlobalRect();
+        detailsRect=_workerDockDetails.GetGlobalRect();
+        await SelectLocal(_tileWorkerNext,founder,1);
+        await SelectLocal(_tileWorkerNext,child.Worker,2);
+        _workerContextDialog.Hide();
+        OpenWorkerContext();
+        _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        await LayoutFrame();StableGeometry();
+        if(_civilian.Read().OpeningHash!=accepted||HasRecomposedDraft)
+            throw new InvalidOperationException("Worker window reopen changed authority.");
         // Real adjacent movement; a separated worker must no longer occur
         // in the local roster. No extra world preparation or invented units.
         var spatial=WorkerContextSession.ReadSpatialDevelopment(child.Worker)!;
@@ -227,11 +293,14 @@ public partial class SuefLab
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
             throw new InvalidOperationException("Moved worker inspection reset on E.");
+        await LayoutFrame();
+        VerifyAtlasPlacement(_workerContextDialog,workerPlaced,workerSize,child.Worker);
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_workerAdvanced.Visible||_workerDockDetails.ButtonPressed)
             throw new InvalidOperationException("Explicit collapse did not persist.");
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        GD.Print($"GA_ATLAS_WINDOW_PLACEMENT_PASS physical={_map.Physical.M} real_pointer=true worker=true economy=true reopen=true turn=true readonly=true");
         GD.Print($"GA_UI_WORKER_LOCAL_PASS physical={_map.Physical.M} persistence=true birth=true local=true separation=true readonly=true collapse=true arrows=true wrap=true");
     }
 }
