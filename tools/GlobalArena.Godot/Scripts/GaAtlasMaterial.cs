@@ -111,10 +111,27 @@ internal static class GaAtlasMaterial
         button.AddThemeColorOverride("icon_disabled_color",new Color("#667b83"));
     }
 
-    internal static void Title(Label title)
+    // Atlas Vivo: semantic typography. Numeric readouts lead, context is
+    // quieter, and section accents belong to information hierarchy.
+    // Use native theme fonts; no new texture, shader or font dependency.
+    internal const int IdentitySize=20, MetricSize=18, SectionSize=13, ReadingSize=14, CaptionSize=12;
+    internal static readonly Color Recovery=new("#87c49a");
+    internal static readonly Color Decline=new("#e6a29a");
+    internal static void Type(Label label,int size,Color ink)
     {
-        title.AddThemeColorOverride("font_color",Ink);
-        title.AddThemeFontSizeOverride("font_size",17);
+        label.AddThemeColorOverride("font_color",ink);
+        label.AddThemeFontSizeOverride("font_size",size);
+    }
+    internal static void Title(Label title)=>Type(title,17,Ink);
+    internal static void Identity(Label label)=>Type(label,IdentitySize,Ink);
+    internal static void MetricValue(Label label)=>Type(label,MetricSize,Ink);
+    internal static void Reading(Label label)=>Type(label,ReadingSize,Ink);
+    internal static void Caption(Label label)=>Type(label,CaptionSize,Muted);
+    internal static void Section(Container parent,string text)
+    {
+        var heading=new Label{Text=text,ClipText=true};
+        Type(heading,SectionSize,Brass);
+        parent.AddChild(heading);
     }
 
     internal static void Rule(Container parent)

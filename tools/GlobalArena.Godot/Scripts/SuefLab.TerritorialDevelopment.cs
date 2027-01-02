@@ -124,36 +124,68 @@ public partial class SuefLab
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=initial+1||_selected!=founder||!_workerContextDialog.Visible||
             !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||
-            !_workerContextSummary.Text.Contains(NutritionDetail(WorkerContextSession.ReadOwnNutritionEvidence(founder))))
+            !WorkerNutritionMatches(WorkerContextSession.ReadOwnNutritionEvidence(founder)))
             throw new InvalidOperationException("Expanded inspection was reset or stale after E.");
-        if(_tileWorkerRow.Visible||_tileWorkerIds.Length!=1||_buy.Disabled)
+        if(!_tileWorkerPrevious.Disabled||!_tileWorkerNext.Disabled||
+            _tileWorkerPrevious.Modulate.A!=0||_tileWorkerNext.Modulate.A!=0||_tileWorkerIds.Length!=1||_buy.Disabled)
             throw new InvalidOperationException("Require one initial worker and earned purchase.");
         _buy.EmitSignal(Button.SignalName.Pressed);
         _advance.EmitSignal(Button.SignalName.Pressed);
         var child=_state.Workers.Single(w=>w.Worker!=founder);
         var parent=_state.Workers.Single(w=>w.Worker==founder);
-        if(child.Tile!=parent.Tile||!_tileWorkerRow.Visible||_tileWorkerIds.Length!=2||
+        if(child.Tile!=parent.Tile||_tileWorkerPrevious.Disabled||_tileWorkerNext.Disabled||
+            _tileWorkerPrevious.Modulate.A!=1||_tileWorkerNext.Modulate.A!=1||_tileWorkerIds.Length!=2||
             !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
             throw new InvalidOperationException("Local roster did not refresh on birth.");
         var accepted=_civilian.Read().OpeningHash;
-        void SelectLocal(Button arrow,PhysicalWorkerId id,int ordinal)
+        async System.Threading.Tasks.Task LayoutFrame()
+        {
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        }
+        await LayoutFrame();
+        var dockRect=_workerContextDialog.GetGlobalRect();
+        var previousRect=_tileWorkerPrevious.GetGlobalRect();
+        var nextRect=_tileWorkerNext.GetGlobalRect();
+        var detailsRect=_workerDockDetails.GetGlobalRect();
+        void StableGeometry()
+        {
+            if(_workerContextDialog.GetGlobalRect()!=dockRect||
+                _tileWorkerPrevious.GetGlobalRect()!=previousRect||_tileWorkerNext.GetGlobalRect()!=nextRect||
+                _workerDockDetails.GetGlobalRect()!=detailsRect)
+                throw new InvalidOperationException("Worker switch moved a fixed navigation hitbox.");
+        }
+        // Isolate presentation-only long names and numbers, independent of
+        // the language/seed's actual names. No mutation of accepted worker.
+        var name=_workerDockIdentity.Text;
+        var efficiency=_workerDockEfficiency.Text;
+        _workerDockIdentity.Text=new string('W',96);
+        _workerDockEfficiency.Text=new string('9',48);
+        _workerContextDialog.ResetSize();RequestMapRedraw();
+        await LayoutFrame();StableGeometry();
+        _workerDockIdentity.Text=name;_workerDockEfficiency.Text=efficiency;
+        _workerContextDialog.ResetSize();RequestMapRedraw();
+        await LayoutFrame();StableGeometry();
+        async System.Threading.Tasks.Task SelectLocal(Button arrow,PhysicalWorkerId id,int ordinal)
         {
             if(arrow.Disabled)throw new InvalidOperationException("Local navigation arrow disabled.");
             arrow.EmitSignal(Button.SignalName.Pressed);
             if(_selected!=id||_state.Workers[_workers.Selected].Worker!=id||
                 !_tileWorkerLabel.Text.EndsWith($" · {ordinal}/2",StringComparison.Ordinal)||
                 !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||
-                !_workerContextSummary.Text.Contains(NutritionDetail(WorkerContextSession.ReadOwnNutritionEvidence(id)))||
+                !WorkerNutritionMatches(WorkerContextSession.ReadOwnNutritionEvidence(id))||
                 _civilian.Read().OpeningHash!=accepted||HasRecomposedDraft)
                 throw new InvalidOperationException("Local navigation changed authority or inspection context.");
+            await LayoutFrame();StableGeometry();
         }
         // Both arrows advance immediately with one press; exercise both
         // wrap boundaries and preserve the current expanded inspection.
-        SelectLocal(_tileWorkerPrevious,child.Worker,2);
-        SelectLocal(_tileWorkerNext,founder,1);
-        SelectLocal(_tileWorkerNext,child.Worker,2);
-        SelectLocal(_tileWorkerPrevious,founder,1);
-        SelectLocal(_tileWorkerNext,child.Worker,2);
+        await SelectLocal(_tileWorkerPrevious,child.Worker,2);
+        await SelectLocal(_tileWorkerNext,founder,1);
+        await SelectLocal(_tileWorkerNext,child.Worker,2);
+        await SelectLocal(_tileWorkerPrevious,founder,1);
+        await SelectLocal(_tileWorkerNext,child.Worker,2);
+        GD.Print($"GA_ATLAS_WORKER_GEOMETRY_PASS physical={_map.Physical.M} fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true");
         // Real adjacent movement; a separated worker must no longer occur
         // in the local roster. No extra world preparation or invented units.
         var spatial=WorkerContextSession.ReadSpatialDevelopment(child.Worker)!;
@@ -166,7 +198,8 @@ public partial class SuefLab
         if(_state.Workers.Single(w=>w.Worker==child.Worker).Tile!=destination.Natural.Tile)
             throw new InvalidOperationException("Local roster test requires actual arrival.");
         OpenWorkerContext();
-        if(_tileWorkerRow.Visible||!_tileWorkerPrevious.Disabled||!_tileWorkerNext.Disabled||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
+        if(!_tileWorkerPrevious.Disabled||!_tileWorkerNext.Disabled||
+            _tileWorkerPrevious.Modulate.A!=0||_tileWorkerNext.Modulate.A!=0||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
             throw new InvalidOperationException("Remote worker leaked into local roster.");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         _advance.EmitSignal(Button.SignalName.Pressed);
