@@ -57,7 +57,7 @@ jobs:
           if ($errors.Count -gt 0) { $errors | Out-String | Write-Error; exit 1 }
           Write-Host "GA_SUEF_MILITARY_LAUNCHER_PARSE_PASS"
       - name: Verify Manual Lab mode mapping and safe synchronization
-        if: steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-startup-perf'
+        if: steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-startup-perf' || steps.impact.outputs.scope == 'suef-economy-g96'
         shell: pwsh
         run: |
           & ./tools/GlobalArena.Godot/Launchers/GA-Manual-Lab.ps1 -SelfTest
@@ -1389,6 +1389,35 @@ jobs:
             test -s "$folder/$mode.png"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
+      - name: Qualify explicit ECON-REFERENCE fresh civilian profile in G48 and G96
+        if: steps.impact.outputs.run == 'true' && steps.impact.outputs.scope == 'suef-economy-g96'
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GA_FOUNDATION_GODOT_SMOKE: '0'
+          GA_SUEF_RECOMPOSED_SMOKE: '1'
+          GA_SUEF_PROVINCE_CIVILIAN: '1'
+          GA_SUEF_WORKER_CONTEXT: '1'
+          GA_SUEF_CONTINUOUS_TERRITORIAL: '1'
+          GA_SUEF_HUMAN_CONDITION_INERTIA: '1'
+          GA_SUEF_ECON_REFERENCE: '1'
+          GA_SUEF_CALIBRATED_SHORELINE: '1'
+          GA_SUEF_CONSERVED_LAKES: '1'
+        run: |
+          set -euo pipefail
+          for g in 48 96; do
+            log="$RUNNER_TEMP/ga-godot/suef-econ-reference-$g.log"
+            if [ "$g" = 96 ]; then
+              export GA_SUEF_NAMING_G96=1 GA_SUEF_NAMING_G12=1 GA_SUEF_MANUAL_CIVS=7 GA_SUEF_FOUNDER_STYLE=Seeded GA_SUEF_MILITARY_SEED=920218352 GA_SUEF_MORPHOLOGY_MODEL=GeologicalHistory GA_SUEF_RELIEF_PROFILE=E
+            else
+              export GA_SUEF_MILITARY_SEED=104729 GA_SUEF_MORPHOLOGY_MODEL=CurrentParent
+            fi
+            xvfb-run -a -s "-screen 0 1600x1000x24" timeout 600s "$GODOT_BIN" --path tools/GlobalArena.Godot --rendering-method gl_compatibility --audio-driver Dummy res://Scenes/SuefRecomposedCivilian.tscn 2>&1 | tee "$log"
+            grep -q 'GA_ECON_REFERENCE_READY worker_basket_micro=999900 root=true primitive=true experimental=true' "$log"
+            grep -q "GA_ECON_REFERENCE_HOST_PASS physical=$g regional=12 turns=5 root=true primitive=true actual=true" "$log"
+            grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
+            if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
+          done
       - name: Play the G96 GeologicalHistory profile E economic manual-lab recipe
         if: steps.impact.outputs.run == 'true' && (steps.impact.outputs.scope == 'suef-province-civilian' || steps.impact.outputs.scope == 'suef-economy-g96' || steps.impact.outputs.scope == 'suef-startup-perf')
         shell: bash
@@ -1655,6 +1684,7 @@ jobs:
             ${{ runner.temp }}/ga-godot/suef-worker-context.log
             ${{ runner.temp }}/ga-godot/suef-territorial-d1.log
             ${{ runner.temp }}/ga-godot/suef-human-h10.log
+            ${{ runner.temp }}/ga-godot/suef-econ-reference-*.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.log
             ${{ runner.temp }}/ga-godot/suef-paid-publication/*.png
             ${{ runner.temp }}/ga-godot/suef-paid-publication/team-*/run.log

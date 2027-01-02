@@ -1,3 +1,4 @@
+using System.Numerics;
 using GlobalArena.Runtime;
 using GlobalArena.World;
 
@@ -22,6 +23,33 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
     internal SuefExperimentalStartConfiguration WithCurrentMaritimeLaw()
         =>this with {Rules=Rules with {Cycle=Rules.Cycle with
             {AutonomyLaw=FoundationMaritimeAutonomyLaw.OriginCapabilityInRateOnly}}};
+
+    // Explicit fresh civilian laboratory recipe; never change the
+    // historical startup or save recipes. Preserve exact worker ratios.
+    internal SuefExperimentalStartConfiguration WithReferenceEconomy()
+    {
+        var original=Rules.Settlement.Demand;
+        var items=original.Commodities;
+        var profiles=Enum.GetValues<FoundationPhysicalDemandProfile>();
+        var reference=items.Select(i=>original.IntensityMicroPerWorker(
+            FoundationPhysicalDemandProfile.AgricultureProduction,i)).ToArray();
+        if(reference.Any(v=>v==0UL)||profiles.Any(p=>items.Where((item,i)=>
+            original.IntensityMicroPerWorker(p,item)!=reference[i]).Any()))
+            throw new ArgumentException("Reference economy requires the qualified invariant positive worker basket.");
+        var gcd=reference.Aggregate(BigInteger.Zero,(v,r)=>BigInteger.GreatestCommonDivisor(v,r));
+        var weights=reference.Select(r=>checked((ulong)(r/gcd))).ToArray();
+        ulong total=weights.Aggregate(0UL,(sum,r)=>checked(sum+r));
+        ulong unit=1_000_000UL/total;
+        if(unit==0UL)throw new ArgumentException("Reference basket cannot be represented.");
+        var demand=new FoundationActivityCommodityDemandPolicy(items,profiles.SelectMany(p=>
+            items.Select((item,i)=>new FoundationActivityCommodityDemandCoefficient(p,item,checked(weights[i]*unit)))));
+        var inventory=SuefProgressiveInventoryDemand.Basic(SuefBasicStructuralCalibration.MonetaryReferenceMicro,
+            SuefBasicStructuralCalibration.MonetaryReferenceMicro);
+        var loss=new SuefCapitalLossPreviewPolicy(inventory.Transitions.Select(r=>
+            new SuefCapitalLossAudit.Weight(r.Source,r.Commodity,1UL)),new(1,10),applyExperimentalLoss:true);
+        return this with {Rules=Rules with {InventoryDemand=inventory,CapitalLossPolicy=loss,
+            Settlement=new FoundationAuthoritativeEconomicSettlementPolicy(demand,Rules.Settlement.Cargo,Rules.Settlement.TaxRates)}};
+    }
 
     internal SuefNewGameSession Start()
     {
@@ -76,8 +104,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         SuefFounderOpeningStyle? founderStyle=null,bool electricalOperation=false,bool industrialOperation=false,
         SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,
         bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false,
-        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null,bool referenceEconomy=false)
     {
+        if(referenceEconomy&&(!workerContext||!continuousTerritorialExperiment||!conservedLakes||
+            humanConditionInertia?.Numerator!=1UL||humanConditionInertia.Denominator!=10UL))
+            throw new ArgumentException("Reference economy requires civilian D1/H10 and conserved lakes.");
         if(humanConditionInertia is not null&&!continuousTerritorialExperiment)
             throw new ArgumentException("Human condition experiment requires territorial D1.");
         if(continuousTerritorialExperiment&&!workerContext)
@@ -87,10 +118,11 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
             if(!calibratedShoreline||electricalOperation||industrialOperation||energyExtensions is not null)
                 throw new ArgumentException("Worker context requires calibrated civilian shoreline without energy/industry.");
             var configuration=this with {Rules=Rules with {Logistics=SuefBasicStructuralCalibration.GroundReference(Rules.Logistics)}};
+            if(referenceEconomy)configuration=configuration.WithReferenceEconomy();
             var (genesis,contextProvider,contextCycle)=configuration.PrepareRecomposedCivilian(morphology,faults,resistanceReferenceRaw,
                 calibratedShoreline,regionalRoughness,conservedLakes,founderStyle,false,false,null,reliefAmplitudePercent,
                 compactMicroRelief,faultAmplitudePercent,compressHighRelief,workerContext:true,
-                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia);
+                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia,rootMaintenanceExperiment:referenceEconomy);
             return new SuefProvincePlayerSession(genesis,configuration.Rules.Time,contextProvider,
                 configuration.Rules.Settlement,contextCycle with {ExactCivilianMarket=true},maximumWaterTargets,Human,autoCultivationProduction:true);
         }
@@ -109,8 +141,10 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
         PrepareRecomposedCivilian(SuefPlanetMorphologyLab.Model morphology,bool faults,long resistanceReferenceRaw,
         bool calibratedShoreline=false,bool regionalRoughness=false,bool conservedLakes=false,SuefFounderOpeningStyle? founderStyle=null,
         bool electricalOperation=false,bool industrialOperation=false,SuefRecomposedEnergyExtensions? energyExtensions=null,int reliefAmplitudePercent=100,bool compactMicroRelief=false,int faultAmplitudePercent=100,bool compressHighRelief=false,bool workerContext=false,bool continuousTerritorialExperiment=false,
-        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null)
+        FoundationHumanConditionResponse.Inertia? humanConditionInertia=null,bool rootMaintenanceExperiment=false)
     {
+        if(rootMaintenanceExperiment&&(!workerContext||!continuousTerritorialExperiment))
+            throw new ArgumentException("Root maintenance requires the qualified contextual civilian profile.");
         if(humanConditionInertia is not null&&!continuousTerritorialExperiment)
             throw new ArgumentException("Human condition experiment requires territorial D1.");
         if(continuousTerritorialExperiment&&(!workerContext||!conservedLakes))
@@ -161,7 +195,7 @@ internal sealed record SuefExperimentalStartConfiguration(SuefNewWorldOptions Wo
                 paidPrimaryLadders:new Dictionary<CommodityId,FoundationCapitalInvestmentLadder>
                     {{new CommodityId(1U),ladder!},{new CommodityId(2U),ladder!}},
                 passiveExploration:true,wildConstructionCollection:true,wildTravelCollection:true,explicitProductionAdmission:true,
-                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia):
+                continuousTerritorialExperiment:continuousTerritorialExperiment,humanConditionInertia:humanConditionInertia,rootMaintenanceExperiment:rootMaintenanceExperiment):
             consumers.CreateCalendarProvider(enableMaintenance:true,enableGrowth:true,
             electricalConstruction:electrical,electricalOperation:electricalOperation,
             industrialConstructionRate:industrialOperation?Rules.IndustrialWorkMoneyMicro:null,

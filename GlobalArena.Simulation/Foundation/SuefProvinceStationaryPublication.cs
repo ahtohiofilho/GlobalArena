@@ -196,6 +196,7 @@ internal sealed class SuefProvinceStationaryPublication : ISuefRecomposedPhysica
     internal SuefProvinceFinancialClose Finance {get;}
     internal bool SettlesMaintenance=>_provider.SettleMaintenance;
     internal bool RootMaintenanceEnabled=>_provider.RootMaintenanceExperiment;
+    internal ulong WorkerBasketMicro=>_settlement.Demand.Commodities.Aggregate(0UL,(sum,i)=>checked(sum+_settlement.Demand.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,i)));
     internal bool HasExactCalendarProvider(SuefRecomposedCalendarProvider provider)=>ReferenceEquals(_provider,provider);
     internal SuefProvinceConsequenceReading Consequences {get;}
     internal SuefAquaticResourceScope.Shared.Checkpoint History {get;}

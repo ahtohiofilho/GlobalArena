@@ -4,10 +4,12 @@ $ErrorActionPreference='Stop'
 $script:Launcher=$PSCommandPath
 $models=@('CurrentParent','BalancedMultiscale','RiftedMultiscale','ArcBelts','IslandChains','EllipticalMultiscale','GeologicalHistory')
 $reliefModes=@('Relevo A - Original','Relevo B - Microrrelevo','Relevo C - Escarpas 2x','Relevo D - Penhascos 3x','Relevo E - Altitudes comprimidas')
-$workerModes=@('Economia G96/G12','Economia G48/G12')
+$referenceModes=@('Economia REF G96/G12','Economia REF G48/G12')
+$workerModes=@('Economia G96/G12','Economia G48/G12')+$referenceModes
+function Is-ReferenceMode([string]$Mode){return ($referenceModes -contains $Mode)}
 function Is-WorkerContextMode([string]$Mode){return ($workerModes -contains $Mode)}
 function Is-ProvincialMode([string]$Mode){return ($Mode -eq 'Provincial G96/G12' -or (Is-WorkerContextMode $Mode))}
-function Is-G96Mode([string]$Mode){return ($Mode -in @('Civil G96/G12','Energia G96/G12','Provincial G96/G12','Economia G96/G12'))}
+function Is-G96Mode([string]$Mode){return ($Mode -in @('Civil G96/G12','Energia G96/G12','Provincial G96/G12','Economia G96/G12','Economia REF G96/G12'))}
 function Relief-Profile([string]$Mode){
     $i=[Array]::IndexOf($reliefModes,$Mode)
     if($i -lt 0){return ''}
@@ -105,7 +107,7 @@ function Open-World($c,[string]$checkout,[string]$sha){
     $project=Join-Path $checkout 'tools/GlobalArena.Godot'
     $csproj=Join-Path $project 'GlobalArena.Godot.csproj'
     $profile=Relief-Profile $c.Mode
-    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Provincial G96/G12'{'SuefRecomposedCivilian'} 'Economia G96/G12'{'SuefRecomposedCivilian'} 'Economia G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
+    $scene=if($profile){'SuefRecomposedCivilian'}else{switch($c.Mode){'Civil G96/G12'{'SuefRecomposedCivilian'} 'Civil G48/G12'{'SuefRecomposedCivilian'} 'Provincial G96/G12'{'SuefRecomposedCivilian'} 'Economia G96/G12'{'SuefRecomposedCivilian'} 'Economia G48/G12'{'SuefRecomposedCivilian'} 'Economia REF G96/G12'{'SuefRecomposedCivilian'} 'Economia REF G48/G12'{'SuefRecomposedCivilian'} 'Energia G96/G12'{'SuefRecomposedCivilian'} 'Militar nativo G48'{'SuefMilitaryPreview'} default{throw 'Modo invalido.'}}}
     if(-not (Test-Path -LiteralPath (Join-Path $project "Scenes/$scene.tscn")) -or -not (Test-Path -LiteralPath $csproj)){throw "Cena ausente nesta branch: $scene"}
     $godot=(Resolve-Path -LiteralPath $c.Godot).Path
     if(-not (Test-Path -LiteralPath $godot -PathType Leaf)){throw 'Godot invalido.'}
@@ -160,6 +162,11 @@ function Open-World($c,[string]$checkout,[string]$sha){
                         $env:GA_SUEF_HUMAN_CONDITION_INERTIA='1'
                         Write-Host 'H10: condicao humana oficial, convergencia de 1/10 por turno.'
                     }
+                }
+                if(Is-ReferenceMode $c.Mode){
+                    if(-not (Get-Content -LiteralPath $sceneSource -Raw).Contains('GA_SUEF_ECON_REFERENCE')){throw 'Branch sem perfil ECON-REFERENCE.'}
+                    $env:GA_SUEF_ECON_REFERENCE='1'
+                    Write-Host 'ECON REF experimental: demanda normalizada, raiz quadrada, L1 sem insumos materiais comercializados.'
                 }
                 Write-Host "ECONOMIA CONTEXTUAL: clique direito no trabalhador selecionado ou I; E publica, X cancela."
             }
@@ -236,6 +243,11 @@ if($SelfTest){
         (Is-WorkerContextMode 'Provincial G96/G12') -or (Is-ProvincialMode 'Civil G96/G12')){
         throw 'Worker context isolation or resolution mismatch.'
     }
+    if(-not (Is-ReferenceMode 'Economia REF G96/G12') -or -not (Is-G96Mode 'Economia REF G96/G12') -or
+        (Is-G96Mode 'Economia REF G48/G12') -or (Is-ReferenceMode 'Economia G96/G12')){
+        throw 'Reference economy mode isolation mismatch.'
+    }
+    Write-Host 'GA_MANUAL_REFERENCE_SELFTEST_PASS isolated=true resolutions=2'
     $tmp=Join-Path ([IO.Path]::GetTempPath()) ('ga-manual-'+[Guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $tmp
     try{

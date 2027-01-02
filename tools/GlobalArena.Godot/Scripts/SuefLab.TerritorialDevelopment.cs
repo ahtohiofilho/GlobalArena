@@ -62,6 +62,26 @@ public partial class SuefLab
         _advance.EmitSignal(Button.SignalName.Pressed);
         if(_state.Turn!=2||_state.Workers.Single().Activity!=PhysicalWorkerActivity.Producing)
             throw new InvalidOperationException("D1 ordinary production did not start.");
+        if(_referenceEconomy)
+        {
+            for(ulong turn=2;turn<=5;turn++)
+            {
+                if(turn>2)_advance.EmitSignal(Button.SignalName.Pressed);
+                var accepted=_civilian.Read();
+                // This smoke commissions exactly one owned asset and no
+                // roads. Read its public scoped capital projection without
+                // reaching into the kernel's private asset-key fields.
+                var stock=accepted.Snapshot.OwnCapital.Single();
+                var report=WorkerContextSession.ReadOwnCloseReport()!;
+                if(accepted.Snapshot.Turn!=turn||_state.Turn!=turn||
+                    stock.CommissionedMoneyMicro!=1_000_000UL||stock.SurvivingMoneyMicro!=stock.CommissionedMoneyMicro||
+                    !WorkerContextSession.RootMaintenanceEnabled||WorkerContextSession.WorkerBasketMicro!=999_900UL||
+                    report.Close.CashScaled!=accepted.Snapshot.CashScaled||report.Close.Turn!=turn)
+                    throw new InvalidOperationException("Reference primitive close did not preserve bound capital and finance.");
+                GD.Print($"GA_ECON_REFERENCE_HOST_CLOSE physical={_map.Physical.M} turn={turn} stock_micro={stock.SurvivingMoneyMicro} cash_scaled={report.Close.CashScaled}");
+            }
+            GD.Print($"GA_ECON_REFERENCE_HOST_PASS physical={_map.Physical.M} regional={_map.Regional.M} turns=5 root=true primitive=true actual=true");
+        }
         var opening=_civilian.Read().OpeningHash;
         OpenWorkerContext();
         if(_humanConditionInertia)
