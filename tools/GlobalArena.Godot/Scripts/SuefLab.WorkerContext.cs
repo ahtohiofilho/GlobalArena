@@ -159,6 +159,7 @@ public partial class SuefLab
             (selected.Length==0?"":$" | Selected: {selected}");
     }
     private PanelContainer _workerContextDialog=null!;
+    private GaAtlasWindowPlacement _workerPlacement=null!;
     private Label _workerContextSummary=null!,_workerDecisionSignal=null!;
     private Label _workerDockIdentity=null!,_workerDockEfficiency=null!;
     private PanelContainer _workerDockMarkFrame=null!;
@@ -229,6 +230,7 @@ public partial class SuefLab
             TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis,
             VerticalAlignment=VerticalAlignment.Center};
         GaAtlasMaterial.Identity(_workerDockIdentity);header.AddChild(_workerDockIdentity);
+        _workerPlacement=new GaAtlasWindowPlacement(_workerContextDialog,_workerDockIdentity,ResetMapPointer);
         _workerDockMarkFrame=new PanelContainer{CustomMinimumSize=new Vector2(30,30),
             SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Stop};
         header.AddChild(_workerDockMarkFrame);
@@ -437,6 +439,10 @@ public partial class SuefLab
         if(_atlas||_geographyReview||!_actorSelected||point is not { } anchor||
             !new Rect2(Vector2.Zero,_canvas.Size).HasPoint(anchor))
         { _workerContextDialog.Hide();return; }
+        if(_workerPlacement.HasPlacement)
+        {
+            _workerPlacement.Apply();return;
+        }
         var size=_workerContextDialog.Size;
         // A stable bottom-center command dock, not a panel over the
         // selected sprite or its neighboring land.
@@ -561,7 +567,7 @@ public partial class SuefLab
     {
         var w=_state.Workers.Single(w=>w.Worker==_selected);
         _workerDockIdentity.Text=w.DisplayName??$"Worker {w.Worker.Value}";
-        _workerDockIdentity.TooltipText=_workerDockIdentity.Text;
+        _workerDockIdentity.TooltipText=_workerDockIdentity.Text+"\nDrag name to move window";
         // Owner-scoped snapshot only; never infer workers in hidden tiles
         // or rescan the market. Stable local IDs, independent of global row.
         var local=_state.Workers.Where(other=>other.Tile==w.Tile).OrderBy(other=>other.Worker.Value).ToArray();

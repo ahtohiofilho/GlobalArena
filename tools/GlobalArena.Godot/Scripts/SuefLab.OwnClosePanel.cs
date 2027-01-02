@@ -8,6 +8,8 @@ namespace GlobalArena.Godot;
 public partial class SuefLab
 {
     private PanelContainer? _ownClosePanel;
+    private GaAtlasWindowPlacement _economyPlacement=null!;
+    private Label _closeTitle=null!;
     private Button _ownCloseToggle=null!,_ownCloseDismiss=null!;
     private Label _closeCycle=null!,_closeTreasury=null!,_closeResult=null!,_closeSalesEmpty=null!;
     private GridContainer _closeSalesGrid=null!;
@@ -54,8 +56,10 @@ public partial class SuefLab
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);
         _ownClosePanel.AddChild(body);
         var header=new HBoxContainer();body.AddChild(header);
-        var title=CloseLabel("Economy");
-        GaAtlasMaterial.Identity(title);header.AddChild(title);
+        _closeTitle=CloseLabel("Economy");
+        GaAtlasMaterial.Identity(_closeTitle);header.AddChild(_closeTitle);
+        _closeTitle.TooltipText="Drag title to move window";
+        _economyPlacement=new GaAtlasWindowPlacement(_ownClosePanel,_closeTitle,ResetMapPointer);
         _ownCloseDismiss=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close report");
         header.AddChild(_ownCloseDismiss);
         _ownCloseDismiss.Pressed+=()=>_ownClosePanel.Hide();
@@ -122,6 +126,7 @@ public partial class SuefLab
         if(_ownClosePanel.Visible){_ownClosePanel.Hide();return;}
         _ownClosePanel.Show();
         RefreshOwnClosePanel();
+        _economyPlacement.Apply();
         GaHudMotion.SetDisclosure(_ownClosePanel,true);
     }
 

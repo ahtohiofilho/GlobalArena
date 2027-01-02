@@ -1418,6 +1418,7 @@ jobs:
             grep -q "GA_UI_WORKER_LOCAL_PASS physical=$g persistence=true birth=true local=true separation=true readonly=true collapse=true arrows=true wrap=true" "$log"
             grep -q "GA_ATLAS_WORKER_GEOMETRY_PASS physical=$g fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true" "$log"
             grep -q "GA_ATLAS_ECONOMY_PANEL_PASS physical=$g unobserved=true exact_fields=true fixed_geometry=true refreshed=true readonly=true" "$log"
+            grep -q "GA_ATLAS_WINDOW_PLACEMENT_PASS physical=$g real_pointer=true worker=true economy=true reopen=true turn=true readonly=true" "$log"
             grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
