@@ -312,6 +312,9 @@ internal sealed class SuefProvincePlayerSession : ISuefCivilianPlayerSession
         return SuefPrimaryProspecting.Read(g.Source.Current,g.Provider.Primary,Owner,worker,MoveChoices(worker));
     }
 
+    internal bool RootMaintenanceEnabled=>_genesis is { } root?root.Provider.RootMaintenanceExperiment:_current.RootMaintenanceEnabled;
+    internal ulong WorkerBasketMicro=>_genesis is { } g?g.Settlement.Demand.Commodities.Aggregate(0UL,(sum,i)=>checked(sum+g.Settlement.Demand.IntensityMicroPerWorker(FoundationPhysicalDemandProfile.AgricultureProduction,i))):_current.WorkerBasketMicro;
+
     internal bool ContinuousTerritorialEnabled=>_genesis is { } g?
         g.Provider.ContinuousTerritorialExperiment:_current.ContinuousTerritorialEnabled;
     internal bool HumanConditionInertiaEnabled=>_genesis is { } g?

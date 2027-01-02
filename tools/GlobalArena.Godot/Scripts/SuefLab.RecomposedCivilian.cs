@@ -12,6 +12,7 @@ public partial class SuefLab
     private bool _provincialCivilian;
     private bool _continuousTerritorial;
     private bool _humanConditionInertia;
+    private bool _referenceEconomy;
     private bool _civilianEnteredTactical;
     private long _civilianFocusRaw;
 
@@ -53,6 +54,11 @@ public partial class SuefLab
             throw new ArgumentException("Human condition requires territorial D1.");
         // Official D1 law. Explicit zero is reserved for historical regression/replay recipes.
         _humanConditionInertia=_continuousTerritorial&&humanProfile!="0";
+        var referenceProfile=System.Environment.GetEnvironmentVariable("GA_SUEF_ECON_REFERENCE");
+        if(referenceProfile is not (null or "0" or "1"))throw new ArgumentException("Invalid economic reference profile.");
+        _referenceEconomy=referenceProfile=="1";
+        if(_referenceEconomy&&(!_provincialCivilian||!_workerContextEnabled||!_continuousTerritorial||!_humanConditionInertia||_civilianEnergyEnabled))
+            throw new ArgumentException("Economic reference requires contextual civilian D1/H10.");
         if(_continuousTerritorial&&!_workerContextEnabled)
             throw new ArgumentException("Territorial experiment requires worker context.");
         if(_workerContextEnabled&&(!_provincialCivilian||_civilianEnergyEnabled))
@@ -145,7 +151,7 @@ public partial class SuefLab
                 founderStyle:founderStyle,electricalOperation:_civilianEnergyEnabled,
                 compactMicroRelief:compact,faultAmplitudePercent:faultAmplitude,compressHighRelief:compressHighRelief,
                 workerContext:_workerContextEnabled,continuousTerritorialExperiment:_continuousTerritorial,
-                humanConditionInertia:_humanConditionInertia?new FoundationHumanConditionResponse.Inertia(1,10):null);
+                humanConditionInertia:_humanConditionInertia?new FoundationHumanConditionResponse.Inertia(1,10):null,referenceEconomy:_referenceEconomy);
             if(_civilian.Capabilities.CollectiveConversion||_civilian.Capabilities.GeographyReview||
                 _civilian.Capabilities.AutonomousStrategicOrders)
                 throw new InvalidOperationException("Unexpected provincial player capabilities.");
@@ -201,6 +207,15 @@ public partial class SuefLab
                 GetWindow().Title+=" | HUMAN H10";
                 GD.Print("GA_SUSTAINABILITY02_READY inertia=1/10 official=true");
             }
+        }
+        if(_workerContextEnabled&&WorkerContextSession.RootMaintenanceEnabled!=_referenceEconomy)
+            throw new InvalidOperationException("Economic reference profile not bound.");
+        if(_referenceEconomy)
+        {
+            if(WorkerContextSession.WorkerBasketMicro!=999_900UL)
+                throw new InvalidOperationException("Unexpected reference worker basket.");
+            GetWindow().Title+=" | ECON REF (experimental)";
+            GD.Print("GA_ECON_REFERENCE_READY worker_basket_micro=999900 root=true primitive=true experimental=true");
         }
         PrepareCivilianFlag(seed,config.Roster.Civilizations.Select(owner=>owner.Value).ToArray());
         ComposeRecomposedShell();
