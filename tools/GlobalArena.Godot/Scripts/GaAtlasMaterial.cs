@@ -5,7 +5,7 @@ namespace GlobalArena.Godot;
 // Meridian: a provisional synthesis of the atlas, planetary and table
 // studies. Native, shared presentation resources; no simulation authority.
 // Roles differ in silhouette and hierarchy, not just hue.
-internal enum GaAtlasSurface { Instrument, Dock, Window, Tooltip, Marker }
+internal enum GaAtlasSurface { Instrument, Dock, Window, Tooltip, Marker, WorkerCommand }
 
 internal static class GaAtlasMaterial
 {
@@ -68,6 +68,7 @@ internal static class GaAtlasMaterial
         {
             GaAtlasSurface.Instrument=>("#142832","#52727a",9,5,3),
             GaAtlasSurface.Dock=>("#192e38","#70858a",12,6,4),
+            GaAtlasSurface.WorkerCommand=>("#142229","#9b8864",4,6,5),
             GaAtlasSurface.Window=>("#172730","#8c856b",5,8,5),
             GaAtlasSurface.Tooltip=>("#20343d","#607d85",6,6,3),
             GaAtlasSurface.Marker=>("#182a32","#607d85",10,0,0),
@@ -77,7 +78,7 @@ internal static class GaAtlasMaterial
         style.ShadowSize=shadow;
         style.ShadowColor=new Color(0,0,0,.30f);
         style.ShadowOffset=new Vector2(0,2);
-        if(role==GaAtlasSurface.Window)
+        if(role is GaAtlasSurface.Window or GaAtlasSurface.WorkerCommand)
         {
             style.BorderWidthTop=2;
             style.BorderWidthBottom=2;
