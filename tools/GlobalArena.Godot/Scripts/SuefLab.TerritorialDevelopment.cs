@@ -185,11 +185,6 @@ public partial class SuefLab
         OpenWorkerContext();
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
-        if(_workerMiniature.Texture is null||_workerDockStatus.Text.Length==0||
-            _workerContextDialog.Size.Y>230||_workerActionViewport.Size.Y>WorkerActionHeight+1||
-            _workerDockActions.GetChildren().OfType<Button>().Any(button=>
-                button.GetNodeOrNull<Label>("CommandCaption") is not { } caption||caption.Text.Length==0))
-            throw new InvalidOperationException("Compact worker art lost unit identity or labeled command strip.");
         void CaptureArt(string name)
         {
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is not { } folder)return;
@@ -198,7 +193,18 @@ public partial class SuefLab
             if(image.SavePng(System.IO.Path.Combine(folder,name+".png"))!=Error.Ok)
                 throw new InvalidOperationException("Atlas worker art capture failed.");
         }
+        // Capture before the compact guard so a failed layout is also
+        // available for visual diagnosis, without relaxing its budget.
         CaptureArt("atlas-worker-compact");
+        var commands=_workerDockActions.GetChildren().OfType<Button>().ToArray();
+        bool missingCaption=commands.Any(button=>
+            button.GetNodeOrNull<Label>("CommandCaption") is not { } caption||caption.Text.Length==0);
+        GD.Print($"GA_ATLAS_WORKER_COMPACT_LAYOUT physical={_map.Physical.M} dock={_workerContextDialog.Size} strip={_workerActionViewport.Size} commands={commands.Length} missing_caption={missingCaption} tabs={_workerDetailTabs.Visible}");
+        if(_workerMiniature.Texture is null||_workerDockStatus.Text.Length==0||
+            _workerContextDialog.Size.Y>230||_workerActionViewport.Size.Y>WorkerActionHeight+1||
+            _workerDetailTabs.Visible||_workerAdvanced.Visible||missingCaption||
+            commands.Any(button=>button.Size.Y<52))
+            throw new InvalidOperationException($"Compact worker art invalid: dock={_workerContextDialog.Size}, strip={_workerActionViewport.Size}, miniature={_workerMiniature.Texture is not null}, status={_workerDockStatus.Text}, missing_caption={missingCaption}, tabs={_workerDetailTabs.Visible}.");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         var founder=_selected;
         var initial=_state.Turn;
@@ -242,15 +248,22 @@ public partial class SuefLab
         }
         VerifyDetailLayout();
         CaptureArt("atlas-worker-expanded");
-        // The complete order account may be below the fold, but it must
-        // actually occupy readable space and be reachable through scroll.
-        _workerAdvanced.ScrollVertical=(int)_workerAdvanced.GetVScrollBar().MaxValue;
-        await LayoutFrame();VerifyDetailLayout();
-        if(_workerAdvanced.ScrollVertical<=0)
-            throw new InvalidOperationException("Expected scrollable worker order account.");
+        // One direct tab press replaces searching for orders below food.
+        var beforeTabs=_workerContextDialog.GetGlobalRect();
+        var beforeTabInfo=_workerDockDetails.GetGlobalRect();
+        _workerOrdersTab.EmitSignal(Button.SignalName.Pressed);
+        await LayoutFrame();await LayoutFrame();VerifyDetailLayout();
+        if(!_workerOrdersSelected||!_workerOrdersTab.ButtonPressed||_workerConditionTab.ButtonPressed||
+            !_workerOrdersPage.IsVisibleInTree()||_workerConditionPage.IsVisibleInTree()||
+            !_workerContextQueue.IsVisibleInTree()||_civilian.Read().OpeningHash!=accepted||HasRecomposedDraft||
+            _workerContextDialog.GetGlobalRect()!=beforeTabs||_workerDockDetails.GetGlobalRect()!=beforeTabInfo)
+            throw new InvalidOperationException("Order page failed to preserve shell or accepted authority.");
         CaptureArt("atlas-worker-orders");
-        _workerAdvanced.ScrollVertical=0;
-        await LayoutFrame();
+        _workerConditionTab.EmitSignal(Button.SignalName.Pressed);
+        await LayoutFrame();await LayoutFrame();VerifyDetailLayout();
+        if(_workerOrdersSelected||!_workerConditionTab.ButtonPressed||
+            !_workerConditionPage.IsVisibleInTree()||_workerOrdersPage.IsVisibleInTree())
+            throw new InvalidOperationException("Condition page failed to restore.");
         var dockRect=_workerContextDialog.GetGlobalRect();
         var previousRect=_tileWorkerPrevious.GetGlobalRect();
         var nextRect=_tileWorkerNext.GetGlobalRect();
@@ -288,12 +301,18 @@ public partial class SuefLab
         // Both arrows advance immediately with one press; exercise both
         // wrap boundaries and preserve the current expanded inspection.
         await SelectLocal(_tileWorkerPrevious,child.Worker,2);
+        _workerOrdersTab.EmitSignal(Button.SignalName.Pressed);
+        await LayoutFrame();StableGeometry();
         await SelectLocal(_tileWorkerNext,founder,1);
+        if(!_workerOrdersSelected||!_workerOrdersTab.ButtonPressed||!_workerOrdersPage.IsVisibleInTree())
+            throw new InvalidOperationException("Local navigation reset the selected detail page.");
         await SelectLocal(_tileWorkerNext,child.Worker,2);
+        _workerConditionTab.EmitSignal(Button.SignalName.Pressed);
+        await LayoutFrame();StableGeometry();
         await SelectLocal(_tileWorkerPrevious,founder,1);
         await SelectLocal(_tileWorkerNext,child.Worker,2);
         GD.Print($"GA_ATLAS_WORKER_ART_PASS physical={_map.Physical.M} miniature=true labeled_commands=true compact=true expanded=true");
-        GD.Print($"GA_ATLAS_WORKER_READABILITY_PASS physical={_map.Physical.M} full_lines=true order_scroll=true stable=true");
+        GD.Print($"GA_ATLAS_WORKER_READABILITY_PASS physical={_map.Physical.M} full_lines=true order_tab=true stable=true");
         GD.Print($"GA_ATLAS_WORKER_GEOMETRY_PASS physical={_map.Physical.M} fixed_width=true fixed_hitboxes=true long_text=true structured_nutrition=true");
         // Move the expanded worker panel, then cycle at its new location.
         var workerBefore=_workerContextDialog.Position;
@@ -333,9 +352,11 @@ public partial class SuefLab
             _tileWorkerPrevious.Modulate.A!=0||_tileWorkerNext.Modulate.A!=0||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
             throw new InvalidOperationException("Remote worker leaked into local roster.");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        _workerOrdersTab.EmitSignal(Button.SignalName.Pressed);
         _advance.EmitSignal(Button.SignalName.Pressed);
-        if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
-            throw new InvalidOperationException("Moved worker inspection reset on E.");
+        if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||!_workerOrdersSelected||
+            !_workerOrdersTab.ButtonPressed||!_workerOrdersPage.IsVisibleInTree())
+            throw new InvalidOperationException("Moved worker inspection or selected page reset on E.");
         await LayoutFrame();
         VerifyAtlasPlacement(_workerContextDialog,workerPlaced,workerSize,child.Worker);
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);

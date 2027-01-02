@@ -20,7 +20,7 @@ internal static class GaAtlasWorkerArt
             throw new InvalidOperationException("Missing Atlas Vivo cartographic masthead.");
         var style=new StyleBoxTexture{Texture=texture};
         style.ContentMarginLeft=6;style.ContentMarginRight=6;
-        style.ContentMarginTop=5;style.ContentMarginBottom=5;
+        style.ContentMarginTop=3;style.ContentMarginBottom=3;
         return _masthead=style;
     }
 
@@ -37,6 +37,50 @@ internal static class GaAtlasWorkerArt
         button.AddThemeStyleboxOverride("hover_pressed",active);
         button.AddThemeStyleboxOverride("disabled",State("#18262d",GaAtlasMaterial.Rim));
         button.AddThemeStyleboxOverride("focus",State("#354a4d",GaAtlasMaterial.Brass));
+    }
+
+    // A thin engraved track rather than the platform-default gray
+    // scrollbar. Native scrolling, wheel and drag semantics are retained.
+    internal static void ScrollRail(ScrollContainer viewport)
+    {
+        foreach(var bar in new ScrollBar[]{viewport.GetHScrollBar(),viewport.GetVScrollBar()})
+        {
+            StyleBoxFlat Rail(string fill,string edge)=>GaVisualFoundation.HudFlat(new Color(fill),new Color(edge),2,2,1);
+            bar.AddThemeStyleboxOverride("scroll",Rail("#101d23","#263a42"));
+            bar.AddThemeStyleboxOverride("scroll_focus",Rail("#101d23","#526a6d"));
+            bar.AddThemeStyleboxOverride("grabber",Rail("#6b7469","#897b5c"));
+            bar.AddThemeStyleboxOverride("grabber_highlight",Rail("#a18d68","#c8b47e"));
+            bar.AddThemeStyleboxOverride("grabber_pressed",Rail("#b39d70","#d1bb87"));
+        }
+    }
+
+    internal static void TextControl(Button button,bool primary=false,bool tab=false)
+    {
+        button.CustomMinimumSize=new Vector2(0,tab?28:30);
+        button.AddThemeFontSizeOverride("font_size",12);
+        StyleBoxFlat State(string fill,Color rim)=>GaVisualFoundation.HudFlat(new Color(fill),rim,3,4,1);
+        var rim=GaAtlasMaterial.Rim;
+        button.AddThemeStyleboxOverride("normal",State(primary?"#314840":"#203139",primary?GaAtlasMaterial.Brass:rim));
+        button.AddThemeStyleboxOverride("hover",State("#34494a",GaAtlasMaterial.Brass));
+        var selected=State("#3c493d",GaAtlasMaterial.Brass);
+        button.AddThemeStyleboxOverride("pressed",selected);
+        button.AddThemeStyleboxOverride("hover_pressed",selected);
+        button.AddThemeStyleboxOverride("disabled",State("#17262d",new Color("#2c4046")));
+        button.AddThemeStyleboxOverride("focus",GaVisualFoundation.HudFlat(Colors.Transparent,GaAtlasMaterial.Brass,3,4,1));
+        button.AddThemeColorOverride("font_color",primary?Ivory:GaAtlasMaterial.Ink);
+        button.AddThemeColorOverride("font_hover_color",Ivory);
+        button.AddThemeColorOverride("font_pressed_color",Ivory);
+        button.AddThemeColorOverride("font_hover_pressed_color",Ivory);
+        button.AddThemeColorOverride("font_disabled_color",new Color("#71858c"));
+        if(button is OptionButton options)
+        {
+            var popup=options.GetPopup();
+            popup.AddThemeStyleboxOverride("panel",GaAtlasMaterial.Surface(GaAtlasSurface.Window));
+            popup.AddThemeStyleboxOverride("hover",State("#34494a",GaAtlasMaterial.Brass));
+            popup.AddThemeColorOverride("font_color",GaAtlasMaterial.Ink);
+            popup.AddThemeColorOverride("font_hover_color",Ivory);
+            popup.AddThemeColorOverride("font_disabled_color",new Color("#71858c"));
+        }
     }
 
     internal static void Command(Button button,string caption,Color ink,bool productive)

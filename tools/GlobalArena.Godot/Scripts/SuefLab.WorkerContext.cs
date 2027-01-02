@@ -166,11 +166,15 @@ public partial class SuefLab
     private PanelContainer _workerDockMarkFrame=null!;
     private TextureRect _workerDockMarkIcon=null!;
     private ScrollContainer _workerAdvanced=null!;
+    private HBoxContainer _workerDetailTabs=null!;
+    private VBoxContainer _workerConditionPage=null!,_workerOrdersPage=null!;
+    private Button _workerConditionTab=null!,_workerOrdersTab=null!;
+    private bool _workerOrdersSelected;
     private ScrollContainer _workerActionViewport=null!;
     private Label _workerNutritionState=null!,_workerNutritionTarget=null!,_workerNutritionDelta=null!;
     private Label _workerNutritionReceipt=null!;
     private readonly Dictionary<CommodityId,Label> _workerFoodValues=new();
-    private const float WorkerDockWidth=400f,WorkerActionHeight=68f,WorkerDetailHeight=280f;
+    private const float WorkerDockWidth=400f,WorkerActionHeight=64f,WorkerDetailHeight=280f;
     private HBoxContainer _workerDockActions=null!;
     private Button _workerDockDetails=null!;
     private HBoxContainer _tileWorkerRow=null!;
@@ -224,9 +228,11 @@ public partial class SuefLab
         // action/detail viewports keep every navigation hitbox stationary.
         _workerContextDialog.ClipContents=true;
         var dock=new VBoxContainer();
-        dock.AddThemeConstantOverride("separation",4);
+        // Recover vertical space for the stronger identity/efficiency type
+        // from gaps, not from command hitboxes or the compact height budget.
+        dock.AddThemeConstantOverride("separation",2);
         _workerContextDialog.AddChild(dock);
-        var masthead=new PanelContainer{CustomMinimumSize=new Vector2(0,76),MouseFilter=MouseFilterEnum.Stop};
+        var masthead=new PanelContainer{CustomMinimumSize=new Vector2(0,74),MouseFilter=MouseFilterEnum.Stop};
         masthead.AddThemeStyleboxOverride("panel",GaAtlasWorkerArt.Masthead());dock.AddChild(masthead);
         var header=new HBoxContainer();header.AddThemeConstantOverride("separation",6);masthead.AddChild(header);
         var miniatureFrame=new PanelContainer{CustomMinimumSize=new Vector2(64,64),SizeFlagsVertical=SizeFlags.ShrinkCenter};
@@ -242,7 +248,7 @@ public partial class SuefLab
         GaAtlasMaterial.Type(kind,11,GaAtlasMaterial.Brass);identity.AddChild(kind);
         _workerDockIdentity=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,
             TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis,VerticalAlignment=VerticalAlignment.Center};
-        GaAtlasMaterial.Type(_workerDockIdentity,20,GaAtlasWorkerArt.Ivory);identity.AddChild(_workerDockIdentity);
+        GaAtlasMaterial.Type(_workerDockIdentity,22,GaAtlasWorkerArt.Ivory);identity.AddChild(_workerDockIdentity);
         _workerPlacement=new GaAtlasWindowPlacement(_workerContextDialog,_workerDockIdentity,ResetMapPointer);
         var stateRow=new HBoxContainer();stateRow.AddThemeConstantOverride("separation",4);identity.AddChild(stateRow);
         _workerDockMarkFrame=new PanelContainer{CustomMinimumSize=new Vector2(20,20),
@@ -267,16 +273,16 @@ public partial class SuefLab
         GaAtlasWorkerArt.Utility(_tileWorkerPrevious);_tileWorkerRow.AddChild(_tileWorkerPrevious);
         _tileWorkerLabel=new Label{SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipText=true,
             HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        GaAtlasMaterial.Caption(_tileWorkerLabel);_tileWorkerRow.AddChild(_tileWorkerLabel);
+        GaAtlasMaterial.Type(_tileWorkerLabel,11,GaAtlasMaterial.Muted);_tileWorkerRow.AddChild(_tileWorkerLabel);
         var conditionSlot=new VBoxContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter};
         conditionSlot.AddThemeConstantOverride("separation",0);_tileWorkerRow.AddChild(conditionSlot);
         var conditionCaption=new Label{Text="HUMAN EFFICIENCY",ClipText=true};
         GaAtlasMaterial.Type(conditionCaption,10,GaAtlasMaterial.Muted);conditionSlot.AddChild(conditionCaption);
         _workerDockEfficiency=GaAtlasIconography.Metric(conditionSlot,GaAtlasGlyph.Nutrition,"Nutrition efficiency");
         _workerDockEfficiency.ClipText=true;
-        _workerDockEfficiency.CustomMinimumSize=new Vector2(116,0);
+        _workerDockEfficiency.CustomMinimumSize=new Vector2(150,0);
         GaAtlasMaterial.MetricValue(_workerDockEfficiency);
-        _workerDockEfficiency.AddThemeFontSizeOverride("font_size",15);
+        _workerDockEfficiency.AddThemeFontSizeOverride("font_size",19);
         _tileWorkerNext=GaAtlasIconography.Action(GaAtlasGlyph.Next,"Next worker on this tile");
         GaAtlasWorkerArt.Utility(_tileWorkerNext);_tileWorkerRow.AddChild(_tileWorkerNext);
         _tileWorkerPrevious.Pressed+=()=>CycleTileWorker(-1);
@@ -287,41 +293,64 @@ public partial class SuefLab
         GaAtlasMaterial.Type(_workerCommandCaption,11,GaAtlasMaterial.Brass);commandHeading.AddChild(_workerCommandCaption);
         var commandHint=new Label{Text="E publishes · X cancels",ClipText=true,SizeFlagsHorizontal=SizeFlags.ExpandFill,
             HorizontalAlignment=HorizontalAlignment.Right};
-        GaAtlasMaterial.Type(commandHint,11,GaAtlasMaterial.Muted);commandHeading.AddChild(commandHint);
+        GaAtlasMaterial.Type(commandHint,10,GaAtlasMaterial.Muted);commandHeading.AddChild(commandHint);
         // One fixed-height horizontal strip. More commands scroll rather
         // than expanding the panel or moving its navigation controls.
         _workerActionViewport=new ScrollContainer{CustomMinimumSize=new Vector2(0,WorkerActionHeight),
             HorizontalScrollMode=ScrollContainer.ScrollMode.Auto,
             VerticalScrollMode=ScrollContainer.ScrollMode.Disabled};
         dock.AddChild(_workerActionViewport);
+        GaAtlasWorkerArt.ScrollRail(_workerActionViewport);
         _workerDockActions=new HBoxContainer();_workerActionViewport.AddChild(_workerDockActions);
         _workerDockActions.AddThemeConstantOverride("separation",4);
         // Preserve exact inspection and deliberate map placement in an
         // optional advanced view; the normal command path has no form.
+        _workerDetailTabs=new HBoxContainer{Visible=false};
+        _workerDetailTabs.AddThemeConstantOverride("separation",4);dock.AddChild(_workerDetailTabs);
+        Button DetailTab(string caption)
+        {
+            var button=new Button{Text=caption,ToggleMode=true,FocusMode=FocusModeEnum.None,
+                SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            GaAtlasWorkerArt.TextControl(button,tab:true);
+            _workerDetailTabs.AddChild(button);return button;
+        }
+        _workerConditionTab=DetailTab("CONDITION");
+        _workerOrdersTab=DetailTab("ORDERS");
+        _workerConditionTab.Pressed+=()=>SelectWorkerDetailPage(false);
+        _workerOrdersTab.Pressed+=()=>SelectWorkerDetailPage(true);
         _workerAdvanced=new ScrollContainer{Visible=false,CustomMinimumSize=new Vector2(0,WorkerDetailHeight),
             HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,VerticalScrollMode=ScrollContainer.ScrollMode.Auto};
         dock.AddChild(_workerAdvanced);
+        GaAtlasWorkerArt.ScrollRail(_workerAdvanced);
         _workerDockDetails.Pressed+=()=>{
             _workerAdvanced.Visible=!_workerAdvanced.Visible;
+            _workerDetailTabs.Visible=_workerAdvanced.Visible;
             _workerDockDetails.SetPressedNoSignal(_workerAdvanced.Visible);
             RefreshWorkerDecisionSignal();
             GaHudMotion.SetDisclosure(_workerAdvanced,_workerAdvanced.Visible);
             _workerContextDialog.ResetSize();RequestMapRedraw();
         };
-        var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        body.AddThemeConstantOverride("separation",6);
-        _workerAdvanced.AddChild(body);
-        GaAtlasMaterial.Rule(body);
+        var pageHost=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _workerAdvanced.AddChild(pageHost);
+        _workerConditionPage=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _workerConditionPage.AddThemeConstantOverride("separation",6);pageHost.AddChild(_workerConditionPage);
+        _workerOrdersPage=new VBoxContainer{Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        _workerOrdersPage.AddThemeConstantOverride("separation",6);pageHost.AddChild(_workerOrdersPage);
+        var body=_workerConditionPage;
         GaAtlasMaterial.Section(body,"HUMAN CONDITION");
         _workerNutritionState=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerNutritionState);body.AddChild(_workerNutritionState);
-        var condition=new HBoxContainer();body.AddChild(condition);
+        var conditionFrame=new PanelContainer();
+        conditionFrame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(
+            new Color("#1f3238"),GaAtlasMaterial.Rim,3,7,1));
+        body.AddChild(conditionFrame);
+        var condition=new HBoxContainer();conditionFrame.AddChild(condition);
         Label Measure(string name)
         {
             var column=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
             condition.AddChild(column);
             var caption=new Label{Text=name,ClipText=true};GaAtlasMaterial.Caption(caption);column.AddChild(caption);
-            var value=new Label{ClipText=true};GaAtlasMaterial.MetricValue(value);column.AddChild(value);
+            var value=new Label{ClipText=true};GaAtlasMaterial.Type(value,21,GaAtlasWorkerArt.Ivory);column.AddChild(value);
             return value;
         }
         _workerNutritionTarget=Measure("Diet target");
@@ -347,17 +376,17 @@ public partial class SuefLab
         }
         _workerNutritionReceipt=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerNutritionReceipt);body.AddChild(_workerNutritionReceipt);
-        GaAtlasMaterial.Rule(body);
+        body=_workerOrdersPage;
         GaAtlasMaterial.Section(body,"ASSIGNMENT & ORDERS");
         _workerContextSummary=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Reading(_workerContextSummary);body.AddChild(_workerContextSummary);
         _workerDecisionSignal=new Label{Visible=false,AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(_workerDecisionSignal);body.AddChild(_workerDecisionSignal);
         _workerContextOptions=new OptionButton{FitToLongestItem=false,ClipText=true,FocusMode=FocusModeEnum.None};
-        body.AddChild(_workerContextOptions);
-        _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaVisualFoundation.StyleHudAction(_workerContextQueue);body.AddChild(_workerContextQueue);
+        GaAtlasWorkerArt.TextControl(_workerContextOptions);body.AddChild(_workerContextOptions);
+        _workerContextQueue=new Button{Text="Queue order",FocusMode=FocusModeEnum.None};GaAtlasWorkerArt.TextControl(_workerContextQueue,primary:true);body.AddChild(_workerContextQueue);
         _workerContextRemove=new Button{Text="Remove this worker's draft",FocusMode=FocusModeEnum.None};
-        GaVisualFoundation.StyleHudAction(_workerContextRemove);
+        GaAtlasWorkerArt.TextControl(_workerContextRemove);
         body.AddChild(_workerContextRemove);
         _workerContextRemove.Pressed+=()=>{
             Execute(()=>{
@@ -373,6 +402,7 @@ public partial class SuefLab
         var hint=new Label{Text="E publishes · X cancels · One draft per worker",
             AutowrapMode=TextServer.AutowrapMode.WordSmart,ClipText=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};
         GaAtlasMaterial.Caption(hint);body.AddChild(hint);
+        SelectWorkerDetailPage(false);
         _workerContextOptions.ItemSelected+=_=>{RefreshWorkerContextDetails();RefreshWorkerDecisionSignal();_workerContextDialog.ResetSize();};
         _workerContextQueue.Pressed+=()=>{
             int index=_workerContextOptions.Selected;
@@ -385,6 +415,16 @@ public partial class SuefLab
                 _workerContextOptions.Selected>=0&&queued==_workerContextChoices[_workerContextOptions.Selected])
                 _workerContextDialog.Hide();
         };
+    }
+
+    private void SelectWorkerDetailPage(bool orders)
+    {
+        _workerOrdersSelected=orders;
+        _workerConditionPage.Visible=!orders;
+        _workerOrdersPage.Visible=orders;
+        _workerConditionTab.SetPressedNoSignal(!orders);
+        _workerOrdersTab.SetPressedNoSignal(orders);
+        _workerAdvanced.ScrollVertical=0;
     }
 
     private void CycleTileWorker(int direction)
@@ -404,7 +444,11 @@ public partial class SuefLab
         RebuildWorkerContext(expanded);
     }
 
-    private void OpenWorkerContext()=>RebuildWorkerContext(false);
+    private void OpenWorkerContext()
+    {
+        SelectWorkerDetailPage(false);
+        RebuildWorkerContext(false);
+    }
 
     private void RefreshOpenWorkerContext()
         =>RebuildWorkerContext(_workerDockDisplayed==_selected&&_workerAdvanced.Visible);
@@ -455,7 +499,8 @@ public partial class SuefLab
             _workerActionViewport.ScrollHorizontal=0;
         }
         _workerDockDisplayed=_selected;
-        _workerAdvanced.Visible=expanded;_workerDockDetails.SetPressedNoSignal(expanded);
+        _workerAdvanced.Visible=expanded;_workerDetailTabs.Visible=expanded;
+        _workerDockDetails.SetPressedNoSignal(expanded);
         RefreshWorkerContextDetails();
         RefreshWorkerDock();
         RefreshWorkerDecisionSignal();
@@ -538,7 +583,9 @@ public partial class SuefLab
         _workerNutritionState.Text=NutritionStateReading(nutrition);
         _workerNutritionState.TooltipText=NutritionDetail(nutrition);
         _workerNutritionTarget.Text=NutritionTargetReading(nutrition);
+        _workerNutritionTarget.TooltipText=_workerNutritionTarget.Text;
         _workerNutritionDelta.Text=NutritionDeltaReading(nutrition);
+        _workerNutritionDelta.TooltipText=_workerNutritionDelta.Text;
         int sign=nutrition?.PriorConditionMicro is { } prior?(nutrition.EfficiencyMicro-prior).Sign:0;
         _workerNutritionDelta.AddThemeColorOverride("font_color",sign>0?GaAtlasMaterial.Recovery:
             sign<0?GaAtlasMaterial.Decline:GaAtlasMaterial.Muted);
@@ -1010,6 +1057,10 @@ public partial class SuefLab
             if(!_workerAdvanced.Visible)_workerDockDetails.EmitSignal(Button.SignalName.Pressed);
             if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
                 throw new InvalidOperationException("Explicit advanced worker inspection failed.");
+            // Exercise the visible order page, not signals on hidden controls.
+            _workerOrdersTab.EmitSignal(Button.SignalName.Pressed);
+            if(!_workerOrdersPage.IsVisibleInTree()||!_workerContextQueue.IsVisibleInTree())
+                throw new InvalidOperationException("Explicit order page not reachable.");
         }
         void Open()
         {
