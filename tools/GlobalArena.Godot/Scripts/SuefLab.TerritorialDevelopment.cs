@@ -185,11 +185,6 @@ public partial class SuefLab
         OpenWorkerContext();
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
-        if(_workerMiniature.Texture is null||_workerDockStatus.Text.Length==0||
-            _workerContextDialog.Size.Y>230||_workerActionViewport.Size.Y>WorkerActionHeight+1||
-            _workerDockActions.GetChildren().OfType<Button>().Any(button=>
-                button.GetNodeOrNull<Label>("CommandCaption") is not { } caption||caption.Text.Length==0))
-            throw new InvalidOperationException("Compact worker art lost unit identity or labeled command strip.");
         void CaptureArt(string name)
         {
             if(System.Environment.GetEnvironmentVariable("GA_SUEF_UNIT_CAPTURE") is not { } folder)return;
@@ -198,7 +193,18 @@ public partial class SuefLab
             if(image.SavePng(System.IO.Path.Combine(folder,name+".png"))!=Error.Ok)
                 throw new InvalidOperationException("Atlas worker art capture failed.");
         }
+        // Capture before the compact guard so a failed layout is also
+        // available for visual diagnosis, without relaxing its budget.
         CaptureArt("atlas-worker-compact");
+        var commands=_workerDockActions.GetChildren().OfType<Button>().ToArray();
+        bool missingCaption=commands.Any(button=>
+            button.GetNodeOrNull<Label>("CommandCaption") is not { } caption||caption.Text.Length==0);
+        GD.Print($"GA_ATLAS_WORKER_COMPACT_LAYOUT physical={_map.Physical.M} dock={_workerContextDialog.Size} strip={_workerActionViewport.Size} commands={commands.Length} missing_caption={missingCaption} tabs={_workerDetailTabs.Visible}");
+        if(_workerMiniature.Texture is null||_workerDockStatus.Text.Length==0||
+            _workerContextDialog.Size.Y>230||_workerActionViewport.Size.Y>WorkerActionHeight+1||
+            _workerDetailTabs.Visible||_workerAdvanced.Visible||missingCaption||
+            commands.Any(button=>button.Size.Y<52))
+            throw new InvalidOperationException($"Compact worker art invalid: dock={_workerContextDialog.Size}, strip={_workerActionViewport.Size}, miniature={_workerMiniature.Texture is not null}, status={_workerDockStatus.Text}, missing_caption={missingCaption}, tabs={_workerDetailTabs.Visible}.");
         _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
         var founder=_selected;
         var initial=_state.Turn;

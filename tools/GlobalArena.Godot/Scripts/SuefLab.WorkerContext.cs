@@ -174,7 +174,7 @@ public partial class SuefLab
     private Label _workerNutritionState=null!,_workerNutritionTarget=null!,_workerNutritionDelta=null!;
     private Label _workerNutritionReceipt=null!;
     private readonly Dictionary<CommodityId,Label> _workerFoodValues=new();
-    private const float WorkerDockWidth=400f,WorkerActionHeight=68f,WorkerDetailHeight=280f;
+    private const float WorkerDockWidth=400f,WorkerActionHeight=64f,WorkerDetailHeight=280f;
     private HBoxContainer _workerDockActions=null!;
     private Button _workerDockDetails=null!;
     private HBoxContainer _tileWorkerRow=null!;
@@ -228,9 +228,11 @@ public partial class SuefLab
         // action/detail viewports keep every navigation hitbox stationary.
         _workerContextDialog.ClipContents=true;
         var dock=new VBoxContainer();
-        dock.AddThemeConstantOverride("separation",4);
+        // Recover vertical space for the stronger identity/efficiency type
+        // from gaps, not from command hitboxes or the compact height budget.
+        dock.AddThemeConstantOverride("separation",2);
         _workerContextDialog.AddChild(dock);
-        var masthead=new PanelContainer{CustomMinimumSize=new Vector2(0,76),MouseFilter=MouseFilterEnum.Stop};
+        var masthead=new PanelContainer{CustomMinimumSize=new Vector2(0,74),MouseFilter=MouseFilterEnum.Stop};
         masthead.AddThemeStyleboxOverride("panel",GaAtlasWorkerArt.Masthead());dock.AddChild(masthead);
         var header=new HBoxContainer();header.AddThemeConstantOverride("separation",6);masthead.AddChild(header);
         var miniatureFrame=new PanelContainer{CustomMinimumSize=new Vector2(64,64),SizeFlagsVertical=SizeFlags.ShrinkCenter};
@@ -1055,6 +1057,10 @@ public partial class SuefLab
             if(!_workerAdvanced.Visible)_workerDockDetails.EmitSignal(Button.SignalName.Pressed);
             if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
                 throw new InvalidOperationException("Explicit advanced worker inspection failed.");
+            // Exercise the visible order page, not signals on hidden controls.
+            _workerOrdersTab.EmitSignal(Button.SignalName.Pressed);
+            if(!_workerOrdersPage.IsVisibleInTree()||!_workerContextQueue.IsVisibleInTree())
+                throw new InvalidOperationException("Explicit order page not reachable.");
         }
         void Open()
         {

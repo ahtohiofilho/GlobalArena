@@ -20,7 +20,7 @@ internal static class GaAtlasWorkerArt
             throw new InvalidOperationException("Missing Atlas Vivo cartographic masthead.");
         var style=new StyleBoxTexture{Texture=texture};
         style.ContentMarginLeft=6;style.ContentMarginRight=6;
-        style.ContentMarginTop=5;style.ContentMarginBottom=5;
+        style.ContentMarginTop=3;style.ContentMarginBottom=3;
         return _masthead=style;
     }
 
@@ -45,7 +45,7 @@ internal static class GaAtlasWorkerArt
     {
         foreach(var bar in new ScrollBar[]{viewport.GetHScrollBar(),viewport.GetVScrollBar()})
         {
-            StyleBoxFlat Rail(string fill,string edge)=>GaVisualFoundation.HudFlat(new Color(fill),new Color(edge),2,3,1);
+            StyleBoxFlat Rail(string fill,string edge)=>GaVisualFoundation.HudFlat(new Color(fill),new Color(edge),2,2,1);
             bar.AddThemeStyleboxOverride("scroll",Rail("#101d23","#263a42"));
             bar.AddThemeStyleboxOverride("scroll_focus",Rail("#101d23","#526a6d"));
             bar.AddThemeStyleboxOverride("grabber",Rail("#6b7469","#897b5c"));
