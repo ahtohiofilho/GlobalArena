@@ -1425,7 +1425,7 @@ jobs:
             test -s "$GA_SUEF_UNIT_CAPTURE/atlas-worker-compact.png"
             test -s "$GA_SUEF_UNIT_CAPTURE/atlas-worker-expanded.png"
             test -s "$GA_SUEF_UNIT_CAPTURE/atlas-worker-orders.png"
-            grep -q "GA_ATLAS_WORKER_READABILITY_PASS physical=$g full_lines=true order_scroll=true stable=true" "$log"
+            grep -q "GA_ATLAS_WORKER_READABILITY_PASS physical=$g full_lines=true order_tab=true stable=true" "$log"
             grep -q 'GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true' "$log"
             if grep -E 'GA_SUEF_LAB_FAIL|SCRIPT ERROR|SHADER ERROR|Unhandled Exception' "$log"; then exit 1; fi
           done
