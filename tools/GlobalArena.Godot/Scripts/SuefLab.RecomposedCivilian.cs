@@ -386,7 +386,7 @@ public partial class SuefLab
         var unit=Card("UNIT");
         _workers=new OptionButton();unit.AddChild(_workers);
         _workers.ItemSelected+=index=>{
-            if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;FocusSelected();RefreshRecomposedSelection();if(_workerContextEnabled&&!_atlas)OpenWorkerContext();RequestMapRedraw();}
+            if(!_geographyReview&&index>=0&&index<_state.Workers.Count){_selected=_state.Workers[(int)index].Worker;_actorSelected=true;if(_workerContextEnabled)_selectedTile=_state.Workers[(int)index].Tile;FocusSelected();RefreshRecomposedSelection();if(_workerContextEnabled&&!_atlas)OpenWorkerContext();RequestMapRedraw();}
         };
         _unitReadout=new Label{AutowrapMode=TextServer.AutowrapMode.WordSmart};unit.AddChild(_unitReadout);
         _move=ActionButton(unit,"Move help (G)",ArmRecomposedMove);
@@ -599,9 +599,16 @@ public partial class SuefLab
         if(_workerContextEnabled&&_workerContextDialog.Visible)
         {
             if(_atlas||_geographyReview||!_actorSelected)_workerContextDialog.Hide();
-            else OpenWorkerContext();
+            else RefreshOpenWorkerContext();
         }
         RequestMapRedraw();
+    }
+
+    private void SyncRecomposedWorkerSelection()
+    {
+        int index=Enumerable.Range(0,_state.Workers.Count).Where(i=>_state.Workers[i].Worker==_selected)
+            .DefaultIfEmpty(-1).First();
+        _workers.Select(_actorSelected?index:-1);
     }
     // Display-only. Divide the magnitude so the fractional part is
     // never negative; apply the sign once and round symmetrically.

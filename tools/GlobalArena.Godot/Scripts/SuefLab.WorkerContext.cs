@@ -166,6 +166,11 @@ public partial class SuefLab
     private VBoxContainer _workerAdvanced=null!;
     private GridContainer _workerDockActions=null!;
     private Button _workerDockDetails=null!;
+    private HBoxContainer _tileWorkerRow=null!;
+    private Label _tileWorkerLabel=null!;
+    private OptionButton _tileWorkerOptions=null!;
+    private PhysicalWorkerId[] _tileWorkerIds=Array.Empty<PhysicalWorkerId>();
+    private PhysicalWorkerId? _workerDockDisplayed;
     private readonly Dictionary<SuefWorkerContextChoice,Button> _workerDockChoices=new();
     private OptionButton _workerContextOptions=null!;
     private Button _workerContextQueue=null!,_workerContextOpen=null!,_workerContextRemove=null!;
@@ -227,6 +232,25 @@ public partial class SuefLab
         _workerDockDetails.ToggleMode=true;header.AddChild(_workerDockDetails);
         var close=GaAtlasIconography.Action(GaAtlasGlyph.Close,"Close (Esc)");header.AddChild(close);
         close.Pressed+=()=>_workerContextDialog.Hide();
+        _tileWorkerRow=new HBoxContainer{Visible=false};dock.AddChild(_tileWorkerRow);
+        _tileWorkerLabel=new Label();_tileWorkerRow.AddChild(_tileWorkerLabel);
+        _tileWorkerOptions=new OptionButton{FitToLongestItem=false,FocusMode=FocusModeEnum.None,
+            SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(140,0)};
+        _tileWorkerOptions.TooltipText="Owned workers on this tile only";
+        _tileWorkerRow.AddChild(_tileWorkerOptions);
+        _tileWorkerOptions.ItemSelected+=index=>{
+            if(!_workerContextDialog.Visible||_atlas||_geographyReview||!_actorSelected||
+                index<0||index>=_tileWorkerIds.Length)return;
+            var id=_tileWorkerIds[(int)index];
+            var current=_state.Workers.FirstOrDefault(w=>w.Worker==_selected);
+            var next=_state.Workers.FirstOrDefault(w=>w.Worker==id);
+            if(current is null||next is null||next.Tile!=current.Tile||id==_selected)return;
+            bool expanded=_workerAdvanced.Visible;
+            _selected=id;_selectedTile=next.Tile;_moveArmed=false;
+            SyncRecomposedWorkerSelection();
+            RefreshRecomposedSelection();
+            RebuildWorkerContext(expanded);
+        };
         GaAtlasMaterial.Rule(dock);
         _workerDockActions=new GridContainer{Columns=6};dock.AddChild(_workerDockActions);
         _workerDockActions.AddThemeConstantOverride("h_separation",4);
@@ -276,8 +300,19 @@ public partial class SuefLab
         };
     }
 
-    private void OpenWorkerContext()
+    private void OpenWorkerContext()=>RebuildWorkerContext(false);
+
+    private void RefreshOpenWorkerContext()
+        =>RebuildWorkerContext(_workerDockDisplayed==_selected&&_workerAdvanced.Visible);
+
+    private void RebuildWorkerContext(bool expanded)
     {
+        // Keep inspection state, not an old authorization. Re-read quotes
+        // and the accepted nutrition record on each refresh.
+        SuefWorkerContextChoice? prior=null;
+        if(expanded&&_workerDockDisplayed==_selected&&_workerContextOptions.Selected>=0&&
+            _workerContextOptions.Selected<_workerContextChoices.Count)
+            prior=_workerContextChoices[_workerContextOptions.Selected];
         CancelConstructionPlacement();
         CancelPrimaryProspecting();
         if(!_workerContextEnabled||_atlas||_geographyReview||!_actorSelected)
@@ -302,11 +337,19 @@ public partial class SuefLab
         }
         int first=Enumerable.Range(0,_workerContextChoices.Count)
             .Where(i=>CanQueueContextChoice(_workerContextChoices[i])).DefaultIfEmpty(-1).First();
+        if(prior is not null)
+        {
+            int match=menu.FindIndex(q=>CanQueueContextChoice(q)&&
+                (prior.RoadNeighbor.HasValue?SameRoadPlacement(q,prior):
+                    q.Action==prior.Action&&q.Target==prior.Target&&q.Commodity==prior.Commodity&&q.NextLevel==prior.NextLevel));
+            if(match>=0)first=match;
+        }
         _workerContextOptions.Select(first);
+        _workerDockDisplayed=_selected;
+        _workerAdvanced.Visible=expanded;_workerDockDetails.SetPressedNoSignal(expanded);
         RefreshWorkerContextDetails();
         RefreshWorkerDock();
-        _workerAdvanced.Hide();_workerDockDetails.SetPressedNoSignal(false);
-        _workerDecisionSignal.Hide();
+        RefreshWorkerDecisionSignal();
         ClearTerrainHover();
         _workerContextDialog.Show();
         _workerContextDialog.ResetSize();
@@ -397,6 +440,18 @@ public partial class SuefLab
     {
         var w=_state.Workers.Single(w=>w.Worker==_selected);
         _workerDockIdentity.Text=w.DisplayName??$"Worker {w.Worker.Value}";
+        // Owner-scoped snapshot only; never infer workers in hidden tiles
+        // or rescan the market. Stable local IDs, independent of global row.
+        var local=_state.Workers.Where(other=>other.Tile==w.Tile).OrderBy(other=>other.Worker.Value).ToArray();
+        _tileWorkerIds=local.Select(other=>other.Worker).ToArray();
+        _tileWorkerOptions.Clear();
+        foreach(var other in local)
+        {
+            _tileWorkerOptions.AddItem(other.DisplayName??$"Worker {other.Worker.Value}");
+            if(other.Worker==_selected)_tileWorkerOptions.Select(_tileWorkerOptions.ItemCount-1);
+        }
+        _tileWorkerLabel.Text=$"Tile {w.Tile.FineStrategicCellId.Value} · {local.Length}";
+        _tileWorkerRow.Visible=local.Length>1;
         var mark=ReadWorkerMark(w);
         _workerDockMarkIcon.Texture=mark.Icon;_workerDockMarkIcon.Modulate=mark.Ink;
         _workerDockMarkFrame.AddThemeStyleboxOverride("panel",GaVisualFoundation.HudFlat(

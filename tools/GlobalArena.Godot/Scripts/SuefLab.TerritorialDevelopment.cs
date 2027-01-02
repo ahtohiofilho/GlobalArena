@@ -109,6 +109,69 @@ public partial class SuefLab
             throw new InvalidOperationException("Decision inspection altered accepted authority.");
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         GD.Print("GA_TERRITORIAL19_GODOT_PASS genesis=true cultivation=true production=true local=true spatial=true readonly=true");
+        if(_referenceEconomy)await RunReferenceWorkerInspectionSmoke();
         GetTree().Quit();
+    }
+
+    private async System.Threading.Tasks.Task RunReferenceWorkerInspectionSmoke()
+    {
+        CancelPrimaryProspecting();
+        OpenWorkerContext();
+        _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        var founder=_selected;
+        var initial=_state.Turn;
+        // Actual E while details are open, including accepted data refresh.
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        if(_state.Turn!=initial+1||_selected!=founder||!_workerContextDialog.Visible||
+            !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||
+            !_workerContextSummary.Text.Contains(NutritionDetail(WorkerContextSession.ReadOwnNutritionEvidence(founder))))
+            throw new InvalidOperationException("Expanded inspection was reset or stale after E.");
+        if(_tileWorkerRow.Visible||_tileWorkerIds.Length!=1||_buy.Disabled)
+            throw new InvalidOperationException("Require one initial worker and earned purchase.");
+        _buy.EmitSignal(Button.SignalName.Pressed);
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        var child=_state.Workers.Single(w=>w.Worker!=founder);
+        var parent=_state.Workers.Single(w=>w.Worker==founder);
+        if(child.Tile!=parent.Tile||!_tileWorkerRow.Visible||_tileWorkerIds.Length!=2||
+            !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
+            throw new InvalidOperationException("Local roster did not refresh on birth.");
+        var accepted=_civilian.Read().OpeningHash;
+        void SelectLocal(PhysicalWorkerId id)
+        {
+            int i=Array.IndexOf(_tileWorkerIds,id);
+            if(i<0)throw new InvalidOperationException("Missing local worker.");
+            _tileWorkerOptions.Select(i);
+            _tileWorkerOptions.EmitSignal(OptionButton.SignalName.ItemSelected,(long)i);
+            if(_selected!=id||_state.Workers[_workers.Selected].Worker!=id||
+                !_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed||
+                !_workerContextSummary.Text.Contains(NutritionDetail(WorkerContextSession.ReadOwnNutritionEvidence(id)))||
+                _civilian.Read().OpeningHash!=accepted||HasRecomposedDraft)
+                throw new InvalidOperationException("Local navigation changed authority or inspection context.");
+        }
+        SelectLocal(child.Worker);SelectLocal(founder);SelectLocal(child.Worker);
+        // Real adjacent movement; a separated worker must no longer occur
+        // in the local roster. No extra world preparation or invented units.
+        var spatial=WorkerContextSession.ReadSpatialDevelopment(child.Worker)!;
+        var destination=spatial.Neighbors.Where(n=>n.EstimatedArrivalTurn<=8)
+            .OrderBy(n=>n.EstimatedArrivalTurn).ThenBy(n=>n.Natural.Tile.FineStrategicCellId.Value).First();
+        Execute(()=>QueueRecomposedMove(destination.Natural.Tile));
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        for(ulong step=1;step<destination.EstimatedArrivalTurn;step++)
+            _advance.EmitSignal(Button.SignalName.Pressed);
+        if(_state.Workers.Single(w=>w.Worker==child.Worker).Tile!=destination.Natural.Tile)
+            throw new InvalidOperationException("Local roster test requires actual arrival.");
+        OpenWorkerContext();
+        if(_tileWorkerRow.Visible||!_tileWorkerIds.SequenceEqual(new[]{child.Worker}))
+            throw new InvalidOperationException("Remote worker leaked into local roster.");
+        _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        if(!_workerAdvanced.Visible||!_workerDockDetails.ButtonPressed)
+            throw new InvalidOperationException("Moved worker inspection reset on E.");
+        _workerDockDetails.EmitSignal(Button.SignalName.Pressed);
+        _advance.EmitSignal(Button.SignalName.Pressed);
+        if(_workerAdvanced.Visible||_workerDockDetails.ButtonPressed)
+            throw new InvalidOperationException("Explicit collapse did not persist.");
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        GD.Print($"GA_UI_WORKER_LOCAL_PASS physical={_map.Physical.M} persistence=true birth=true local=true separation=true readonly=true collapse=true");
     }
 }
