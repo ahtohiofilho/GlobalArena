@@ -53,6 +53,14 @@ public partial class SuefLab
             throw new InvalidOperationException("Require genuine territorial D1 genesis.");
         _selected=_state.Workers.Single().Worker;_actorSelected=true;
         var original=_civilian.Read().OpeningHash;
+        if(_referenceEconomy)
+        {
+            VerifyOwnClosePanel();
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        }
+        var reportRect=_referenceEconomy?_ownClosePanel!.GetGlobalRect():default;
+        var closeRect=_referenceEconomy?_ownCloseDismiss.GetGlobalRect():default;
         RecomposedKey(new InputEventKey{Pressed=true,Keycode=Key.C});
         if(!_contextDrafts.ContainsKey(_selected)||_civilian.Read().OpeningHash!=original)
             throw new InvalidOperationException("Cultivation did not remain an unpublished order.");
@@ -78,8 +86,22 @@ public partial class SuefLab
                     !WorkerContextSession.RootMaintenanceEnabled||WorkerContextSession.WorkerBasketMicro!=999_900UL||
                     report.Close.CashScaled!=accepted.Snapshot.CashScaled||report.Close.Turn!=turn)
                     throw new InvalidOperationException("Reference primitive close did not preserve bound capital and finance.");
+                if(_ownClosePanel?.Visible!=true)
+                    throw new InvalidOperationException("Economic inspection closed on E.");
+                VerifyOwnClosePanel();
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+                if(_ownClosePanel.GetGlobalRect()!=reportRect||_ownCloseDismiss.GetGlobalRect()!=closeRect)
+                    throw new InvalidOperationException("Economic close changed report geometry.");
                 GD.Print($"GA_ECON_REFERENCE_HOST_CLOSE physical={_map.Physical.M} turn={turn} stock_micro={stock.SurvivingMoneyMicro} cash_scaled={report.Close.CashScaled}");
             }
+            // Exercise explicit close/reopen using actual controls.
+            _ownCloseDismiss.EmitSignal(Button.SignalName.Pressed);
+            if(_ownClosePanel!.Visible)throw new InvalidOperationException("Economic close button did not close.");
+            VerifyOwnClosePanel();
+            _ownCloseToggle.EmitSignal(Button.SignalName.Pressed);
+            if(_ownClosePanel.Visible)throw new InvalidOperationException("Economic report toggle did not close.");
+            GD.Print($"GA_ATLAS_ECONOMY_PANEL_PASS physical={_map.Physical.M} unobserved=true exact_fields=true fixed_geometry=true refreshed=true readonly=true");
             GD.Print($"GA_ECON_REFERENCE_HOST_PASS physical={_map.Physical.M} regional={_map.Regional.M} turns=5 root=true primitive=true actual=true");
         }
         var opening=_civilian.Read().OpeningHash;
